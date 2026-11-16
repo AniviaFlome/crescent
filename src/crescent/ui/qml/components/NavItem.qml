@@ -23,7 +23,7 @@ ItemDelegate {
 
         IconImage {
             name: root.iconName
-            color: root.active ? Colors.colors.accent : Colors.colors.textSecondary
+            color: Colors.colors.textSecondary
             size: 18
             Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
         }
@@ -42,17 +42,8 @@ ItemDelegate {
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
-        color: root.active ? Colors.colors.accentFaint
+        color: root.active ? Colors.colors.cardHover
                              : (root.hovered ? Colors.colors.cardHover : "transparent")
 
-        Rectangle {
-            visible: root.active
-            width: 3
-            height: 18
-            radius: 2
-            color: Colors.colors.accent
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-        }
     }
 }

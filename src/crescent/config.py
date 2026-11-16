@@ -150,6 +150,8 @@ class AppConfig:
                 cfg.overlay_plate_opacity = float(data["overlay_opacity"])
             except (TypeError, ValueError):
                 pass
+        # Legacy provider names -> single "ollama".
+        cfg.translators = _migrate_providers(cfg.translators)
         return cfg
 
     def save(self) -> None:
@@ -323,3 +325,17 @@ def _opt_int(value) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _migrate_providers(names: list[str]) -> list[str]:
+    """Collapse legacy ollama names to the single "ollama" provider."""
+    out: list[str] = []
+    for n in names or []:
+        nl = str(n).strip().lower()
+        if nl in ("ollama-milmmt", "milmmt", "ollama-generic") or nl.startswith("ollama:"):
+            nl = "ollama"
+        else:
+            nl = str(n).strip()
+        if nl and nl not in out:
+            out.append(nl)
+    return out or ["google"]

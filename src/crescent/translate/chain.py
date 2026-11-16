@@ -176,7 +176,9 @@ class TranslatorChain:
         items: list[Translator] = []
         for n in names:
             nl = n.strip().lower()
-            if nl in ("ollama-milmmt", "milmmt"):
+            if nl == "ollama":
+                items.append(OllamaGenericTranslator(host=ollama_host, model=ollama_model))
+            elif nl in ("ollama-milmmt", "milmmt"):
                 items.append(OllamaMilmmtTranslator(host=ollama_host, model=ollama_model))
             elif nl.startswith("ollama:"):
                 items.append(OllamaGenericTranslator(host=ollama_host, model=n.split(":", 1)[1]))

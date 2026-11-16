@@ -145,7 +145,7 @@ def _engines() -> int:
     except Exception:
         tess_ok, tess_langs = False, []
     print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()} tesseract available={tess_ok} {tess_langs[:8]}")
-    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama-milmmt, ollama-generic, openai-compat/llm:<model> (ollama background-only)")
+    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, openai-compat/llm:<model> (ollama background-only)")
     info = portal_diagnose()
     print(f"portal screencast: gi={info['gi']} gst={info['gst_namespace']} "
           f"init={info['gst_init']} pipewiresrc={info['pipewiresrc']}")

@@ -42,7 +42,7 @@ ScrollView {
                 AppComboBox {
                     id: addProviderCombo
                     Layout.preferredWidth: 220
-                    model: ["google", "bing", "mymemory", "lingva", "libre", "deepl", "ollama-milmmt", "ollama-generic", "openai-compat"]
+                    model: ["google", "bing", "mymemory", "lingva", "libre", "deepl", "ollama", "openai-compat"]
                 }
                 AppButton {
                     text: "Add provider"
@@ -251,7 +251,7 @@ ScrollView {
                 AppButton {
                     text: "Test Ollama"
                     iconName: "zap"
-                    onClicked: App.testProvider("ollama-milmmt")
+                    onClicked: App.testProvider("ollama")
                 }
                 Item { Layout.fillWidth: true }
                 Badge {

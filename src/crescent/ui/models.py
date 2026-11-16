@@ -330,7 +330,7 @@ class ProviderModel(QAbstractListModel):
     @staticmethod
     def _kind(name: str) -> str:
         nl = name.lower()
-        if nl.startswith("ollama") or nl.startswith("llm:") or nl == "openai-compat":
+        if nl == "ollama" or nl.startswith("ollama:") or nl.startswith("llm:") or nl == "openai-compat":
             return "ollama"
         if nl in ("deepl", "bing", "mymemory", "lingva", "libre"):
             return nl
@@ -353,6 +353,8 @@ class ProviderModel(QAbstractListModel):
             return "Lingva (free)"
         if nl == "libre":
             return "LibreTranslate"
+        if nl == "ollama":
+            return "Ollama"
         if nl in ("ollama-milmmt", "milmmt"):
             return "Ollama · milmmt"
         if nl == "ollama-generic":
@@ -367,7 +369,7 @@ class ProviderModel(QAbstractListModel):
         return {
             "name": name,
             "enabled": True,
-            "status": "unknown",
+            "status": "not tested",
             "detail": "",
             "kind": self._kind(name),
             "display": self._display(name),

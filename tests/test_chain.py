@@ -44,3 +44,17 @@ def test_from_names_defaults_google():
 def test_from_names_milmmt():
     c = TranslatorChain.from_names(["ollama-milmmt"], ollama_host="http://127.0.0.1:11434")
     assert c.translators[0].name == "ollama-milmmt"
+
+
+def test_from_names_ollama_uses_configured_model():
+    c = TranslatorChain.from_names(["ollama"], ollama_model="qwen2.5:7b")
+    assert len(c.translators) == 1
+    assert c.translators[0].name == "ollama-generic"
+    assert c.translators[0].model == "qwen2.5:7b"
+
+
+def test_migrate_providers_collapses_ollama():
+    from crescent.config import _migrate_providers
+    assert _migrate_providers(["google", "ollama-milmmt", "ollama:qwen", "deepl"]) == [
+        "google", "ollama", "deepl"]
+    assert _migrate_providers([]) == ["google"]

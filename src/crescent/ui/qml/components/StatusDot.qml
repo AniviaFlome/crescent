@@ -9,8 +9,7 @@ Rectangle {
     implicitHeight: 8
     radius: 4
     color: {
-        if (state === "ok") return Colors.colors.success
-        if (state === "active") return Colors.colors.accent
+        if (state === "ok" || state === "active") return Colors.colors.success
         if (state === "down") return Colors.colors.danger
         if (state === "checking") return Colors.colors.warning
         return Colors.colors.overlay1

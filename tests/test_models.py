@@ -135,8 +135,9 @@ def test_provider_model_chain_editing(qapp):
 
 
 def test_provider_model_display_names(qapp):
-    model = ProviderModel(["google", "deepl", "ollama-milmmt", "ollama-generic", "custom"])
+    model = ProviderModel(["google", "deepl", "ollama", "ollama:qwen", "custom"])
     displays = [model.data(model.index(i, 0), ProviderModel.DisplayRole)
                 for i in range(model.count)]
-    assert displays == ["Google (free)", "DeepL", "Ollama · milmmt",
-                        "Ollama · generic", "custom"]
+    assert displays == ["Google (free)", "DeepL", "Ollama",
+                        "Ollama · qwen", "custom"]
+    assert ProviderModel._display("ollama-milmmt") == "Ollama · milmmt"  # legacy alias
