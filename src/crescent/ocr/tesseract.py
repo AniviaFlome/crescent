@@ -1,0 +1,112 @@
+"""Tesseract OCR backend (CLI subprocess, no new python dep).
+
+Uses the `tesseract` binary if present (nixos: tesseract package).
+Latin + CJK traineddata handled via `lang` arg (jpn/eng/chi_sim/...).
+Returns boxes in image coords when TSV output is parseable.
+"""
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+def available() -> bool:
+    return shutil.which("tesseract") is not None
+
+
+def langs_available() -> list[str]:
+    if not available():
+        return []
+    try:
+        p = subprocess.run(["tesseract", "--list-langs"], capture_output=True,
+                           text=True, timeout=10)
+        out = (p.stdout or "") + "\n" + (p.stderr or "")
+        langs = []
+        for line in out.splitlines():
+            s = line.strip()
+            if s and not s.startswith("List") and "(" not in s:
+                langs.append(s)
+        return langs
+    except Exception:
+        return []
+
+
+class TesseractEngine:
+    def __init__(self, lang: str = "jpn+eng", psm: int = 6, timeout: float = 30.0):
+        self.lang = lang or "jpn+eng"
+        self.psm = int(psm)
+        self.timeout = timeout
+
+    def recognize(self, png: bytes) -> tuple[list[str], list, float]:
+        """Return (lines, boxes[x,y,w,h], confidence)."""
+        if not png:
+            return [], [], 0.0
+        if not available():
+            return [], [], 0.0
+        tmp = None
+        tsv = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                f.write(png)
+                tmp = f.name
+            tsv = tmp + ".tsv"
+            p = subprocess.run(
+                ["tesseract", tmp, tmp, "-l", self.lang, "--psm", str(self.psm), "tsv"],
+                capture_output=True, text=True, timeout=self.timeout)
+            txt_path = Path(tmp + ".txt")
+            lines: list[str] = []
+            if txt_path.exists():
+                lines = [ln.strip() for ln in txt_path.read_text(
+                    encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+                try:
+                    txt_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            boxes: list = []
+            confs: list[float] = []
+            tsv_path = Path(tsv)
+            if tsv_path.exists():
+                try:
+                    rows = tsv_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    if rows:
+                        head = rows[0].split("\t")
+                        idx = {h: i for i, h in enumerate(head)}
+                        for row in rows[1:]:
+                            cols = row.split("\t")
+                            try:
+                                if len(cols) < 12:
+                                    continue
+                                if int(cols[idx.get("level", 5)] or 0) != 5:
+                                    continue
+                                conf = float(cols[idx.get("conf", 10)] or -1)
+                                txt = cols[idx.get("text", 11)] if len(cols) > 11 else ""
+                                if not txt.strip() or conf < 0:
+                                    continue
+                                l = int(cols[idx["left"]]); t = int(cols[idx["top"]])
+                                w = int(cols[idx["width"]]); h = int(cols[idx["height"]])
+                                boxes.append((float(l), float(t), float(w), float(h)))
+                                confs.append(conf / 100.0)
+                            except Exception:
+                                continue
+                finally:
+                    try:
+                        tsv_path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            conf = sum(confs) / len(confs) if confs else (0.7 if lines else 0.0)
+            return lines, boxes, float(max(0.0, min(1.0, conf)))
+        except Exception:
+            return [], [], 0.0
+        finally:
+            try:
+                if tmp:
+                    Path(tmp).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    def warmup(self) -> bool:
+        return available()

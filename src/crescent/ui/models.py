@@ -322,11 +322,13 @@ class ProviderModel(QAbstractListModel):
     @staticmethod
     def _kind(name: str) -> str:
         nl = name.lower()
-        if nl.startswith("ollama"):
+        if nl.startswith("ollama") or nl.startswith("llm:") or nl == "openai-compat":
             return "ollama"
-        if nl == "deepl":
-            return "deepl"
-        return "google"
+        if nl in ("deepl", "bing", "mymemory", "lingva", "libre"):
+            return nl
+        if nl == "google":
+            return "google"
+        return "custom"
 
     @staticmethod
     def _display(name: str) -> str:
@@ -335,12 +337,22 @@ class ProviderModel(QAbstractListModel):
             return "Google (free)"
         if nl == "deepl":
             return "DeepL"
+        if nl == "bing":
+            return "Bing (free)"
+        if nl == "mymemory":
+            return "MyMemory (free)"
+        if nl == "lingva":
+            return "Lingva (free)"
+        if nl == "libre":
+            return "LibreTranslate"
         if nl in ("ollama-milmmt", "milmmt"):
             return "Ollama · milmmt"
         if nl == "ollama-generic":
             return "Ollama · generic"
         if nl.startswith("ollama:"):
             return "Ollama · " + name.split(":", 1)[1]
+        if nl == "openai-compat" or nl.startswith("llm:"):
+            return "LLM · " + (name.split(":", 1)[1] if ":" in name else "openai-compat")
         return name
 
     def _row(self, name: str) -> dict:

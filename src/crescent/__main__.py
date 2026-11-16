@@ -139,8 +139,13 @@ def _engines() -> int:
     from .capture.portal import diagnose as portal_diagnose
     from .ocr.manga import MangaOcrEngine
     from .ocr.rapid import RapidOcrEngine
-    print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()}")
-    print("translators: google, deepl, ollama-milmmt, ollama-generic (ollama background-only)")
+    try:
+        from .ocr.tesseract import available as tess_available, langs_available
+        tess_ok, tess_langs = bool(tess_available()), langs_available()
+    except Exception:
+        tess_ok, tess_langs = False, []
+    print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()} tesseract available={tess_ok} {tess_langs[:8]}")
+    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama-milmmt, ollama-generic, openai-compat/llm:<model> (ollama background-only)")
     info = portal_diagnose()
     print(f"portal screencast: gi={info['gi']} gst={info['gst_namespace']} "
           f"init={info['gst_init']} pipewiresrc={info['pipewiresrc']}")

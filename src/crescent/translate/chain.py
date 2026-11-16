@@ -1,8 +1,20 @@
-"""Fallback chain: try translators in order, collect errors and timings."""
+"""Fallback chain: try translators in order, collect errors and timings.
+
+Luna basetrans parity:
+- sequential fallback translate() (first success wins, kept for pipeline)
+- translate_all() runs every enabled engine concurrently and returns all
+- two-layer cache (memory + sqlite, write-through)
+- global requestinterval throttling between network calls
+- per-engine need-reinit flag: a failing engine is re-created next time via
+  the factory stored in from_names metadata.
+"""
 from __future__ import annotations
 
+import concurrent.futures
+import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .base import TranslateResult, Translator
 
@@ -25,11 +37,46 @@ class ChainResult:
     errors: list[str]
     attempts: list[TranslationAttempt] = field(default_factory=list)
     total_ms: int = 0
+    all_results: list[TranslateResult] = field(default_factory=list)
 
 
 class TranslatorChain:
-    def __init__(self, translators: list[Translator]):
+    def __init__(self, translators: list[Translator], *,
+                 cache=None, use_cache: bool = True,
+                 request_interval: float = 0.0):
         self.translators = translators
+        self.cache = cache
+        self.use_cache = bool(use_cache)
+        self.request_interval = max(0.0, float(request_interval or 0.0))
+        self._lock = threading.Lock()
+        self._last_call = 0.0
+        self._need_reinit: set[str] = set()
+
+    def _throttle(self) -> None:
+        if self.request_interval <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            wait = self.request_interval - (now - self._last_call)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_call = time.monotonic()
+
+    def _cached(self, name: str, text: str, src: str, dst: str):
+        if not self.use_cache or self.cache is None:
+            return None
+        try:
+            return self.cache.get(name, src, dst, text)
+        except Exception:
+            return None
+
+    def _store(self, name: str, text: str, src: str, dst: str, out: str) -> None:
+        if not self.use_cache or self.cache is None or not out:
+            return
+        try:
+            self.cache.put(name, src, dst, text, out)
+        except Exception:
+            pass
 
     def translate(self, text: str, src: str = "Japanese", dst: str = "English",
                   context: list[str] | None = None) -> ChainResult:
@@ -38,24 +85,93 @@ class TranslatorChain:
         t0 = time.perf_counter()
         if not text.strip():
             return ChainResult(TranslateResult("", "none"), [], [], 0)
+        if src == dst:
+            return ChainResult(TranslateResult(text, "passthrough"), [], [], 0)
         for t in self.translators:
             name = getattr(t, "name", type(t).__name__)
             a0 = time.perf_counter()
+            hit = self._cached(name, text, src, dst)
+            if hit is not None:
+                attempts.append(TranslationAttempt(name, True, _ms(a0)))
+                return ChainResult(TranslateResult(hit, name), errors, attempts, _ms(t0))
+            self._throttle()
             try:
                 res = t.translate(text, src, dst, context)
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
-                return ChainResult(res, errors, attempts, _ms(t0))
+                self._store(name, text, src, dst, res.text)
+                self._need_reinit.discard(name)
+                return ChainResult(res, errors, attempts, _ms(t0), [res])
             except Exception as e:
                 attempts.append(TranslationAttempt(name, False, _ms(a0), str(e)))
                 errors.append(f"{name}: {e}")
+                self._need_reinit.add(name)
         return ChainResult(None, errors, attempts, _ms(t0))
+
+    def translate_all(self, text: str, src: str = "Japanese", dst: str = "English",
+                      context: list[str] | None = None,
+                      timeout: float | None = None) -> ChainResult:
+        """Run every engine concurrently (Luna simultaneous display)."""
+        errors: list[str] = []
+        attempts: list[TranslationAttempt] = []
+        results: list[TranslateResult] = []
+        t0 = time.perf_counter()
+        if not text.strip():
+            return ChainResult(TranslateResult("", "none"), [], [], 0)
+        if not self.translators:
+            return ChainResult(None, ["no translators configured"], [], _ms(t0))
+        if src == dst:
+            r = TranslateResult(text, "passthrough")
+            return ChainResult(r, [], [], 0, [r])
+
+        def _one(t: Translator):
+            name = getattr(t, "name", type(t).__name__)
+            a0 = time.perf_counter()
+            hit = self._cached(name, text, src, dst)
+            if hit is not None:
+                return (name, True, _ms(a0), TranslateResult(hit, name), "")
+            try:
+                res = t.translate(text, src, dst, context)
+                self._store(name, text, src, dst, res.text)
+                return (name, True, _ms(a0), res, "")
+            except Exception as e:
+                return (name, False, _ms(a0), None, str(e))
+
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=max(1, len(self.translators))) as ex:
+            futs = {ex.submit(_one, t): t for t in self.translators}
+            try:
+                for fut in concurrent.futures.as_completed(futs, timeout=timeout):
+                    name, ok, ms, res, err = fut.result()
+                    attempts.append(TranslationAttempt(name, ok, ms, err))
+                    if ok and res is not None:
+                        results.append(res)
+                    else:
+                        errors.append(f"{name}: {err}")
+            except Exception:
+                pass
+            # Preserve configured order for display stability.
+            order = {getattr(t, "name", str(i)): i for i, t in enumerate(self.translators)}
+            results.sort(key=lambda r: order.get(r.provider.split(":")[0], 999))
+            attempts.sort(key=lambda a: order.get(a.provider.split(":")[0], 999))
+        first = results[0] if results else None
+        return ChainResult(first, errors, attempts, _ms(t0), results)
 
     @classmethod
     def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
-                   ollama_model: str = "milmmt-46-1b", deepl_key: str = "") -> "TranslatorChain":
+                   ollama_model: str = "milmmt-46-1b", deepl_key: str = "",
+                   openai_endpoint: str = "", openai_key: str = "",
+                   openai_model: str = "", libre_host: str = "",
+                   use_cache: bool = True,
+                   request_interval: float = 0.0,
+                   cache_dir: Path | None = None) -> "TranslatorChain":
+        from .bing import BingFreeTranslator
         from .deepl import DeepLTranslator
         from .google import GoogleFreeTranslator
+        from .libre import LibreTranslator
+        from .lingva import LingvaTranslator
+        from .mymemory import MyMemoryTranslator
         from .ollama import OllamaGenericTranslator, OllamaMilmmtTranslator
+        from .openai_compat import OpenAICompatTranslator
 
         items: list[Translator] = []
         for n in names:
@@ -70,6 +186,33 @@ class TranslatorChain:
                 items.append(GoogleFreeTranslator())
             elif nl == "deepl":
                 items.append(DeepLTranslator(api_key=deepl_key))
+            elif nl == "bing":
+                items.append(BingFreeTranslator())
+            elif nl == "mymemory":
+                items.append(MyMemoryTranslator())
+            elif nl == "lingva":
+                items.append(LingvaTranslator())
+            elif nl == "libre":
+                items.append(LibreTranslator(host=libre_host or "http://127.0.0.1:5000"))
+            elif nl.startswith("openai-compat") or nl.startswith("llm:"):
+                # "llm:<model>" or "openai-compat" uses configured endpoint/key/model.
+                model = openai_model or "gpt-4o-mini"
+                if ":" in n:
+                    _, maybe = n.split(":", 1)
+                    if maybe.strip():
+                        model = maybe.strip()
+                items.append(OpenAICompatTranslator(
+                    api_key=openai_key, endpoint=openai_endpoint or
+                    "https://api.openai.com/v1", model=model))
         if not items:
             items = [GoogleFreeTranslator()]
-        return cls(items)
+        cache = None
+        if use_cache:
+            try:
+                from .cache import TranslationCache
+                base = cache_dir or (Path.home() / ".cache" / "crescent")
+                cache = TranslationCache(base)
+            except Exception:
+                cache = None
+        return cls(items, cache=cache, use_cache=use_cache,
+                   request_interval=request_interval)

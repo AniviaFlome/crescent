@@ -111,6 +111,24 @@ class PipelineWorker(QObject):
                     "hello", "English", "Japanese")
                 self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
                 return
+            if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat") or nl.startswith("llm:"):
+                from ..translate.chain import TranslatorChain
+                chain = TranslatorChain.from_names(
+                    [name],
+                    ollama_host=self.cfg.ollama_host,
+                    ollama_model=self.cfg.ollama_model,
+                    deepl_key=self.cfg.deepl_api_key,
+                    openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
+                    openai_key=getattr(self.cfg, "openai_api_key", ""),
+                    openai_model=getattr(self.cfg, "openai_model", ""),
+                    libre_host=getattr(self.cfg, "libre_host", ""),
+                    use_cache=False)
+                if not chain.translators:
+                    self.providerStatus.emit(name, False, "Unknown provider")
+                    return
+                out = chain.translators[0].translate("hello", "English", "Japanese")
+                self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
+                return
             from ..translate.google import GoogleFreeTranslator
             out = GoogleFreeTranslator().translate("hello", "English", "Japanese")
             self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")

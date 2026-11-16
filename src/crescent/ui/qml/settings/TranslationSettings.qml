@@ -42,7 +42,7 @@ ScrollView {
                 AppComboBox {
                     id: addProviderCombo
                     Layout.preferredWidth: 220
-                    model: ["google", "deepl", "ollama-milmmt", "ollama-generic"]
+                    model: ["google", "bing", "mymemory", "lingva", "libre", "deepl", "ollama-milmmt", "ollama-generic", "openai-compat"]
                 }
                 AppButton {
                     text: "Add provider"
@@ -136,6 +136,76 @@ ScrollView {
                     onClicked: App.testProvider("deepl")
                 }
                 Item { Layout.fillWidth: true }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "Caching & throttling"
+            subtitle: "Luna-style: sqlite cache + delay between requests"
+
+            SettingRow {
+                label: "Use translation cache"
+                AppSwitch {
+                    checked: App.settings.values.use_trans_cache
+                    onToggled: App.settings.setValue("use_trans_cache", checked)
+                }
+            }
+            SettingRow {
+                label: "Request interval"
+                description: "Seconds to wait between translator calls"
+                AppSpinBox {
+                    from: 0; to: 50
+                    value: Math.round(Number(App.settings.values.request_interval) * 10)
+                    onValueModified: App.settings.setValue("request_interval", value / 10.0)
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "LLM (OpenAI-compatible)"
+            subtitle: "Covers DeepSeek / Gemini / Claude / Qwen / OpenRouter / Groq presets"
+
+            SettingRow {
+                label: "Endpoint"
+                AppTextField {
+                    Layout.preferredWidth: 260
+                    text: App.settings.values.openai_endpoint
+                    onEditingFinished: App.settings.setValue("openai_endpoint", text)
+                }
+            }
+            SettingRow {
+                label: "API key"
+                AppTextField {
+                    Layout.preferredWidth: 260
+                    echoMode: TextInput.Password
+                    text: App.settings.values.openai_api_key
+                    onEditingFinished: App.settings.setValue("openai_api_key", text)
+                }
+            }
+            SettingRow {
+                label: "Model"
+                AppTextField {
+                    Layout.preferredWidth: 200
+                    text: App.settings.values.openai_model
+                    onEditingFinished: App.settings.setValue("openai_model", text)
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "LibreTranslate"
+            subtitle: "Self-hosted or public instance"
+
+            SettingRow {
+                label: "Host"
+                AppTextField {
+                    Layout.preferredWidth: 260
+                    text: App.settings.values.libre_host
+                    onEditingFinished: App.settings.setValue("libre_host", text)
+                }
             }
         }
 

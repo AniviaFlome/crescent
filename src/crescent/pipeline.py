@@ -217,7 +217,7 @@ class TranslationPipeline:
             return False
 
     def _build_ocr(self) -> OcrPipeline:
-        mode = self.cfg.ocr_engine if self.cfg.ocr_engine in ("rapid", "manga") else "auto"
+        mode = self.cfg.ocr_engine if self.cfg.ocr_engine in ("rapid", "manga", "tesseract") else "auto"
         src_lang = self.cfg.src_for(self.profile)
         kind, model_path, keys_path = prepare_rec_model(
             select_preset(getattr(self.cfg, "ocr_rec_model", ""), src_lang))
@@ -232,16 +232,41 @@ class TranslationPipeline:
             # keep every segment readable. Bundled model needs no splitting.
             split_wide_lines=(kind == "english"),
         )
+        tesseract = None
+        if mode in ("tesseract", "auto"):
+            try:
+                from .ocr.tesseract import TesseractEngine
+                # Map src lang to tesseract langs.
+
+                lang_map = {"Japanese": "jpn+eng", "English": "eng",
+                            "Korean": "kor+eng", "Chinese (Simplified)": "chi_sim+eng",
+                            "Chinese (Traditional)": "chi_tra+eng"}
+                tesseract = TesseractEngine(lang=lang_map.get(src_lang, "jpn+eng"))
+            except Exception:
+                tesseract = None
         return OcrPipeline(mode=mode, rapid=rapid,
+                           tesseract=tesseract,
                            max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
                            engine_name=engine_name_for(kind))
 
     def _build_chain(self) -> TranslatorChain:
+        from pathlib import Path
+        try:
+            cache_dir = Path.home() / ".cache" / "crescent"
+        except Exception:
+            cache_dir = None
         return TranslatorChain.from_names(
             self.cfg.translators,
             ollama_host=self.cfg.ollama_host,
             ollama_model=self.cfg.ollama_model,
             deepl_key=self.cfg.deepl_api_key,
+            openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
+            openai_key=getattr(self.cfg, "openai_api_key", ""),
+            openai_model=getattr(self.cfg, "openai_model", ""),
+            libre_host=getattr(self.cfg, "libre_host", ""),
+            use_cache=bool(getattr(self.cfg, "use_trans_cache", True)),
+            request_interval=float(getattr(self.cfg, "request_interval", 0.0) or 0.0),
+            cache_dir=cache_dir,
         )
 
     def run(self, png: bytes, context: list[str] | None = None, *,
@@ -265,6 +290,26 @@ class TranslationPipeline:
             base.skipped = True
             base.timings["total"] = _ms(t0)
             return base
+
+        # Luna-style text preprocessing before the reuse gate / translate.
+        try:
+            from .textprocess import TextProcessor
+            tp = TextProcessor(
+                remove_controls=bool(getattr(self.cfg, "tp_remove_controls", True)),
+                normalize_unicode=bool(getattr(self.cfg, "tp_normalize_unicode", True)),
+                strip_html_tags=bool(getattr(self.cfg, "tp_strip_html", True)),
+                strip_brace_furigana=bool(getattr(self.cfg, "tp_strip_braces", True)),
+                collapse_newlines=bool(getattr(self.cfg, "tp_collapse_newlines", True)),
+                dedup_chars=bool(getattr(self.cfg, "tp_dedup", True)),
+                dedup_lines=bool(getattr(self.cfg, "tp_dedup", True)),
+                dedup_progressive=bool(getattr(self.cfg, "tp_dedup", True)),
+            )
+            cleaned = tp.process(res.text)
+            if cleaned:
+                res.text = cleaned
+                base.src = cleaned
+        except Exception:
+            pass
 
         reused = self._reuse(res.text)
         if reused is not None:

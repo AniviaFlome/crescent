@@ -53,11 +53,13 @@ def _scale_boxes(boxes, src_size: tuple[int, int], dst_size: tuple[int, int]):
 class OcrPipeline:
     def __init__(self, mode: str = "auto", rapid: RapidOcrEngine | None = None,
                  manga: MangaOcrEngine | None = None,
+                 tesseract=None,
                  max_side: int = DEFAULT_MAX_SIDE,
                  engine_name: str = "rapid"):
-        self.mode = mode  # auto | rapid | manga
+        self.mode = mode  # auto | rapid | manga | tesseract
         self.rapid = rapid or RapidOcrEngine()
         self.manga = manga or MangaOcrEngine()
+        self.tesseract = tesseract
         self.max_side = max_side or DEFAULT_MAX_SIDE
         self.engine_name = engine_name or "rapid"
 
@@ -77,7 +79,12 @@ class OcrPipeline:
             # the engines try the raw bytes.
             return self._run_legacy(png_bytes, pre_ms)
         arr_h, arr_w = arr.shape[0], arr.shape[1]
-        if self.mode == "manga":
+        if self.mode == "tesseract":
+            proc = _png_from_array(arr) or png_bytes
+            lines, boxes, conf = self._run_tesseract(proc)
+            engine = "tesseract"
+            stages: dict = {}
+        elif self.mode == "manga":
             proc = _png_from_array(arr) or png_bytes
             lines, boxes, conf = self.manga.recognize_with_boxes(proc)
             engine = "manga"
@@ -93,12 +100,24 @@ class OcrPipeline:
         stages = {"preprocess": pre_ms, **stages}
         return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)
 
+    def _run_tesseract(self, png_bytes: bytes):
+        try:
+            if self.tesseract is None:
+                from .tesseract import TesseractEngine
+                self.tesseract = TesseractEngine()
+            return self.tesseract.recognize(png_bytes)
+        except Exception:
+            return [], [], 0.0
+
     def _run_legacy(self, png_bytes: bytes, pre_ms: float) -> OcrResult:
         proc = preprocess_for_ocr(png_bytes)
         orig_size = _image_size(png_bytes)
         proc_size = _image_size(proc)
         stages = {"preprocess": pre_ms}
-        if self.mode == "manga":
+        if self.mode == "tesseract":
+            lines, boxes, conf = self._run_tesseract(proc)
+            engine = "tesseract"
+        elif self.mode == "manga":
             lines, boxes, conf = self.manga.recognize_with_boxes(proc)[:3]
             engine = "manga"
         else:

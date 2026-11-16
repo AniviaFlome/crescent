@@ -23,7 +23,7 @@ ScrollView {
                 description: "Auto uses RapidOCR and falls back to MangaOCR when it finds nothing"
                 AppComboBox {
                     Layout.preferredWidth: 160
-                    model: ["auto", "rapid", "manga"]
+                    model: ["auto", "rapid", "manga", "tesseract"]
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_engine))
                     onActivated: App.settings.setValue("ocr_engine", model[currentIndex])
                 }
@@ -40,7 +40,7 @@ ScrollView {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
-                    visible: modelData.name === "RapidOCR" || modelData.name === "MangaOCR"
+                    visible: modelData.name === "RapidOCR" || modelData.name === "MangaOCR" || modelData.name === "Tesseract"
 
                     StatusDot { state: modelData.ok ? "ok" : "down" }
                     Text {

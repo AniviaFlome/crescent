@@ -49,7 +49,20 @@ class AppConfig:
     ollama_model: str = "milmmt-46-1b"
     ollama_num_predict: int = 512
     deepl_api_key: str = ""
+    openai_endpoint: str = "https://api.openai.com/v1"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    libre_host: str = "http://127.0.0.1:5000"
+    use_trans_cache: bool = True
+    request_interval: float = 0.0
     context_lines: int = 5
+    # Text processing (Luna pre/post chain toggles)
+    tp_remove_controls: bool = True
+    tp_normalize_unicode: bool = True
+    tp_strip_html: bool = True
+    tp_strip_braces: bool = True
+    tp_collapse_newlines: bool = True
+    tp_dedup: bool = True
 
     # Hotkeys
     global_hotkey: bool = False  # opt-in: portal GlobalShortcuts (shows a dialog once)

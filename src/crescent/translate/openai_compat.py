@@ -1,0 +1,105 @@
+"""OpenAI-compatible LLM translator (covers DeepSeek/Gemini/Claude/Qwen/etc).
+
+Luna parity: endpoint presets, multi-key rotation, streaming-capable
+(non-streaming used here), context lines, custom prompt template.
+Stdlib urllib only.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import urllib.request
+
+from .base import TranslateError, TranslateResult, Translator
+
+PRESETS = {
+    "openai": "https://api.openai.com/v1",
+    "deepseek": "https://api.deepseek.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "anthropic": "https://api.anthropic.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "mistral": "https://api.mistral.ai/v1",
+    "xai": "https://api.x.ai/v1",
+    "moonshot": "https://api.moonshot.cn/v1",
+    "zhipu": "https://open.bigmodel.cn/api/paas/v4",
+    "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "ollama-openai": "http://127.0.0.1:11434/v1",
+}
+
+
+class OpenAICompatTranslator(Translator):
+    name = "openai-compat"
+
+    def __init__(self, *, api_key: str = "", keys: list[str] | None = None,
+                 endpoint: str = "https://api.openai.com/v1",
+                 model: str = "gpt-4o-mini", timeout: float = 60.0,
+                 temperature: float = 0.0, max_tokens: int = 1024,
+                 system_prompt: str = "", prompt_template: str = ""):
+        all_keys = [k for k in [*(keys or []), api_key] if k]
+        self.keys = all_keys
+        self.endpoint = (endpoint or "https://api.openai.com/v1").rstrip("/")
+        self.model = model or "gpt-4o-mini"
+        self.timeout = timeout
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self.system_prompt = system_prompt
+        self.prompt_template = prompt_template
+        self._rot = itertools.cycle(all_keys) if all_keys else None
+
+    def _key(self) -> str:
+        if self._rot is None:
+            return ""
+        return next(self._rot)
+
+    def translate(self, text: str, src: str = "Japanese", dst: str = "English",
+                  context: list[str] | None = None) -> TranslateResult:
+        if not text.strip():
+            return TranslateResult("", self.name)
+        ctx = ""
+        if context:
+            ctx = "\nPrevious lines:\n" + "\n".join(context[-5:])
+        if self.prompt_template:
+            user = self.prompt_template.format(
+                sentence=text, src=src, dst=dst,
+                srclang=src, tgtlang=dst, context=ctx)
+        else:
+            user = (f"Translate this {src} game line to {dst}. "
+                    f"Return translation only.{ctx}\n{src}: {text}\n{dst}:")
+        system = self.system_prompt or (
+            f"You are a game translator. Translate {src} to {dst}. "
+            "Return the translation only, no explanations.")
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+        }
+        body = json.dumps(payload).encode()
+        last_err: Exception | None = None
+        attempts = max(1, len(self.keys))
+        for _ in range(attempts):
+            key = self._key()
+            headers = {"Content-Type": "application/json"}
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            try:
+                req = urllib.request.Request(
+                    self.endpoint + "/chat/completions", data=body, headers=headers)
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                choices = data.get("choices") or []
+                content = str((((choices[0].get("message") or {}) if choices else {}).get(
+                    "content") or "")).strip()
+                if not content:
+                    raise TranslateError("openai-compat: empty response")
+                return TranslateResult(content, f"{self.name}:{self.model}")
+            except TranslateError:
+                raise
+            except Exception as e:
+                last_err = e
+                continue
+        raise TranslateError(f"openai-compat failed: {last_err}")

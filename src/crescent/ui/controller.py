@@ -1052,7 +1052,12 @@ class AppController(QObject):
             self._layer_shell = False
         rapid_ok = RapidOcrEngine().available()
         manga_ok = MangaOcrEngine().available()
-        self._ocr_available = bool(rapid_ok or manga_ok)
+        try:
+            from ..ocr.tesseract import available as tess_available
+            tess_ok = bool(tess_available())
+        except Exception:
+            tess_ok = False
+        self._ocr_available = bool(rapid_ok or manga_ok or tess_ok)
         monitors = list_mss_monitors()
         try:
             from ..capture.portal import diagnose as portal_diagnose
@@ -1076,6 +1081,7 @@ class AppController(QObject):
              "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback"},
             {"name": "RapidOCR", "ok": rapid_ok, "detail": "primary engine" if rapid_ok else "not installed"},
             {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else "not installed"},
+            {"name": "Tesseract", "ok": tess_ok, "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing"},
             {"name": "mss monitors", "ok": bool(monitors),
              "detail": f"{max(0, len(monitors) - 1)} monitor(s)" if monitors else "unavailable"},
         ]
