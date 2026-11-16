@@ -96,6 +96,8 @@ class AppController(QObject):
         self._capture_backend = ""
         self._ocr_engine = ""
         self._overlay_backend = "none"
+        self._overlay_visible = False
+        self._shown: tuple[str, str, str] = ("", "", "")
         self._error_text = ""
         self._error_log: list[tuple[float, str, str]] = []
         self._context: list[str] = []
@@ -201,6 +203,10 @@ class AppController(QObject):
     @Property(str, notify=stateChanged)
     def overlayBackend(self) -> str:
         return self._overlay_backend
+
+    @Property(bool, notify=stateChanged)
+    def overlayVisible(self) -> bool:
+        return self.overlay is not None and self._overlay_visible
 
     @Property(bool, notify=stateChanged)
     def portalAvailable(self) -> bool:
@@ -509,6 +515,7 @@ class AppController(QObject):
             return
         self._running = False
         self._timer.stop()
+        self._hide_overlay()
         self.stateChanged.emit()
 
     @Slot()
@@ -546,8 +553,11 @@ class AppController(QObject):
         self._profile_editor.reload(self.profile)
         self._configure_worker()
         self._reset_context()
-        self.toastRequested.emit("Region updated")
+        self.toastRequested.emit("Region updated — capturing…")
         self.stateChanged.emit()
+        # Immediately show whether the region yields anything, instead of
+        # leaving the preview blank until the next poll tick.
+        self.ocrOnce()
 
     @Slot()
     def autoDetectRegion(self) -> None:
@@ -564,8 +574,9 @@ class AppController(QObject):
         self._profile_editor.reload(self.profile)
         self._configure_worker()
         self._reset_context()
-        self.toastRequested.emit(f"Textbox set to {self.profile.region.as_tuple()}")
+        self.toastRequested.emit(f"Textbox set to {self.profile.region.as_tuple()} — capturing…")
         self.stateChanged.emit()
+        self.ocrOnce()
 
     @Slot()
     def selectPortal(self) -> None:
@@ -935,6 +946,8 @@ class AppController(QObject):
             if set_region is not None:
                 set_region(*self.profile.region.as_tuple())
             self.overlay.show_text(src, dst, provider)
+            self._overlay_visible = True
+            self._shown = (src, dst, provider)
         except Exception:
             pass
 
@@ -943,8 +956,35 @@ class AppController(QObject):
             return
         try:
             self.overlay.show_error(src, message)
+            self._overlay_visible = True
         except Exception:
             pass
+
+    def _hide_overlay(self) -> None:
+        if self.overlay is None:
+            return
+        try:
+            hide = getattr(self.overlay, "hide", None)
+            if hide is not None:
+                hide()
+            self._overlay_visible = False
+        except Exception:
+            pass
+
+    @Slot()
+    def toggleOverlay(self) -> None:
+        """Hide the overlay, or re-show the last line if hidden."""
+        if self._overlay_visible:
+            self._hide_overlay()
+        elif self.overlay is not None and self._shown[1]:
+            try:
+                self.overlay.show_text(*self._shown)
+                self._overlay_visible = True
+            except Exception:
+                pass
+        else:
+            self.toastRequested.emit("Overlay hidden — translate something first to show it")
+        self.stateChanged.emit()
 
     def _update_overlay_overlap(self) -> None:
         self._overlay_overlap = self._compute_overlap()
@@ -994,9 +1034,18 @@ class AppController(QObject):
         manga_ok = MangaOcrEngine().available()
         self._ocr_available = bool(rapid_ok or manga_ok)
         monitors = list_mss_monitors()
+        try:
+            from ..capture.portal import diagnose as portal_diagnose
+            portal_info = portal_diagnose()
+        except Exception as e:  # pragma: no cover - defensive
+            portal_info = {"error": f"diagnose failed: {e}"}
+        self._portal_diagnosis = portal_info
+        portal_detail = "PyGObject + GStreamer"
+        if not self._portal_available:
+            portal_detail = str(portal_info.get("error") or "not installed")
         self._capabilities = [
             {"name": "ScreenCast portal", "ok": self._portal_available,
-             "detail": "PyGObject + GStreamer" if self._portal_available else "not installed"},
+             "detail": portal_detail},
             {"name": "Screenshot portal", "ok": screenshot_available(),
              "detail": "one-shot stills" if screenshot_available() else "not installed"},
             {"name": "grim", "ok": shutil.which("grim") is not None,
@@ -1018,7 +1067,7 @@ class AppController(QObject):
         except Exception:
             qt_platform = "unknown"
         lines = [
-            f"Crescent {__version__}",
+            f"Crescent {__version__} (build {os.environ.get('CRESCENT_BUILD_ID', 'dev')})",
             f"Platform: {platform.platform()}",
             f"Python: {sys.version.split()[0]}",
             f"Qt platform: {qt_platform}",

@@ -17,11 +17,78 @@ class PortalError(RuntimeError):
 
 
 def portal_available() -> bool:
+    """True when the ScreenCast stack (PyGObject + GStreamer) imports."""
     try:
-        import gi  # noqa: F401
+        import gi
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst  # noqa: F401
     except Exception:
         return False
     return True
+
+
+def _typelib_path_entries() -> list[str]:
+    import os
+    return [p for p in os.environ.get("GI_TYPELIB_PATH", "").split(":") if p]
+
+
+def find_typelib(name: str = "Gst-1.0.typelib") -> list[str]:
+    """Absolute paths where a typelib resolves (empty when unresolvable)."""
+    import os
+    found = []
+    for d in _typelib_path_entries() + [
+        "/usr/lib64/girepository-1.0", "/usr/lib/girepository-1.0",
+    ]:
+        try:
+            candidate = os.path.join(d, name)
+            if os.path.isfile(candidate):
+                found.append(candidate)
+        except Exception:
+            pass
+    return found
+
+
+def diagnose() -> dict:
+    """Structured portal-stack status for Diagnostics / --help-engines.
+
+    Each stage is checked in order; ``error`` names the first failure so a
+    broken setup is self-explaining instead of a bare False.
+    """
+    info: dict = {
+        "gi": False,
+        "gst_namespace": False,
+        "gst_init": False,
+        "pipewiresrc": False,
+        "typelibs": find_typelib(),
+        "error": "",
+    }
+    try:
+        import gi
+        info["gi"] = True
+    except Exception as e:
+        info["error"] = f"gi import failed: {e}"
+        return info
+    try:
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+        info["gst_namespace"] = True
+    except Exception as e:
+        info["error"] = f"Gst namespace unavailable: {e}"
+        return info
+    try:
+        Gst.init(None)
+        info["gst_init"] = True
+    except Exception as e:
+        info["error"] = f"Gst.init failed: {e}"
+        return info
+    try:
+        factory = Gst.Registry.get().find_feature("pipewiresrc", Gst.ElementFactory)
+        info["pipewiresrc"] = factory is not None
+        if not info["pipewiresrc"]:
+            info["error"] = "Gst works but pipewiresrc element is missing (check GST_PLUGIN_SYSTEM_PATH)"
+    except Exception as e:
+        info["error"] = f"plugin scan failed: {e}"
+    return info
 
 
 @dataclass

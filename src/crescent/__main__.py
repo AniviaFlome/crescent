@@ -135,10 +135,18 @@ def _ocr_once() -> int:
 
 
 def _engines() -> int:
+    from .capture.portal import diagnose as portal_diagnose
     from .ocr.manga import MangaOcrEngine
     from .ocr.rapid import RapidOcrEngine
     print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()}")
     print("translators: google, deepl, ollama-milmmt, ollama-generic (ollama background-only)")
+    info = portal_diagnose()
+    print(f"portal screencast: gi={info['gi']} gst={info['gst_namespace']} "
+          f"init={info['gst_init']} pipewiresrc={info['pipewiresrc']}")
+    if info["error"]:
+        print(f"portal error: {info['error']}")
+    if not info["typelibs"]:
+        print("portal hint: Gst-1.0.typelib not found on GI_TYPELIB_PATH")
     return 0
 
 

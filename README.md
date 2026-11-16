@@ -103,7 +103,8 @@ on a worker thread (`ui/worker.py`), so the window never freezes.
 - **Theme** — Catppuccin Mocha (default), Macchiato, Frappé, Latte or System;
   14 accent colors. Flat surfaces, 1px borders, no shadows.
 - **Shortcuts** — `F7` pick region, `F8` OCR once, `F9` pause/resume,
-  `Ctrl+K` command palette.
+  `F10` show/hide overlay, `Ctrl+K` command palette. Pausing hides the
+  overlay; toggle it back with the Live-page button, `F10`, or the palette.
 
 `--ui-smoke` loads the QML tree offscreen and fails on any QML warning; it runs
 in CI and in the nix check. The nix package and the AppImage both ship the QML

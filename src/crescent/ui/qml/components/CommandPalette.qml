@@ -25,6 +25,7 @@ Popup {
             { label: "Go to Diagnostics", run: function() { App.setCurrentPage(4) } },
             { label: "OCR once", run: function() { App.ocrOnce() } },
             { label: "Pause / resume", run: function() { App.togglePause() } },
+            { label: "Show / hide overlay", run: function() { App.toggleOverlay() } },
             { label: "Pick region", run: function() { App.pickRegion() } },
             { label: "Auto-detect textbox", run: function() { App.autoDetectRegion() } },
             { label: "Clear context", run: function() { App.clearContext() } },

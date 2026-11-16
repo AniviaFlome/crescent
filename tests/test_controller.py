@@ -181,3 +181,78 @@ def test_diagnostics_report_mentions_platform(controller):
     assert "Crescent" in report
     assert "Capabilities:" in report
     assert "Translators: google" in report
+
+
+class _FakeOverlay:
+    def __init__(self):
+        self.hidden = 0
+        self.shown: list[tuple] = []
+
+    def show_text(self, src, dst, provider=""):
+        self.shown.append((src, dst, provider))
+
+    def show_error(self, src, message):
+        self.shown.append((src, message, "err"))
+
+    def hide(self):
+        self.hidden += 1
+
+
+def test_pause_hides_overlay(controller):
+    controller.overlay = _FakeOverlay()
+    controller.resume()
+    controller._overlay_text("a", "b", "google")
+    assert controller.overlayVisible is True
+    controller.pause()
+    assert controller.running is False
+    assert controller.overlay.hidden == 1
+    assert controller.overlayVisible is False
+
+
+def test_toggle_overlay_roundtrip(controller):
+    controller.overlay = _FakeOverlay()
+    controller._overlay_text("a", "b", "google")
+    controller.toggleOverlay()
+    assert controller.overlay.hidden == 1
+    assert controller.overlayVisible is False
+    controller.toggleOverlay()
+    assert controller.overlayVisible is True
+    assert controller.overlay.shown[-1] == ("a", "b", "google")
+
+
+def test_toggle_overlay_with_nothing_to_show(controller):
+    controller.overlay = _FakeOverlay()
+    assert controller.overlayVisible is False
+    controller.toggleOverlay()  # no last text: stays hidden, no crash
+    assert controller.overlayVisible is False
+    assert controller.overlay.hidden == 0
+
+
+def test_pick_region_triggers_capture(controller, monkeypatch):
+    import crescent.ui.selector as selector_module
+    monkeypatch.setattr(selector_module.RegionDialog, "pick",
+                        lambda self: (10, 20, 300, 200))
+    start = controller._request_id
+    controller.pickRegion()
+    assert controller.profile.region.as_tuple() == (10, 20, 300, 200)
+    # An immediate capture was dispatched so the preview is not left blank.
+    assert controller._request_id == start + 1
+    assert controller.busy is True
+
+
+def test_portal_available_without_gst(monkeypatch):
+    import sys
+    import crescent.capture.portal as portal_module
+    monkeypatch.setitem(sys.modules, "gi", None)
+    assert portal_module.portal_available() is False
+
+
+def test_portal_diagnose_reports_first_failure(monkeypatch):
+    import sys
+    import crescent.capture.portal as portal_module
+    monkeypatch.setitem(sys.modules, "gi", None)
+    info = portal_module.diagnose()
+    assert info["gi"] is False
+    assert info["gst_namespace"] is False
+    assert "gi import failed" in info["error"]
+    assert isinstance(info["typelibs"], list)

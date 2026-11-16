@@ -86,6 +86,7 @@ ApplicationWindow {
 
     Shortcut { sequence: "F8"; onActivated: App.ocrOnce() }
     Shortcut { sequence: "F9"; onActivated: App.togglePause() }
+    Shortcut { sequence: "F10"; onActivated: App.toggleOverlay() }
     Shortcut { sequence: "F7"; onActivated: App.pickRegion() }
     Shortcut { sequence: "Ctrl+K"; onActivated: commandPalette.open() }
 

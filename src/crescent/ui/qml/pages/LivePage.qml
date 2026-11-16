@@ -37,6 +37,12 @@ Item {
                 variant: "primary"
                 onClicked: App.ocrOnce()
             }
+            AppButton {
+                text: App.overlayVisible ? "Hide overlay" : "Show overlay"
+                iconName: App.overlayVisible ? "eye-off" : "eye"
+                variant: "ghost"
+                onClicked: App.toggleOverlay()
+            }
         }
 
         Banner {

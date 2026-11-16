@@ -52,6 +52,25 @@
         };
 
         mkCrescent = { withManga ? false, runTests ? false }:
+          let
+            # Host /etc/fonts/conf.d uses newer syntax than the nixpkgs
+            # libfontconfig, which spams warnings on every launch. Point
+            # fontconfig at the version-matched nix conf.d plus the usual
+            # host font dirs instead of parsing the host conf.d.
+            fontsConf = pkgsStable.writeText "crescent-fonts.conf" ''
+              <?xml version="1.0"?>
+              <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+              <fontconfig>
+                <include>${pkgsStable.fontconfig.out}/etc/fonts/conf.d</include>
+                <dir>/run/current-system/sw/share/X11/fonts</dir>
+                <dir>/usr/share/fonts</dir>
+                <dir>/usr/local/share/fonts</dir>
+                <dir>~/.local/share/fonts</dir>
+                <dir>~/.fonts</dir>
+                <cachedir>~/.cache/fontconfig</cachedir>
+              </fontconfig>
+            '';
+          in
           pyStable.pkgs.buildPythonApplication {
             pname = "crescent";
             version = "0.1.0";
@@ -74,6 +93,11 @@
               # QML modules live in qtdeclarative, not in the PySide6 wheel.
               pkgsStable.qt6.qtdeclarative
               pkgsStable.qt6.qtsvg
+              # ScreenCast portal needs the GStreamer runtime (pipewiresrc),
+              # not just the python bindings.
+              pkgsStable.gst_all_1.gstreamer.out
+              pkgsStable.gst_all_1.gst-plugins-base
+              pkgsStable.pipewire
             ] ++ pkgsStable.lib.optionals withManga [
               manga-ocr
               torch
@@ -96,19 +120,46 @@
 
             # Compiled binaries carry absolute rpaths, but mss loads libX11
             # through ctypes at runtime, which needs LD_LIBRARY_PATH.
+            postInstall = ''
+              # Lets the xdg-desktop-portal resolve app id 'crescent'
+              # (quiets the qt.qpa.services "App info not found" warning).
+              mkdir -p $out/share/applications $out/share/icons/hicolor/scalable/apps
+              cp ${./assets/crescent.svg} $out/share/icons/hicolor/scalable/apps/crescent.svg
+              cat > $out/share/applications/crescent.desktop <<EOF
+              [Desktop Entry]
+              Type=Application
+              Name=Crescent
+              Comment=Linux LunaTranslator alternative (OCR-first)
+              Exec=crescent
+              Icon=crescent
+              Categories=Utility;
+              StartupWMClass=crescent
+              EOF
+            '';
+
             postFixup = ''
               wrapProgram $out/bin/crescent \
                 --set-default QT_QPA_PLATFORM wayland \
                 --set-default QT_QUICK_CONTROLS_STYLE Basic \
+                --set CRESCENT_BUILD_ID ${(self.dirtyShortRev or self.shortRev or "nogit")} \
                 --unset QT_STYLE_OVERRIDE \
+                --set FONTCONFIG_FILE ${fontsConf} \
                 --prefix QML2_IMPORT_PATH : ${pkgsStable.qt6.qtdeclarative}/lib/qt-6/qml \
                 --prefix QML_IMPORT_PATH : ${pkgsStable.qt6.qtdeclarative}/lib/qt-6/qml \
                 --prefix QT_PLUGIN_PATH : ${pkgsStable.qt6.qtbase}/lib/qt-6/plugins:${pkgsStable.qt6.qtdeclarative}/lib/qt-6/plugins:${pkgsStable.qt6.qtsvg}/lib/qt-6/plugins \
+                --prefix GST_PLUGIN_SYSTEM_PATH : ${pkgsStable.lib.makeSearchPath "lib/gstreamer-1.0" [
+                  pkgsStable.gst_all_1.gstreamer.out
+                  pkgsStable.gst_all_1.gst-plugins-base
+                  pkgsStable.pipewire
+                ]} \
                 --prefix LD_LIBRARY_PATH : ${pkgsStable.lib.makeLibraryPath [
                   pkgsStable.xorg.libX11 pkgsStable.xorg.libXext
                   pkgsStable.xorg.libXrandr pkgsStable.xorg.libXfixes
                   pkgsStable.xorg.libXxf86vm
                   pkgsStable.gtk3 pkgsStable.gtk-layer-shell
+                  pkgsStable.gst_all_1.gstreamer.out
+                  pkgsStable.gst_all_1.gst-plugins-base
+                  pkgsStable.pipewire
                 ]} \
                 --prefix GI_TYPELIB_PATH : ${pkgsStable.lib.makeSearchPath "lib/girepository-1.0" [
                   pkgsStable.gtk3 pkgsStable.gtk-layer-shell
@@ -117,7 +168,10 @@
                   pkgsStable.json-glib pkgsStable.tinysparql
                   pkgsStable.gsettings-desktop-schemas
                   pkgsStable.gobject-introspection
+                  pkgsStable.gst_all_1.gstreamer.out
+                  pkgsStable.gst_all_1.gst-plugins-base
                 ]} \
+                --prefix XDG_DATA_DIRS : $out/share \
                 --prefix PATH : ${pkgsStable.lib.makeBinPath [ pkgsStable.grim pkgsStable.slurp ]}
             '';
 
