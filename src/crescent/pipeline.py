@@ -8,6 +8,7 @@ does on the GUI thread and passes in as ``portal_frame``.
 from __future__ import annotations
 
 import io
+import re
 import subprocess
 import tempfile
 import time
@@ -226,6 +227,7 @@ class TranslationPipeline:
         self.profile = profile
         self.ocr = ocr or self._build_ocr()
         self.chain = chain or self._build_chain()
+        self._english_ocr: OcrPipeline | None = None  # lazy retry engine
         self._last: tuple[str, str, str] | None = None  # (src, dst, provider)
 
     def configure(self, cfg: AppConfig, profile: Profile) -> None:
@@ -233,6 +235,7 @@ class TranslationPipeline:
         self.profile = profile
         self.ocr = self._build_ocr()
         self.chain = self._build_chain()
+        self._english_ocr = None
         self._last = None
 
     def warmup(self) -> bool:
@@ -275,6 +278,69 @@ class TranslationPipeline:
                            max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
                            engine_name=engine_name_for(kind))
 
+    def _ensure_english_ocr(self) -> OcrPipeline | None:
+        """Lazy English rec-model pipeline for the spaceless retry.
+
+        Returns None when the primary engine already handles spaces
+        (english/custom) or the preset cannot be fetched (offline) —
+        the caller then keeps the original result. Never raises.
+        """
+        try:
+            if self._english_ocr is not None:
+                return self._english_ocr
+            if getattr(self.ocr, "engine_name", "") in ("rapid-en", "rapid-custom"):
+                return None
+            from .ocr.recmodels import engine_name_for, prepare_rec_model
+            kind, model_path, keys_path = prepare_rec_model("english")
+            if kind != "english":
+                return None
+            from .ocr.rapid import RapidOcrEngine
+            rapid = RapidOcrEngine(
+                rec_model_path=model_path,
+                rec_keys_path=keys_path,
+                use_cls=bool(getattr(self.cfg, "ocr_cls_enabled", False)),
+                intra_op_num_threads=int(getattr(self.cfg, "ocr_threads", 0) or 0) or None,
+                det_limit_side_len=int(getattr(self.cfg, "ocr_det_limit", 0) or 960),
+                split_wide_lines=True,
+            )
+            self._english_ocr = OcrPipeline(
+                mode="rapid", rapid=rapid,
+                max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
+                engine_name=engine_name_for(kind))
+            return self._english_ocr
+        except Exception:
+            return None
+
+    def _maybe_retry_english(self, png: bytes, res):
+        """Re-OCR spaceless Latin with the English model (never raises)."""
+        try:
+            from .textutils import looks_spaceless_english
+            if not looks_spaceless_english(getattr(res, "text", "")):
+                return res
+            eng = self._ensure_english_ocr()
+            if eng is None:
+                return res
+            t1 = time.perf_counter()
+            retry = eng.run(png)
+            try:
+                res.stage_ms = {**(getattr(res, "stage_ms", None) or {}),
+                                "ocr_retry": (time.perf_counter() - t1) * 1000.0}
+            except Exception:
+                pass
+            new_text = (getattr(retry, "text", "") or "").strip()
+            if not new_text:
+                return res
+            old_letters = len(re.sub(r"[^A-Za-z]", "", getattr(res, "text", "")))
+            new_letters = len(re.sub(r"[^A-Za-z]", "", new_text))
+            # Accept when the retry restores spaces without losing content:
+            # same letter substance (within 30%), strictly more spaces.
+            if (new_text.count(" ") > getattr(res, "text", "").count(" ")
+                    and old_letters > 0
+                    and abs(new_letters - old_letters) <= 0.3 * old_letters):
+                return retry
+            return res
+        except Exception:
+            return res
     def _build_chain(self) -> TranslatorChain:
         from pathlib import Path
         try:
@@ -303,6 +369,11 @@ class TranslationPipeline:
         if on_stage:
             on_stage("ocr")
         res = self.ocr.run(png)
+        # Bundled CJK rec model has no space class: English captured with a
+        # Japanese src setting comes back spaceless ("loveHyprland"). Retry
+        # with the English model when the text looks spaceless.
+        if getattr(res, "text", ""):
+            res = self._maybe_retry_english(png, res)
         timings["ocr"] = _ms(t0)
         for stage, ms in (res.stage_ms or {}).items():
             timings[f"ocr_{stage}"] = int(round(ms))

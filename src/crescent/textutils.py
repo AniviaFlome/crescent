@@ -104,3 +104,47 @@ def guess_source_lang(text: str) -> str:
     if re.search(r"[\u4e00-\u9fff]", text):
         return "Chinese (Simplified)"
     return "English"
+
+
+# A camelCase boundary inside a letter run ("loveHyprland",
+# "whatIespeciallylove") is the smoking gun for dropped word spaces: real
+# English prose never glues words that way. Long all-letter runs and
+# repeated 10+ letter runs are supporting signals (single ordinary words
+# like "occasional" must not trigger on their own).
+_CAMEL_JOIN = re.compile(r"[a-z][A-Z]")
+_LONG_RUN = re.compile(r"[A-Za-z]{15,}")
+_RUN10 = re.compile(r"[A-Za-z]{10,}")
+_URL_LIKE = re.compile(r"https?://|www\.|@\w+\.\w+|/[A-Za-z0-9_.\-~]+/")
+
+
+def looks_spaceless_english(text: str) -> bool:
+    """True when Latin text is suspiciously missing word spaces.
+
+    Returns False for CJK text (spaces not expected), short strings,
+    normally-spaced prose, and URL/path-like strings a retry could not
+    improve either.
+    """
+    t = (text or "").strip()
+    if len(t) < 12:
+        return False
+    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\u3400-\u4dbf\uac00-\ud7af]", t):
+        return False
+    if not re.search(r"[A-Za-z]", t):
+        return False
+    if _URL_LIKE.search(t) and t.count(" ") < 2:
+        return False
+    if _CAMEL_JOIN.search(t):
+        return True
+    if len(_RUN10.findall(t)) >= 2:
+        return True
+    if _LONG_RUN.search(t):
+        return True
+    if " " in t:
+        words = t.split()
+        if len(words) >= 2:
+            avg = sum(len(w.strip(".,!?;:()\"'")) for w in words) / len(words)
+            if avg > 12:
+                return True
+        return False
+    # No spaces at all in 12+ chars containing 12+ letters.
+    return len(re.sub(r"[^A-Za-z]", "", t)) >= 12
