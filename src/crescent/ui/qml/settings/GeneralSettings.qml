@@ -62,6 +62,26 @@ ScrollView {
             }
 
             SettingRow {
+                label: "Auto-output to clipboard"
+                description: "Luna-style: copy results as you translate"
+                AppComboBox {
+                    Layout.preferredWidth: 160
+                    model: ["off", "translation", "original", "both"]
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.clipboard_auto_output))
+                    onActivated: App.settings.setValue("clipboard_auto_output", model[currentIndex])
+                }
+            }
+
+            SettingRow {
+                label: "History autosave"
+                description: "Append every line to history/YYYY-MM-DD.txt"
+                AppSwitch {
+                    checked: App.settings.values.history_autosave
+                    onToggled: App.settings.setValue("history_autosave", checked)
+                }
+            }
+
+            SettingRow {
                 label: "History limit"
                 description: "Lines kept in memory and in history.jsonl"
                 AppSpinBox {

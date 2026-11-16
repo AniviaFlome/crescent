@@ -36,6 +36,7 @@ class PipelineWorker(QObject):
     providerStatus = Signal(str, bool, str)
     ollamaModels = Signal(list)
     selfTestStage = Signal(str, bool, int, str)
+    compareReady = Signal(int, object)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -134,6 +135,24 @@ class PipelineWorker(QObject):
             self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
         except Exception as e:
             self.providerStatus.emit(name, False, str(e)[:160])
+
+    @Slot(int, str, str, str, object)
+    def compareAll(self, request_id: int, text: str, src: str, dst: str, context) -> None:
+        """Run every enabled engine concurrently (Luna simultaneous display)."""
+        if self.pipeline is None:
+            self.failed.emit(request_id, "Pipeline not configured")
+            return
+        try:
+            self.stageChanged.emit("translate")
+            chain = self.pipeline.chain
+            out = chain.translate_all(text or "", src or "Japanese", dst or "English",
+                                      list(context or []), timeout=30.0)
+            rows = [{"provider": r.provider, "text": r.text} for r in out.all_results]
+            self.compareReady.emit(request_id, rows)
+        except Exception as e:  # pragma: no cover - defensive
+            self.failed.emit(request_id, str(e))
+        finally:
+            self.stageChanged.emit("idle")
 
     @Slot(str)
     def listOllamaModels(self, host: str) -> None:

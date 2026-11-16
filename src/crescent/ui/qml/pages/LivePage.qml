@@ -38,6 +38,18 @@ Item {
                 onClicked: App.ocrOnce()
             }
             AppButton {
+                text: "Clipboard"
+                iconName: "clipboard"
+                variant: "secondary"
+                onClicked: App.readClipboard()
+            }
+            AppButton {
+                text: "File"
+                iconName: "file-text"
+                variant: "secondary"
+                onClicked: App.translateFileDialog()
+            }
+            AppButton {
                 text: App.overlayVisible ? "Hide overlay" : "Show overlay"
                 iconName: App.overlayVisible ? "eye-off" : "eye"
                 variant: "ghost"
@@ -231,9 +243,43 @@ Item {
                                 Layout.fillWidth: true
                                 Item { Layout.fillWidth: true }
                                 AppButton {
+                                    text: "Compare all"
+                                    iconName: "layers"
+                                    variant: "ghost"
+                                    enabled: App.lastSrc !== ""
+                                    onClicked: App.compareAllProviders()
+                                }
+                                AppButton {
                                     text: "Clear context"
                                     variant: "ghost"
                                     onClicked: App.clearContext()
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                visible: App.allTranslations.length > 0
+                                Repeater {
+                                    model: App.allTranslations
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Badge {
+                                            text: modelData.provider
+                                            tone: "accent"
+                                        }
+                                        Text {
+                                            text: modelData.text
+                                            color: Colors.colors.textSecondary
+                                            font.family: Colors.fontFamily
+                                            font.pixelSize: Colors.metrics.fontCaption
+                                            wrapMode: Text.Wrap
+                                            elide: Text.ElideRight
+                                            maximumLineCount: 3
+                                            Layout.fillWidth: true
+                                        }
+                                    }
                                 }
                             }
                         }

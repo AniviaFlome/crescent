@@ -51,6 +51,7 @@ class AppController(QObject):
     providerCheckRequested = Signal(str)
     ollamaModelsRequested = Signal(str)
     selfTestRequested = Signal()
+    compareRequested = Signal(int, str, str, str, object)
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -113,6 +114,8 @@ class AppController(QObject):
         self._layer_shell = False
         self._ocr_available = False
         self._overlay_overlap = False
+        self._all_results: list[dict] = []
+        self._compare_id = 0
 
         # Worker thread ----------------------------------------------------
         self._thread = QThread(self)
@@ -123,6 +126,7 @@ class AppController(QObject):
         self.providerCheckRequested.connect(self._worker.checkProvider)
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
         self.selfTestRequested.connect(self._worker.selfTest)
+        self.compareRequested.connect(self._worker.compareAll)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
@@ -130,6 +134,7 @@ class AppController(QObject):
         self._worker.providerStatus.connect(self._on_provider_status)
         self._worker.ollamaModels.connect(self._on_ollama_models)
         self._worker.selfTestStage.connect(self._on_self_test)
+        self._worker.compareReady.connect(self._on_compare)
         self._thread.start()
 
         self._timer = QTimer(self)
@@ -263,6 +268,10 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def overlayOverlapsRegion(self) -> bool:
         return self._overlay_overlap
+
+    @Property("QVariantList", notify=stateChanged)
+    def allTranslations(self):
+        return self._all_results
 
     @Property("QVariantList", notify=stateChanged)
     def capabilities(self):
@@ -474,6 +483,8 @@ class AppController(QObject):
         if self.history_model.add(result.src, result.dst, result.provider, result.ocr_engine):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
+            self._autosave_entry(result.src, result.dst, result.provider)
+        self._auto_output(result.src, result.dst)
         if not getattr(result, "reused", False):
             self._context.append(result.src)
             del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
@@ -521,6 +532,24 @@ class AppController(QObject):
         self._self_test[stage] = {"ok": ok, "ms": ms, "detail": detail}
         self.selfTestStage.emit(stage, ok, ms, detail)
         self.stateChanged.emit()
+
+    @Slot(int, object)
+    def _on_compare(self, request_id: int, rows) -> None:
+        if request_id != self._compare_id:
+            return
+        self._busy = False
+        self._stage = "idle"
+        try:
+            self._all_results = [{"provider": str(r.get("provider", "")),
+                                  "text": str(r.get("text", ""))}
+                                 for r in (rows or [])]
+        except Exception:
+            self._all_results = []
+        self.toastRequested.emit(
+            f"Compared {len(self._all_results)} engines" if self._all_results
+            else "All engines failed — see Diagnostics")
+        self.stateChanged.emit()
+        self._maybe_pending()
 
     # ==================================================================
     # Commands
@@ -814,14 +843,23 @@ class AppController(QObject):
             path, _ = QFileDialog.getSaveFileName(
                 None, "Export history",
                 str(Path.home() / "crescent-history.csv"),
-                "CSV (*.csv);;JSON (*.json)")
+                "CSV (*.csv);;JSON (*.json);;SRT (*.srt);;TXT (*.txt)")
         except Exception as e:
             self.toastRequested.emit(f"Export failed: {e}")
             return
         if not path:
             return
-        fmt = "json" if path.lower().endswith(".json") else "csv"
+        low = path.lower()
+        fmt = "json" if low.endswith(".json") else "srt" if low.endswith(".srt") else "txt" if low.endswith(".txt") else "csv"
         self._write_history(path, fmt)
+
+    @staticmethod
+    def _srt_ts(seconds: float) -> str:
+        ms = max(0, int(seconds * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
     def _write_history(self, path: str, fmt: str) -> None:
         try:
@@ -829,6 +867,19 @@ class AppController(QObject):
             if fmt == "json":
                 data = [asdict(e) for e in entries]
                 Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            elif fmt == "srt":
+                lines: list[str] = []
+                for i, e in enumerate(entries, 1):
+                    start = float(getattr(e, "t", 0.0) or 0.0)
+                    lines.append(str(i))
+                    lines.append(f"{self._srt_ts(start)} --> {self._srt_ts(start + 2.0)}")
+                    lines.append(e.src)
+                    lines.append(e.dst)
+                    lines.append("")
+                Path(path).write_text("\n".join(lines), encoding="utf-8")
+            elif fmt == "txt":
+                lines = [f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e.t))}] [{e.provider}]\n{e.src}\n{e.dst}\n" for e in entries]
+                Path(path).write_text("\n".join(lines), encoding="utf-8")
             else:
                 with open(path, "w", encoding="utf-8", newline="") as f:
                     w = csv.writer(f)
@@ -853,6 +904,196 @@ class AppController(QObject):
         try:
             QGuiApplication.clipboard().setText(text or "")
             self.toastRequested.emit("Copied")
+        except Exception:
+            pass
+        # Best-effort Wayland-native copy too (Qt clipboard can miss on wlr).
+        try:
+            from ..textio.clipboard import write_clipboard
+            write_clipboard(text or "")
+        except Exception:
+            pass
+
+    @Slot()
+    def compareAllProviders(self) -> None:
+        """Luna simultaneous display: run every enabled engine on last src."""
+        text = (self._last_src or "").strip()
+        if not text:
+            self.toastRequested.emit("Nothing to compare yet — translate something first")
+            return
+        if self._busy:
+            self.toastRequested.emit("Busy — try again in a moment")
+            return
+        self._compare_id += 1
+        self._busy = True
+        self._stage = "translate"
+        self.stateChanged.emit()
+        src = self.cfg.src_for(self.profile)
+        dst = self.cfg.dst_for(self.profile)
+        self.compareRequested.emit(self._compare_id, text, src, dst, list(self._context))
+
+    @Slot()
+    def readClipboard(self) -> None:
+        """One-shot clipboard source (Luna clipboard mode)."""
+        try:
+            from ..textio.clipboard import read_clipboard
+            text = (read_clipboard() or "").strip()
+        except Exception as e:
+            self.toastRequested.emit(f"Clipboard read failed: {e}")
+            return
+        if not text:
+            self.toastRequested.emit("Clipboard is empty")
+            return
+        self._translate_text(text, engine="clipboard")
+
+    @Slot()
+    def translateFileDialog(self) -> None:
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getOpenFileName(
+                None, "Translate file",
+                str(Path.home()),
+                "Text (*.txt *.json *.lrc *.srt *.vtt);;All (*)")
+        except Exception as e:
+            self.toastRequested.emit(f"File dialog failed: {e}")
+            return
+        if not path:
+            return
+        self.translateFile(path)
+
+    @Slot(str)
+    def translateFile(self, path: str) -> None:
+        """Batch file translation (Luna filetrans parity)."""
+        try:
+            from pathlib import Path as _P
+            from ..textio.filetrans import iter_file_texts, write_translated
+            from ..translate.chain import TranslatorChain
+            p = _P(path)
+            if not p.exists():
+                self.toastRequested.emit(f"File not found: {path}")
+                return
+            pairs = iter_file_texts(p)
+            if not pairs:
+                self.toastRequested.emit("No translatable lines found")
+                return
+            chain = TranslatorChain.from_names(
+                self._providers.enabledNames or self.cfg.translators,
+                ollama_host=self.cfg.ollama_host,
+                ollama_model=self.cfg.ollama_model,
+                deepl_key=self.cfg.deepl_api_key,
+                openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
+                openai_key=getattr(self.cfg, "openai_api_key", ""),
+                openai_model=getattr(self.cfg, "openai_model", ""),
+                libre_host=getattr(self.cfg, "libre_host", ""),
+                use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
+            src = self.cfg.src_for(self.profile)
+            dst = self.cfg.dst_for(self.profile)
+            out: list[tuple[str, str]] = []
+            for key, line in pairs:
+                try:
+                    r = chain.translate(line, src, dst, None)
+                    out.append((key, r.result.text if r.result else line))
+                except Exception:
+                    out.append((key, line))
+            dest = write_translated(p, out)
+            # Show first line in the UI too.
+            if out:
+                first_src = pairs[0][1]
+                first_dst = out[0][1]
+                self._present_text(first_src, first_dst,
+                                   chain.translators[0].name if chain.translators else "file",
+                                   engine="file")
+            self.toastRequested.emit(f"Translated {len(out)} lines → {dest.name}")
+        except Exception as e:
+            self.toastRequested.emit(f"File translation failed: {e}")
+
+    def _translate_text(self, text: str, engine: str = "text") -> None:
+        """Translate arbitrary text without capture (clipboard/manual input)."""
+        text = (text or "").strip()
+        if not text:
+            return
+        try:
+            from ..textprocess import TextProcessor
+            tp = TextProcessor()
+            cleaned = tp.process(text) or text
+        except Exception:
+            cleaned = text
+        try:
+            from ..translate.chain import TranslatorChain
+            chain = TranslatorChain.from_names(
+                self._providers.enabledNames or self.cfg.translators,
+                ollama_host=self.cfg.ollama_host,
+                ollama_model=self.cfg.ollama_model,
+                deepl_key=self.cfg.deepl_api_key,
+                openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
+                openai_key=getattr(self.cfg, "openai_api_key", ""),
+                openai_model=getattr(self.cfg, "openai_model", ""),
+                libre_host=getattr(self.cfg, "libre_host", ""),
+                use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
+            src = self.cfg.src_for(self.profile)
+            if self.cfg.auto_detect_lang:
+                try:
+                    from ..textutils import guess_source_lang
+                    src = guess_source_lang(cleaned) or src
+                except Exception:
+                    pass
+            dst = self.cfg.dst_for(self.profile)
+            out = chain.translate(cleaned, src, dst, list(self._context))
+            if out.result is None:
+                self._set_error("All translators failed:\n" + "\n".join(out.errors))
+                self.errorRaised.emit("Translation failed", self._error_text)
+                self.stateChanged.emit()
+                return
+            self._present_text(cleaned, out.result.text, out.result.provider, engine=engine)
+        except Exception as e:
+            self._set_error(str(e))
+            self.stateChanged.emit()
+
+    def _present_text(self, src: str, dst: str, provider: str, engine: str = "text") -> None:
+        self._last_src = src
+        self._last_dst = dst
+        self._last_provider = provider
+        self._last_conf = 1.0
+        self._last_latency = 0
+        self._error_text = ""
+        self._overlay_text(src, dst, provider)
+        if self.history_model.add(src, dst, provider, engine):
+            self.historyChanged.emit()
+            self._history_save_timer.start(2000)
+            self._autosave_entry(src, dst, provider)
+        self._auto_output(src, dst)
+        self._context.append(src)
+        del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
+        self.translationReady.emit()
+        self.stateChanged.emit()
+
+    def _auto_output(self, src: str, dst: str) -> None:
+        """Luna auto-output to clipboard: off/translation/original/both."""
+        mode = str(getattr(self.cfg, "clipboard_auto_output", "off") or "off").lower()
+        if mode == "off":
+            return
+        try:
+            if mode == "translation":
+                payload = dst
+            elif mode == "original":
+                payload = src
+            elif mode == "both":
+                payload = f"{src}\n{dst}"
+            else:
+                return
+            QGuiApplication.clipboard().setText(payload)
+        except Exception:
+            pass
+
+    def _autosave_entry(self, src: str, dst: str, provider: str) -> None:
+        """Append to cache/history/YYYY-MM-DD.txt when history_autosave is on."""
+        if not bool(getattr(self.cfg, "history_autosave", True)):
+            return
+        try:
+            d = config_dir() / "history"
+            d.mkdir(parents=True, exist_ok=True)
+            day = time.strftime("%Y-%m-%d")
+            with (d / f"{day}.txt").open("a", encoding="utf-8") as f:
+                f.write(f"[{time.strftime('%H:%M:%S')}] [{provider}]\n{src}\n{dst}\n\n")
         except Exception:
             pass
 

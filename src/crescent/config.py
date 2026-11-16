@@ -63,6 +63,8 @@ class AppConfig:
     tp_strip_braces: bool = True
     tp_collapse_newlines: bool = True
     tp_dedup: bool = True
+    clipboard_auto_output: str = "off"  # off | translation | original | both
+    history_autosave: bool = True
 
     # Hotkeys
     global_hotkey: bool = False  # opt-in: portal GlobalShortcuts (shows a dialog once)
