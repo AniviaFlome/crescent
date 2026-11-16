@@ -1,0 +1,86 @@
+"""Shared text utilities: cleaning, stability, language helpers. Stdlib only."""
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+
+# Furigana in parentheses often survives OCR: 漢字(かんじ) -> 漢字
+_FURIGANA_PAREN = re.compile(r"([\u4e00-\u9fff\u3400-\u4dbf]+)\(([\u3040-\u309f]+)\)")
+_REPEAT_LINE = re.compile(r"(.+?)\1{2,}")
+_WHITESPACE = re.compile(r"[ \t\u3000]+")
+_CJK_PUNCT_FIX = str.maketrans({"．": ".", "，": ",", "：": ":", "！": "!", "？": "?"})
+
+
+def image_hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def is_stable(h1: str | None, h2: str | None) -> bool:
+    return h1 is not None and h1 == h2
+
+
+def strip_furigana(text: str) -> str:
+    """Remove parenthesised kana readings after kanji, keep kanji."""
+    return _FURIGANA_PAREN.sub(r"\1", text)
+
+
+def normalize(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)
+    text = text.translate(_CJK_PUNCT_FIX)
+    text = _WHITESPACE.sub(" ", text)
+    return text.strip()
+
+
+def join_ocr_lines(lines: list[str]) -> str:
+    """Join OCR lines: no space for CJK, space for latin."""
+    out: list[str] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        if out and _is_cjk(line[0]) and _is_cjk(out[-1][-1:] if out[-1] else ""):
+            out.append(line)
+        elif out:
+            out.append(" " + line)
+        else:
+            out.append(line)
+    return "".join(out).strip()
+
+
+def _is_cjk(ch: str) -> bool:
+    if not ch:
+        return False
+    o = ord(ch)
+    return (
+        0x3040 <= o <= 0x30FF  # hiragana/katakana
+        or 0x4E00 <= o <= 0x9FFF
+        or 0x3400 <= o <= 0x4DBF
+        or 0xFF00 <= o <= 0xFFEF
+    )
+
+
+def clean_ocr_text(raw: str | list[str]) -> str:
+    if isinstance(raw, list):
+        text = join_ocr_lines(raw)
+    else:
+        text = raw.replace("\n", " ")
+    text = strip_furigana(text)
+    text = normalize(text)
+    # collapse accidental 3x+ char stutter from typewriter polling
+    text = re.sub(r"(.)\1{4,}", r"\1\1", text)
+    return text
+
+
+def looks_japanese(text: str) -> bool:
+    return any(0x3040 <= ord(c) <= 0x30FF or 0x4E00 <= ord(c) <= 0x9FFF for c in text)
+
+
+def guess_source_lang(text: str) -> str:
+    if looks_japanese(text):
+        return "Japanese"
+    if re.search(r"[\uac00-\ud7af]", text):
+        return "Korean"
+    if re.search(r"[\u4e00-\u9fff]", text):
+        return "Chinese (Simplified)"
+    return "English"

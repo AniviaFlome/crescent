@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# Build a portable AppDir + AppImage via linuxdeploy + pip wheels.
+# Run inside `nix develop` (needs python + pip) on x86_64 Linux.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+APP=dist/Crescent-x86_64.AppImage
+APPDIR=dist/AppDir
+if [ "${SKIP_PIP:-0}" != 1 ]; then
+  rm -rf "$APPDIR"
+  mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons"
+  python -m pip install -e '.[ocr]' --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  # rapidocr pulls in the GUI opencv-python wheel while the project asks for
+  # opencv-python-headless; both install a `cv2` module and the last one wins.
+  # Force the headless build so the AppImage does not depend on Qt5/FFmpeg
+  # GUI libraries that are pruned below.
+  python -m pip install --no-deps --upgrade --force-reinstall 'opencv-python-headless>=4.8' \
+    --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n1
+else
+  mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons"
+fi
+cp -r src/crescent "$APPDIR/usr/lib/crescent/" 2>/dev/null || true
+mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
+cp assets/crescent.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/crescent.svg"
+cp assets/crescent.svg "$APPDIR/crescent.svg"
+# CPU-only AppImage: drop GPU blobs + WebEngine (they break linuxdeploy with
+# missing RDMA deps like libmlx5 and bloat the image by GBs).
+rm -rf "$APPDIR/usr/lib/crescent/nvidia" "$APPDIR/usr/lib/crescent/triton" \
+  "$APPDIR/usr/lib/crescent/cuda_pathfinder" "$APPDIR/usr/lib/crescent/cuda_bindings" \
+  "$APPDIR/usr/lib/crescent/torch/test" "$APPDIR/usr/lib/crescent/torch/_inductor" \
+  "$APPDIR/usr/lib/crescent/torch/bin" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/lib/libQt6WebEngine*" \
+  "$APPDIR/usr/lib/crescent/PySide6_WebEngine" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/designer" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/egldeviceintegrations" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/platformthemes" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/printsupport" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/sqldrivers" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/texttospeech" \
+  "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/qmltooling"
+
+# --- Slim the bundle -------------------------------------------------------
+# Crescent only needs QtCore/QtGui/QtWidgets + platform plugins. Everything
+# else (WebEngine, QML/Quick, 3D, Charts, Multimedia, Pdf, Sql, ...) is dead
+# weight measured in hundreds of MB.
+SL="$APPDIR/usr/lib/crescent"
+rm -rf "$SL"/PySide6/QtWebEngine*.abi3.so "$SL"/PySide6/QtQuick3D*.abi3.so \
+  "$SL"/PySide6/Qt3D*.abi3.so "$SL"/PySide6/QtLabs* \
+  "$SL"/PySide6/QtCharts*.abi3.so "$SL"/PySide6/QtDataVisualization*.abi3.so \
+  "$SL"/PySide6/QtMultimedia*.abi3.so "$SL"/PySide6/QtPdf*.abi3.so \
+  "$SL"/PySide6/QtSql*.abi3.so "$SL"/PySide6/QtTest*.abi3.so \
+  "$SL"/PySide6/QtNfc*.abi3.so "$SL"/PySide6/QtPositioning*.abi3.so \
+  "$SL"/PySide6/QtSensors*.abi3.so "$SL"/PySide6/QtSerialPort*.abi3.so \
+  "$SL"/PySide6/QtSerialBus*.abi3.so \
+  "$SL"/PySide6/QtSpatialAudio*.abi3.so "$SL"/PySide6/QtTextToSpeech*.abi3.so \
+  "$SL"/PySide6/QtWebChannel*.abi3.so "$SL"/PySide6/QtWebSockets*.abi3.so \
+  "$SL"/PySide6/QtRemoteObjects*.abi3.so "$SL"/PySide6/QtScxml*.abi3.so \
+  "$SL"/PySide6/QtBluetooth*.abi3.so "$SL"/PySide6/QtNetworkAuth*.abi3.so \
+  "$SL"/PySide6/QtHttpServer*.abi3.so "$SL"/PySide6/QtGraphs*.abi3.so \
+  "$SL"/PySide6/QtLocation*.abi3.so "$SL"/PySide6/QtStateMachine*.abi3.so \
+  "$SL"/PySide6/QtUiTools*.abi3.so "$SL"/PySide6/QtHelp*.abi3.so \
+  "$SL"/PySide6/QtDesigner*.abi3.so "$SL"/PySide6/QtSvgWidgets*.abi3.so \
+  "$SL"/PySide6/QtOpenGLWidgets*.abi3.so "$SL"/PySide6/QtConcurrent*.abi3.so \
+  "$SL"/PySide6/QtXml*.abi3.so "$SL"/PySide6/QtPrintSupport*.abi3.so \
+  "$SL"/PySide6_WebEngine "$SL"/PySide6/examples "$SL"/PySide6/include \
+  "$SL"/PySide6/typesystems "$SL"/PySide6/glue \
+  "$SL"/PySide6/assistant "$SL"/PySide6/designer "$SL"/PySide6/linguist \
+  "$SL"/PySide6/lrelease "$SL"/PySide6/lupdate "$SL"/PySide6/qmlformat \
+  "$SL"/PySide6/qmllint "$SL"/PySide6/qmlls "$SL"/PySide6/qsb \
+  "$SL"/PySide6/balsam "$SL"/PySide6/balsamui "$SL"/PySide6/doc 2>/dev/null || true
+rm -rf "$SL"/PySide6/Qt/lib/libQt6WebEngine* \
+  "$SL"/PySide6/Qt/lib/libQt6Quick3D* "$SL"/PySide6/Qt/lib/libQt6Labs* \
+  "$SL"/PySide6/Qt/lib/libQt6FFmpegStub* \
+  "$SL"/PySide6/Qt/lib/libQt6Multimedia* "$SL"/PySide6/Qt/lib/libQt6Pdf* \
+  "$SL"/PySide6/Qt/lib/libQt6Charts* "$SL"/PySide6/Qt/lib/libQt6DataVisualization* \
+  "$SL"/PySide6/Qt/lib/libQt6Designer* "$SL"/PySide6/Qt/lib/libQt6Help* \
+  "$SL"/PySide6/Qt/lib/libQt6Sql* "$SL"/PySide6/Qt/lib/libQt6Test* \
+  "$SL"/PySide6/Qt/lib/libQt6Nfc* "$SL"/PySide6/Qt/lib/libQt6Positioning* \
+  "$SL"/PySide6/Qt/lib/libQt6Sensors* "$SL"/PySide6/Qt/lib/libQt6SerialPort* \
+  "$SL"/PySide6/Qt/lib/libQt6SerialBus* \
+  "$SL"/PySide6/Qt/lib/libQt6SpatialAudio* "$SL"/PySide6/Qt/lib/libQt6TextToSpeech* \
+  "$SL"/PySide6/Qt/lib/libQt6WebChannel* "$SL"/PySide6/Qt/lib/libQt6WebSockets* \
+  "$SL"/PySide6/Qt/lib/libQt6RemoteObjects* "$SL"/PySide6/Qt/lib/libQt6Scxml* \
+  "$SL"/PySide6/Qt/lib/libQt6Bluetooth* "$SL"/PySide6/Qt/lib/libQt6NetworkAuth* \
+  "$SL"/PySide6/Qt/lib/libQt6HttpServer* "$SL"/PySide6/Qt/lib/libQt6Graphs* \
+  "$SL"/PySide6/Qt/lib/libQt6Location* "$SL"/PySide6/Qt/lib/libQt6StateMachine* \
+  "$SL"/PySide6/Qt/lib/libQt6UiTools* \
+  "$SL"/PySide6/Qt/lib/libQt6WaylandCompositor* "$SL"/PySide6/Qt/lib/libQt6Core5Compat* \
+  "$SL"/PySide6/Qt/lib/libQt6EglFS* "$SL"/PySide6/Qt/lib/libQt6EglFs* \
+  "$SL"/PySide6/Qt/lib/libQt6WaylandEglCompositorHwIntegration* \
+  "$SL"/PySide6/Qt/lib/libQt6QuickTest* "$SL"/PySide6/Qt/lib/libQt6QmlLocalStorage* \
+  "$SL"/PySide6/Qt/lib/libav* "$SL"/PySide6/Qt/lib/libsw* \
+  "$SL"/PySide6/Qt/libexec 2>/dev/null || true
+# Qt plugins: keep only what a widgets app on Wayland/X11 uses.
+PL="$SL/PySide6/Qt/plugins"
+find "$PL" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | while read -r d; do
+  case "$(basename "$d")" in
+    platforms|platforminputcontexts|platformthemes|imageformats|iconengines|styles|tls|wayland-decoration-client|wayland-graphics-integration-client|wayland-shell-integration|xcbglintegrations|renderers) ;;
+    *) rm -rf "$d" ;;
+  esac
+done
+# eglfs is an embedded-device platform; drop it so linuxdeploy does not chase
+# the pruned EglFS integration libraries.
+rm -f "$PL"/platforms/libqeglfs.so "$PL"/platforms/libqlinuxfb.so 2>/dev/null || true
+# --- Slim QML: keep QtQuick core + Controls.Basic + Effects -----------------
+QML="$SL/PySide6/Qt/qml"
+rm -rf \
+  "$QML"/QtQuick3D "$QML"/Qt5Compat "$QML"/Qt3D "$QML"/QtCharts \
+  "$QML"/QtGraphs "$QML"/QtDataVisualization "$QML"/QtMultimedia \
+  "$QML"/QtLocation "$QML"/QtPositioning "$QML"/QtSensors \
+  "$QML"/QtWebSockets "$QML"/QtWebEngine "$QML"/QtTextToSpeech \
+  "$QML"/QtTest "$QML"/QtWayland "$QML"/Qt \
+  "$QML"/QtRemoteObjects "$QML"/QtScxml "$QML"/QtWebChannel \
+  "$QML"/QtWebView "$QML"/QtQml/StateMachine \
+  "$QML"/QtQuick/Controls/FluentWinUI3 "$QML"/QtQuick/Controls/Material \
+  "$QML"/QtQuick/Controls/Universal "$QML"/QtQuick/Controls/Imagine \
+  "$QML"/QtQuick/Controls/Fusion "$QML"/QtQuick/Controls/Native \
+  "$QML"/QtQuick/Controls/designer "$QML"/QtQuick/Scene2D \
+  "$QML"/QtQuick/Scene3D "$QML"/QtQuick/Particles "$QML"/QtQuick/Timeline \
+  "$QML"/QtQuick/VirtualKeyboard "$QML"/QtQuick/Pdf "$QML"/QtQuick/LocalStorage \
+  "$QML"/QtQuick/tooling "$QML"/QtQuick/VectorImage "$QML"/QtQuick/Shapes \
+  "$QML"/QtQuick/Dialogs 2>/dev/null || true
+# Duplicate OpenCV: headless is what RapidOCR needs; drop the GUI wheel's libs.
+rm -rf "$SL"/opencv_python.libs "$SL"/opencv_python-*.dist-info "$SL"/cv2/qt 2>/dev/null || true
+# PDF image plugin depends on the pruned QtPdf module.
+rm -f "$SL"/PySide6/Qt/plugins/imageformats/libqpdf.so 2>/dev/null || true
+# MangaOCR (torch + transformers) is optional in the AppImage: RapidOCR is the
+# primary engine. Build with WITH_MANGA=1 to keep it (adds ~700MB).
+if [ "${WITH_MANGA:-0}" != 1 ]; then
+  rm -rf "$SL"/torch "$SL"/torchgen "$SL"/functorch "$SL"/transformers \
+    "$SL"/manga_ocr "$SL"/tokenizers "$SL"/safetensors "$SL"/huggingface_hub \
+    "$SL"/fugashi "$SL"/unidic_lite "$SL"/jaconv "$SL"/sentencepiece \
+    "$SL"/torch-*.dist-info "$SL"/transformers-*.dist-info "$SL"/manga_ocr-*.dist-info \
+    "$SL"/tokenizers-*.dist-info "$SL"/safetensors-*.dist-info \
+    "$SL"/huggingface_hub-*.dist-info "$SL"/fugashi-*.dist-info 2>/dev/null || true
+fi
+
+# Bundle CPython so the AppImage is self-contained (no host python needed).
+PYBIN="$(readlink -f "$(command -v python3)")"
+PYHOME="$(dirname "$(dirname "$PYBIN")")"
+cp -f "$PYBIN" "$APPDIR/usr/bin/python3.12"
+ln -sf python3.12 "$APPDIR/usr/bin/python3"
+# nix store dirs are read-only: make writable before removing/replacing
+if [ -d "$APPDIR/usr/lib/python3.12" ]; then
+  chmod -R u+rwX "$APPDIR/usr/lib/python3.12" 2>/dev/null || true
+  rm -rf "$APPDIR/usr/lib/python3.12" || true
+fi
+cp -r "$PYHOME/lib/python3.12" "$APPDIR/usr/lib/python3.12"
+chmod -R u+rwX "$APPDIR/usr/lib/python3.12" 2>/dev/null || true
+rm -rf "$APPDIR/usr/lib/python3.12/site-packages" "$APPDIR/usr/lib/python3.12/test" \
+  "$APPDIR/usr/lib/python3.12/idlelib" "$APPDIR/usr/lib/python3.12/tkinter" \
+  "$APPDIR/usr/lib/python3.12/ensurepip" || true
+find "$APPDIR/usr/lib/python3.12" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+# Remove /nix/store dependence: bundle the glibc loader + core libs and
+# rewrite rpaths to $ORIGIN-relative paths. The wrapper execs the bundled
+# loader explicitly (interpreter paths cannot contain $ORIGIN).
+LOADER="$(patchelf --print-interpreter "$PYBIN" 2>/dev/null || true)"
+if [ -n "$LOADER" ] && [ -f "$LOADER" ]; then
+  LDIR="$(dirname "$LOADER")"
+  cp -f "$LOADER" "$APPDIR/usr/lib/ld-linux-x86-64.so.2"
+  for l in libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libutil.so.1; do
+    [ -f "$LDIR/$l" ] && cp -f "$LDIR/$l" "$APPDIR/usr/lib/"
+  done
+fi
+cat > "$APPDIR/usr/bin/crescent" <<'EOF'
+#!/usr/bin/env bash
+HERE="$(dirname "$(readlink -f "$0")")"
+LIB="$HERE/../lib"
+unset PYTHONHOME
+export PYTHONPATH="$LIB/crescent:${PYTHONPATH:-}"
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}"
+if [ -x "$LIB/ld-linux-x86-64.so.2" ] && [ -x "$HERE/python3.12" ]; then
+  exec "$LIB/ld-linux-x86-64.so.2" --library-path "$LIB:$LIB/crescent" "$HERE/python3.12" -m crescent "$@"
+fi
+exec "$HERE/python3.12" -m crescent "$@"
+EOF
+chmod +x "$APPDIR/usr/bin/crescent"
+
+cat > "$APPDIR/usr/share/applications/crescent.desktop" <<'EOF'
+[Desktop Entry]
+Name=Crescent
+Comment=Linux LunaTranslator alternative (OCR-first)
+Exec=crescent
+Icon=crescent
+Type=Application
+Categories=Utility;
+Terminal=false
+EOF
+
+cat > "$APPDIR/crescent.desktop" <<'EOF'
+[Desktop Entry]
+Name=Crescent
+Exec=crescent
+Icon=crescent
+Type=Application
+Categories=Utility;
+EOF
+
+# libstdc++/libgcc are on linuxdeploy's blacklist but PySide6 needs them;
+# bundle them so the image does not depend on the host C++ runtime.
+GCCLIB="$(patchelf --print-rpath "$PYBIN" 2>/dev/null | tr ':' '\n' | grep -m1 'gcc' || true)"
+if [ -n "$GCCLIB" ] && [ -f "$GCCLIB/libstdc++.so.6" ]; then
+  cp -f "$GCCLIB/libstdc++.so.6" "$APPDIR/usr/lib/" 2>/dev/null || true
+  [ -f "$GCCLIB/libgcc_s.so.1" ] && cp -f "$GCCLIB/libgcc_s.so.1" "$APPDIR/usr/lib/" 2>/dev/null || true
+fi
+
+# linuxdeploy rewrites rpaths; re-apply $ORIGIN-relative ones afterwards so
+# the bundled interpreter never needs /nix/store.
+fix_rpaths() {
+  # nix store copies are read-only; patchelf needs write access
+  chmod u+w "$APPDIR/usr/bin/python3.12" 2>/dev/null || true
+  patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN' "$APPDIR/usr/bin/python3.12" 2>/dev/null || \
+    echo "WARN: could not rewrite rpath of python3.12"
+  if [ -f "$APPDIR/usr/lib/libpython3.12.so.1.0" ]; then
+    chmod u+w "$APPDIR/usr/lib/libpython3.12.so.1.0" 2>/dev/null || true
+    patchelf --set-rpath '$ORIGIN' "$APPDIR/usr/lib/libpython3.12.so.1.0" 2>/dev/null || \
+      echo "WARN: could not rewrite rpath of libpython3.12"
+  fi
+}
+
+export ARCH="${ARCH:-x86_64}"
+if command -v linuxdeploy >/dev/null 2>&1; then
+  if linuxdeploy --list-plugins 2>/dev/null | grep -q appimage; then
+    linuxdeploy --appdir "$APPDIR" --output appimage
+    fix_rpaths
+  else
+    linuxdeploy --appdir "$APPDIR"
+    fix_rpaths
+    if command -v linuxdeploy-plugin-appimage >/dev/null 2>&1; then
+      linuxdeploy-plugin-appimage --appdir "$APPDIR"
+    else
+      echo "appimage output plugin not on PATH; AppDir deployed at $APPDIR"
+      echo "Get it: curl -L -o linuxdeploy-plugin-appimage <release-url> && chmod +x"
+    fi
+  fi
+  # linuxdeploy-plugin-appimage names the file from the desktop entry and
+  # writes it to the current directory; collect it at $APP.
+  for f in Crescent-*.AppImage *.AppImage; do
+    if [ -f "$f" ] && [ "$(readlink -f "$f")" != "$(readlink -f "$APP" 2>/dev/null || echo none)" ]; then
+      mv -f "$f" "$APP"
+      break
+    fi
+  done
+  echo "Built $APP"
+  ls -lh "$APP" 2>/dev/null || echo "WARN: $APP not found"
+else
+  echo "linuxdeploy not found; AppDir staged at $APPDIR"
+  echo "Install linuxdeploy and rerun, or run: ./scripts/run.sh"
+fi

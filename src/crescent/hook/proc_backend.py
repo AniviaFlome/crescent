@@ -1,0 +1,161 @@
+"""Injection-free memory scanner via /proc/PID/{maps,mem} (Linux-only).
+
+Why this exists: Frida cannot inject into Wine/Proton processes in many
+setups (custom loader), and attach-only hooking of RE Engine titles has no
+stable entry point. Reading readable mappings from the outside needs no
+agent, no game patches, and works for Proton/Wine/native targets as long as
+ptrace scope permits (same user; spawning the game yourself is best).
+
+Decodes UTF-16LE runs and applies the same game-text filter as the Frida
+backend. Intended as the pragmatic Textractor-style fallback on Linux.
+"""
+from __future__ import annotations
+
+import os
+import re
+
+from .base import HookBackend, HookEvent, HookStatus
+from .frida_backend import _looks_like_game_text
+
+
+_MAP_LINE = re.compile(r"^([0-9a-f]+)-([0-9a-f]+)\s+([rwxps-]{4})\s+\S+\s+\S+\s+\S+\s*(.*)$")
+
+
+def _read_maps(pid: int) -> list[tuple[int, int, str, str]]:
+    out: list[tuple[int, int, str, str]] = []
+    try:
+        with open(f"/proc/{pid}/maps", "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = _MAP_LINE.match(line.strip())
+                if not m:
+                    continue
+                start, end, perms, path = m.groups()
+                if "r" not in perms or "s" in perms:
+                    continue
+                out.append((int(start, 16), int(end, 16), perms, path or ""))
+    except (FileNotFoundError, PermissionError):
+        raise RuntimeError(f"cannot read maps of pid {pid} (exited or no permission)")
+    return out
+
+
+def scan_process_memory(pid: int, min_len: int = 4, max_regions: int = 400,
+                        max_hits: int = 50, chunk: int = 0x20000) -> list[dict]:
+    """Return [{text, addr}] UTF-16LE string hits from readable mappings."""
+    hits: list[dict] = []
+    try:
+        mem = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+    except (FileNotFoundError, PermissionError) as e:
+        raise RuntimeError(
+            f"cannot open mem of pid {pid}: {e}. "
+            "Linux yama ptrace_scope=1 only allows reading descendant processes: "
+            "launch the game from Crescent, or run "
+            "`sudo sysctl -w kernel.yama.ptrace_scope=0` (less secure).") from e
+    try:
+        checked = 0
+        for start, end, perms, _path in _read_maps(pid):
+            size = end - start
+            if size < 0x1000 or size > 0x2000000:
+                continue
+            if checked >= max_regions or len(hits) >= max_hits:
+                break
+            checked += 1
+            try:
+                data = os.pread(mem, min(size, chunk), start)
+            except OSError:
+                continue
+            cur: list[str] = []
+            # step 2 bytes, little-endian units
+            for i in range(0, len(data) - 1, 2):
+                c = data[i] | (data[i + 1] << 8)
+                if c == 0:
+                    if cur:
+                        s = "".join(cur)
+                        if _looks_like_game_text(s, min_len):
+                            hits.append({"text": s[:300], "addr": hex(start + i)})
+                            if len(hits) >= max_hits:
+                                break
+                        cur = []
+                elif (0x20 <= c < 0x7F) or ("\u3040" <= (ch := chr(c)) <= "\u30ff") or ("\u4e00" <= ch <= "\u9fff"):
+                    cur.append(chr(c))
+                    if len(cur) > 300:
+                        cur = cur[-300:]
+                else:
+                    cur = []
+            if len(hits) >= max_hits:
+                break
+    finally:
+        try:
+            os.close(mem)
+        except OSError:
+            pass
+    return hits
+
+
+class ProcMemBackend(HookBackend):
+    """Poll-based backend: scan on demand, emit new strings via callback."""
+
+    name = "procmem"
+
+    def __init__(self, min_len: int = 4):
+        self.min_len = min_len
+        self._status = HookStatus()
+        self._seen: set[str] = set()
+
+    def available(self) -> bool:
+        return os.path.isdir("/proc")
+
+    def list_processes(self) -> list[dict]:
+        out: list[dict] = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as f:
+                    out.append({"pid": int(pid), "name": f.read().strip()})
+            except (FileNotFoundError, PermissionError):
+                continue
+        return out
+
+    def attach(self, pid_or_name: int | str, on_text) -> HookStatus:
+        pid = pid_or_name if isinstance(pid_or_name, int) else self._resolve(pid_or_name)
+        self._on_text = on_text
+        self._status = HookStatus(attached=True, process=str(pid_or_name), pid=pid,
+                                  detail="procmem poll mode; call poll()")
+        self._poll_pid = pid
+        return self._status
+
+    def _resolve(self, name: str) -> int:
+        for p in self.list_processes():
+            if p["name"] == name or str(p["pid"]) == name:
+                return p["pid"]
+        # fall back to cmdline match (wine/proton processes show as exe names there)
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    if name.encode() in f.read():
+                        return int(pid)
+            except (FileNotFoundError, PermissionError):
+                continue
+        raise RuntimeError(f"process not found: {name}")
+
+    def poll(self, max_hits: int = 20) -> list[HookEvent]:
+        pid = getattr(self, "_poll_pid", None)
+        if pid is None:
+            raise RuntimeError("not attached; call attach() first")
+        out: list[HookEvent] = []
+        for h in scan_process_memory(pid, self.min_len, max_hits=max_hits):
+            if h["text"] in self._seen:
+                continue
+            self._seen.add(h["text"])
+            ev = HookEvent(text=h["text"], address=h["addr"], info="procmem")
+            out.append(ev)
+            try:
+                self._on_text(ev)
+            except AttributeError:
+                pass
+        return out
+
+    def detach(self) -> None:
+        self._status = HookStatus()
+
+    @property
+    def status(self) -> HookStatus:
+        return self._status

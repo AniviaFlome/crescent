@@ -1,0 +1,270 @@
+"""Shared capture -> OCR -> translate pipeline.
+
+The GUI worker and the headless ``--ocr-once`` path both use this module, so
+they cannot drift apart. Everything here is Qt-free and safe to run off the
+GUI thread; the only exception is the portal frame pull, which the controller
+does on the GUI thread and passes in as ``portal_frame``.
+"""
+from __future__ import annotations
+
+import io
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .capture.fallback import grab_region_grim, grab_region_mss, list_mss_monitors
+from .capture.region import RegionSelector, detect_textbox
+from .capture.screenshot import grab_screenshot
+from .config import AppConfig, Profile
+from .ocr.pipeline import OcrPipeline
+from .textutils import guess_source_lang
+from .translate.chain import ChainResult, TranslationAttempt, TranslatorChain
+
+
+def _ms(t0: float) -> int:
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
+@dataclass
+class CaptureResult:
+    png: bytes
+    backend: str
+    width: int = 0
+    height: int = 0
+    ms: int = 0
+
+
+@dataclass
+class PipelineResult:
+    src: str = ""
+    dst: str = ""
+    provider: str = ""
+    ocr_engine: str = ""
+    confidence: float = 0.0
+    boxes: list = field(default_factory=list)
+    capture_backend: str = ""
+    capture_width: int = 0
+    capture_height: int = 0
+    timings: dict = field(default_factory=dict)
+    attempts: list[TranslationAttempt] = field(default_factory=list)
+    error: str = ""
+    png: bytes = b""
+    skipped: bool = False
+
+
+def _png_from_bgrx(raw: bytes, w: int, h: int) -> bytes:
+    from PIL import Image
+    # Portal frames are BGRx (the 4th byte is padding, not alpha). Pillow's
+    # raw "BGRX" decoder only exists for RGB targets; RGBA rejects it.
+    img = Image.frombytes("RGB", (w, h), raw, "raw", "BGRX")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _image_size(png: bytes) -> tuple[int, int]:
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(png)) as img:
+            return int(img.width), int(img.height)
+    except Exception:
+        return 0, 0
+
+
+class CaptureService:
+    """Ordered capture backends, chosen by session type."""
+
+    def __init__(self, wayland: bool | None = None):
+        self.wayland = wayland
+
+    def _is_wayland(self) -> bool:
+        if self.wayland is not None:
+            return bool(self.wayland)
+        from .session import is_wayland_session
+        return is_wayland_session()
+
+    # -- region ------------------------------------------------------------
+    def grab(self, profile: Profile, portal_frame=None) -> CaptureResult | None:
+        x, y, w, h = profile.region.as_tuple()
+        t0 = time.perf_counter()
+        if portal_frame is not None:
+            try:
+                raw, fw, fh = portal_frame
+                full = _png_from_bgrx(raw, fw, fh)
+                png = RegionSelector(x, y, w, h).crop_png(full)
+                return CaptureResult(png, "portal", w, h, _ms(t0))
+            except Exception:
+                pass
+        if self._is_wayland():
+            for backend, fn in (
+                ("grim", lambda: grab_region_grim(x, y, w, h)),
+                ("screenshot", lambda: self._crop_screenshot(x, y, w, h)),
+                ("mss", lambda: grab_region_mss(x, y, w, h)),
+            ):
+                png = fn()
+                if png:
+                    return CaptureResult(png, backend, w, h, _ms(t0))
+        else:
+            for backend, fn in (
+                ("mss", lambda: grab_region_mss(x, y, w, h)),
+                ("screenshot", lambda: self._crop_screenshot(x, y, w, h)),
+                ("grim", lambda: grab_region_grim(x, y, w, h)),
+            ):
+                png = fn()
+                if png:
+                    return CaptureResult(png, backend, w, h, _ms(t0))
+        return None
+
+    # -- full screen -------------------------------------------------------
+    def grab_full(self, portal_frame=None) -> CaptureResult | None:
+        t0 = time.perf_counter()
+        if portal_frame is not None:
+            try:
+                raw, fw, fh = portal_frame
+                return CaptureResult(_png_from_bgrx(raw, fw, fh), "portal", fw, fh, _ms(t0))
+            except Exception:
+                pass
+        if self._is_wayland():
+            for backend, fn in (
+                ("grim", self._grab_grim_full),
+                ("screenshot", grab_screenshot),
+                ("mss", self._grab_mss_full),
+            ):
+                png = fn()
+                if png:
+                    w, h = _image_size(png)
+                    return CaptureResult(png, backend, w, h, _ms(t0))
+        else:
+            for backend, fn in (
+                ("mss", self._grab_mss_full),
+                ("screenshot", grab_screenshot),
+                ("grim", self._grab_grim_full),
+            ):
+                png = fn()
+                if png:
+                    w, h = _image_size(png)
+                    return CaptureResult(png, backend, w, h, _ms(t0))
+        return None
+
+    def detect(self, profile: Profile, portal_frame=None) -> tuple[int, int, int, int] | None:
+        """Auto-detect a textbox on the full screen and return screen coords."""
+        full = self.grab_full(portal_frame)
+        if full is None:
+            return None
+        return detect_textbox(full.png)
+
+    # -- helpers -----------------------------------------------------------
+    @staticmethod
+    def _crop_screenshot(x: int, y: int, w: int, h: int) -> bytes | None:
+        shot = grab_screenshot()
+        if shot is None:
+            return None
+        return RegionSelector(x, y, w, h).crop_png(shot)
+
+    @staticmethod
+    def _grab_grim_full() -> bytes | None:
+        import shutil
+        if shutil.which("grim") is None:
+            return None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                tmp = f.name
+            subprocess.run(["grim", tmp], check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+            data = Path(tmp).read_bytes()
+            Path(tmp).unlink(missing_ok=True)
+            return data
+        except Exception:
+            return None
+
+    @staticmethod
+    def _grab_mss_full() -> bytes | None:
+        monitors = list_mss_monitors()
+        if not monitors:
+            return None
+        mon = monitors[1] if len(monitors) > 1 else monitors[0]
+        return grab_region_mss(mon["left"], mon["top"], mon["width"], mon["height"])
+
+
+class TranslationPipeline:
+    """OCR + translator chain with per-stage timings and fallback attempts."""
+
+    def __init__(self, cfg: AppConfig, profile: Profile, *,
+                 ocr: OcrPipeline | None = None, chain: TranslatorChain | None = None):
+        self.cfg = cfg
+        self.profile = profile
+        self.ocr = ocr or self._build_ocr()
+        self.chain = chain or self._build_chain()
+
+    def configure(self, cfg: AppConfig, profile: Profile) -> None:
+        self.cfg = cfg
+        self.profile = profile
+        self.ocr = self._build_ocr()
+        self.chain = self._build_chain()
+
+    def _build_ocr(self) -> OcrPipeline:
+        mode = self.cfg.ocr_engine if self.cfg.ocr_engine in ("rapid", "manga") else "auto"
+        return OcrPipeline(mode=mode)
+
+    def _build_chain(self) -> TranslatorChain:
+        return TranslatorChain.from_names(
+            self.cfg.translators,
+            ollama_host=self.cfg.ollama_host,
+            ollama_model=self.cfg.ollama_model,
+            deepl_key=self.cfg.deepl_api_key,
+        )
+
+    def run(self, png: bytes, context: list[str] | None = None, *,
+            capture_backend: str = "", capture_ms: int = 0,
+            on_stage=None) -> PipelineResult:
+        t0 = time.perf_counter()
+        timings = {"capture": int(capture_ms)}
+        if on_stage:
+            on_stage("ocr")
+        res = self.ocr.run(png)
+        timings["ocr"] = _ms(t0)
+        base = PipelineResult(
+            src=res.text, ocr_engine=res.engine, confidence=res.confidence,
+            boxes=list(res.boxes), capture_backend=capture_backend,
+            timings=timings, png=png,
+        )
+        base.capture_width, base.capture_height = _image_size(png)
+        if not res.text:
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+
+        src_lang = self.cfg.src_for(self.profile)
+        if self.cfg.auto_detect_lang:
+            src_lang = guess_source_lang(res.text) or src_lang
+        dst_lang = self.cfg.dst_for(self.profile)
+
+        if on_stage:
+            on_stage("translate")
+        t1 = time.perf_counter()
+        out: ChainResult = self.chain.translate(res.text, src_lang, dst_lang, context)
+        timings["translate"] = _ms(t1)
+        timings["total"] = _ms(t0)
+        base.attempts = list(out.attempts)
+        if out.result is None:
+            base.error = "All translators failed:\n" + "\n".join(out.errors)
+            return base
+        base.dst = out.result.text
+        base.provider = out.result.provider
+        if not base.dst.strip():
+            base.error = "Translator returned empty text"
+        return base
+
+
+def _grab_png(profile: Profile, portal=None) -> bytes | None:
+    """Backward-compatible helper used by older callers/CLI paths."""
+    frame = None
+    if portal is not None and getattr(portal, "stream", None) is not None:
+        try:
+            frame = portal.frame()
+        except Exception:
+            frame = None
+    res = CaptureService().grab(profile, frame)
+    return res.png if res else None

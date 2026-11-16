@@ -1,0 +1,146 @@
+"""CLI entry."""
+from __future__ import annotations
+
+import argparse
+import sys
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="crescent", description="Linux LunaTranslator alternative (OCR-first)")
+    ap.add_argument("--help-engines", action="store_true", help="list OCR/translator availability")
+    ap.add_argument("--hook-list", action="store_true", help="list attachable processes (needs frida)")
+    ap.add_argument("--hook-scan", metavar="PID", help="one-shot procmem UTF-16LE scan of a process (no injection)")
+    ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR+translate of the active profile region (for compositor keybinds)")
+    ap.add_argument("--ui-smoke", action="store_true", help="load the QML UI offscreen and exit (CI)")
+    ap.add_argument("--ui-shot", metavar="PATH", help=argparse.SUPPRESS)
+    ap.add_argument("--ui-dump", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--ui-page", type=int, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--ui-settings-page", type=int, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--version", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.version:
+        from . import __version__
+        print(__version__)
+        return 0
+    if args.help_engines:
+        return _engines()
+    if args.hook_list:
+        return _hook_list()
+    if args.hook_scan:
+        return _hook_scan(args.hook_scan)
+    if args.ocr_once:
+        return _ocr_once()
+    if args.ui_smoke:
+        from .ui.app import run_app
+        return run_app(headless=True)
+    if args.ui_shot:
+        from .ui.app import run_app
+        return run_app(headless=True, screenshot_path=args.ui_shot,
+                       page=args.ui_page, settings_page=args.ui_settings_page)
+    if args.ui_dump:
+        from .ui.app import run_app
+        return run_app(headless=True, dump=True, page=args.ui_page,
+                       settings_page=args.ui_settings_page)
+    try:
+        from .ui.app import run_app
+        return run_app()
+    except ImportError as e:
+        print(f"GUI deps missing (need nix develop): {e}", file=sys.stderr)
+        print("Run tests instead: python -m pytest tests/ -q", file=sys.stderr)
+        return 2
+
+
+def _hook_list() -> int:
+    try:
+        from .hook.frida_backend import FridaBackend
+    except ImportError as e:
+        print(f"hook backend unavailable: {e}", file=sys.stderr)
+        return 2
+    be = FridaBackend()
+    if not be.available():
+        print("frida not installed (pip extra 'hook'); attach unavailable", file=sys.stderr)
+        return 2
+    try:
+        for p in be.list_processes()[:40]:
+            print(f"{p['pid']}\t{p['name']}")
+    except Exception as e:
+        print(f"hook list failed: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _hook_scan(target: str) -> int:
+    from .hook.proc_backend import ProcMemBackend
+    be = ProcMemBackend()
+    try:
+        pid = int(target)
+    except ValueError:
+        pid = target
+    try:
+        be.attach(pid, lambda e: None)
+        evs = be.poll(max_hits=20)
+    except Exception as e:
+        print(f"hook scan failed: {e}", file=sys.stderr)
+        return 1
+    finally:
+        try:
+            be.detach()
+        except Exception:
+            pass
+    for e in evs:
+        print(f"{e.address}\t{e.text[:120]}")
+    print(f"hits={len(evs)}")
+    return 0
+
+
+def _ocr_once() -> int:
+    """Headless single pass: capture -> OCR -> translate -> print/notify.
+
+    Designed for compositor keybinds (no window, never steals focus).
+    """
+    import shutil
+    import subprocess
+
+    from .config import AppConfig, Profile
+    from .pipeline import CaptureService, TranslationPipeline
+
+    cfg = AppConfig.load()
+    profile = Profile.load(cfg.active_profile)
+
+    cap = CaptureService().grab(profile)
+    if cap is None:
+        print("crescent: capture failed (grim/portal/mss unavailable)", file=sys.stderr)
+        return 1
+
+    pipeline = TranslationPipeline(cfg, profile)
+    res = pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
+    if res.skipped:
+        print("crescent: no text found", file=sys.stderr)
+        return 1
+    if res.error or not res.dst:
+        print("crescent: translation failed: " + (res.error or "empty result"), file=sys.stderr)
+        return 1
+
+    print(res.src)
+    print(res.dst)
+    if shutil.which("notify-send"):
+        try:
+            subprocess.run(["notify-send", "-a", "crescent", res.src[:120],
+                            res.dst[:400]], timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+    return 0
+
+
+def _engines() -> int:
+    from .ocr.manga import MangaOcrEngine
+    from .ocr.rapid import RapidOcrEngine
+    print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()}")
+    print("translators: google, deepl, ollama-milmmt, ollama-generic (ollama background-only)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

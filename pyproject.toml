@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crescent"
+version = "0.1.0"
+description = "Linux LunaTranslator alternative — OCR-first game translator (Ace Attorney friendly)"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+license = { text = "GPL-3.0-only" }
+authors = [{ name = "crescent" }]
+dependencies = [
+  "PySide6>=6.6",
+  "Pillow>=10",
+  "numpy>=1.26",
+  "mss>=9",
+]
+
+[project.optional-dependencies]
+ocr = [
+  "opencv-python-headless>=4.8",
+  "rapidocr-onnxruntime==1.4.4",
+  "onnxruntime>=1.17",
+  "manga-ocr>=0.1.15",
+  "filelock>=3",
+  "fsspec>=2023",
+]
+portal = [
+  "dbus-next>=0.2",
+  "PyGObject>=3.46",
+]
+dev = [
+  "pytest>=8",
+  "ruff>=0.4",
+]
+hook = [
+  "frida>=16,<17",
+]
+
+[project.scripts]
+crescent = "crescent.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+crescent = [
+  "ui/qml/*.qml",
+  "ui/qml/**/*.qml",
+  "ui/assets/icons/*.svg",
+  "ui/assets/fonts/*",
+]
+
+[tool.ruff]
+target-version = "py311"

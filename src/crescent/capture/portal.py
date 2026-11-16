@@ -1,0 +1,180 @@
+"""xdg-desktop-portal ScreenCast via Gio/GStreamer.
+
+Compositor-agnostic (niri/Hyprland/Sway/KDE/GNOME). The user picks a
+window/monitor in the portal dialog. We keep the PipeWire session open
+and pull BGRx frames from appsink.
+
+All gi imports are lazy so unit tests and non-Wayland shells still import.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+
+class PortalError(RuntimeError):
+    pass
+
+
+def portal_available() -> bool:
+    try:
+        import gi  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+@dataclass
+class PortalStream:
+    fd: int
+    node_id: int
+    width: int
+    height: int
+
+
+class PortalCapture:
+    """Blocking portal session. Call select() once (shows picker), then frame()."""
+
+    def __init__(self) -> None:
+        self._pipe = None
+        self._sink = None
+        self.stream: PortalStream | None = None
+
+    def select(self, want_window: bool = True, timeout_s: int = 120) -> PortalStream:
+        try:
+            import gi
+            gi.require_version("Gst", "1.0")
+            gi.require_version("Gio", "2.0")
+        except Exception as e:
+            raise PortalError(f"portal backend needs PyGObject+GStreamer: {e}") from e
+        from gi.repository import Gio, GLib, Gst  # type: ignore
+
+        Gst.init(None)
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        base = "crescent" + uuid.uuid4().hex[:8]
+        session = self._request(bus, "CreateSession",
+                                GLib.Variant("(a{sv})", ({"handle_token": GLib.Variant("s", base + "h"),
+                                                          "session_handle_token": GLib.Variant("s", base + "s")},)),
+                                timeout_s=timeout_s)
+        session_path = session.get("session_handle")
+        if not session_path:
+            raise PortalError("portal CreateSession returned no session_handle")
+        want = 2 if want_window else 1
+        self._request(bus, "SelectSources",
+                      GLib.Variant("(oa{sv})", (session_path,
+                                               {"handle_token": GLib.Variant("s", base + "2"),
+                                                "types": GLib.Variant("u", want),
+                                                "multiple": GLib.Variant("b", False),
+                                                "cursor_mode": GLib.Variant("u", 2)})),
+                      timeout_s=timeout_s)
+        res = self._request(bus, "Start",
+                            GLib.Variant("(osa{sv})", (session_path, "",
+                                                       {"handle_token": GLib.Variant("s", base + "3")})),
+                            timeout_s=timeout_s)
+        streams = res.get("streams", [])
+        if not streams:
+            raise PortalError("portal picker cancelled or returned no streams")
+        node_id, props = streams[0]
+        fd = self._open_pipewire_remote(bus, session_path)
+        size = props.get("size", (1280, 720))
+        width, height = int(size[0]), int(size[1])
+        self.stream = PortalStream(fd=fd, node_id=int(node_id), width=width, height=height)
+        self._start_pipeline(fd, int(node_id))
+        return self.stream
+
+    def _request(self, bus, method: str, params, timeout_s: int = 60) -> dict:
+        from gi.repository import Gio, GLib  # type: ignore
+        loop = GLib.MainLoop()
+        result: dict = {}
+        error: list = []
+        holder: dict = {}
+
+        def on_response(conn, sender, path, iface, sig, p, user=None):
+            try:
+                response, results = p.unpack()
+                if response != 0:
+                    error.append(f"portal {method} cancelled (response={response})")
+                else:
+                    result.update(dict(results))
+            except Exception as e:  # pragma: no cover
+                error.append(str(e))
+            loop.quit()
+            return None
+
+        Sub = bus.signal_subscribe("org.freedesktop.portal.Desktop",
+                                   "org.freedesktop.portal.Request", "Response",
+                                   None, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
+                                   on_response)
+        try:
+            reply = bus.call_sync("org.freedesktop.portal.Desktop",
+                                  "/org/freedesktop/portal/desktop",
+                                  "org.freedesktop.portal.ScreenCast", method,
+                                  params, None, Gio.DBusCallFlags.NONE, -1, None)
+            req_path = reply.unpack()[0]
+            holder["req"] = req_path
+            bus.signal_unsubscribe(Sub)
+            sub2 = bus.signal_subscribe("org.freedesktop.portal.Desktop",
+                                        "org.freedesktop.portal.Request", "Response",
+                                        req_path, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
+                                        on_response)
+            try:
+                GLib.timeout_add_seconds(int(timeout_s), loop.quit)
+                loop.run()
+            finally:
+                try:
+                    bus.signal_unsubscribe(sub2)
+                except Exception:
+                    pass
+        finally:
+            try:
+                bus.signal_unsubscribe(Sub)
+            except Exception:
+                pass
+        if error:
+            raise PortalError(error[0])
+        return result
+
+    def _open_pipewire_remote(self, bus, session_path: str) -> int:
+        from gi.repository import Gio, GLib  # type: ignore
+        res, fd_list = bus.call_with_unix_fd_list_sync(
+            "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.ScreenCast", "OpenPipeWireRemote",
+            GLib.Variant("(oa{sv})", (session_path, {})),
+            GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, -1, None, None)
+        idx = res.unpack()[0]
+        return fd_list.get(idx)
+
+    def _start_pipeline(self, fd: int, node_id: int) -> None:
+        from gi.repository import Gst  # type: ignore
+        launch = (f"pipewiresrc fd={fd} path={node_id} ! videoconvert ! "
+                  "videorate drop-only=true ! video/x-raw,format=BGRx,max-framerate=30/1 ! "
+                  "appsink name=sink max-buffers=1 drop=true emit-signals=false sync=false")
+        self._pipe = Gst.parse_launch(launch)
+        self._pipe.set_state(Gst.State.PLAYING)
+        self._sink = self._pipe.get_by_name("sink")
+
+    def frame(self):
+        """Return (bytes_bgrx, w, h) or None on timeout. Lazy Gst import."""
+        if self._sink is None:
+            raise PortalError("call select() first")
+        from gi.repository import Gst  # type: ignore
+        sample = self._sink.emit("pull-sample")
+        if sample is None:
+            return None
+        buf = sample.get_buffer()
+        caps = sample.get_caps().get_structure(0)
+        w = caps.get_value("width")
+        h = caps.get_value("height")
+        ok, mi = buf.map(Gst.MapFlags.READ)
+        try:
+            return (bytes(mi.data), int(w), int(h))
+        finally:
+            buf.unmap(mi)
+
+    def close(self) -> None:
+        try:
+            if self._pipe is not None:
+                from gi.repository import Gst  # type: ignore
+                self._pipe.set_state(Gst.State.NULL)
+        except Exception:
+            pass

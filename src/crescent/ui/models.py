@@ -1,0 +1,429 @@
+"""Qt models: history, profiles, provider chain."""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import (Property, QAbstractListModel, QModelIndex, QObject,
+                            QSortFilterProxyModel, Qt, Signal, Slot)
+
+from ..config import Profile
+from ..history import History
+
+
+class HistoryModel(QAbstractListModel):
+    SrcRole = Qt.UserRole + 1
+    DstRole = Qt.UserRole + 2
+    ProviderRole = Qt.UserRole + 3
+    EngineRole = Qt.UserRole + 4
+    TimeRole = Qt.UserRole + 5
+    TimestampRole = Qt.UserRole + 6
+    IndexRole = Qt.UserRole + 7
+
+    changed = Signal()
+
+    def __init__(self, history: History | None = None, parent=None):
+        super().__init__(parent)
+        self.history = history or History()
+        self._entries = list(self.history.entries)
+
+    def rowCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._entries)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or not (0 <= index.row() < len(self._entries)):
+            return None
+        e = self._entries[index.row()]
+        if role == self.SrcRole:
+            return e.src
+        if role == self.DstRole:
+            return e.dst
+        if role == self.ProviderRole:
+            return e.provider
+        if role == self.EngineRole:
+            return e.ocr_engine
+        if role == self.TimeRole:
+            return time.strftime("%H:%M", time.localtime(e.t))
+        if role == self.TimestampRole:
+            return e.t
+        if role == self.IndexRole:
+            return index.row()
+        if role == Qt.DisplayRole:
+            return f"{e.src} => {e.dst}"
+        return None
+
+    def roleNames(self):
+        return {
+            self.SrcRole: b"src",
+            self.DstRole: b"dst",
+            self.ProviderRole: b"provider",
+            self.EngineRole: b"engine",
+            self.TimeRole: b"time",
+            self.TimestampRole: b"timestamp",
+            self.IndexRole: b"index",
+        }
+
+    def entryAt(self, row: int):
+        if 0 <= row < len(self._entries):
+            return self._entries[row]
+        return None
+
+    def add(self, src: str, dst: str, provider: str, ocr_engine: str = "") -> bool:
+        entry = self.history.add(src, dst, provider, ocr_engine)
+        if entry is None:
+            return False
+        row = len(self._entries)
+        self.beginInsertRows(QModelIndex(), row, row)
+        self._entries.append(entry)
+        self.endInsertRows()
+        self.changed.emit()
+        return True
+
+    @Slot()
+    def clear(self) -> None:
+        self.beginResetModel()
+        self.history.clear()
+        self._entries = []
+        self.endResetModel()
+        self.changed.emit()
+
+    def reload(self) -> None:
+        self.beginResetModel()
+        self._entries = list(self.history.entries)
+        self.endResetModel()
+        self.changed.emit()
+
+    def save(self) -> None:
+        self.history.save()
+
+    def load(self) -> None:
+        self.history.load()
+        self.reload()
+
+    @Property(int, notify=changed)
+    def count(self) -> int:
+        return len(self._entries)
+
+
+class HistoryFilterModel(QSortFilterProxyModel):
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._search = ""
+        self._provider = "all"
+        self._session_only = False
+        self._session_start = time.time()
+
+    def sourceModel(self) -> HistoryModel:
+        return super().sourceModel()  # type: ignore[return-value]
+
+    def filterAcceptsRow(self, source_row: int, source_parent) -> bool:
+        model = self.sourceModel()
+        entry = model.entryAt(source_row) if model is not None else None
+        if entry is None:
+            return False
+        if self._session_only and entry.t < self._session_start:
+            return False
+        if self._provider != "all" and entry.provider != self._provider:
+            return False
+        if self._search:
+            needle = self._search.lower()
+            hay = f"{entry.src} {entry.dst} {entry.provider} {entry.ocr_engine}".lower()
+            if needle not in hay:
+                return False
+        return True
+
+    @Property(str, notify=changed)
+    def searchText(self) -> str:
+        return self._search
+
+    @Slot(str)
+    def setSearchText(self, text: str) -> None:
+        self._search = text or ""
+        self.invalidateFilter()
+        self.changed.emit()
+
+    @Property(str, notify=changed)
+    def providerFilter(self) -> str:
+        return self._provider
+
+    @Slot(str)
+    def setProviderFilter(self, provider: str) -> None:
+        self._provider = provider or "all"
+        self.invalidateFilter()
+        self.changed.emit()
+
+    @Property(bool, notify=changed)
+    def sessionOnly(self) -> bool:
+        return self._session_only
+
+    @Slot(bool)
+    def setSessionOnly(self, value: bool) -> None:
+        self._session_only = bool(value)
+        self.invalidateFilter()
+        self.changed.emit()
+
+    @Slot()
+    def refresh(self) -> None:
+        self.invalidateFilter()
+        self.changed.emit()
+
+    @Slot(int, result="QVariantMap")
+    def entryAt(self, row: int):
+        if row < 0:
+            return {}
+        idx = self.index(row, 0)
+        if not idx.isValid():
+            return {}
+        src_idx = self.mapToSource(idx)
+        entry = self.sourceModel().entryAt(src_idx.row()) if self.sourceModel() else None
+        if entry is None:
+            return {}
+        return {
+            "src": entry.src,
+            "dst": entry.dst,
+            "provider": entry.provider,
+            "engine": entry.ocr_engine,
+            "time": time.strftime("%H:%M", time.localtime(entry.t)),
+            "timestamp": entry.t,
+        }
+
+
+class ProfileListModel(QAbstractListModel):
+    NameRole = Qt.UserRole + 1
+    RegionRole = Qt.UserRole + 2
+    LangRole = Qt.UserRole + 3
+    ActiveRole = Qt.UserRole + 4
+    LastUsedRole = Qt.UserRole + 5
+    ValidRole = Qt.UserRole + 6
+
+    changed = Signal()
+
+    def __init__(self, active: str = "default", parent=None):
+        super().__init__(parent)
+        self._profiles: list[Profile] = []
+        self._active = active
+        self.reload()
+
+    def rowCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._profiles)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or not (0 <= index.row() < len(self._profiles)):
+            return None
+        p = self._profiles[index.row()]
+        if role == self.NameRole:
+            return p.name
+        if role == self.RegionRole:
+            return f"{p.region.w}×{p.region.h}"
+        if role == self.LangRole:
+            src = p.src_lang or "auto"
+            dst = p.dst_lang or "auto"
+            return f"{src} → {dst}"
+        if role == self.ActiveRole:
+            return p.name == self._active
+        if role == self.LastUsedRole:
+            if not p.last_used:
+                return "never"
+            return time.strftime("%b %d, %H:%M", time.localtime(p.last_used))
+        if role == self.ValidRole:
+            return p.valid()
+        if role == Qt.DisplayRole:
+            return p.name
+        return None
+
+    def roleNames(self):
+        return {
+            self.NameRole: b"name",
+            self.RegionRole: b"regionText",
+            self.LangRole: b"langText",
+            self.ActiveRole: b"active",
+            self.LastUsedRole: b"lastUsedText",
+            self.ValidRole: b"valid",
+        }
+
+    def profileAt(self, row: int) -> Profile | None:
+        if 0 <= row < len(self._profiles):
+            return self._profiles[row]
+        return None
+
+    def reload(self) -> None:
+        self.beginResetModel()
+        profiles = [Profile.load(n) for n in Profile.list_names()]
+        profiles.sort(key=lambda p: (-(p.last_used or 0), p.name.lower()))
+        self._profiles = profiles
+        self.endResetModel()
+        self.changed.emit()
+
+    @Slot(str)
+    def setActive(self, name: str) -> None:
+        self._active = name
+        if self._profiles:
+            top = self.index(0, 0)
+            bottom = self.index(len(self._profiles) - 1, 0)
+            self.dataChanged.emit(top, bottom, [self.ActiveRole])
+        self.changed.emit()
+
+    @Property("QStringList", notify=changed)
+    def names(self):
+        return [p.name for p in self._profiles]
+
+
+class ProviderModel(QAbstractListModel):
+    NameRole = Qt.UserRole + 1
+    EnabledRole = Qt.UserRole + 2
+    StatusRole = Qt.UserRole + 3
+    DetailRole = Qt.UserRole + 4
+    KindRole = Qt.UserRole + 5
+    DisplayRole = Qt.UserRole + 6
+
+    changed = Signal()
+
+    def __init__(self, names: list[str] | None = None, parent=None):
+        super().__init__(parent)
+        self._rows: list[dict] = []
+        self.setProviders(names or ["google"])
+
+    # -- model -------------------------------------------------------------
+    def rowCount(self, parent=QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._rows)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or not (0 <= index.row() < len(self._rows)):
+            return None
+        r = self._rows[index.row()]
+        if role == self.NameRole:
+            return r["name"]
+        if role == self.EnabledRole:
+            return r["enabled"]
+        if role == self.StatusRole:
+            return r["status"]
+        if role == self.DetailRole:
+            return r["detail"]
+        if role == self.KindRole:
+            return r["kind"]
+        if role == self.DisplayRole:
+            return r["display"]
+        if role == Qt.DisplayRole:
+            return r["display"]
+        return None
+
+    def roleNames(self):
+        return {
+            self.NameRole: b"name",
+            self.EnabledRole: b"enabled",
+            self.StatusRole: b"status",
+            self.DetailRole: b"detail",
+            self.KindRole: b"kind",
+            self.DisplayRole: b"display",
+        }
+
+    # -- helpers -----------------------------------------------------------
+    @staticmethod
+    def _kind(name: str) -> str:
+        nl = name.lower()
+        if nl.startswith("ollama"):
+            return "ollama"
+        if nl == "deepl":
+            return "deepl"
+        return "google"
+
+    @staticmethod
+    def _display(name: str) -> str:
+        nl = name.lower()
+        if nl == "google":
+            return "Google (free)"
+        if nl == "deepl":
+            return "DeepL"
+        if nl in ("ollama-milmmt", "milmmt"):
+            return "Ollama · milmmt"
+        if nl == "ollama-generic":
+            return "Ollama · generic"
+        if nl.startswith("ollama:"):
+            return "Ollama · " + name.split(":", 1)[1]
+        return name
+
+    def _row(self, name: str) -> dict:
+        return {
+            "name": name,
+            "enabled": True,
+            "status": "unknown",
+            "detail": "",
+            "kind": self._kind(name),
+            "display": self._display(name),
+        }
+
+    def setProviders(self, names: list[str]) -> None:
+        self.beginResetModel()
+        self._rows = [self._row(n) for n in names if n.strip()]
+        self.endResetModel()
+        self.changed.emit()
+
+    def setStatus(self, name: str, status: str, detail: str = "") -> None:
+        for i, r in enumerate(self._rows):
+            if r["name"] == name:
+                r["status"] = status
+                r["detail"] = detail
+                idx = self.index(i, 0)
+                self.dataChanged.emit(idx, idx, [self.StatusRole, self.DetailRole])
+                self.changed.emit()
+                return
+
+    @Property("QStringList", notify=changed)
+    def names(self):
+        return [r["name"] for r in self._rows]
+
+    @Property(int, notify=changed)
+    def count(self) -> int:
+        return len(self._rows)
+
+    @Property("QStringList", notify=changed)
+    def enabledNames(self):
+        return [r["name"] for r in self._rows if r["enabled"]]
+
+    @Slot(str)
+    def add(self, name: str) -> None:
+        name = (name or "").strip()
+        if not name or any(r["name"] == name for r in self._rows):
+            return
+        row = len(self._rows)
+        self.beginInsertRows(QModelIndex(), row, row)
+        self._rows.append(self._row(name))
+        self.endInsertRows()
+        self.changed.emit()
+
+    @Slot(int)
+    def removeAt(self, row: int) -> None:
+        if not (0 <= row < len(self._rows)):
+            return
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self._rows.pop(row)
+        self.endRemoveRows()
+        self.changed.emit()
+
+    @Slot(int)
+    def moveUp(self, row: int) -> None:
+        if row <= 0 or row >= len(self._rows):
+            return
+        self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), row - 1)
+        self._rows[row - 1], self._rows[row] = self._rows[row], self._rows[row - 1]
+        self.endMoveRows()
+        self.changed.emit()
+
+    @Slot(int)
+    def moveDown(self, row: int) -> None:
+        if row < 0 or row >= len(self._rows) - 1:
+            return
+        self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), row + 2)
+        self._rows[row + 1], self._rows[row] = self._rows[row], self._rows[row + 1]
+        self.endMoveRows()
+        self.changed.emit()
+
+    @Slot(int, bool)
+    def setEnabled(self, row: int, enabled: bool) -> None:
+        if not (0 <= row < len(self._rows)):
+            return
+        self._rows[row]["enabled"] = bool(enabled)
+        idx = self.index(row, 0)
+        self.dataChanged.emit(idx, idx, [self.EnabledRole])
+        self.changed.emit()

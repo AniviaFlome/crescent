@@ -1,0 +1,154 @@
+"""Background pipeline worker.
+
+All capture/OCR/translation work happens on this QObject's thread. The GUI
+thread only pulls a portal frame (a non-blocking buffer pull) and receives
+signals.
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.request
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from ..capture.region import hash_frame
+from ..config import AppConfig, Profile
+from ..frame_gate import FrameGate
+from ..pipeline import CaptureService, TranslationPipeline
+
+
+def _ms(t0: float) -> int:
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
+def _get_json(url: str, timeout: float = 4.0) -> dict:
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class PipelineWorker(QObject):
+    stageChanged = Signal(str)
+    resultReady = Signal(int, object)
+    failed = Signal(int, str)
+    skipped = Signal(int)
+    providerStatus = Signal(str, bool, str)
+    ollamaModels = Signal(list)
+    selfTestStage = Signal(str, bool, int, str)
+
+    def __init__(self, wayland: bool | None = None, parent=None):
+        super().__init__(parent)
+        self.capture = CaptureService(wayland)
+        self.gate = FrameGate(stable_ticks=2)
+        self.cfg: AppConfig | None = None
+        self.profile: Profile | None = None
+        self.pipeline: TranslationPipeline | None = None
+
+    @Slot(object, object)
+    def configure(self, cfg_dict, profile_dict) -> None:
+        self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
+        self.profile = Profile.from_dict(dict(profile_dict or {}))
+        self.pipeline = TranslationPipeline(self.cfg, self.profile)
+        self.gate.reset()
+
+    @Slot(int, object, object, bool)
+    def process(self, request_id: int, portal_frame, context, force: bool) -> None:
+        if self.pipeline is None or self.profile is None:
+            self.failed.emit(request_id, "Pipeline not configured")
+            return
+        try:
+            self.stageChanged.emit("capture")
+            cap = self.capture.grab(self.profile, portal_frame)
+            if cap is None:
+                self.failed.emit(
+                    request_id,
+                    "No capture backend. Try Pick region, portal, grim or mss.")
+                return
+            if not force and not self.gate.offer(hash_frame(cap.png)):
+                self.skipped.emit(request_id)
+                return
+            res = self.pipeline.run(
+                cap.png, context,
+                capture_backend=cap.backend, capture_ms=cap.ms,
+                on_stage=self.stageChanged.emit)
+            self.resultReady.emit(request_id, res)
+        except Exception as e:  # pragma: no cover - defensive
+            self.failed.emit(request_id, str(e))
+        finally:
+            self.stageChanged.emit("idle")
+
+    @Slot(str)
+    def checkProvider(self, name: str) -> None:
+        if self.cfg is None:
+            self.providerStatus.emit(name, False, "Not configured")
+            return
+        nl = (name or "").lower()
+        try:
+            if nl.startswith("ollama"):
+                models = self._ollama_models()
+                wanted = self.cfg.ollama_model
+                if nl.startswith("ollama:"):
+                    wanted = name.split(":", 1)[1]
+                if not models:
+                    self.providerStatus.emit(name, False, "Daemon unreachable")
+                    return
+                if any(m == wanted or m.split(":")[0] == wanted for m in models):
+                    self.providerStatus.emit(name, True, f"Model ready · {wanted}")
+                else:
+                    self.providerStatus.emit(name, False, f"Model not found · {wanted}")
+                return
+            if nl == "deepl":
+                if not self.cfg.deepl_api_key:
+                    self.providerStatus.emit(name, False, "API key missing")
+                    return
+                from ..translate.deepl import DeepLTranslator
+                out = DeepLTranslator(api_key=self.cfg.deepl_api_key).translate(
+                    "hello", "English", "Japanese")
+                self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
+                return
+            from ..translate.google import GoogleFreeTranslator
+            out = GoogleFreeTranslator().translate("hello", "English", "Japanese")
+            self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
+        except Exception as e:
+            self.providerStatus.emit(name, False, str(e)[:160])
+
+    @Slot(str)
+    def listOllamaModels(self, host: str) -> None:
+        try:
+            self.ollamaModels.emit(self._ollama_models(host))
+        except Exception:
+            self.ollamaModels.emit([])
+
+    def _ollama_models(self, host: str | None = None) -> list[str]:
+        base = (host or (self.cfg.ollama_host if self.cfg else "http://127.0.0.1:11434")).rstrip("/")
+        data = _get_json(base + "/api/tags")
+        models = data.get("models", []) if isinstance(data, dict) else []
+        out: list[str] = []
+        for m in models:
+            if isinstance(m, dict):
+                name = m.get("name") or m.get("model")
+                if name:
+                    out.append(str(name))
+        return sorted(out)
+
+    @Slot()
+    def selfTest(self) -> None:
+        if self.pipeline is None or self.profile is None:
+            self.selfTestStage.emit("pipeline", False, 0, "Not configured")
+            return
+        t0 = time.perf_counter()
+        cap = self.capture.grab(self.profile)
+        if cap is None:
+            self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend")
+            return
+        self.selfTestStage.emit("capture", True, _ms(t0), f"{cap.backend} · {cap.width}×{cap.height}")
+
+        t1 = time.perf_counter()
+        res = self.pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
+        self.selfTestStage.emit(
+            "ocr", bool(res.src), _ms(t1),
+            f"{res.ocr_engine} · {len(res.boxes)} boxes · {res.src[:60]}")
+        self.selfTestStage.emit(
+            "translate", bool(res.dst) and not res.error, int(res.timings.get("translate", 0)),
+            f"{res.provider or 'none'} · {res.dst[:60] or res.error[:80]}")

@@ -1,0 +1,131 @@
+"""QML application bootstrap."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def run_app(headless: bool = False, screenshot_path: str | None = None,
+            dump: bool = False, page: int | None = None,
+            settings_page: int | None = None) -> int:
+    if headless or screenshot_path or dump:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        os.environ.setdefault("QT_QUICK_BACKEND", "software")
+        os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
+
+    from PySide6.QtCore import QTimer, QUrl, Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
+    from PySide6.QtWidgets import QApplication
+
+    try:
+        from PySide6.QtQuickControls2 import QQuickStyle
+        QQuickStyle.setStyle("Basic")
+    except Exception:
+        pass
+
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+
+    app = QApplication(sys.argv)
+    try:
+        app.setDesktopFileName("crescent")
+    except Exception:
+        pass
+
+    from .controller import AppController
+    from .icons import CaptureImageProvider, IconProvider
+    from .theme import Colors, load_fonts
+
+    controller = AppController(headless=headless or bool(screenshot_path) or dump)
+    families = load_fonts()
+    if families:
+        try:
+            controller.colors.setFontFamily(families[0])
+        except Exception:
+            pass
+
+    qmlRegisterSingletonInstance(AppController, "Crescent", 1, 0, "App", controller)
+    qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
+
+    engine = QQmlApplicationEngine()
+    engine.addImageProvider("icons", IconProvider())
+    engine.addImageProvider("capture", CaptureImageProvider(controller))
+
+    warnings: list[str] = []
+
+    def on_warnings(items):
+        for item in items:
+            warnings.append(str(item.toString()))
+
+    try:
+        engine.warnings.connect(on_warnings)
+    except Exception:
+        pass
+
+    qml_dir = Path(__file__).parent / "qml"
+    main_qml = qml_dir / "Main.qml"
+    if not main_qml.is_file():
+        print(f"crescent: QML entry point missing: {main_qml}", file=sys.stderr)
+        controller.shutdown()
+        return 1
+    engine.load(QUrl.fromLocalFile(str(main_qml)))
+    if not engine.rootObjects():
+        for w in warnings:
+            print(f"crescent: QML: {w}", file=sys.stderr)
+        controller.shutdown()
+        return 1
+
+    if page is not None:
+        controller.setCurrentPage(page)
+    if settings_page is not None:
+        controller.setSettingsPage(settings_page)
+
+    if dump:
+        try:
+            from PySide6.QtQuick import QQuickItem
+            root = engine.rootObjects()[0]
+            for item in root.findChildren(QQuickItem):
+                name = item.objectName()
+                if name:
+                    print(f"{name}: x={item.x():.0f} y={item.y():.0f} "
+                          f"w={item.width():.0f} h={item.height():.0f}")
+        except Exception as e:
+            print(f"crescent: dump failed: {e}", file=sys.stderr)
+        QTimer.singleShot(0, app.quit)
+        rc = app.exec()
+        controller.shutdown()
+        return 0 if rc == 0 else rc
+
+    if screenshot_path:
+        def capture():
+            try:
+                window = engine.rootObjects()[0]
+                image = window.grabWindow()
+                if image is not None and not image.isNull():
+                    image.save(screenshot_path)
+                    print(f"crescent: screenshot saved to {screenshot_path}")
+                else:
+                    print("crescent: screenshot capture returned an empty image", file=sys.stderr)
+            except Exception as e:
+                print(f"crescent: screenshot failed: {e}", file=sys.stderr)
+            app.quit()
+
+        QTimer.singleShot(900, capture)
+        rc = app.exec()
+        controller.shutdown()
+        return 0 if rc == 0 else rc
+
+    if headless:
+        for w in warnings:
+            print(f"crescent: QML warning: {w}", file=sys.stderr)
+        QTimer.singleShot(0, app.quit)
+        rc = app.exec()
+        controller.shutdown()
+        return 0 if rc == 0 and not warnings else 1
+
+    controller.start()
+    rc = app.exec()
+    controller.shutdown()
+    return rc

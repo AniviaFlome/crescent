@@ -1,0 +1,1062 @@
+"""AppController: the single QObject the QML UI talks to."""
+from __future__ import annotations
+
+import csv
+import json
+import os
+import platform
+import shutil
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+from PySide6.QtCore import (Property, QObject, QThread, QTimer, QUrl, Signal,
+                            Slot)
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+
+from .. import __version__
+from ..capture.fallback import list_mss_monitors
+from ..capture.portal import PortalCapture, portal_available
+from ..capture.screenshot import screenshot_available
+from ..config import AppConfig, Profile, config_dir
+from ..history import History
+from ..pipeline import CaptureService
+from ..session import is_wayland_session
+from .editors import ProfileEditor, SettingsEditor
+from .models import (HistoryFilterModel, HistoryModel, ProfileListModel,
+                     ProviderModel)
+from .theme import Colors
+from .worker import PipelineWorker
+
+
+class AppController(QObject):
+    # UI state
+    stateChanged = Signal()
+    translationReady = Signal()
+    errorRaised = Signal(str, str)
+    toastRequested = Signal(str)
+    profilesChanged = Signal()
+    historyChanged = Signal()
+    providersChanged = Signal()
+    ollamaModelsChanged = Signal()
+    selfTestStage = Signal(str, bool, int, str)
+    navigateTo = Signal(int)
+    captureImageChanged = Signal()
+    settingsSaved = Signal()
+
+    # worker requests
+    configureRequested = Signal(object, object)
+    processRequested = Signal(int, object, object, bool)
+    providerCheckRequested = Signal(str)
+    ollamaModelsRequested = Signal(str)
+    selfTestRequested = Signal()
+
+    def __init__(self, headless: bool = False, parent=None):
+        super().__init__(parent)
+        self.headless = bool(headless)
+        self.cfg = AppConfig.load()
+        self.profile = Profile.load(self.cfg.active_profile)
+        self.history = History(limit=self.cfg.history_limit)
+        self.history.load()
+
+        self.history_model = HistoryModel(self.history, self)
+        self.history_filter = HistoryFilterModel(self)
+        self.history_filter.setSourceModel(self.history_model)
+        self.profiles_model = ProfileListModel(self.cfg.active_profile, self)
+        self._providers = ProviderModel(self.cfg.translators, self)
+        self._settings = SettingsEditor(self.cfg, self)
+        self._profile_editor = ProfileEditor(self.profile, self)
+        self._colors = Colors(self)
+        self._colors.setFlavor(self.cfg.theme)
+        self._colors.setAccent(self.cfg.accent)
+
+        self.portal = None if self.headless else (PortalCapture() if portal_available() else None)
+        self.overlay = None
+
+        self._wayland = is_wayland_session()
+        self._running = False
+        self._busy = False
+        self._stage = "idle"
+        self._request_id = 0
+        self._pending_once = False
+        self._shutdown_done = False
+
+        self._last_src = ""
+        self._last_dst = ""
+        self._last_provider = ""
+        self._last_conf = 0.0
+        self._last_latency = 0
+        self._last_capture_png = b""
+        self._capture_image = None
+        self._capture_revision = 0
+        self._capture_w = 0
+        self._capture_h = 0
+        self._ocr_boxes: list[dict] = []
+        self._capture_backend = ""
+        self._ocr_engine = ""
+        self._overlay_backend = "none"
+        self._error_text = ""
+        self._error_log: list[tuple[float, str, str]] = []
+        self._context: list[str] = []
+        self._current_page = 0
+        self._settings_page = 0
+        self._onboarding_done = bool(self.cfg.onboarding_done)
+        self._ollama_status = "unknown"
+        self._ollama_models: list[str] = []
+        self._self_test: dict[str, dict] = {}
+        self._capabilities: list[dict] = []
+        self._diagnostics_report = ""
+        self._portal_available = portal_available()
+        self._layer_shell = False
+        self._ocr_available = False
+        self._overlay_overlap = False
+
+        # Worker thread ----------------------------------------------------
+        self._thread = QThread(self)
+        self._worker = PipelineWorker(self._wayland)
+        self._worker.moveToThread(self._thread)
+        self.configureRequested.connect(self._worker.configure)
+        self.processRequested.connect(self._worker.process)
+        self.providerCheckRequested.connect(self._worker.checkProvider)
+        self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
+        self.selfTestRequested.connect(self._worker.selfTest)
+        self._worker.stageChanged.connect(self._on_stage)
+        self._worker.resultReady.connect(self._on_result)
+        self._worker.failed.connect(self._on_failed)
+        self._worker.skipped.connect(self._on_skipped)
+        self._worker.providerStatus.connect(self._on_provider_status)
+        self._worker.ollamaModels.connect(self._on_ollama_models)
+        self._worker.selfTestStage.connect(self._on_self_test)
+        self._thread.start()
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._history_save_timer = QTimer(self)
+        self._history_save_timer.setSingleShot(True)
+        self._history_save_timer.timeout.connect(self.history.save)
+
+        self._refresh_capabilities()
+        self._configure_worker()
+
+    # ==================================================================
+    # Properties: state
+    # ==================================================================
+    @Property(bool, notify=stateChanged)
+    def running(self) -> bool:
+        return self._running
+
+    @Property(bool, notify=stateChanged)
+    def busy(self) -> bool:
+        return self._busy
+
+    @Property(str, notify=stateChanged)
+    def stage(self) -> str:
+        return self._stage
+
+    @Property(str, notify=stateChanged)
+    def lastSrc(self) -> str:
+        return self._last_src
+
+    @Property(str, notify=stateChanged)
+    def lastDst(self) -> str:
+        return self._last_dst
+
+    @Property(str, notify=stateChanged)
+    def lastProvider(self) -> str:
+        return self._last_provider
+
+    @Property(float, notify=stateChanged)
+    def lastConfidence(self) -> float:
+        return self._last_conf
+
+    @Property(int, notify=stateChanged)
+    def lastLatencyMs(self) -> int:
+        return self._last_latency
+
+    @Property(int, notify=stateChanged)
+    def lastCaptureRevision(self) -> int:
+        return self._capture_revision
+
+    @Property(int, notify=stateChanged)
+    def captureWidth(self) -> int:
+        return self._capture_w
+
+    @Property(int, notify=stateChanged)
+    def captureHeight(self) -> int:
+        return self._capture_h
+
+    @Property("QVariantList", notify=stateChanged)
+    def ocrBoxes(self):
+        return self._ocr_boxes
+
+    @Property(str, notify=stateChanged)
+    def captureBackend(self) -> str:
+        return self._capture_backend
+
+    @Property(str, notify=stateChanged)
+    def ocrEngine(self) -> str:
+        return self._ocr_engine
+
+    @Property(str, notify=stateChanged)
+    def overlayBackend(self) -> str:
+        return self._overlay_backend
+
+    @Property(bool, notify=stateChanged)
+    def portalAvailable(self) -> bool:
+        return self._portal_available
+
+    @Property(bool, notify=stateChanged)
+    def layerShellAvailable(self) -> bool:
+        return self._layer_shell
+
+    @Property(bool, notify=stateChanged)
+    def ocrAvailable(self) -> bool:
+        return self._ocr_available
+
+    @Property(str, notify=stateChanged)
+    def ollamaStatus(self) -> str:
+        return self._ollama_status
+
+    @Property(str, notify=stateChanged)
+    def errorText(self) -> str:
+        return self._error_text
+
+    @Property(str, notify=stateChanged)
+    def activeProfile(self) -> str:
+        return self.profile.name
+
+    @Property(str, notify=stateChanged)
+    def regionText(self) -> str:
+        return self._profile_editor.regionText
+
+    @Property(bool, notify=stateChanged)
+    def regionValid(self) -> bool:
+        return self.profile.region.valid()
+
+    @Property(int, notify=stateChanged)
+    def contextCount(self) -> int:
+        return len(self._context)
+
+    @Property(int, notify=stateChanged)
+    def currentPage(self) -> int:
+        return self._current_page
+
+    @Property(int, notify=stateChanged)
+    def settingsPage(self) -> int:
+        return self._settings_page
+
+    @Property(bool, notify=stateChanged)
+    def onboardingVisible(self) -> bool:
+        if self._onboarding_done:
+            return False
+        return (not self.profile.region.valid()
+                or not self._ocr_available
+                or not self._providers.enabledNames)
+
+    @Property(bool, notify=stateChanged)
+    def overlayOverlapsRegion(self) -> bool:
+        return self._overlay_overlap
+
+    @Property("QVariantList", notify=stateChanged)
+    def capabilities(self):
+        return self._capabilities
+
+    @Property("QVariantMap", notify=stateChanged)
+    def selfTest(self):
+        return self._self_test
+
+    @Property(str, notify=stateChanged)
+    def diagnosticsReport(self) -> str:
+        return self._diagnostics_report
+
+    @Property("QStringList", notify=stateChanged)
+    def ollamaModels(self):
+        return self._ollama_models
+
+    @Property("QStringList", notify=providersChanged)
+    def providerNames(self):
+        return self._providers.names
+
+    @Property(str, constant=True)
+    def version(self) -> str:
+        return __version__
+
+    @Property(bool, constant=True)
+    def startMinimized(self) -> bool:
+        return bool(self.cfg.start_minimized)
+
+    # ==================================================================
+    # Properties: child objects
+    # ==================================================================
+    @Property(QObject, constant=True)
+    def profiles(self):
+        return self.profiles_model
+
+    @Property(QObject, constant=True)
+    def historyModel(self):
+        return self.history_model
+
+    @Property(QObject, constant=True)
+    def historyFilter(self):
+        return self.history_filter
+
+    @Property(QObject, constant=True)
+    def providers(self):
+        return self._providers
+
+    @Property(QObject, constant=True)
+    def settings(self):
+        return self._settings
+
+    @Property(QObject, constant=True)
+    def profileEditor(self):
+        return self._profile_editor
+
+    @Property(QObject, constant=True)
+    def colors(self):
+        return self._colors
+
+    # ==================================================================
+    # Lifecycle
+    # ==================================================================
+    @Slot()
+    def start(self) -> None:
+        if self.headless or self._running:
+            return
+        self._create_overlay()
+        self._running = True
+        self._configure_worker()
+        self._apply_overlay()
+        self._timer.start(self.cfg.interval_for(self.profile))
+        self.stateChanged.emit()
+        QTimer.singleShot(0, self._tick)
+
+    @Slot()
+    def shutdown(self) -> None:
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
+        self._timer.stop()
+        try:
+            self._thread.quit()
+            self._thread.wait(3000)
+        except Exception:
+            pass
+        try:
+            self.history.save()
+        except Exception:
+            pass
+        try:
+            if self.overlay is not None:
+                self.overlay.close()
+        except Exception:
+            pass
+        try:
+            if self.portal is not None:
+                self.portal.close()
+        except Exception:
+            pass
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+
+    # ==================================================================
+    # Transport / pipeline
+    # ==================================================================
+    def _tick(self) -> None:
+        if not self._running or self._busy:
+            return
+        self._dispatch(force=False)
+
+    def _dispatch(self, force: bool) -> None:
+        if self._busy:
+            if force:
+                self._pending_once = True
+            return
+        portal_frame = self._portal_frame()
+        self._request_id += 1
+        self._busy = True
+        self._stage = "capture"
+        self.stateChanged.emit()
+        self.processRequested.emit(self._request_id, portal_frame, list(self._context), bool(force))
+
+    def _portal_frame(self):
+        if self.portal is None or getattr(self.portal, "stream", None) is None:
+            return None
+        try:
+            return self.portal.frame()
+        except Exception:
+            return None
+
+    def _configure_worker(self) -> None:
+        try:
+            self.configureRequested.emit(asdict(self.cfg), asdict(self.profile))
+        except Exception:
+            pass
+
+    def _maybe_pending(self) -> None:
+        if self._pending_once and not self._busy:
+            self._pending_once = False
+            QTimer.singleShot(0, lambda: self._dispatch(force=True))
+
+    @Slot(str)
+    def _on_stage(self, stage: str) -> None:
+        if stage != self._stage:
+            self._stage = stage
+            self.stateChanged.emit()
+
+    @Slot(int, object)
+    def _on_result(self, request_id: int, result) -> None:
+        if request_id != self._request_id:
+            return
+        self._busy = False
+        self._stage = "idle"
+        if getattr(result, "png", b""):
+            self._last_capture_png = result.png
+            self._capture_w = int(getattr(result, "capture_width", 0) or 0)
+            self._capture_h = int(getattr(result, "capture_height", 0) or 0)
+            try:
+                from PySide6.QtGui import QImage
+                self._capture_image = QImage.fromData(result.png)
+            except Exception:
+                self._capture_image = None
+            self._capture_revision += 1
+            self.captureImageChanged.emit()
+        if getattr(result, "skipped", False):
+            self.stateChanged.emit()
+            self._maybe_pending()
+            return
+        if getattr(result, "error", ""):
+            self._set_error(result.error)
+            self._overlay_error(getattr(result, "src", ""), result.error)
+            self.errorRaised.emit("Translation failed", result.error)
+            self.stateChanged.emit()
+            self._maybe_pending()
+            return
+
+        self._last_src = result.src
+        self._last_dst = result.dst
+        self._last_provider = result.provider
+        self._last_conf = float(result.confidence or 0.0)
+        self._last_latency = int(result.timings.get("total", 0))
+        self._capture_backend = result.capture_backend or self._capture_backend
+        self._ocr_engine = result.ocr_engine or self._ocr_engine
+        self._ocr_boxes = [
+            {"x": float(b[0]), "y": float(b[1]), "w": float(b[2]), "h": float(b[3]),
+             "text": result.src[:80], "score": self._last_conf}
+            for b in (result.boxes or []) if len(b) == 4
+        ]
+        self._error_text = ""
+        self._overlay_text(result.src, result.dst, result.provider)
+        if self.history_model.add(result.src, result.dst, result.provider, result.ocr_engine):
+            self.historyChanged.emit()
+            self._history_save_timer.start(2000)
+        self._context.append(result.src)
+        del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
+        self._update_overlay_overlap()
+        self.translationReady.emit()
+        self.stateChanged.emit()
+        self._maybe_pending()
+
+    @Slot(int, str)
+    def _on_failed(self, request_id: int, message: str) -> None:
+        if request_id != self._request_id:
+            return
+        self._busy = False
+        self._stage = "idle"
+        self._set_error(message)
+        self._overlay_error("", message)
+        self.errorRaised.emit("Pipeline error", message)
+        self.stateChanged.emit()
+        self._maybe_pending()
+
+    @Slot(int)
+    def _on_skipped(self, request_id: int) -> None:
+        if request_id != self._request_id:
+            return
+        self._busy = False
+        self._stage = "idle"
+        self.stateChanged.emit()
+        self._maybe_pending()
+
+    @Slot(str, bool, str)
+    def _on_provider_status(self, name: str, ok: bool, detail: str) -> None:
+        self._providers.setStatus(name, "ok" if ok else "down", detail)
+        if name.lower().startswith("ollama"):
+            self._ollama_status = "ready" if ok else detail
+        self.providersChanged.emit()
+        self.stateChanged.emit()
+
+    @Slot(list)
+    def _on_ollama_models(self, models) -> None:
+        self._ollama_models = [str(m) for m in (models or [])]
+        self.ollamaModelsChanged.emit()
+
+    @Slot(str, bool, int, str)
+    def _on_self_test(self, stage: str, ok: bool, ms: int, detail: str) -> None:
+        self._self_test[stage] = {"ok": ok, "ms": ms, "detail": detail}
+        self.selfTestStage.emit(stage, ok, ms, detail)
+        self.stateChanged.emit()
+
+    # ==================================================================
+    # Commands
+    # ==================================================================
+    @Slot()
+    def pause(self) -> None:
+        if not self._running:
+            return
+        self._running = False
+        self._timer.stop()
+        self.stateChanged.emit()
+
+    @Slot()
+    def resume(self) -> None:
+        if self._running:
+            return
+        self._running = True
+        self._timer.start(self.cfg.interval_for(self.profile))
+        self.stateChanged.emit()
+        QTimer.singleShot(0, self._tick)
+
+    @Slot()
+    def togglePause(self) -> None:
+        self.resume() if not self._running else self.pause()
+
+    @Slot()
+    def ocrOnce(self) -> None:
+        if self._busy:
+            self._pending_once = True
+            return
+        self._dispatch(force=True)
+
+    @Slot()
+    def pickRegion(self) -> None:
+        try:
+            from .selector import RegionDialog
+            rect = RegionDialog().pick()
+        except Exception as e:
+            self.toastRequested.emit(f"Region picker failed: {e}")
+            return
+        if not rect:
+            return
+        self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = rect
+        self.profile.save()
+        self._profile_editor.reload(self.profile)
+        self._configure_worker()
+        self._reset_context()
+        self.toastRequested.emit("Region updated")
+        self.stateChanged.emit()
+
+    @Slot()
+    def autoDetectRegion(self) -> None:
+        try:
+            box = CaptureService(self._wayland).detect(self.profile, self._portal_frame())
+        except Exception as e:
+            self.toastRequested.emit(f"Auto-detect failed: {e}")
+            return
+        if not box:
+            self.toastRequested.emit("Auto-detect found nothing — use Pick region")
+            return
+        self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = box
+        self.profile.save()
+        self._profile_editor.reload(self.profile)
+        self._configure_worker()
+        self._reset_context()
+        self.toastRequested.emit(f"Textbox set to {self.profile.region.as_tuple()}")
+        self.stateChanged.emit()
+
+    @Slot()
+    def selectPortal(self) -> None:
+        if self.portal is None:
+            self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
+            return
+        try:
+            self.portal.select(want_window=True)
+            self.toastRequested.emit("Portal source selected")
+        except Exception as e:
+            self.errorRaised.emit("Portal selection failed", str(e))
+            self._set_error(str(e))
+        self.stateChanged.emit()
+
+    @Slot()
+    def testCapture(self) -> None:
+        self.ocrOnce()
+
+    # -- profiles ------------------------------------------------------
+    @Slot(str)
+    def switchProfile(self, name: str) -> None:
+        name = (name or "").strip()
+        if not name or name == self.profile.name:
+            return
+        self.profile.last_used = time.time()
+        self.profile.save()
+        self.profile = Profile.load(name)
+        self.profile.last_used = time.time()
+        self.profile.save()
+        self.cfg.active_profile = name
+        self.cfg.save()
+        self._profile_editor.reload(self.profile)
+        self.profiles_model.reload()
+        self.profiles_model.setActive(name)
+        self._configure_worker()
+        self._reset_context()
+        self._timer.setInterval(self.cfg.interval_for(self.profile))
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def createProfile(self, name: str) -> None:
+        name = _safe_name(name)
+        if not name:
+            return
+        if (config_dir() / "profiles" / f"{name}.json").exists():
+            self.toastRequested.emit(f"Profile '{name}' already exists")
+            return
+        p = Profile(name=name)
+        p.save()
+        self.profiles_model.reload()
+        self.switchProfile(name)
+        self.toastRequested.emit(f"Created profile '{name}'")
+
+    @Slot(str)
+    def duplicateProfile(self, name: str) -> None:
+        src = Profile.load(name)
+        new_name = _safe_name(f"{name}-copy")
+        while (config_dir() / "profiles" / f"{new_name}.json").exists():
+            new_name = _safe_name(f"{new_name}-copy")
+        src.name = new_name
+        src.last_used = 0.0
+        src.save()
+        self.profiles_model.reload()
+        self.toastRequested.emit(f"Duplicated as '{new_name}'")
+
+    @Slot(str, str)
+    def renameProfile(self, old: str, new: str) -> None:
+        new = _safe_name(new)
+        if not new or new == old:
+            return
+        old_path = config_dir() / "profiles" / f"{old}.json"
+        new_path = config_dir() / "profiles" / f"{new}.json"
+        if new_path.exists():
+            self.toastRequested.emit(f"Profile '{new}' already exists")
+            return
+        p = Profile.load(old)
+        p.name = new
+        p.save()
+        try:
+            old_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        if self.cfg.active_profile == old:
+            self.cfg.active_profile = new
+            self.cfg.save()
+            self.profile.name = new
+            self.profile.save()
+            self._profile_editor.reload(self.profile)
+        self.profiles_model.reload()
+        self.profiles_model.setActive(self.cfg.active_profile)
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def deleteProfile(self, name: str) -> None:
+        names = Profile.list_names()
+        if len(names) <= 1:
+            self.toastRequested.emit("Cannot delete the last profile")
+            return
+        if self.cfg.active_profile == name:
+            # Switch first: switchProfile() saves the outgoing profile to
+            # record last_used, which would resurrect a file deleted first.
+            remaining = [n for n in names if n != name]
+            if remaining:
+                self.switchProfile(remaining[0])
+        try:
+            (config_dir() / "profiles" / f"{name}.json").unlink(missing_ok=True)
+        except Exception:
+            pass
+        self.profiles_model.reload()
+        self.profiles_model.setActive(self.cfg.active_profile)
+        self.toastRequested.emit(f"Deleted profile '{name}'")
+
+    @Slot()
+    def saveProfile(self) -> None:
+        self._profile_editor.save()
+        self.profile.last_used = time.time()
+        self.profile.save()
+        self.profiles_model.reload()
+        self.profiles_model.setActive(self.profile.name)
+        self._configure_worker()
+        self._reset_context()
+        self.toastRequested.emit("Profile saved")
+        self.stateChanged.emit()
+
+    # -- settings ------------------------------------------------------
+    @Slot()
+    def saveSettings(self) -> None:
+        self.cfg.translators = self._providers.enabledNames
+        self._settings.refresh()
+        self._settings.save()
+        self._colors.setFlavor(self.cfg.theme)
+        self._colors.setAccent(self.cfg.accent)
+        self.history.limit = max(20, int(self.cfg.history_limit))
+        self.history_model.history.limit = self.history.limit
+        self._timer.setInterval(self.cfg.interval_for(self.profile))
+        self._apply_overlay()
+        self._configure_worker()
+        self._reset_context()
+        self.settingsSaved.emit()
+        self.toastRequested.emit("Settings saved")
+        self.stateChanged.emit()
+
+    @Slot()
+    def revertSettings(self) -> None:
+        self._settings.revert()
+        self._colors.setFlavor(self.cfg.theme)
+        self._colors.setAccent(self.cfg.accent)
+        self._providers.setProviders(self.cfg.translators)
+        self._apply_overlay()
+        self._configure_worker()
+        self.toastRequested.emit("Settings reverted")
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def setTheme(self, flavor: str) -> None:
+        self._settings.setValue("theme", flavor)
+        self.cfg.save()
+        self._colors.setFlavor(flavor)
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def setAccent(self, accent: str) -> None:
+        self._settings.setValue("accent", accent)
+        self.cfg.save()
+        self._colors.setAccent(accent)
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def addProvider(self, name: str) -> None:
+        self._providers.add(name)
+        self._sync_providers()
+
+    @Slot(int)
+    def removeProvider(self, row: int) -> None:
+        self._providers.removeAt(row)
+        self._sync_providers()
+
+    @Slot(int)
+    def moveProviderUp(self, row: int) -> None:
+        self._providers.moveUp(row)
+        self._sync_providers()
+
+    @Slot(int)
+    def moveProviderDown(self, row: int) -> None:
+        self._providers.moveDown(row)
+        self._sync_providers()
+
+    @Slot(int, bool)
+    def setProviderEnabled(self, row: int, enabled: bool) -> None:
+        self._providers.setEnabled(row, enabled)
+        self._sync_providers()
+
+    def _sync_providers(self) -> None:
+        self.cfg.translators = self._providers.enabledNames
+        self._settings.refresh()
+        self._configure_worker()
+        self.providersChanged.emit()
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def testProvider(self, name: str) -> None:
+        self._providers.setStatus(name, "checking", "Testing…")
+        self.providerCheckRequested.emit(name)
+        self.providersChanged.emit()
+
+    @Slot()
+    def refreshOllamaModels(self) -> None:
+        self.ollamaModelsRequested.emit(self.cfg.ollama_host)
+
+    # -- history -------------------------------------------------------
+    @Slot()
+    def exportHistoryDialog(self) -> None:
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            path, _ = QFileDialog.getSaveFileName(
+                None, "Export history",
+                str(Path.home() / "crescent-history.csv"),
+                "CSV (*.csv);;JSON (*.json)")
+        except Exception as e:
+            self.toastRequested.emit(f"Export failed: {e}")
+            return
+        if not path:
+            return
+        fmt = "json" if path.lower().endswith(".json") else "csv"
+        self._write_history(path, fmt)
+
+    def _write_history(self, path: str, fmt: str) -> None:
+        try:
+            entries = self.history.entries
+            if fmt == "json":
+                data = [asdict(e) for e in entries]
+                Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            else:
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    w = csv.writer(f)
+                    w.writerow(["time", "src", "dst", "provider", "ocr_engine"])
+                    for e in entries:
+                        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e.t)),
+                                    e.src, e.dst, e.provider, e.ocr_engine])
+            self.toastRequested.emit(f"Exported {len(entries)} lines")
+        except Exception as e:
+            self.toastRequested.emit(f"Export failed: {e}")
+
+    @Slot()
+    def clearHistory(self) -> None:
+        self.history_model.clear()
+        self.history.save()
+        self.historyChanged.emit()
+        self.toastRequested.emit("History cleared")
+
+    # -- misc ----------------------------------------------------------
+    @Slot(str)
+    def copyText(self, text: str) -> None:
+        try:
+            QGuiApplication.clipboard().setText(text or "")
+            self.toastRequested.emit("Copied")
+        except Exception:
+            pass
+
+    @Slot()
+    def openConfigFolder(self) -> None:
+        try:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir())))
+        except Exception:
+            pass
+
+    @Slot()
+    def runSelfTest(self) -> None:
+        self._self_test.clear()
+        self.selfTestRequested.emit()
+        self.toastRequested.emit("Running self-test…")
+
+    @Slot()
+    def copyDiagnostics(self) -> None:
+        self._refresh_capabilities()
+        self.copyText(self._diagnostics_report)
+
+    @Slot()
+    def skipOnboarding(self) -> None:
+        self._onboarding_done = True
+        self.cfg.onboarding_done = True
+        self.cfg.save()
+        self.stateChanged.emit()
+
+    @Slot()
+    def resetOnboarding(self) -> None:
+        self._onboarding_done = False
+        self.cfg.onboarding_done = False
+        self.cfg.save()
+        self.stateChanged.emit()
+
+    @Slot()
+    def clearContext(self) -> None:
+        self._reset_context()
+        self.toastRequested.emit("Context cleared")
+
+    @Slot()
+    def clearError(self) -> None:
+        self._error_text = ""
+        self.stateChanged.emit()
+
+    @Slot(int)
+    def setCurrentPage(self, page: int) -> None:
+        page = max(0, min(4, int(page)))
+        if page != self._current_page:
+            self._current_page = page
+            self.stateChanged.emit()
+
+    @Slot(int)
+    def setSettingsPage(self, page: int) -> None:
+        page = max(0, min(7, int(page)))
+        if page != self._settings_page:
+            self._settings_page = page
+            self.stateChanged.emit()
+
+    # ==================================================================
+    # Overlay
+    # ==================================================================
+    def _create_overlay(self) -> None:
+        if self.headless or self.overlay is not None:
+            return
+        try:
+            from .overlay import make_overlay
+            self.overlay = make_overlay(
+                opacity=self.cfg.overlay_plate_opacity,
+                font_pt=self.cfg.overlay_font_pt)
+            self._overlay_backend = (
+                "layer-shell" if type(self.overlay).__name__ == "LayerOverlay" else "qt")
+        except Exception as e:
+            self.overlay = None
+            self._overlay_backend = "none"
+            self._set_error(f"Overlay unavailable: {e}")
+
+    def _apply_overlay(self) -> None:
+        ov = self.overlay
+        if ov is None:
+            return
+        calls = (
+            ("set_opacity", (self.cfg.overlay_plate_opacity,)),
+            ("set_font", (self.cfg.overlay_font_pt,)),
+            ("set_mode", (self.cfg.overlay_mode,)),
+            ("set_anchor", (self.cfg.overlay_anchor,)),
+            ("set_offsets", (self.cfg.overlay_offset_x, self.cfg.overlay_offset_y)),
+            ("set_max_lines", (self.cfg.overlay_max_lines,)),
+            ("set_max_width", (self.cfg.overlay_max_width_pct,)),
+            ("set_region", tuple(self.profile.region.as_tuple())),
+            ("set_plate_opacity", (self.cfg.overlay_plate_opacity,)),
+            ("set_text_opacity", (self.cfg.overlay_text_opacity,)),
+            ("set_click_through", (self.cfg.overlay_click_through,)),
+            ("set_monitor", (self.cfg.overlay_monitor,)),
+            ("set_fade", (self.cfg.overlay_fade_ms,)),
+        )
+        for name, args in calls:
+            fn = getattr(ov, name, None)
+            if fn is None:
+                continue
+            try:
+                fn(*args)
+            except Exception:
+                pass
+
+    def _overlay_text(self, src: str, dst: str, provider: str) -> None:
+        if self.overlay is None:
+            return
+        try:
+            set_region = getattr(self.overlay, "set_region", None)
+            if set_region is not None:
+                set_region(*self.profile.region.as_tuple())
+            self.overlay.show_text(src, dst, provider)
+        except Exception:
+            pass
+
+    def _overlay_error(self, src: str, message: str) -> None:
+        if self.overlay is None:
+            return
+        try:
+            self.overlay.show_error(src, message)
+        except Exception:
+            pass
+
+    def _update_overlay_overlap(self) -> None:
+        self._overlay_overlap = self._compute_overlap()
+        self.stateChanged.emit()
+
+    def _compute_overlap(self) -> bool:
+        try:
+            screen = QGuiApplication.primaryScreen()
+            if screen is None:
+                return False
+            geo = screen.geometry()
+            r = self.profile.region
+            anchor = self.profile.overlay_anchor or self.cfg.overlay_anchor
+            ox = self.profile.overlay_offset_x
+            oy = self.profile.overlay_offset_y
+            ox = self.cfg.overlay_offset_x if ox is None else ox
+            oy = self.cfg.overlay_offset_y if oy is None else oy
+            h = max(48, int(self.cfg.overlay_max_lines * self.cfg.overlay_font_pt * 1.5 + 24))
+            w = max(320, int(geo.width() * self.cfg.overlay_max_width_pct / 100))
+            x = r.x + ox
+            if anchor == "above":
+                y = r.y - h - 12 + oy
+            elif anchor == "below":
+                y = r.y + r.h + 12 + oy
+            elif anchor == "top":
+                y = 24 + oy
+            elif anchor == "bottom":
+                y = geo.height() - h - 24 + oy
+            else:
+                y = r.y + oy
+            return not (x + w <= r.x or x >= r.x + r.w or y + h <= r.y or y >= r.y + r.h)
+        except Exception:
+            return False
+
+    # ==================================================================
+    # Diagnostics
+    # ==================================================================
+    def _refresh_capabilities(self) -> None:
+        from ..ocr.manga import MangaOcrEngine
+        from ..ocr.rapid import RapidOcrEngine
+        try:
+            from .overlay_layer import available as layer_available
+            self._layer_shell = bool(layer_available())
+        except Exception:
+            self._layer_shell = False
+        rapid_ok = RapidOcrEngine().available()
+        manga_ok = MangaOcrEngine().available()
+        self._ocr_available = bool(rapid_ok or manga_ok)
+        monitors = list_mss_monitors()
+        self._capabilities = [
+            {"name": "ScreenCast portal", "ok": self._portal_available,
+             "detail": "PyGObject + GStreamer" if self._portal_available else "not installed"},
+            {"name": "Screenshot portal", "ok": screenshot_available(),
+             "detail": "one-shot stills" if screenshot_available() else "not installed"},
+            {"name": "grim", "ok": shutil.which("grim") is not None,
+             "detail": shutil.which("grim") or "missing"},
+            {"name": "slurp", "ok": shutil.which("slurp") is not None,
+             "detail": shutil.which("slurp") or "missing"},
+            {"name": "GTK layer-shell", "ok": self._layer_shell,
+             "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback"},
+            {"name": "RapidOCR", "ok": rapid_ok, "detail": "primary engine" if rapid_ok else "not installed"},
+            {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else "not installed"},
+            {"name": "mss monitors", "ok": bool(monitors),
+             "detail": f"{max(0, len(monitors) - 1)} monitor(s)" if monitors else "unavailable"},
+        ]
+        self._diagnostics_report = self._build_report()
+
+    def _build_report(self) -> str:
+        try:
+            qt_platform = QGuiApplication.platformName()
+        except Exception:
+            qt_platform = "unknown"
+        lines = [
+            f"Crescent {__version__}",
+            f"Platform: {platform.platform()}",
+            f"Python: {sys.version.split()[0]}",
+            f"Qt platform: {qt_platform}",
+            f"Session: {'wayland' if self._wayland else 'x11'}",
+            f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')}",
+            f"Capture backend: {self._capture_backend or 'not run'}",
+            f"OCR engine: {self._ocr_engine or 'not run'}",
+            f"Overlay: {self._overlay_backend}",
+            f"Ollama: {self.cfg.ollama_host} · {self.cfg.ollama_model} ({self._ollama_status})",
+            "",
+            "Capabilities:",
+        ]
+        for cap in self._capabilities:
+            lines.append(f"  [{'ok' if cap['ok'] else '--'}] {cap['name']}: {cap['detail']}")
+        lines.append("")
+        lines.append("Translators: " + ", ".join(self._providers.enabledNames))
+        if self._error_log:
+            lines.append("")
+            lines.append("Recent errors:")
+            for t, stage, msg in self._error_log[-8:]:
+                lines.append(f"  {time.strftime('%H:%M:%S', time.localtime(t))} [{stage}] {msg}")
+        return "\n".join(lines)
+
+    def _set_error(self, message: str) -> None:
+        self._error_text = message or ""
+        if message:
+            self._error_log.append((time.time(), self._stage, message))
+            del self._error_log[:-50]
+
+    def _reset_context(self) -> None:
+        self._context = []
+        self.stateChanged.emit()
+
+    # -- provider for the QML image provider ---------------------------
+    def capture_image(self):
+        return self._capture_image
+
+
+def _safe_name(name: str) -> str:
+    name = (name or "").strip().replace("/", "-").replace("\\", "-")
+    return name[:64]

@@ -1,0 +1,267 @@
+"""Catppuccin theme tokens for the QML UI.
+
+Four official flavors (Mocha, Macchiato, Frappé, Latte) plus a ``system``
+mode that follows the desktop color scheme. Colors are exposed as a single
+``colors`` map so QML can bind ``Colors.colors.base`` and re-evaluate when the
+theme changes.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, Signal, Slot
+
+# Official Catppuccin palettes (MIT). Keys are shared across all flavors.
+_PALETTES: dict[str, dict[str, str]] = {
+    "mocha": {
+        "rosewater": "#f5e0dc", "flamingo": "#f2cdcd", "pink": "#f5c2e7",
+        "mauve": "#cba6f7", "red": "#f38ba8", "maroon": "#eba0ac",
+        "peach": "#fab387", "yellow": "#f9e2af", "green": "#a6e3a1",
+        "teal": "#94e2d5", "sky": "#89dceb", "sapphire": "#74c7ec",
+        "blue": "#89b4fa", "lavender": "#b4befe", "text": "#cdd6f4",
+        "subtext1": "#bac2de", "subtext0": "#a6adc8", "overlay2": "#9399b2",
+        "overlay1": "#7f849c", "overlay0": "#6c7086", "surface2": "#585b70",
+        "surface1": "#45475a", "surface0": "#313244", "base": "#1e1e2e",
+        "mantle": "#181825", "crust": "#11111b",
+    },
+    "macchiato": {
+        "rosewater": "#f4dbd6", "flamingo": "#f0c6c6", "pink": "#f5bde6",
+        "mauve": "#c6a0f6", "red": "#ed8796", "maroon": "#ee99a0",
+        "peach": "#f5a97f", "yellow": "#eed49f", "green": "#a6da95",
+        "teal": "#8bd5ca", "sky": "#91d7e3", "sapphire": "#7dc4e4",
+        "blue": "#8aadf4", "lavender": "#b7bdf8", "text": "#cad3f5",
+        "subtext1": "#b8c0e0", "subtext0": "#a5adcb", "overlay2": "#939ab7",
+        "overlay1": "#8087a2", "overlay0": "#6e738d", "surface2": "#5b6078",
+        "surface1": "#494d64", "surface0": "#363a4f", "base": "#24273a",
+        "mantle": "#1e2030", "crust": "#181926",
+    },
+    "frappe": {
+        "rosewater": "#f2d5cf", "flamingo": "#eebebe", "pink": "#f4b8e4",
+        "mauve": "#ca9ee6", "red": "#e78284", "maroon": "#ea999c",
+        "peach": "#ef9f76", "yellow": "#e5c890", "green": "#a6d189",
+        "teal": "#81c8be", "sky": "#99d1db", "sapphire": "#85c1dc",
+        "blue": "#8caaee", "lavender": "#babbf1", "text": "#c6d0f5",
+        "subtext1": "#b5bfe2", "subtext0": "#a5adce", "overlay2": "#949cbb",
+        "overlay1": "#838ba7", "overlay0": "#737994", "surface2": "#626880",
+        "surface1": "#51576d", "surface0": "#414559", "base": "#303446",
+        "mantle": "#292c3c", "crust": "#232634",
+    },
+    "latte": {
+        "rosewater": "#dc8a78", "flamingo": "#dd7878", "pink": "#ea76cb",
+        "mauve": "#8839ef", "red": "#d20f39", "maroon": "#e64553",
+        "peach": "#fe640b", "yellow": "#df8e1d", "green": "#40a02b",
+        "teal": "#179299", "sky": "#04a5e5", "sapphire": "#209fb5",
+        "blue": "#1e66f5", "lavender": "#7287fd", "text": "#4c4f69",
+        "subtext1": "#5c5f77", "subtext0": "#6c6f85", "overlay2": "#7c7f93",
+        "overlay1": "#8c8fa1", "overlay0": "#9ca0b0", "surface2": "#acb0be",
+        "surface1": "#bcc0cc", "surface0": "#ccd0da", "base": "#eff1f5",
+        "mantle": "#e6e9ef", "crust": "#dce0e8",
+    },
+}
+
+ACCENTS = [
+    "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
+    "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender",
+]
+
+FLAVORS = ["mocha", "macchiato", "frappe", "latte", "system"]
+
+
+def _hex_to_rgb(value: str) -> tuple[int, int, int]:
+    value = value.lstrip("#")
+    return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+def _rgb_to_hex(rgb: tuple[int, int, int]) -> str:
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(c))) for c in rgb)
+
+
+def _mix(a: str, b: str, amount: float) -> str:
+    ar, ag, ab = _hex_to_rgb(a)
+    br, bg, bb = _hex_to_rgb(b)
+    return _rgb_to_hex((
+        ar + (br - ar) * amount,
+        ag + (bg - ag) * amount,
+        ab + (bb - ab) * amount,
+    ))
+
+
+def _alpha(hex_color: str, alpha: int) -> str:
+    """#RRGGBB -> #AARRGGBB for QML."""
+    return "#%02x%s" % (max(0, min(255, alpha)), hex_color.lstrip("#"))
+
+
+class Colors(QObject):
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._requested = "mocha"
+        self._flavor = "mocha"
+        self._accent = "mauve"
+        self._font_family = "Inter"
+        self._mono_family = "JetBrains Mono"
+        self._colors = self._build_colors()
+
+    # -- properties --------------------------------------------------------
+    @Property("QVariantMap", notify=changed)
+    def colors(self):
+        return self._colors
+
+    @Property("QVariantMap", notify=changed)
+    def metrics(self):
+        return {
+            "spacing2": 2, "spacing4": 4, "spacing8": 8, "spacing12": 12,
+            "spacing16": 16, "spacing20": 20, "spacing24": 24, "spacing32": 32,
+            "spacing40": 40,
+            "radiusSm": 6, "radiusMd": 10, "radiusLg": 14, "radiusPill": 999,
+            "fontCaption": 11, "fontSmall": 12, "fontBody": 13,
+            "fontBodyLarge": 15, "fontTitle3": 16, "fontTitle2": 20,
+            "fontTitle1": 24, "fontDisplay": 32,
+            "sidebarWidth": 224, "sidebarCollapsed": 56,
+            "headerHeight": 56, "statusBarHeight": 28,
+        }
+
+    @Property(str, notify=changed)
+    def flavor(self):
+        return self._requested
+
+    @Property(str, notify=changed)
+    def resolvedFlavor(self):
+        return self._flavor
+
+    @Property(str, notify=changed)
+    def accentName(self):
+        return self._accent
+
+    @Property(bool, notify=changed)
+    def isDark(self):
+        return self._flavor != "latte"
+
+    @Property(str, notify=changed)
+    def fontFamily(self):
+        return self._font_family
+
+    @Property(str, notify=changed)
+    def monoFamily(self):
+        return self._mono_family
+
+    @Property("QStringList", notify=changed)
+    def fontFamilies(self):
+        return [self._font_family, "Cantarell", "Noto Sans", "DejaVu Sans"]
+
+    @Property("QStringList", notify=changed)
+    def monoFamilies(self):
+        return [self._mono_family, "Noto Sans Mono", "DejaVu Sans Mono", "monospace"]
+
+    @Property("QStringList", constant=True)
+    def availableFlavors(self):
+        return FLAVORS
+
+    @Property("QStringList", constant=True)
+    def availableAccents(self):
+        return ACCENTS
+
+    # -- slots -------------------------------------------------------------
+    @Slot(str)
+    def setFlavor(self, name: str) -> None:
+        name = (name or "mocha").lower()
+        if name not in FLAVORS:
+            name = "mocha"
+        self._requested = name
+        resolved = name
+        if name == "system":
+            resolved = "latte" if _system_is_light() else "mocha"
+        self._flavor = resolved
+        self._colors = self._build_colors()
+        self.changed.emit()
+
+    @Slot(str)
+    def setAccent(self, name: str) -> None:
+        name = (name or "mauve").lower()
+        self._accent = name if name in ACCENTS else "mauve"
+        self._colors = self._build_colors()
+        self.changed.emit()
+
+    @Slot(str)
+    def setFontFamily(self, family: str) -> None:
+        if family:
+            self._font_family = family
+            self.changed.emit()
+
+    @Slot(str)
+    def setMonoFamily(self, family: str) -> None:
+        if family:
+            self._mono_family = family
+            self.changed.emit()
+
+    # -- internals ---------------------------------------------------------
+    def _build_colors(self) -> dict:
+        p = dict(_PALETTES[self._flavor])
+        accent = p.get(self._accent, p["mauve"])
+        dark = self._flavor != "latte"
+        p.update({
+            "accent": accent,
+            "accentHover": _mix(accent, "#ffffff" if dark else "#000000", 0.12),
+            "accentPressed": _mix(accent, "#000000", 0.14),
+            "accentSoft": _alpha(accent, 0x28),
+            "accentFaint": _alpha(accent, 0x14),
+            "onAccent": p["crust"] if dark else p["base"],
+            "windowBg": p["base"],
+            "sidebarBg": p["mantle"],
+            "cardBg": p["surface0"],
+            "cardHover": p["surface1"],
+            "inputBg": p["surface1"],
+            "inputBorder": p["surface2"],
+            "divider": p["surface1"],
+            "border": p["surface1"],
+            "borderStrong": p["surface2"],
+            "textPrimary": p["text"],
+            "textSecondary": p["subtext0"],
+            "textMuted": p["overlay1"],
+            "success": p["green"],
+            "warning": p["peach"],
+            "danger": p["red"],
+            "info": p["blue"],
+            "successSoft": _alpha(p["green"], 0x28),
+            "warningSoft": _alpha(p["peach"], 0x28),
+            "dangerSoft": _alpha(p["red"], 0x28),
+            "infoSoft": _alpha(p["blue"], 0x28),
+            "mutedSoft": _alpha(p["overlay1"], 0x28),
+            "overlayPlate": p["crust"],
+            "overlayText": p["text"],
+            "shadow": "#66000000",
+        })
+        return p
+
+
+def _system_is_light() -> bool:
+    try:
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtCore import Qt
+        app = QGuiApplication.instance()
+        if app is None:
+            return False
+        return app.styleHints().colorScheme() == Qt.ColorScheme.Light
+    except Exception:
+        return False
+
+
+def load_fonts() -> list[str]:
+    """Load bundled Inter/JetBrains Mono if present; return loaded families."""
+    try:
+        from PySide6.QtGui import QFontDatabase
+    except Exception:
+        return []
+    families: list[str] = []
+    font_dir = Path(__file__).parent / "assets" / "fonts"
+    if not font_dir.is_dir():
+        return families
+    for path in sorted(font_dir.glob("*.ttf")):
+        try:
+            font_id = QFontDatabase.addApplicationFont(str(path))
+            if font_id >= 0:
+                families.extend(QFontDatabase.applicationFontFamilies(font_id))
+        except Exception:
+            continue
+    return families

@@ -1,0 +1,116 @@
+"""Catppuccin theme tokens: completeness, semantic mapping, contrast."""
+import pytest
+
+from crescent.ui.theme import ACCENTS, FLAVORS, Colors, _PALETTES
+
+PALETTE_KEYS = {
+    "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
+    "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender",
+    "text", "subtext1", "subtext0", "overlay2", "overlay1", "overlay0",
+    "surface2", "surface1", "surface0", "base", "mantle", "crust",
+}
+
+CONCRETE_FLAVORS = ["mocha", "macchiato", "frappe", "latte"]
+
+
+def _luminance(hex_color: str) -> float:
+    value = hex_color.lstrip("#")
+    channels = [int(value[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+    def linear(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (linear(c) for c in channels)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: str, b: str) -> float:
+    la, lb = _luminance(a), _luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+@pytest.mark.parametrize("flavor", CONCRETE_FLAVORS)
+def test_every_flavor_defines_the_full_palette(flavor):
+    assert set(_PALETTES[flavor]) == PALETTE_KEYS
+
+
+def test_flavor_and_accent_lists_are_exposed():
+    assert FLAVORS == ["mocha", "macchiato", "frappe", "latte", "system"]
+    assert len(ACCENTS) == 14
+    assert "mauve" in ACCENTS
+
+
+def test_semantic_aliases_track_the_palette(qapp):
+    colors = Colors()
+    for flavor in CONCRETE_FLAVORS:
+        colors.setFlavor(flavor)
+        palette = colors.colors
+        assert palette["windowBg"] == palette["base"]
+        assert palette["sidebarBg"] == palette["mantle"]
+        assert palette["cardBg"] == palette["surface0"]
+        assert palette["textPrimary"] == palette["text"]
+        assert palette["textSecondary"] == palette["subtext0"]
+        assert palette["danger"] == palette["red"]
+        assert palette["success"] == palette["green"]
+        assert palette["onAccent"] == (palette["base"] if flavor == "latte"
+                                       else palette["crust"])
+        assert colors.isDark is (flavor != "latte")
+
+
+def test_accent_selection_changes_accent_only(qapp):
+    colors = Colors()
+    colors.setFlavor("mocha")
+    before = dict(colors.colors)
+    colors.setAccent("teal")
+    after = colors.colors
+    assert after["accent"] == _PALETTES["mocha"]["teal"]
+    assert after["base"] == before["base"]
+    assert after["textPrimary"] == before["textPrimary"]
+
+
+def test_invalid_flavor_and_accent_fall_back(qapp):
+    colors = Colors()
+    colors.setFlavor("solarized")
+    assert colors.flavor == "mocha"
+    colors.setAccent("chartreuse")
+    assert colors.accentName == "mauve"
+
+
+def test_system_flavor_resolves_to_a_concrete_palette(qapp):
+    colors = Colors()
+    colors.setFlavor("system")
+    assert colors.flavor == "system"
+    assert colors.resolvedFlavor in ("mocha", "latte")
+
+
+@pytest.mark.parametrize("flavor", CONCRETE_FLAVORS)
+def test_contrast_ratios(qapp, flavor):
+    colors = Colors()
+    colors.setFlavor(flavor)
+    palette = colors.colors
+    # Body text must stay readable on the window background.
+    assert _contrast(palette["textPrimary"], palette["windowBg"]) >= 4.5
+    assert _contrast(palette["textSecondary"], palette["windowBg"]) >= 4.0
+    # Accents are used for focus rings, borders and small labels. Light
+    # flavors have a lower ceiling, so only the default accent is held to 3:1.
+    assert _contrast(palette["accent"], palette["windowBg"]) >= 2.0
+    colors.setAccent("mauve")
+    assert _contrast(colors.colors["accent"], colors.colors["windowBg"]) >= 3.0
+
+
+def test_metrics_are_stable(qapp):
+    colors = Colors()
+    metrics = colors.metrics
+    assert metrics["spacing16"] == 16
+    assert metrics["radiusMd"] == 10
+    assert metrics["sidebarWidth"] == 224
+    assert metrics["sidebarCollapsed"] < metrics["sidebarWidth"]
+    assert metrics["statusBarHeight"] > 0
+
+
+def test_alpha_helpers_produce_argb_strings(qapp):
+    colors = Colors()
+    colors.setFlavor("mocha")
+    soft = colors.colors["accentSoft"]
+    assert soft.startswith("#") and len(soft) == 9

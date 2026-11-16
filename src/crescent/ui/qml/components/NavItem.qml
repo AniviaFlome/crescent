@@ -1,0 +1,53 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Crescent 1.0
+
+ItemDelegate {
+    id: root
+    property string iconName: ""
+    property string label: ""
+    property bool active: false
+    property bool collapsed: false
+
+    implicitHeight: 36
+    leftPadding: 12
+    rightPadding: 12
+    hoverEnabled: true
+
+    contentItem: RowLayout {
+        spacing: 10
+
+        IconImage {
+            name: root.iconName
+            color: root.active ? Colors.colors.accent : Colors.colors.textSecondary
+            size: 18
+        }
+        Text {
+            visible: !root.collapsed
+            text: root.label
+            color: root.active ? Colors.colors.textPrimary : Colors.colors.textSecondary
+            font.family: Colors.fontFamily
+            font.pixelSize: Colors.metrics.fontBody
+            font.weight: root.active ? Font.Medium : Font.Normal
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+        }
+    }
+
+    background: Rectangle {
+        radius: Colors.metrics.radiusSm
+        color: root.active ? Colors.colors.accentFaint
+                             : (root.hovered ? Colors.colors.cardHover : "transparent")
+
+        Rectangle {
+            visible: root.active
+            width: 3
+            height: 18
+            radius: 2
+            color: Colors.colors.accent
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+}
