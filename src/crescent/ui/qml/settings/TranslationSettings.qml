@@ -61,11 +61,16 @@ ScrollView {
 
             SettingRow {
                 label: "Source language"
-                description: "Used when auto-detect is off"
-                AppTextField {
+                description: "Auto guesses from the OCR text"
+                AppComboBox {
                     Layout.preferredWidth: 200
-                    text: App.settings.values.src_lang
-                    onEditingFinished: App.settings.setValue("src_lang", text)
+                    model: ["Auto", "Japanese", "English", "Chinese (Simplified)", "Chinese (Traditional)", "Korean", "French", "German", "Spanish", "Portuguese", "Russian"]
+                    currentIndex: {
+                        var v = App.settings.values.src_lang
+                        if (!v || v.toLowerCase() === "auto") return 0
+                        return Math.max(0, model.indexOf(v))
+                    }
+                    onActivated: App.settings.setValue("src_lang", currentIndex === 0 ? "auto" : model[currentIndex])
                 }
             }
             SettingRow {

@@ -45,6 +45,7 @@ class LayerOverlay:
         self._max_width_pct = 60
         self._max_lines = 4
         self._click_through = True
+        self._show_edges = False
         self._monitor = "auto"
         self._fade_ms = 120
         self._region = {"x": 0, "y": 0, "w": 800, "h": 200}
@@ -96,6 +97,7 @@ class LayerOverlay:
             "plate_opacity": self._plate_opacity,
             "text_opacity": self._text_opacity,
             "click_through": self._click_through,
+            "show_edges": self._show_edges,
             "monitor": self._monitor,
             "fade_ms": self._fade_ms,
             "region": dict(self._region),
@@ -160,6 +162,11 @@ class LayerOverlay:
 
     def set_click_through(self, enabled: bool) -> None:
         self._click_through = bool(enabled)
+        if self._last:
+            self._emit(False)
+
+    def set_show_edges(self, enabled: bool) -> None:
+        self._show_edges = bool(enabled)
         if self._last:
             self._emit(False)
 
@@ -325,6 +332,7 @@ def _run_child() -> int:
         "max_width_pct": 60,
         "max_lines": 4,
         "click_through": True,
+        "show_edges": False,
         "monitor": "auto",
         "fade_ms": 120,
         "region": {"x": 0, "y": 0, "w": 800, "h": 200},
@@ -377,12 +385,16 @@ def _run_child() -> int:
         text_a = max(0.0, min(1.0, float(state["text_opacity"])))
         size = int(state["font_pt"])
         src_size = max(9, size - 4)
+        edge = ("border-width: 1px; border-style: solid; "
+                "border-color: rgba(205, 214, 244, 0.35);"
+                if state.get("show_edges", False) else "border-width: 0;")
         css.load_from_data(f"""
             window {{ background: transparent; }}
             label {{
                 color: rgba(205, 214, 244, {text_a:.2f});
                 background-color: rgba(17, 17, 27, {plate:.2f});
                 border-radius: 10px;
+                {edge}
                 padding: 10px 14px;
                 font-size: {size}pt;
             }}
@@ -532,6 +544,7 @@ def _run_child() -> int:
         state["max_width_pct"] = int(msg.get("max_width_pct", state["max_width_pct"]))
         state["max_lines"] = int(msg.get("max_lines", state["max_lines"]))
         state["click_through"] = bool(msg.get("click_through", state["click_through"]))
+        state["show_edges"] = bool(msg.get("show_edges", state.get("show_edges", False)))
         state["monitor"] = str(msg.get("monitor", state["monitor"]))
         state["fade_ms"] = int(msg.get("fade_ms", state["fade_ms"]))
         if isinstance(msg.get("region"), dict):

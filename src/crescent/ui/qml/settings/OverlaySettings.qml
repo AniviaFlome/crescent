@@ -138,6 +138,15 @@ ScrollView {
             }
 
             SettingRow {
+                label: "Show edges"
+                description: "Outline the subtitle plate"
+                AppSwitch {
+                    checked: App.settings.values.overlay_show_edges
+                    onToggled: App.settings.setValue("overlay_show_edges", checked)
+                }
+            }
+
+            SettingRow {
                 label: "Hide when unfocused"
                 description: "Hide the subtitle when the game loses focus"
                 AppSwitch {
@@ -167,6 +176,8 @@ ScrollView {
                     radius: 8
                     color: Colors.colors.overlayPlate
                     opacity: App.settings.values.overlay_plate_opacity
+                    border.width: App.settings.values.overlay_show_edges ? 1 : 0
+                    border.color: Colors.colors.overlayText
 
                     ColumnLayout {
                         anchors.fill: parent

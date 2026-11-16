@@ -8,7 +8,7 @@ Item {
     id: page
 
     property var languages: [
-        "Inherit global", "Japanese", "English", "Chinese (Simplified)",
+        "Inherit global", "Auto", "Japanese", "English", "Chinese (Simplified)",
         "Chinese (Traditional)", "Korean", "French", "German", "Spanish",
         "Portuguese", "Russian"
     ]
@@ -214,14 +214,18 @@ Item {
 
                         SettingRow {
                             label: "Source language"
-                            description: "Empty means use the global setting"
+                            description: "Auto guesses from the text; empty inherits global"
                             AppComboBox {
                                 Layout.preferredWidth: 200
                                 model: page.languages
-                                currentIndex: Math.max(0, model.indexOf(
-                                    App.profileEditor.values.src_lang || "Inherit global"))
+                                currentIndex: {
+                                    var v = App.profileEditor.values.src_lang
+                                    if (v === "auto") return 1
+                                    var i = model.indexOf(v || "Inherit global")
+                                    return Math.max(0, i)
+                                }
                                 onActivated: App.profileEditor.setValue(
-                                    "src_lang", currentIndex === 0 ? "" : model[currentIndex])
+                                    "src_lang", currentIndex === 0 ? "" : (currentIndex === 1 ? "auto" : model[currentIndex]))
                             }
                         }
 
@@ -230,7 +234,7 @@ Item {
                             description: "Empty means use the global setting"
                             AppComboBox {
                                 Layout.preferredWidth: 200
-                                model: page.languages
+                                model: page.languages.filter(function(l) { return l !== "Auto" })
                                 currentIndex: Math.max(0, model.indexOf(
                                     App.profileEditor.values.dst_lang || "Inherit global"))
                                 onActivated: App.profileEditor.setValue(

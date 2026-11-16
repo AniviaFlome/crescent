@@ -87,6 +87,7 @@ class AppController(QObject):
         self._last_src = ""
         self._last_dst = ""
         self._last_provider = ""
+        self._last_src_lang = ""
         self._last_conf = 0.0
         self._last_latency = 0
         self._last_capture_png = b""
@@ -242,6 +243,10 @@ class AppController(QObject):
     @Property(str, notify=stateChanged)
     def lastProvider(self) -> str:
         return self._last_provider
+
+    @Property(str, notify=stateChanged)
+    def lastSrcLang(self) -> str:
+        return self._last_src_lang
 
     @Property(float, notify=stateChanged)
     def lastConfidence(self) -> float:
@@ -558,6 +563,7 @@ class AppController(QObject):
         self._last_src = result.src
         self._last_dst = result.dst
         self._last_provider = result.provider
+        self._last_src_lang = getattr(result, "detected_lang", "") or ""
         self._last_conf = float(result.confidence or 0.0)
         self._last_latency = int(result.timings.get("total", 0))
         self._capture_backend = result.capture_backend or self._capture_backend
@@ -1022,7 +1028,7 @@ class AppController(QObject):
         self._busy = True
         self._stage = "translate"
         self.stateChanged.emit()
-        src = self.cfg.src_for(self.profile)
+        src, _ = self.cfg.resolve_src_lang(self.profile, text)
         dst = self.cfg.dst_for(self.profile)
         self.compareRequested.emit(self._compare_id, text, src, dst, list(self._context))
 
@@ -1080,12 +1086,14 @@ class AppController(QObject):
                 openai_model=getattr(self.cfg, "openai_model", ""),
                 libre_host=getattr(self.cfg, "libre_host", ""),
                 use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
-            src = self.cfg.src_for(self.profile)
+            src, file_detected = self.cfg.resolve_src_lang(
+                self.profile, "\n".join(t for _, t in pairs[:3]))
             dst = self.cfg.dst_for(self.profile)
             out: list[tuple[str, str]] = []
             for key, line in pairs:
                 try:
-                    r = chain.translate(line, src, dst, None)
+                    line_src, _ = self.cfg.resolve_src_lang(self.profile, line)
+                    r = chain.translate(line, line_src, dst, None)
                     out.append((key, r.result.text if r.result else line))
                 except Exception:
                     out.append((key, line))
@@ -1096,7 +1104,7 @@ class AppController(QObject):
                 first_dst = out[0][1]
                 self._present_text(first_src, first_dst,
                                    chain.translators[0].name if chain.translators else "file",
-                                   engine="file")
+                                   engine="file", src_lang=file_detected)
             self.toastRequested.emit(f"Translated {len(out)} lines → {dest.name}")
         except Exception as e:
             self.toastRequested.emit(f"File translation failed: {e}")
@@ -1124,13 +1132,7 @@ class AppController(QObject):
                 openai_model=getattr(self.cfg, "openai_model", ""),
                 libre_host=getattr(self.cfg, "libre_host", ""),
                 use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
-            src = self.cfg.src_for(self.profile)
-            if self.cfg.auto_detect_lang:
-                try:
-                    from ..textutils import guess_source_lang
-                    src = guess_source_lang(cleaned) or src
-                except Exception:
-                    pass
+            src, detected = self.cfg.resolve_src_lang(self.profile, cleaned)
             dst = self.cfg.dst_for(self.profile)
             out = chain.translate(cleaned, src, dst, list(self._context))
             if out.result is None:
@@ -1138,15 +1140,18 @@ class AppController(QObject):
                 self.errorRaised.emit("Translation failed", self._error_text)
                 self.stateChanged.emit()
                 return
-            self._present_text(cleaned, out.result.text, out.result.provider, engine=engine)
+            self._present_text(cleaned, out.result.text, out.result.provider,
+                               engine=engine, src_lang=detected)
         except Exception as e:
             self._set_error(str(e))
             self.stateChanged.emit()
 
-    def _present_text(self, src: str, dst: str, provider: str, engine: str = "text") -> None:
+    def _present_text(self, src: str, dst: str, provider: str, engine: str = "text",
+                      src_lang: str = "") -> None:
         self._last_src = src
         self._last_dst = dst
         self._last_provider = provider
+        self._last_src_lang = src_lang
         self._last_conf = 1.0
         self._last_latency = 0
         self._error_text = ""
@@ -1509,6 +1514,7 @@ class AppController(QObject):
             ("set_plate_opacity", (self.cfg.overlay_plate_opacity,)),
             ("set_text_opacity", (self.cfg.overlay_text_opacity,)),
             ("set_click_through", (self.cfg.overlay_click_through,)),
+            ("set_show_edges", (self.cfg.overlay_show_edges,)),
             ("set_monitor", (self.cfg.overlay_monitor,)),
             ("set_fade", (self.cfg.overlay_fade_ms,)),
         )

@@ -45,6 +45,7 @@ class OverlayWindow:
         self._plate_opacity = opacity
         self._text_opacity = 1.0
         self._click_through = True
+        self._show_edges = False
         self._monitor = "auto"
         self._fade_ms = 120
         self._region = (0, 0, 800, 200)
@@ -103,10 +104,12 @@ class OverlayWindow:
         plate = f"rgba(17,17,27,{self._alpha()})"
         text = f"rgba(205,214,244,{self._text_alpha()})"
         src = f"rgba(166,173,200,{max(0, self._text_alpha() - 40)})"
+        edge = ("border:1px solid rgba(205,214,244,90);"
+                if self._show_edges else "border:none;")
         style = (f"color:{text};background:{plate};padding:10px 14px;"
-                 f"border-radius:10px;font-size:{self._font_pt}pt;")
+                 f"border-radius:10px;{edge}font-size:{self._font_pt}pt;")
         src_style = (f"color:{src};background:{plate};padding:6px 14px;"
-                     f"border-radius:10px;font-size:{max(9, self._font_pt - 4)}pt;")
+                     f"border-radius:10px;{edge}font-size:{max(9, self._font_pt - 4)}pt;")
         if self.label_src is not None:
             self.label_src.setStyleSheet(src_style)
         if self.label_dst is not None:
@@ -184,6 +187,10 @@ class OverlayWindow:
                 self._w.show()
         except Exception:
             pass
+
+    def set_show_edges(self, enabled: bool) -> None:
+        self._show_edges = bool(enabled)
+        self._apply_style()
 
     def set_monitor(self, monitor: str) -> None:
         self._monitor = str(monitor or "auto")

@@ -22,7 +22,7 @@ from .config import AppConfig, Profile
 from .ocr.pipeline import OcrPipeline
 from .ocr.rapid import RapidOcrEngine
 from .ocr.recmodels import engine_name_for, prepare_rec_model, select_preset
-from .textutils import guess_source_lang, text_similarity
+from .textutils import text_similarity
 from .translate.chain import ChainResult, TranslationAttempt, TranslatorChain
 
 
@@ -44,6 +44,7 @@ class PipelineResult:
     src: str = ""
     dst: str = ""
     provider: str = ""
+    detected_lang: str = ""
     ocr_engine: str = ""
     confidence: float = 0.0
     boxes: list = field(default_factory=list)
@@ -418,9 +419,8 @@ class TranslationPipeline:
             base.timings["total"] = _ms(t0)
             return base
 
-        src_lang = self.cfg.src_for(self.profile)
-        if self.cfg.auto_detect_lang:
-            src_lang = guess_source_lang(res.text) or src_lang
+        src_lang, detected = self.cfg.resolve_src_lang(self.profile, res.text)
+        base.detected_lang = detected
         dst_lang = self.cfg.dst_for(self.profile)
 
         if on_stage:

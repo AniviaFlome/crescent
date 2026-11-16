@@ -103,6 +103,7 @@ Item {
                             subtitle: App.lastProvider
                                       ? App.lastProvider + " · " + App.lastLatencyMs + " ms · OCR "
                                         + Math.round(App.lastConfidence * 100) + "%"
+                                        + (App.lastSrcLang ? " · auto: " + App.lastSrcLang : "")
                                       : "Waiting for text"
 
                             ColumnLayout {

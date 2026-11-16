@@ -95,6 +95,7 @@ class AppConfig:
     overlay_text_opacity: float = 1.0
     overlay_click_through: bool = True
     overlay_hide_on_blur: bool = True
+    overlay_show_edges: bool = False
     overlay_monitor: str = "auto"
     overlay_fade_ms: int = 120
 
@@ -163,6 +164,21 @@ class AppConfig:
     # -- effective per-profile values -------------------------------------
     def src_for(self, profile: "Profile") -> str:
         return profile.src_lang or self.src_lang
+
+    def resolve_src_lang(self, profile: "Profile", text: str) -> tuple[str, str]:
+        """Return (src_lang, detected_label). Guesses when the setting is
+        Auto/empty or global auto-detect is on; detected_label is the guess
+        ("" when a fixed language is used). Never raises."""
+        from .textutils import guess_source_lang
+        setting = self.src_for(profile)
+        if (setting or "").strip().lower() in ("", "auto") or self.auto_detect_lang:
+            try:
+                g = guess_source_lang(text or "")
+            except Exception:
+                g = ""
+            if g:
+                return g, g
+        return setting or "Japanese", ""
 
     def dst_for(self, profile: "Profile") -> str:
         return profile.dst_lang or self.dst_lang
