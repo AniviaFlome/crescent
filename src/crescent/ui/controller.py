@@ -327,6 +327,29 @@ class AppController(QObject):
         return self._portal_available
 
     @Property(bool, notify=stateChanged)
+    def portalPinned(self) -> bool:
+        try:
+            return bool(self.portal is not None and getattr(self.portal, "stream", None) is not None)
+        except Exception:
+            return False
+
+    @Property(str, notify=stateChanged)
+    def portalSourceTitle(self) -> str:
+        try:
+            s = getattr(self.portal, "stream", None) if self.portal is not None else None
+            return str(getattr(s, "title", "") or getattr(s, "name", "") or "")
+        except Exception:
+            return ""
+
+    @Property(str, notify=stateChanged)
+    def portalSourceType(self) -> str:
+        try:
+            s = getattr(self.portal, "stream", None) if self.portal is not None else None
+            return str(getattr(s, "source_type", "") or "")
+        except Exception:
+            return ""
+
+    @Property(bool, notify=stateChanged)
     def layerShellAvailable(self) -> bool:
         return self._layer_shell
 
@@ -545,7 +568,30 @@ class AppController(QObject):
         if self.portal is None or getattr(self.portal, "stream", None) is None:
             return None
         try:
-            return self.portal.frame()
+            frame = self.portal.frame()
+            if frame is None:
+                return None
+            stream = getattr(self.portal, "stream", None)
+            try:
+                source_type = str(getattr(stream, "source_type", "") or "")
+            except Exception:
+                source_type = ""
+            try:
+                position = getattr(stream, "position", None)
+                if position is not None:
+                    position = (int(position[0]), int(position[1]))
+            except Exception:
+                position = None
+            try:
+                required = bool(getattr(self.cfg, "portal_pinned_only", False))
+            except Exception:
+                required = False
+            # Pinned envelope: _portal_png crops window-local coords, or
+            # monitor coords minus position, so OCR keeps reading the picked
+            # window (e.g. Ace Attorney) even while the browser is focused.
+            # Delivery while minimized/occluded depends on the compositor.
+            return {"frame": frame, "source_type": source_type or "window",
+                    "position": position, "required": required}
         except Exception:
             return None
 
@@ -805,17 +851,49 @@ class AppController(QObject):
 
     @Slot()
     def selectPortal(self) -> None:
+        self.selectPortalWindow()
+
+    @Slot()
+    def selectPortalWindow(self) -> None:
         if self.portal is None:
             self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
             return
         try:
-            self.portal.select(want_window=True)
+            stream = self.portal.select(want_window=True)
             if not self._running:
                 self._pause_portal()
-            self.toastRequested.emit("Portal source selected")
+            title = (getattr(stream, "title", "") or getattr(stream, "name", "") or "").strip()
+            hint = f"Pinned window: {title}" if title else "Portal window pinned — OCR follows it anywhere"
+            self.toastRequested.emit(hint + " — re-pick/auto-detect the region inside it for a tight box")
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
+        self.stateChanged.emit()
+
+    @Slot()
+    def selectPortalMonitor(self) -> None:
+        if self.portal is None:
+            self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
+            return
+        try:
+            stream = self.portal.select(want_window=False)
+            if not self._running:
+                self._pause_portal()
+            title = (getattr(stream, "title", "") or getattr(stream, "name", "") or "").strip()
+            self.toastRequested.emit(f"Pinned monitor: {title}" if title else "Portal monitor pinned")
+        except Exception as e:
+            self.errorRaised.emit("Portal selection failed", str(e))
+            self._set_error(str(e))
+        self.stateChanged.emit()
+
+    @Slot()
+    def clearPortalSource(self) -> None:
+        try:
+            if self.portal is not None:
+                self.portal.close()
+        except Exception:
+            pass
+        self.toastRequested.emit("Portal source cleared — using desktop capture")
         self.stateChanged.emit()
 
     @Slot()
@@ -1296,6 +1374,7 @@ class AppController(QObject):
         self.profile.extra_regions = regs[:8]
         self.profile.save()
         self._configure_worker()
+        self._apply_overlay()
         self.toastRequested.emit(f"Added region {len(regs)} — polling {1 + len(regs)} regions")
         self.stateChanged.emit()
 
@@ -1304,6 +1383,7 @@ class AppController(QObject):
         self.profile.extra_regions = []
         self.profile.save()
         self._configure_worker()
+        self._apply_overlay()
         self.toastRequested.emit("Extra regions cleared")
         self.stateChanged.emit()
 
@@ -1709,6 +1789,29 @@ class AppController(QObject):
             if set_lh is not None:
                 lh = self._ov("overlay_line_height", 1.25)
                 set_lh(float(lh if lh is not None else 1.25))
+        except Exception:
+            pass
+        # Picked-area edges: main region + extra regions, independent of the
+        # subtitle plate. Both backends expose set_capture_regions().
+        try:
+            set_edges = getattr(ov, "set_capture_regions", None)
+            if set_edges is not None:
+                regs = []
+                try:
+                    for r in self.profile.all_regions():
+                        regs.append({"x": int(r.x), "y": int(r.y),
+                                     "w": int(r.w), "h": int(r.h)})
+                except Exception:
+                    regs = [dict(zip(("x", "y", "w", "h"),
+                                     self.profile.region.as_tuple()))]
+                visible = bool(self._ov("overlay_show_region_edges", False))
+                color = self._ov_str("overlay_region_edge_color", "") or "#89b4fa"
+                try:
+                    width = self._ov("overlay_region_edge_width", 2)
+                    width = int(width if width is not None else 2)
+                except (TypeError, ValueError):
+                    width = 2
+                set_edges(regs, visible, color, width)
         except Exception:
             pass
 

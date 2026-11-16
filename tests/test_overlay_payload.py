@@ -91,3 +91,48 @@ def test_without_process_sends_nothing_and_does_not_raise():
     overlay.set_mode("source")
     overlay.hide()
     overlay.close()
+
+
+def test_capture_edges_are_additive_and_independent_of_subtitle_hide(monkeypatch):
+    overlay, sent = _overlay(monkeypatch)
+    regions = [{"x": -100, "y": 20, "w": 300, "h": 80}]
+    overlay.set_capture_regions(regions, True, "#ff8800", 3)
+    assert sent[-1]["hide"] is True  # no subtitle placeholder
+    assert sent[-1]["capture_regions"] == regions
+    assert sent[-1]["capture_show_edges"] is True
+    assert sent[-1]["capture_edge_color"] == "#ff8800"
+    assert sent[-1]["capture_edge_width"] == 3
+    assert sent[-1]["show_edges"] is False  # not the subtitle plate border
+    regions[0]["x"] = 999
+    overlay.show_text("src", "dst", "p")
+    overlay.hide()
+    overlay.set_font(22)
+    assert sent[-1]["hide"] is True
+    assert sent[-1]["capture_show_edges"] is True
+    assert sent[-1]["capture_regions"][0]["x"] == -100
+    overlay.set_capture_regions([], False)
+    assert sent[-1]["hide"] is True
+    assert sent[-1]["capture_show_edges"] is False
+    overlay.show()
+    assert sent[-1]["hide"] is False
+    assert sent[-1]["dst"] == "dst"
+    json.loads(json.dumps(sent[-1]))
+
+
+def test_capture_edges_validation(monkeypatch):
+    overlay, sent = _overlay(monkeypatch)
+    overlay.set_capture_regions([{}, {"x": 0, "y": 0, "w": 0, "h": 10},
+                                 {"x": 1, "y": 2, "w": 3, "h": 4}], True,
+                                "red; background: black", 0)
+    assert sent[-1]["capture_regions"] == [{"x": 1, "y": 2, "w": 3, "h": 4}]
+    assert sent[-1]["capture_edge_color"] == "#89b4fa"
+    assert sent[-1]["capture_edge_width"] == 1
+
+
+def test_capture_edge_strips_clip_to_monitors_without_seam_border():
+    from crescent.ui.overlay_layer import _capture_edge_rects
+    regions = [{"x": -10, "y": 10, "w": 30, "h": 20}]
+    assert list(_capture_edge_rects(regions, 2, (0, 0, 100, 100))) == [
+        (0, 10, 20, 2), (0, 28, 20, 2), (18, 10, 2, 20)]
+    assert list(_capture_edge_rects(regions, 2, (-100, 0, 100, 100))) == [
+        (-10, 10, 10, 2), (-10, 28, 10, 2), (-10, 10, 2, 20)]

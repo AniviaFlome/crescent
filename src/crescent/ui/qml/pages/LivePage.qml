@@ -80,7 +80,13 @@ Item {
                         AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
                         AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
                         AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
-                        AppMenuItem { text: "Select screen / window…"; onTriggered: App.selectPortal() }
+                        AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }
+                        AppMenuItem { text: "Pin monitor…"; onTriggered: App.selectPortalMonitor() }
+                        AppMenuItem {
+                            text: App.portalPinned ? ("Unpin " + (App.portalSourceTitle || App.portalSourceType || "portal")) : "Unpin portal"
+                            enabled: App.portalPinned
+                            onTriggered: App.clearPortalSource()
+                        }
                         AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
                         AppMenuItem {
                             text: "Clear extra regions (" + App.extraRegionCount + ")"
@@ -362,8 +368,8 @@ Item {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                visible: App.extraRegionCount > 0 || App.hookAttached
-                                text: App.hookAttached ? "Hook: " + App.hookStatusText : App.extraRegionCount + " extra capture regions"
+                                visible: App.extraRegionCount > 0 || App.hookAttached || App.portalPinned
+                                text: App.portalPinned ? ("Portal pinned: " + (App.portalSourceTitle || App.portalSourceType || "window")) : (App.hookAttached ? "Hook: " + App.hookStatusText : App.extraRegionCount + " extra capture regions")
                                 color: Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontCaption

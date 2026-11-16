@@ -55,16 +55,49 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Portal"
-            subtitle: "The compositor picker is the most reliable Wayland path"
+            subtitle: "Pin a window and OCR follows it even while you browse elsewhere"
+
+            Text {
+                Layout.fillWidth: true
+                visible: App.portalPinned
+                text: "Pinned " + (App.portalSourceType || "window") + (App.portalSourceTitle ? ": " + App.portalSourceTitle : "")
+                color: Colors.colors.textPrimary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                wrapMode: Text.Wrap
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: !App.portalPinned
+                text: "Nothing pinned — capture reads the desktop region."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                wrapMode: Text.Wrap
+            }
 
             Flow {
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
-                    text: "Select portal source"
+                    text: "Select window…"
                     iconName: "monitor"
                     enabled: App.portalAvailable
-                    onClicked: App.selectPortal()
+                    onClicked: App.selectPortalWindow()
+                }
+                AppButton {
+                    text: "Select monitor…"
+                    iconName: "monitor"
+                    enabled: App.portalAvailable
+                    variant: "ghost"
+                    onClicked: App.selectPortalMonitor()
+                }
+                AppButton {
+                    text: "Clear pin"
+                    iconName: "x"
+                    enabled: App.portalPinned
+                    variant: "ghost"
+                    onClicked: App.clearPortalSource()
                 }
                 AppButton {
                     text: "Test capture"
@@ -72,8 +105,17 @@ ScrollView {
                     onClicked: App.testCapture()
                 }
                 Badge {
-                    text: App.portalAvailable ? "portal ready" : "portal unavailable"
+                    text: App.portalAvailable ? (App.portalPinned ? "portal pinned" : "portal ready") : "portal unavailable"
                     tone: App.portalAvailable ? "success" : "warning"
+                }
+            }
+
+            SettingRow {
+                label: "Pinned only"
+                description: "Never fall back to desktop capture when pinned"
+                AppSwitch {
+                    checked: App.settings.values.portal_pinned_only
+                    onToggled: App.settings.setValue("portal_pinned_only", checked)
                 }
             }
         }

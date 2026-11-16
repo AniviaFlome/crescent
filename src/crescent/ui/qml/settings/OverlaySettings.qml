@@ -432,6 +432,51 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "Region edges"
+            subtitle: "Outline the picked capture area on screen"
+
+            SettingRow {
+                label: "Show picked area"
+                description: "Draw edges around the capture region"
+                AppSwitch {
+                    checked: App.settings.values.overlay_show_region_edges
+                    onToggled: App.settings.setValue("overlay_show_region_edges", checked)
+                }
+            }
+
+            SettingRow {
+                label: "Edge color"
+                description: "Empty means #89b4fa"
+                AppTextField {
+                    Layout.preferredWidth: 160
+                    text: App.settings.values.overlay_region_edge_color
+                    placeholderText: "#89b4fa"
+                    onEditingFinished: App.settings.setValue("overlay_region_edge_color", text.trim())
+                }
+            }
+
+            SettingRow {
+                label: "Edge width"
+                description: "Thickness in pixels"
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 1; to: 20
+                        value: Number(App.settings.values.overlay_region_edge_width) || 2
+                        onValueModified: App.settings.setValue("overlay_region_edge_width", value)
+                    }
+                    Text {
+                        text: "px"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Behavior"
 
             SettingRow {

@@ -11,6 +11,10 @@ as stylesheet alpha in both backends.
 """
 from __future__ import annotations
 
+from html import escape
+
+from .overlay_layer import _capture_edge_rects, _css_string, _normalize_regions, _safe_color
+
 
 def make_overlay(opacity: float = 0.72, font_pt: int = 20):
     """Return a started overlay backend, preferring layer-shell."""
@@ -32,6 +36,8 @@ def make_overlay(opacity: float = 0.72, font_pt: int = 20):
 class OverlayWindow:
     def __init__(self, opacity: float = 0.72, font_pt: int = 20):
         self._w = None
+        self._capture_edges = []
+        self._last_src = ""
         self._last_key: tuple[str, str, str, bool] | None = None
         self._last_dst = ""
         self._last_provider = ""
@@ -94,6 +100,33 @@ class OverlayWindow:
         # Removed, not just hidden: destroy the widget so no surface remains
         # to intercept clicks. Rebuilt on the next show_text.
         self._destroy_widget()
+        self._clear_capture_edges()
+
+    def _clear_capture_edges(self) -> None:
+        for window in self._capture_edges:
+            window.hide()
+            window.deleteLater()
+        self._capture_edges.clear()
+
+    def set_capture_regions(self, regions: list[dict], visible: bool,
+                            color: str = "#89b4fa", width: int = 2) -> None:
+        """Screen-space, always click-through edges, independent of subtitles."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QWidget
+        self._clear_capture_edges()
+        if not visible:
+            return
+        color = _safe_color(color, "#89b4fa")
+        width = max(1, min(20, int(width)))
+        for x, y, w, h in _capture_edge_rects(_normalize_regions(regions), width):
+            edge = QWidget(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
+                           Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+            edge.setAttribute(Qt.WA_ShowWithoutActivating, True)
+            edge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            edge.setStyleSheet(f"background-color: {color};")
+            edge.setGeometry(x, y, w, h)
+            self._capture_edges.append(edge)
+            edge.show()
 
     def hide(self) -> None:
         # Removed, not just hidden: see close().
@@ -143,14 +176,14 @@ class OverlayWindow:
         weight = {"regular": 400, "medium": 500, "bold": 700}.get(
             str(self._font_weight or "medium").lower(), 500)
         family = str(self._font_family or "").strip()
-        family_css = f"font-family:'{family}';" if family else ""
+        family_css = f"font-family:{_css_string(family)};" if family else ""
         align = "center" if str(self._text_align or "left").lower() == "center" else "left"
         radius = max(0, min(24, int(self._radius)))
         pad = f"{max(0, min(48, int(self._pad_y)))}px {max(0, min(48, int(self._pad_x)))}px"
-        lh = max(1.0, min(2.0, float(self._line_height)))
+
         style = (f"color:{text};background:{plate};padding:{pad};"
                  f"border-radius:{radius}px;{edge}font-size:{self._font_pt}pt;"
-                 f"{family_css}font-weight:{weight};line-height:{lh:.2f};")
+                 f"{family_css}font-weight:{weight};")
         src_style = (f"color:{src};background:{plate};padding:{max(4, int(self._pad_y) - 4)}px {int(self._pad_x)}px;"
                      f"border-radius:{radius}px;{edge}font-size:{max(9, self._font_pt - 4)}pt;"
                      f"{family_css}font-weight:{weight};")
@@ -163,6 +196,9 @@ class OverlayWindow:
                 lab.setAlignment(Qt.AlignCenter if align == "center" else Qt.AlignLeft)
             except Exception:
                 pass
+        if self.label_src is not None:
+            self._set_label_text(self.label_src, self._last_src)
+        self._refresh_text()
         self._apply_max_lines()
         self._apply_mode()
 
@@ -179,7 +215,8 @@ class OverlayWindow:
                 if label is None:
                     continue
                 fm = QFontMetrics(label.font())
-                label.setMaximumHeight(fm.lineSpacing() * max(1, self._max_lines) + 8)
+                label.setMaximumHeight(round(fm.lineSpacing() * self._line_height *
+                                             max(1, self._max_lines)) + 2 * self._pad_y)
         except Exception:
             pass
 
@@ -369,6 +406,7 @@ class OverlayWindow:
         self.label_dst = QLabel("", w)
         for lab in (self.label_src, self.label_dst):
             lab.setWordWrap(True)
+            lab.setTextFormat(Qt.RichText)
             lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
             layout.addWidget(lab)
         self._apply_style()
@@ -385,11 +423,17 @@ class OverlayWindow:
         except Exception:
             pass
 
+    def _set_label_text(self, label, text: str) -> None:
+        # Qt rich text uses paragraph line spacing, not QWidget CSS.
+        align = "center" if self._text_align == "center" else "left"
+        label.setText(f'<p style="line-height:{self._line_height * 100:.0f}%; '
+                      f'text-align:{align};">{escape(text).replace(chr(10), "<br>")}</p>')
+
     def _refresh_text(self) -> None:
         if self.label_dst is None:
             return
         title = f"[{self._last_provider}] " if (self._last_provider and self._show_provider) else ""
-        self.label_dst.setText(f"{title}{self._last_dst}")
+        self._set_label_text(self.label_dst, f"{title}{self._last_dst}")
 
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
         # Repaint guard: repeated identical updates (e.g. a failing capture
@@ -398,11 +442,12 @@ class OverlayWindow:
         if key == self._last_key and self._w is not None:
             return
         self._last_key = key
+        self._last_src = src
         self._last_dst = dst
         self._last_provider = provider
         if self._w is None:
             self.build()
-        self.label_src.setText(src)
+        self._set_label_text(self.label_src, src)
         self._refresh_text()
         self._apply_mode()
         self._reposition()

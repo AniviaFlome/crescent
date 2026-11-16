@@ -112,9 +112,13 @@ class AppConfig:
     overlay_pad_x: int = 14
     overlay_pad_y: int = 10
     overlay_line_height: float = 1.25
+    overlay_show_region_edges: bool = False
+    overlay_region_edge_color: str = "#89b4fa"
+    overlay_region_edge_width: int = 2
 
     # Capture / UI
     capture_backend: str = "auto"  # auto | portal | grim | mss
+    portal_pinned_only: bool = False  # when True + portal pinned, never fall back to desktop capture
     show_ocr_boxes: bool = True
     history_limit: int = 200
     start_minimized: bool = False
@@ -243,6 +247,9 @@ class Profile:
     overlay_pad_x: int | None = None
     overlay_pad_y: int | None = None
     overlay_line_height: float | None = None
+    overlay_show_region_edges: bool | None = None
+    overlay_region_edge_color: str = ""
+    overlay_region_edge_width: int | None = None
     last_used: float = 0.0
     # Luna per-game parity: executable, free-form notes, hook codes (H/R/E),
     # and extra OCR regions for multi-region mode.
@@ -300,6 +307,9 @@ class Profile:
             "overlay_pad_x": self.overlay_pad_x,
             "overlay_pad_y": self.overlay_pad_y,
             "overlay_line_height": self.overlay_line_height,
+            "overlay_show_region_edges": self.overlay_show_region_edges,
+            "overlay_region_edge_color": self.overlay_region_edge_color,
+            "overlay_region_edge_width": self.overlay_region_edge_width,
             "last_used": self.last_used,
             "game_exe": self.game_exe,
             "game_notes": self.game_notes,
@@ -378,6 +388,9 @@ class Profile:
             overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
             overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
             overlay_line_height=_opt_float(data.get("overlay_line_height")),
+            overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
+            overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
+            overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
@@ -421,6 +434,9 @@ class Profile:
             overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
             overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
             overlay_line_height=_opt_float(data.get("overlay_line_height")),
+            overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
+            overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
+            overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),

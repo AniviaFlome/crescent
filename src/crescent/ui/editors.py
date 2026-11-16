@@ -112,6 +112,8 @@ class ProfileEditor(QObject):
         "overlay_edge_color", "overlay_font_family", "overlay_font_weight",
         "overlay_text_align", "overlay_radius", "overlay_pad_x",
         "overlay_pad_y", "overlay_line_height",
+        "overlay_show_region_edges", "overlay_region_edge_color",
+        "overlay_region_edge_width",
     )
 
     _INHERIT_SENTINEL = "__inherit__"
@@ -159,6 +161,9 @@ class ProfileEditor(QObject):
             "overlay_pad_x": p.overlay_pad_x if p.overlay_pad_x is not None else "",
             "overlay_pad_y": p.overlay_pad_y if p.overlay_pad_y is not None else "",
             "overlay_line_height": p.overlay_line_height if p.overlay_line_height is not None else "",
+            "overlay_show_region_edges": p.overlay_show_region_edges if p.overlay_show_region_edges is not None else "",
+            "overlay_region_edge_color": p.overlay_region_edge_color or "",
+            "overlay_region_edge_width": p.overlay_region_edge_width if p.overlay_region_edge_width is not None else "",
         }
 
     @Property("QVariantMap", notify=valuesChanged)
@@ -257,6 +262,12 @@ class ProfileEditor(QObject):
                 p.overlay_pad_y = None if value in (None, "") else max(0, min(48, int(float(value))))
             elif key == "overlay_line_height":
                 p.overlay_line_height = None if value in (None, "") else max(1.0, min(2.0, float(value)))
+            elif key == "overlay_show_region_edges":
+                p.overlay_show_region_edges = _tri_bool(value)
+            elif key == "overlay_region_edge_color":
+                p.overlay_region_edge_color = "" if value in (None, "") else str(value).strip()
+            elif key == "overlay_region_edge_width":
+                p.overlay_region_edge_width = None if value in (None, "") else max(1, min(20, int(float(value))))
         except (TypeError, ValueError):
             return
         self._rebuild()

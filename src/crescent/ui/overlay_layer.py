@@ -5,7 +5,8 @@ toplevel gets tiled or covered by a tiling compositor (niri). A wlr-layer-shell
 surface with `layer=overlay` renders above fullscreen windows with **no
 compositor configuration**.
 
-Protocol: JSON lines on stdin, one object per update. Legacy keys
+Protocol: JSON lines on stdin, one object per update; stdout acknowledges
+startup (``ready``) and successful updates (``applied``). Legacy keys
 (``src``, ``dst``, ``provider``, ``opacity``, ``font_pt``, ``hide``) are kept
 for compatibility; the new keys add mode, anchor, geometry and opacity split.
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
 import sys
 
@@ -64,10 +66,19 @@ class LayerOverlay:
         self._region = {"x": 0, "y": 0, "w": 800, "h": 200}
         self._proc: subprocess.Popen | None = None
         self._last: dict = {}
+        self._hidden = True
+        self._started = False
+        self.last_error = ""
+        self._capture_regions: list[dict] = []
+        self._capture_visible = False
+        self._capture_color = "#89b4fa"
+        self._capture_width = 2
 
     def start(self) -> bool:
-        if self._proc is not None:
+        if self.is_alive:
             return True
+        self.close()
+        self.last_error = ""
         try:
             # The nix wrapper injects site-packages via site.addsitedir, not
             # PYTHONPATH, so hand the child the parent's exact import path.
@@ -75,21 +86,41 @@ class LayerOverlay:
             env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
             self._proc = subprocess.Popen(
                 [sys.executable, "-m", "crescent.ui.overlay_layer"],
-                stdin=subprocess.PIPE, text=True, bufsize=1, env=env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, bufsize=1, env=env,
             )
-        except Exception:
-            self._proc = None
+            ready, _, _ = select.select([self._proc.stdout], [], [], 5.0)
+            reply = self._proc.stdout.readline().strip() if ready else ""
+            if reply != '{"ready": true}' or self._proc.poll() is not None:
+                raise RuntimeError("GTK overlay failed to become ready (see stderr)")
+            self._started = True
+        except Exception as exc:
+            self.last_error = str(exc)
+            self.close()
             return False
         return True
 
+    @property
+    def is_alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
     def _send(self, payload: dict) -> None:
-        if self._proc is None or self._proc.stdin is None:
-            return
+        if self._proc is None and not self._started:
+            return  # Preserve the harmless, unstarted handle API.
+        if not self.is_alive or self._proc.stdin is None:
+            self.last_error = "GTK overlay child exited"
+            raise RuntimeError(self.last_error)
         try:
             self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
             self._proc.stdin.flush()
-        except Exception:
-            self._proc = None
+            ready, _, _ = select.select([self._proc.stdout], [], [], 2.0)
+            reply = self._proc.stdout.readline().strip() if ready else ""
+            if reply != '{"applied": true}' or not self.is_alive:
+                raise OSError("child did not acknowledge the overlay update (see stderr)")
+        except (OSError, ValueError) as exc:
+            self.last_error = f"GTK overlay write failed: {exc}"
+            self.close()
+            raise RuntimeError(self.last_error) from exc
 
     def _payload(self, hide: bool = False) -> dict:
         return {
@@ -127,10 +158,16 @@ class LayerOverlay:
             "pad_y": self._pad_y,
             "line_height": self._line_height,
             "region": dict(self._region),
+            "capture_regions": [dict(r) for r in self._capture_regions],
+            "capture_show_edges": self._capture_visible,
+            "capture_edge_color": self._capture_color,
+            "capture_edge_width": self._capture_width,
         }
 
-    def _emit(self, hide: bool = False) -> None:
-        self._last = self._payload(hide)
+    def _emit(self, hide: bool | None = None) -> None:
+        if hide is not None:
+            self._hidden = hide
+        self._last = self._payload(self._hidden)
         self._send(self._last)
 
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
@@ -148,111 +185,111 @@ class LayerOverlay:
     def set_plate_opacity(self, opacity: float) -> None:
         self._plate_opacity = float(opacity)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_text_opacity(self, opacity: float) -> None:
         self._text_opacity = float(opacity)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_src_opacity(self, opacity: float) -> None:
         self._src_opacity = float(opacity)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_font(self, font_pt: int) -> None:
         self._font_pt = int(font_pt)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_mode(self, mode: str) -> None:
         self._mode = mode if mode in ("translation", "bilingual", "source") else "translation"
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_anchor(self, anchor: str) -> None:
         self._anchor = anchor if anchor in ("above", "below", "top", "bottom", "manual") else "above"
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_offsets(self, x: int, y: int) -> None:
         self._offset_x = int(x)
         self._offset_y = int(y)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_max_lines(self, lines: int) -> None:
         self._max_lines = max(1, int(lines))
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_max_width(self, pct: int) -> None:
         self._max_width_pct = max(10, min(100, int(pct)))
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_click_through(self, enabled: bool) -> None:
         self._click_through = bool(enabled)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_show_edges(self, enabled: bool) -> None:
         self._show_edges = bool(enabled)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_show_provider(self, enabled: bool) -> None:
         self._show_provider = bool(enabled)
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_text_color(self, value: str) -> None:
         self._text_color = str(value or "").strip()
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_plate_color(self, value: str) -> None:
         self._plate_color = str(value or "").strip()
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_src_color(self, value: str) -> None:
         self._src_color = str(value or "").strip()
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_edge_color(self, value: str) -> None:
         self._edge_color = str(value or "").strip()
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_font_family(self, value: str) -> None:
         self._font_family = str(value or "").strip()
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_font_weight(self, value: str) -> None:
         v = str(value or "medium").strip().lower()
         self._font_weight = v if v in ("regular", "medium", "bold") else "medium"
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_text_align(self, value: str) -> None:
         v = str(value or "left").strip().lower()
         self._text_align = v if v in ("left", "center") else "left"
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_radius(self, value: int) -> None:
         self._radius = max(0, min(24, int(value)))
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_padding(self, x: int, y: int) -> None:
         self._pad_x = max(0, min(48, int(x)))
         self._pad_y = max(0, min(48, int(y)))
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_line_height(self, value: float) -> None:
         try:
@@ -261,22 +298,30 @@ class LayerOverlay:
             v = 1.25
         self._line_height = max(1.0, min(2.0, v))
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_monitor(self, monitor: str) -> None:
         self._monitor = str(monitor or "auto")
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_fade(self, ms: int) -> None:
         self._fade_ms = max(0, int(ms))
         if self._last:
-            self._emit(False)
+            self._emit()
 
     def set_region(self, x: int, y: int, w: int, h: int) -> None:
         self._region = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
         if self._last:
-            self._emit(False)
+            self._emit()
+
+    def set_capture_regions(self, regions: list[dict], visible: bool,
+                            color: str = "#89b4fa", width: int = 2) -> None:
+        self._capture_regions = _normalize_regions(regions)
+        self._capture_visible = bool(visible)
+        self._capture_color = _safe_color(color, "#89b4fa")
+        self._capture_width = max(1, min(20, int(width)))
+        self._emit()
 
     def hide(self) -> None:
         # Always emit, even before the first show_text: the GTK child
@@ -299,8 +344,16 @@ class LayerOverlay:
             pass
         try:
             self._proc.terminate()
-        except Exception:
+            try:
+                self._proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+                self._proc.wait(timeout=1)
+        except OSError:
             pass
+        finally:
+            if self._proc.stdout is not None:
+                self._proc.stdout.close()
         self._proc = None
 
 
@@ -405,6 +458,193 @@ def apply_input_shape(gdk_win, click_through: bool) -> bool:
         return False
 
 
+
+def _safe_color(value: str, fallback: str) -> str:
+    value = str(value or "").strip()
+    if len(value) == 7 and value.startswith("#"):
+        try:
+            int(value[1:], 16)
+            return value
+        except ValueError:
+            pass
+    return fallback
+
+
+def _hex_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    color = _safe_color(value, "#%02x%02x%02x" % fallback)
+    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _css_string(value: str) -> str:
+    # CSS hex escapes need a terminator so following hex digits stay literal.
+    return '"' + "".join(
+        f"\\{ord(c):x} " if c in '\\"\'' or ord(c) < 32 or ord(c) == 127 else c
+        for c in value
+    ) + '"'
+
+
+def _normalize_regions(regions: list[dict]) -> list[dict]:
+    result = []
+    for region in regions:
+        try:
+            rect = {k: int(region[k]) for k in ("x", "y", "w", "h")}
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if rect["w"] > 0 and rect["h"] > 0:
+            result.append(rect)
+    return result
+
+
+def _capture_edge_rects(regions: list[dict], width: int, bounds=None):
+    """Thin strips, clipped per output without inventing borders at seams."""
+    for r in _normalize_regions(regions):
+        x, y, w, h = (r[k] for k in ("x", "y", "w", "h"))
+        t = min(width, w, h)
+        strips = ((x, y, w, t), (x, y + h - t, w, t),
+                  (x, y, t, h), (x + w - t, y, t, h))
+        for sx, sy, sw, sh in strips:
+            if bounds is not None:
+                bx, by, bw, bh = bounds
+                right, bottom = min(sx + sw, bx + bw), min(sy + sh, by + bh)
+                sx, sy = max(sx, bx), max(sy, by)
+                sw, sh = right - sx, bottom - sy
+            if sw > 0 and sh > 0:
+                yield sx, sy, sw, sh
+
+
+def apply_line_height(labels, value: float) -> None:
+    """GTK3 CSS has no line-height; Pango attributes survive label re-layout."""
+    from gi.repository import Pango
+    factor = max(1.0, min(2.0, float(value)))
+    for label in labels:
+        attrs = Pango.AttrList()
+        if hasattr(Pango, "attr_line_height_new"):
+            attrs.insert(Pango.attr_line_height_new(factor))
+            label.set_attributes(attrs)
+        else:
+            # Pango < 1.50: layout spacing is additional inter-line space.
+            label.set_attributes(attrs)
+            layout = label.get_layout()
+            metrics = layout.get_context().get_metrics(label.get_style_context().get_font(0), None)
+            layout.set_spacing(round((factor - 1) * (metrics.get_ascent() + metrics.get_descent())))
+
+
+def _gtk_css(state: dict) -> bytes:
+    plate = max(0.0, min(1.0, float(state["plate_opacity"])))
+    text_a = max(0.0, min(1.0, float(state["text_opacity"])))
+    try:
+        src_a = max(0.0, min(1.0, float(state.get("src_opacity", 0.85))))
+    except Exception:
+        src_a = 0.85
+    size = int(state["font_pt"])
+    src_size = max(9, size - 4)
+    tr, tg, tb = _hex_rgb(state.get("text_color", ""), (205, 214, 244))
+    pr, pg, pb = _hex_rgb(state.get("plate_color", ""), (17, 17, 27))
+    sr, sg, sb = _hex_rgb(state.get("src_color", "") or state.get("text_color", ""),
+                          (166, 173, 200))
+    er, eg, eb = _hex_rgb(state.get("edge_color", "") or state.get("text_color", ""),
+                          (205, 214, 244))
+    radius = max(0, min(24, int(state.get("radius", 10))))
+    try:
+        pad_x = max(0, min(48, int(state.get("pad_x", 14))))
+    except Exception:
+        pad_x = 14
+    try:
+        pad_y = max(0, min(48, int(state.get("pad_y", 10))))
+    except Exception:
+        pad_y = 10
+
+    edge = (f"border-width: 1px; border-style: solid; "
+            f"border-color: rgba({er}, {eg}, {eb}, 0.35);"
+            if state.get("show_edges", False) else "border-width: 0;")
+    family = str(state.get("font_family", "") or "").strip()
+    family_css = f"font-family: {_css_string(family)}; " if family else ""
+    weight = str(state.get("font_weight", "medium") or "medium").lower()
+    weight_css = {"regular": "400", "medium": "500", "bold": "700"}.get(weight, "500")
+    return f"""
+        window {{ background: transparent; }}
+        label {{
+            color: rgba({tr}, {tg}, {tb}, {text_a:.2f});
+            background-color: rgba({pr}, {pg}, {pb}, {plate:.2f});
+            border-radius: {radius}px;
+            {edge}
+            padding: {pad_y}px {pad_x}px;
+            font-size: {size}pt;
+            {family_css}font-weight: {weight_css};
+        }}
+        label#src {{
+            color: rgba({sr}, {sg}, {sb}, {src_a:.2f});
+            font-size: {src_size}pt;
+            padding: {max(4, pad_y - 4)}px {pad_x}px;
+        }}
+    """.encode()
+
+
+class _GtkCaptureEdges:
+    def __init__(self):
+        self.windows = []
+        self.signature = None
+
+    def update(self, state: dict) -> None:
+        from gi.repository import Gdk, Gtk, GtkLayerShell
+        regions = state.get("capture_regions", [])
+        color = _safe_color(state.get("capture_edge_color"), "#89b4fa")
+        width = max(1, min(20, int(state.get("capture_edge_width", 2))))
+        display = Gdk.Display.get_default()
+        monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
+        signature = (repr(regions), state.get("capture_show_edges", False), color, width,
+                     tuple((m.get_geometry().x, m.get_geometry().y,
+                            m.get_geometry().width, m.get_geometry().height) for m in monitors))
+        if signature == self.signature:
+            return
+        self.close()
+        self.signature = signature
+        if not state.get("capture_show_edges", False):
+            return
+        css = Gtk.CssProvider()
+        css.load_from_data(f"window {{ background-color: {color}; }}".encode())
+        for monitor in monitors:
+            geo = monitor.get_geometry()
+            for x, y, w, h in _capture_edge_rects(
+                    regions, width, (geo.x, geo.y, geo.width, geo.height)):
+                win = Gtk.Window()
+                self.windows.append(win)
+                win.set_decorated(False)
+                win.set_accept_focus(False)
+                win.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+                GtkLayerShell.init_for_window(win)
+                GtkLayerShell.set_namespace(win, "crescent-capture-edges")
+                GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
+                GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+                GtkLayerShell.set_exclusive_zone(win, -1)
+                GtkLayerShell.set_monitor(win, monitor)
+                for edge, margin in ((GtkLayerShell.Edge.LEFT, x - geo.x),
+                                     (GtkLayerShell.Edge.TOP, y - geo.y)):
+                    GtkLayerShell.set_anchor(win, edge, True)
+                    GtkLayerShell.set_margin(win, edge, margin)
+                win.set_size_request(w, h)
+
+                def input_shape(window, *_args):
+                    if not apply_input_shape(window.get_window(), True):
+                        # Insensitivity does NOT make a Wayland surface click-through.
+                        window.hide()
+                        raise RuntimeError("Cannot make capture edges click-through")
+                    return False
+
+                win.connect("realize", input_shape)
+                win.connect("map-event", input_shape)
+                win.realize()
+                if not apply_input_shape(win.get_window(), True):
+                    raise RuntimeError("Cannot make capture edges click-through")
+                win.show()
+
+    def close(self) -> None:
+        for window in self.windows:
+            window.destroy()
+        self.windows.clear()
+        self.signature = None
+
+
 def _run_child() -> int:
     import gi
     gi.require_version("Gtk", "3.0")
@@ -413,6 +653,11 @@ def _run_child() -> int:
     gi.require_version("Pango", "1.0")
     from gi.repository import Gdk, Gtk, GtkLayerShell, GLib, Pango
 
+    initialized, _ = Gtk.init_check()
+    if not initialized or not GtkLayerShell.is_supported():
+        raise RuntimeError("GTK layer-shell display is unavailable")
+    capture_edges = _GtkCaptureEdges()
+    failed = []
     state = {
         "opacity": 0.72,
         "plate_opacity": 0.72,
@@ -447,6 +692,9 @@ def _run_child() -> int:
     win = Gtk.Window()
     win.set_decorated(False)
     win.set_app_paintable(True)
+    visual = win.get_screen().get_rgba_visual()
+    if visual is not None:
+        win.set_visual(visual)
     win.set_skip_taskbar_hint(True)
     win.set_skip_pager_hint(True)
 
@@ -486,75 +734,13 @@ def _run_child() -> int:
     Gtk.StyleContext.add_provider_for_screen(
         win.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    def _hex_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
-        try:
-            v = str(value or "").strip().lstrip("#")
-            if len(v) == 6:
-                return int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16)
-        except Exception:
-            pass
-        return fallback
-
     def apply_style() -> None:
-        plate = max(0.0, min(1.0, float(state["plate_opacity"])))
-        text_a = max(0.0, min(1.0, float(state["text_opacity"])))
-        try:
-            src_a = max(0.0, min(1.0, float(state.get("src_opacity", 0.85))))
-        except Exception:
-            src_a = 0.85
-        size = int(state["font_pt"])
-        src_size = max(9, size - 4)
-        tr, tg, tb = _hex_rgb(state.get("text_color", ""), (205, 214, 244))
-        pr, pg, pb = _hex_rgb(state.get("plate_color", ""), (17, 17, 27))
-        sr, sg, sb = _hex_rgb(state.get("src_color", "") or state.get("text_color", ""),
-                              (166, 173, 200))
-        er, eg, eb = _hex_rgb(state.get("edge_color", "") or state.get("text_color", ""),
-                              (205, 214, 244))
-        radius = max(0, min(24, int(state.get("radius", 10))))
-        try:
-            pad_x = max(0, min(48, int(state.get("pad_x", 14))))
-        except Exception:
-            pad_x = 14
-        try:
-            pad_y = max(0, min(48, int(state.get("pad_y", 10))))
-        except Exception:
-            pad_y = 10
-        try:
-            lh = max(1.0, min(2.0, float(state.get("line_height", 1.25))))
-        except Exception:
-            lh = 1.25
-        edge = (f"border-width: 1px; border-style: solid; "
-                f"border-color: rgba({er}, {eg}, {eb}, 0.35);"
-                if state.get("show_edges", False) else "border-width: 0;")
-        family = str(state.get("font_family", "") or "").strip()
-        family_css = f"font-family: '{family}'; " if family else ""
-        weight = str(state.get("font_weight", "medium") or "medium").lower()
-        weight_css = {"regular": "400", "medium": "500", "bold": "700"}.get(weight, "500")
-        align = str(state.get("text_align", "left") or "left").lower()
-        xalign = 0.5 if align == "center" else 0.0
-        try:
-            src_label.set_xalign(xalign)
-            dst_label.set_xalign(xalign)
-        except Exception:
-            pass
-        css.load_from_data(f"""
-            window {{ background: transparent; }}
-            label {{
-                color: rgba({tr}, {tg}, {tb}, {text_a:.2f});
-                background-color: rgba({pr}, {pg}, {pb}, {plate:.2f});
-                border-radius: {radius}px;
-                {edge}
-                padding: {pad_y}px {pad_x}px;
-                font-size: {size}pt;
-                {family_css}font-weight: {weight_css};
-                line-height: {lh:.2f};
-            }}
-            label#src {{
-                color: rgba({sr}, {sg}, {sb}, {src_a:.2f});
-                font-size: {src_size}pt;
-                padding: {max(4, pad_y - 4)}px {pad_x}px;
-            }}
-        """.encode())
+        css.load_from_data(_gtk_css(state))
+        apply_line_height((src_label, dst_label), state.get("line_height", 1.25))
+        centered = state.get("text_align") == "center"
+        for label in (src_label, dst_label):
+            label.set_xalign(0.5 if centered else 0.0)
+            label.set_justify(Gtk.Justification.CENTER if centered else Gtk.Justification.LEFT)
 
     def apply_mode() -> None:
         mode = state.get("mode", "translation")
@@ -672,6 +858,12 @@ def _run_child() -> int:
             msg = json.loads(line)
         except Exception:
             return True
+        if not isinstance(msg, dict):
+            return True
+        for key in ("capture_regions", "capture_show_edges", "capture_edge_color", "capture_edge_width"):
+            if key in msg:
+                state[key] = msg[key]
+        capture_edges.update(state)
         if msg.get("hide"):
             # Removed, not just hidden: unmap the surface so it can never
             # intercept clicks, and collapse the revealer so a re-show
@@ -766,7 +958,14 @@ def _run_child() -> int:
         if not line:
             Gtk.main_quit()
             return False
-        handle_line(line)
+        try:
+            handle_line(line)
+            print('{"applied": true}', flush=True)
+        except Exception as exc:
+            print(f"crescent overlay: update failed: {exc}", file=sys.stderr, flush=True)
+            failed.append(exc)
+            Gtk.main_quit()
+            return False
         return True
 
     GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN, on_stdin)
@@ -780,8 +979,17 @@ def _run_child() -> int:
     apply_max_lines()
     apply_geometry()
     make_click_through()
-    Gtk.main()
-    return 0
+    def ready():
+        print('{"ready": true}', flush=True)
+        return False
+
+    GLib.idle_add(ready)
+    try:
+        Gtk.main()
+    finally:
+        capture_edges.close()
+        win.destroy()
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

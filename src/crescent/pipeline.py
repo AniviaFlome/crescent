@@ -96,12 +96,14 @@ class CaptureService:
         t0 = time.perf_counter()
         if portal_frame is not None:
             try:
-                raw, fw, fh = portal_frame
-                full = _png_from_bgrx(raw, fw, fh)
-                png = RegionSelector(x, y, w, h).crop_png(full)
-                return CaptureResult(png, "portal", w, h, _ms(t0))
+                png = self._portal_png(portal_frame, profile)
+                if png is not None:
+                    cw, ch = _image_size(png)
+                    return CaptureResult(png, "portal", cw, ch, _ms(t0))
             except Exception:
                 pass
+            if isinstance(portal_frame, dict) and portal_frame.get("required", False):
+                return None
         if self._is_wayland():
             for backend, fn in (
                 ("grim", lambda: grab_region_grim(x, y, w, h)),
@@ -153,10 +155,14 @@ class CaptureService:
         t0 = time.perf_counter()
         if portal_frame is not None:
             try:
-                raw, fw, fh = portal_frame
-                return CaptureResult(_png_from_bgrx(raw, fw, fh), "portal", fw, fh, _ms(t0))
+                png = self._portal_png(portal_frame)
+                if png is not None:
+                    fw, fh = _image_size(png)
+                    return CaptureResult(png, "portal", fw, fh, _ms(t0))
             except Exception:
                 pass
+            if isinstance(portal_frame, dict) and portal_frame.get("required", False):
+                return None
         if self._is_wayland():
             for backend, fn in (
                 ("grim", self._grab_grim_full),
@@ -180,13 +186,61 @@ class CaptureService:
         return None
 
     def detect(self, profile: Profile, portal_frame=None) -> tuple[int, int, int, int] | None:
-        """Auto-detect a textbox on the full screen and return screen coords."""
+        """Detect window-local coords, or global coords for a positioned monitor."""
+        if (isinstance(portal_frame, dict)
+                and portal_frame.get("frame") is not None
+                and portal_frame.get("source_type") == "monitor"
+                and portal_frame.get("position") is None):
+            return None  # A global origin cannot be inferred from frame dimensions.
         full = self.grab_full(portal_frame)
         if full is None:
             return None
-        return detect_textbox(full.png)
+        region = detect_textbox(full.png)
+        if (region is not None and full.backend == "portal"
+                and isinstance(portal_frame, dict)
+                and portal_frame.get("source_type") == "monitor"):
+            px, py = portal_frame["position"]
+            x, y, w, h = region
+            return x + px, y + py, w, h
+        return region
 
     # -- helpers -----------------------------------------------------------
+    @staticmethod
+    def _portal_png(portal_frame, profile: Profile | None = None) -> bytes | None:
+        """Decode legacy tuples or the pinned-source integration envelope.
+
+        Required envelopes fail closed in the callers, including malformed data
+        and unmappable regions, rather than capturing a different desktop source.
+        """
+        metadata = portal_frame if isinstance(portal_frame, dict) else None
+        frame = metadata.get("frame") if metadata is not None else portal_frame
+        if frame is None:
+            return None
+        raw, fw, fh = frame
+        full = _png_from_bgrx(raw, fw, fh)
+        if profile is None:
+            return full
+        x, y, w, h = profile.region.as_tuple()
+        if metadata is None:
+            return RegionSelector(x, y, w, h).crop_png(full)
+        source = metadata.get("source_type")
+        if source == "window":
+            if not profile.region.valid():
+                return full
+        elif source == "monitor":
+            position = metadata.get("position")
+            if position is None:
+                return None
+            px, py = position
+            x, y = x - px, y - py
+        else:
+            return None
+        left, top = max(0, x), max(0, y)
+        right, bottom = min(fw, x + w), min(fh, y + h)
+        if right <= left or bottom <= top:
+            return full if source == "window" else None
+        return RegionSelector(left, top, right - left, bottom - top).crop_png(full)
+
     @staticmethod
     def _crop_screenshot(x: int, y: int, w: int, h: int) -> bytes | None:
         shot = grab_screenshot()
