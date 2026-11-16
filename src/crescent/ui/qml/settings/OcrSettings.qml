@@ -84,12 +84,12 @@ ScrollView {
                 }
             }
             SettingRow {
-                label: "Custom recognition model"
-                description: "Full path to a .onnx rec model; empty uses the bundled one"
+                label: "Recognition model"
+                description: "Auto picks by source language (English model keeps word spaces); 'english' forces it, 'bundled' forces the default, or give a full .onnx path"
                 AppTextField {
                     Layout.preferredWidth: 220
                     text: App.settings.values.ocr_rec_model
-                    placeholderText: "Empty = bundled default"
+                    placeholderText: "Empty = auto"
                     onEditingFinished: App.settings.setValue("ocr_rec_model", text)
                 }
             }

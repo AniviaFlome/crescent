@@ -1,0 +1,183 @@
+"""Recognition-model presets (Luna-style): bundled + downloadable English.
+
+Root cause this exists for: the bundled ``ch_PP-OCRv4_rec`` charset has no
+space character, so English words run together ("It'salwaysgoodpractice").
+The English preset (``en_PP-OCRv3_rec`` + ``en_dict.txt``) restores spacing.
+Models are fetched once into the XDG cache and every failure — offline,
+bad file, shape mismatch — falls back to the bundled model, never raising.
+"""
+from __future__ import annotations
+
+import os
+import urllib.request
+from pathlib import Path
+
+PRESETS = {
+    "english": {
+        # PP-OCRv5 mobile English rec (what LunaTranslator ships): spaces
+        # decode correctly, unlike the bundled ch model's spaceless charset.
+        # Dict comes from monkt/paddleocr-onnx (the only published file that
+        # matches this model's 438-class output; verified empirically).
+        "onnx_url": ("https://huggingface.co/PaddlePaddle/"
+                     "en_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"),
+        "dict_url": ("https://huggingface.co/monkt/paddleocr-onnx/resolve/main/"
+                     "languages/english/dict.txt"),
+        "onnx_file": "en_PP-OCRv5_mobile_rec.onnx",
+        "dict_file": "en_PP-OCRv5_dict.txt",
+        "tag": "en",
+        "min_onnx_bytes": 5_000_000,
+        "min_dict_lines": 200,
+    },
+}
+
+#: Source-language names that use the Latin script (case-insensitive match
+#: against the profile's src_lang). Everything else keeps the bundled model.
+LATIN_LANGS = frozenset({
+    "english", "french", "german", "spanish", "italian", "portuguese",
+    "dutch", "polish", "turkish", "vietnamese", "indonesian", "malay",
+    "swedish", "norwegian", "danish", "finnish", "czech", "slovak",
+    "romanian", "hungarian", "croatian", "serbian (latin)", "latin",
+})
+
+
+def cache_dir() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
+    return Path(base) / "crescent" / "models"
+
+
+def select_preset(setting: str | None, src_lang: str | None) -> str:
+    """Map the ``ocr_rec_model`` setting + source language to a selection.
+
+    Returns a preset name (``"bundled"`` / ``"english"``) or a filesystem
+    path for custom models. Pure function, no I/O — safe to unit test.
+    """
+    s = (setting or "").strip()
+    if not s or s.lower() == "auto":
+        if (src_lang or "").strip().lower() in LATIN_LANGS:
+            return "english"
+        return "bundled"
+    low = s.lower()
+    if low in ("bundled", "default", "cjk", "chinese", "japanese"):
+        return "bundled"
+    if low in PRESETS:
+        return low
+    return s  # custom path (validated by prepare_rec_model)
+
+
+def prepare_rec_model(selection: str) -> tuple[str, str | None, str | None]:
+    """Turn a selection into ``(kind, model_path, keys_path)``.
+
+    Downloads presets on first use; any failure yields ``("bundled", None,
+    None)``. Never raises.
+    """
+    try:
+        if selection in PRESETS:
+            got = ensure_preset(selection)
+            if got is None:
+                return ("bundled", None, None)
+            onnx, keys = got
+            return (selection, str(onnx), str(keys))
+        p = Path(selection).expanduser()
+        if p.is_file():
+            sidecar = p.with_suffix(".txt")
+            keys = str(sidecar) if sidecar.is_file() else None
+            return ("custom", str(p), keys)
+        return ("bundled", None, None)
+    except Exception:
+        return ("bundled", None, None)
+
+
+def engine_name_for(kind: str) -> str:
+    if kind in PRESETS:
+        return f"rapid-{PRESETS[kind]['tag']}"
+    if kind == "custom":
+        return "rapid-custom"
+    return "rapid"
+
+
+def ensure_preset(name: str) -> tuple[Path, Path] | None:
+    """Download a preset into the cache if missing. Never raises."""
+    try:
+        spec = PRESETS[name]
+    except KeyError:
+        return None
+    try:
+        d = cache_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        onnx = d / spec["onnx_file"]
+        keys = d / spec["dict_file"]
+        if _valid(onnx, spec["min_onnx_bytes"]) and _valid_dict(keys, spec["min_dict_lines"]):
+            return (onnx, keys)
+        try:
+            from filelock import FileLock
+            lock = FileLock(str(d / ".download.lock"))
+        except Exception:
+            lock = _null_lock()
+        with lock:
+            if _valid(onnx, spec["min_onnx_bytes"]) and _valid_dict(keys, spec["min_dict_lines"]):
+                return (onnx, keys)
+            if not _fetch(spec["onnx_url"], onnx, spec["min_onnx_bytes"]):
+                return None
+            if not _fetch_dict(spec["dict_url"], keys, spec["min_dict_lines"]):
+                try:
+                    onnx.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                return None
+            return (onnx, keys)
+    except Exception:
+        return None
+
+
+def _valid(path: Path, minimum: int) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size >= minimum
+    except Exception:
+        return False
+
+
+def _valid_dict(path: Path, minimum_lines: int = 200) -> bool:
+    try:
+        if not path.is_file():
+            return False
+        # The v5 English dict has no literal space line yet decodes spaces;
+        # length is what distinguishes it from the incompatible 63/95-line
+        # dicts that would silently misalign the 438-class output.
+        return len(path.read_text(encoding="utf-8").splitlines()) >= minimum_lines
+    except Exception:
+        return False
+
+
+def _fetch(url: str, dest: Path, minimum: int) -> bool:
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "crescent"})
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            data = resp.read()
+        if len(data) < minimum:
+            return False
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(dest)
+        return True
+    except Exception:
+        return False
+
+
+def _fetch_dict(url: str, dest: Path, minimum_lines: int = 200) -> bool:
+    if not _fetch(url, dest, 32):
+        return False
+    if not _valid_dict(dest, minimum_lines):
+        try:
+            dest.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return False
+    return True
+
+
+class _null_lock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False

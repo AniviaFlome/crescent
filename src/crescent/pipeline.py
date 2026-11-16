@@ -20,6 +20,7 @@ from .capture.screenshot import grab_screenshot
 from .config import AppConfig, Profile
 from .ocr.pipeline import OcrPipeline
 from .ocr.rapid import RapidOcrEngine
+from .ocr.recmodels import engine_name_for, prepare_rec_model, select_preset
 from .textutils import guess_source_lang, text_similarity
 from .translate.chain import ChainResult, TranslationAttempt, TranslatorChain
 
@@ -217,14 +218,23 @@ class TranslationPipeline:
 
     def _build_ocr(self) -> OcrPipeline:
         mode = self.cfg.ocr_engine if self.cfg.ocr_engine in ("rapid", "manga") else "auto"
+        src_lang = self.cfg.src_for(self.profile)
+        kind, model_path, keys_path = prepare_rec_model(
+            select_preset(getattr(self.cfg, "ocr_rec_model", ""), src_lang))
         rapid = RapidOcrEngine(
-            rec_model_path=getattr(self.cfg, "ocr_rec_model", "") or None,
+            rec_model_path=model_path,
+            rec_keys_path=keys_path,
             use_cls=bool(getattr(self.cfg, "ocr_cls_enabled", False)),
             intra_op_num_threads=int(getattr(self.cfg, "ocr_threads", 0) or 0) or None,
             det_limit_side_len=int(getattr(self.cfg, "ocr_det_limit", 0) or 960),
+            # The English CRNN rec model caps input width, so full-width
+            # lines get squished and lose their tails; overlapping tiles
+            # keep every segment readable. Bundled model needs no splitting.
+            split_wide_lines=(kind == "english"),
         )
         return OcrPipeline(mode=mode, rapid=rapid,
-                           max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280))
+                           max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
+                           engine_name=engine_name_for(kind))
 
     def _build_chain(self) -> TranslatorChain:
         return TranslatorChain.from_names(

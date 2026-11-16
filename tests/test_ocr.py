@@ -6,7 +6,9 @@ import pytest
 from crescent.config import AppConfig, Profile, Region
 from crescent.ocr.pipeline import OcrPipeline, OcrResult
 from crescent.ocr.preprocess import preprocess_array, preprocess_for_ocr
-from crescent.ocr.rapid import RapidOcrEngine
+from crescent.ocr.rapid import (_plan_chunks, _stitch_text, RapidOcrEngine)
+from crescent.translate.base import TranslateResult
+from crescent.translate.chain import ChainResult
 
 
 def _png(width: int, height: int) -> bytes:
@@ -97,13 +99,217 @@ def test_rapid_engine_defaults_skip_classifier():
     assert eng.det_limit_side_len == 960
 
 
-def test_build_ocr_wires_speed_options():
+def test_build_ocr_wires_speed_options(tmp_path):
     from crescent.pipeline import TranslationPipeline
+    custom = tmp_path / "custom_rec.onnx"
+    custom.write_bytes(b"fake")
     cfg = AppConfig(ocr_det_limit=736, ocr_threads=4, ocr_cls_enabled=True,
-                    ocr_rec_model="/tmp/custom_rec.onnx", ocr_max_side=1000)
+                    ocr_rec_model=str(custom), ocr_max_side=1000)
     pipeline = TranslationPipeline(cfg, Profile(name="t", region=Region(0, 0, 10, 10)))
     assert pipeline.ocr.max_side == 1000
     assert pipeline.ocr.rapid.use_cls is True
     assert pipeline.ocr.rapid.intra_op_num_threads == 4
     assert pipeline.ocr.rapid.det_limit_side_len == 736
-    assert pipeline.ocr.rapid.rec_model_path == "/tmp/custom_rec.onnx"
+    assert pipeline.ocr.rapid.rec_model_path == str(custom)
+    assert pipeline.ocr.engine_name == "rapid-custom"
+
+
+def test_build_ocr_auto_selects_english_for_latin(monkeypatch):
+    from crescent.pipeline import TranslationPipeline
+    monkeypatch.setattr("crescent.pipeline.prepare_rec_model",
+                        lambda sel: (sel, "/m.onnx" if sel != "bundled" else None,
+                                    "/d.txt" if sel != "bundled" else None))
+    cfg = AppConfig(src_lang="English", auto_detect_lang=False)
+    profile = Profile(name="t", region=Region(0, 0, 10, 10))
+    pipeline = TranslationPipeline(cfg, profile, chain=_FakeChainForBuild())
+    assert pipeline.ocr.engine_name == "rapid-en"
+    assert pipeline.ocr.rapid.split_wide_lines is True
+    assert pipeline.ocr.rapid.rec_keys_path == "/d.txt"
+
+
+def test_build_ocr_auto_keeps_bundled_for_japanese():
+    from crescent.pipeline import TranslationPipeline
+    cfg = AppConfig(src_lang="Japanese", auto_detect_lang=False)
+    profile = Profile(name="t", region=Region(0, 0, 10, 10))
+    pipeline = TranslationPipeline(cfg, profile, chain=_FakeChainForBuild())
+    assert pipeline.ocr.engine_name == "rapid"
+    assert pipeline.ocr.rapid.split_wide_lines is False
+    assert pipeline.ocr.rapid.rec_model_path is None
+
+
+class _FakeChainForBuild:
+    def translate(self, text, src="Japanese", dst="English", context=None):
+        return ChainResult(TranslateResult("x", "google"), [], [], total_ms=1)
+
+
+def test_select_preset_mapping():
+    from crescent.ocr.recmodels import select_preset
+    assert select_preset("", "English") == "english"
+    assert select_preset("auto", "French") == "english"
+    assert select_preset("", "Japanese") == "bundled"
+    assert select_preset("", "Korean") == "bundled"
+    assert select_preset("", "Chinese (Simplified)") == "bundled"
+    assert select_preset("bundled", "English") == "bundled"
+    assert select_preset("english", "Japanese") == "english"
+    assert select_preset("ENGLISH", "Japanese") == "english"
+    assert select_preset("/tmp/x.onnx", "Japanese") == "/tmp/x.onnx"
+    assert select_preset("nonsense", "Japanese") == "nonsense"
+
+
+def test_prepare_custom_path_and_sidecar(tmp_path):
+    from crescent.ocr.recmodels import prepare_rec_model
+    model = tmp_path / "m.onnx"
+    model.write_bytes(b"x" * 10)
+    assert prepare_rec_model(str(model)) == ("custom", str(model), None)
+    sidecar = tmp_path / "m.txt"
+    sidecar.write_text("a\n \n", encoding="utf-8")
+    assert prepare_rec_model(str(model)) == ("custom", str(model), str(sidecar))
+    assert prepare_rec_model(str(tmp_path / "missing.onnx")) == ("bundled", None, None)
+    assert prepare_rec_model("nonsense") == ("bundled", None, None)
+
+
+def test_plan_chunks_passthrough_narrow():
+    assert _plan_chunks(10, 200, 30, 6.0, 0.2) == [(10, 200)]
+
+
+def test_plan_chunks_drops_slivers():
+    import numpy as np
+    # Gap near 300 pulls two grid points together -> sliver must merge.
+    ink = np.full(811, 200.0, dtype=np.float32)
+    ink[295:305] = 5.0
+    ink[305:315] = 5.0
+    spans = _plan_chunks(11, 820, 29, 6.0, 0.2, ink)
+    assert all(x1 - x0 >= 3 * 29 - 1 for x0, x1 in spans)
+    assert spans[0][0] == 11
+    assert spans[-1][1] == 820
+
+
+def test_plan_chunks_snaps_to_whitespace():
+    import numpy as np
+    # Fake ink: text bars with a clear gap around column 300.
+    ink = np.full(620, 200.0, dtype=np.float32)
+    ink[290:320] = 5.0
+    spans = _plan_chunks(10, 620, 30, 6.0, 0.2, ink)
+    assert len(spans) >= 2
+    bounds = [s[0] for s in spans[1:]]
+    assert any(280 <= b <= 330 for b in bounds)
+
+
+def test_plan_chunks_grid_without_ink():
+    spans = _plan_chunks(10, 620, 30, 6.0, 0.2, None)
+    assert spans[0][0] == 10
+    assert spans[-1][1] == 620
+
+
+def test_plan_chunks_covers_with_overlap():
+    spans = _plan_chunks(0, 620, 30, 6.0, 0.2)
+    assert len(spans) >= 3
+    assert spans[0][0] == 0
+    assert spans[-1][1] == 620
+    for (a0, a1), (b0, _) in zip(spans, spans[1:]):
+        assert b0 < a1  # overlap
+    assert all(x1 - x0 <= 30 * 6.0 * 1.3 for x0, x1 in spans)
+
+
+def test_stitch_text_word_overlap():
+    assert _stitch_text("disable infernal spawns in the",
+                        "in the EEC settings.") == "disable infernal spawns in the EEC settings."
+    assert _stitch_text("hello world", "brand new") == "hello world brand new"
+    assert _stitch_text("", "abc") == "abc"
+
+
+def test_stitch_text_repairs_cut_words():
+    # Left chunk truncated "good" -> "go", right chunk misread the cut.
+    assert _stitch_text("It's always go", "s good practice") == "It's always good practice"
+    # Ghost fragment from a cut glyph at the head of the right chunk.
+    assert _stitch_text("if the mob has", "b has \"Always\"") == "if the mob has \"Always\""
+    # Partial tail overlap still merges instead of duplicating.
+    assert _stitch_text("spawns in the", "the EEC") == "spawns in the EEC"
+
+
+def test_stitch_text_fragment_aware_trims():
+    # Head word duplicates the tail of the previous chunk's word...
+    assert _stitch_text('as "Always spawns int', 'ns infernal" or') == 'as "Always spawns infernal" or'
+    # ...and the corrupt tail fragment is dropped for the clean head word.
+    assert _stitch_text("on. The former will alv", "will always run slower") == "on. The former will always run slower"
+    # Clean seams never lose words, even with shared prefixes.
+    assert _stitch_text("go to the", "then go") == "go to the then go"
+
+
+class _FakeDetRec:
+    """Stand-in for the RapidOCR engine object in split-path tests."""
+
+    def __init__(self, boxes, texts):
+        self._boxes = boxes
+        self._texts = texts
+        self.text_score = 0.5
+        self.rec_calls = []
+
+    def preprocess(self, arr):
+        return arr, 1.0, 1.0
+
+    def maybe_add_letterbox(self, img, op_record):
+        return img, op_record
+
+    def auto_text_det(self, img):
+        import numpy as np
+        return [np.array(b, dtype=np.float32) for b in self._boxes], 0.01
+
+    def _get_origin_points(self, dt_boxes, op_record, raw_h, raw_w):
+        import numpy as np
+        return np.array(dt_boxes)
+
+    def text_rec(self, crops):
+        self.rec_calls.append(list(crops))
+        return ([(t, 0.9) for t in self._texts], 0.02)
+
+
+def test_split_path_stitches_wide_box_chunks():
+    import numpy as np
+    fake = _FakeDetRec(
+        boxes=[[[10, 8], [620, 8], [620, 38], [10, 38]]],
+        texts=["It's always good practice to",
+               "practice to disable infernal",
+               "disable infernal spawns in the",
+               "spawns in the EEC settings."],
+    )
+    eng = RapidOcrEngine(split_wide_lines=True)
+    arr = np.zeros((150, 641, 3), dtype=np.uint8)
+    lines, boxes, conf, stages = eng._recognize_split(arr, _engine=fake)
+    assert lines == ["It's always good practice to disable infernal spawns in the EEC settings."]
+    assert boxes == [(10.0, 8.0, 610.0, 30.0)]
+    assert conf == pytest.approx(0.9)
+    assert set(stages) == {"det", "rec"}
+    assert len(fake.rec_calls[0]) == 4  # four chunks, one rec batch
+
+
+def test_split_path_keeps_narrow_boxes_whole():
+    import numpy as np
+    fake = _FakeDetRec(
+        boxes=[[[10, 8], [200, 8], [200, 38], [10, 38]]],
+        texts=["short line"],
+    )
+    eng = RapidOcrEngine(split_wide_lines=True)
+    arr = np.zeros((150, 641, 3), dtype=np.uint8)
+    lines, boxes, conf, stages = eng._recognize_split(arr, _engine=fake)
+    assert lines == ["short line"]
+    assert len(fake.rec_calls[0]) == 1
+
+
+def test_split_path_no_boxes_returns_empty():
+    import numpy as np
+    fake = _FakeDetRec(boxes=[], texts=[])
+    eng = RapidOcrEngine(split_wide_lines=True)
+    arr = np.zeros((150, 641, 3), dtype=np.uint8)
+    assert eng._recognize_split(arr, _engine=fake) == ([], [], 0.0, {"det": 10.0})
+
+
+def test_split_failure_falls_back_to_single(monkeypatch):
+    import numpy as np
+    eng = RapidOcrEngine(split_wide_lines=True)
+    monkeypatch.setattr(eng, "_recognize_split",
+                        lambda arr, _engine=None: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(eng, "_recognize_single",
+                        lambda arr: (["ok"], [(0, 0, 5, 5)], 1.0, {}))
+    arr = np.zeros((150, 641, 3), dtype=np.uint8)
+    assert eng.recognize_array(arr)[0] == ["ok"]

@@ -53,11 +53,13 @@ def _scale_boxes(boxes, src_size: tuple[int, int], dst_size: tuple[int, int]):
 class OcrPipeline:
     def __init__(self, mode: str = "auto", rapid: RapidOcrEngine | None = None,
                  manga: MangaOcrEngine | None = None,
-                 max_side: int = DEFAULT_MAX_SIDE):
+                 max_side: int = DEFAULT_MAX_SIDE,
+                 engine_name: str = "rapid"):
         self.mode = mode  # auto | rapid | manga
         self.rapid = rapid or RapidOcrEngine()
         self.manga = manga or MangaOcrEngine()
         self.max_side = max_side or DEFAULT_MAX_SIDE
+        self.engine_name = engine_name or "rapid"
 
     def warmup(self) -> bool:
         """Pre-load the engine so the first real OCR isn't cold."""
@@ -82,11 +84,11 @@ class OcrPipeline:
             stages: dict = {}
         else:
             lines, boxes, conf, stages = self.rapid.recognize_array(arr)
-            engine = "rapid"
+            engine = self.engine_name
             if not lines and self.mode == "auto":
                 proc = _png_from_array(arr) or png_bytes
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)
-                engine = "manga-fallback" if lines else "rapid"
+                engine = "manga-fallback" if lines else self.engine_name
         boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
         stages = {"preprocess": pre_ms, **stages}
         return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)
@@ -103,9 +105,9 @@ class OcrPipeline:
             out = self.rapid.recognize_with_boxes(proc)
             lines, boxes, conf, rapid_stages = out[0], out[1], out[2], out[3]
             stages.update(rapid_stages)
-            engine = "rapid"
+            engine = self.engine_name
             if not lines and self.mode == "auto":
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)
-                engine = "manga-fallback" if lines else "rapid"
+                engine = "manga-fallback" if lines else self.engine_name
         boxes = _scale_boxes(boxes, proc_size, orig_size)
         return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)

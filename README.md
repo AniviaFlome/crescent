@@ -9,12 +9,16 @@ via screen OCR. No presets, generic profiles.
 - UI: `Qt Quick / QML` (PySide6, Basic style) with a Catppuccin design system —
   four flavors + 14 accents, custom components, command palette
 - Capture: `xdg-desktop-portal ScreenCast` (compositor-agnostic, niri/Hyprland/Sway/KDE/GNOME) + `mss` XWayland fallback + `grim` helper
-- OCR: `RapidOCR-ONNX` primary (JP), `MangaOCR` fallback (torch, opt-in).
-  Speed-tuned Luna-style: direction classifier off, detector capped at a
-  960px long side, onnxruntime on all cores, change-gated capture plus a
-  text-similarity gate so jittery OCR doesn't retrigger translation.
-  knobs: `ocr_cls_enabled`, `ocr_rec_model` (custom `.onnx`), `ocr_max_side`,
-  `ocr_det_limit`, `ocr_threads`, `ocr_reuse_threshold`
+- OCR: `RapidOCR-ONNX` primary. Speed-tuned Luna-style: detector capped at a
+  960px long side, onnxruntime on all cores, no 2x upscale or PNG roundtrips,
+  change-gated capture plus a text-similarity gate so jittery OCR doesn't
+  retranslate. Recognition model is automatic by source language: a PP-OCRv5
+  English model (downloaded once to the XDG cache) restores word spaces for
+  Latin scripts, with wide-line splitting + stitching; CJK keeps the bundled
+  model (`MangaOCR` fallback stays opt-in via `nix build .#with-manga`).
+  knobs: `ocr_engine`, `ocr_cls_enabled`, `ocr_rec_model`
+  (auto/english/bundled/path), `ocr_max_side`, `ocr_det_limit`,
+  `ocr_threads`, `ocr_reuse_threshold` (all in OCR settings).
 - Translate: pluggable `google-free / deepl / ollama-milmmt / ollama-generic` with chain fallback
 - Ollama is **background-only**: app never installs/pulls/starts models. It only calls `http://127.0.0.1:11434`.
 - Overlay: on Wayland a GTK3 + `gtk-layer-shell` surface (`layer=overlay`,
