@@ -51,6 +51,10 @@ class PipelineWorker(QObject):
         self.profile = Profile.from_dict(dict(profile_dict or {}))
         self.pipeline = TranslationPipeline(self.cfg, self.profile)
         self.gate.reset()
+        try:
+            self.pipeline.warmup()
+        except Exception:
+            pass
 
     @Slot(int, object, object, bool)
     def process(self, request_id: int, portal_frame, context, force: bool) -> None:
@@ -146,9 +150,12 @@ class PipelineWorker(QObject):
 
         t1 = time.perf_counter()
         res = self.pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
+        stage_detail = " · ".join(
+            f"{k}={v}ms" for k, v in res.timings.items() if k.startswith("ocr_"))
         self.selfTestStage.emit(
             "ocr", bool(res.src), _ms(t1),
-            f"{res.ocr_engine} · {len(res.boxes)} boxes · {res.src[:60]}")
+            f"{res.ocr_engine} · {len(res.boxes)} boxes · {res.src[:60]}"
+            + (f" · {stage_detail}" if stage_detail else ""))
         self.selfTestStage.emit(
             "translate", bool(res.dst) and not res.error, int(res.timings.get("translate", 0)),
             f"{res.provider or 'none'} · {res.dst[:60] or res.error[:80]}")

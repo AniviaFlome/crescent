@@ -9,7 +9,12 @@ via screen OCR. No presets, generic profiles.
 - UI: `Qt Quick / QML` (PySide6, Basic style) with a Catppuccin design system —
   four flavors + 14 accents, custom components, command palette
 - Capture: `xdg-desktop-portal ScreenCast` (compositor-agnostic, niri/Hyprland/Sway/KDE/GNOME) + `mss` XWayland fallback + `grim` helper
-- OCR: `RapidOCR-ONNX` primary (JP), `MangaOCR` fallback
+- OCR: `RapidOCR-ONNX` primary (JP), `MangaOCR` fallback (torch, opt-in).
+  Speed-tuned Luna-style: direction classifier off, detector capped at a
+  960px long side, onnxruntime on all cores, change-gated capture plus a
+  text-similarity gate so jittery OCR doesn't retrigger translation.
+  knobs: `ocr_cls_enabled`, `ocr_rec_model` (custom `.onnx`), `ocr_max_side`,
+  `ocr_det_limit`, `ocr_threads`, `ocr_reuse_threshold`
 - Translate: pluggable `google-free / deepl / ollama-milmmt / ollama-generic` with chain fallback
 - Ollama is **background-only**: app never installs/pulls/starts models. It only calls `http://127.0.0.1:11434`.
 - Overlay: on Wayland a GTK3 + `gtk-layer-shell` surface (`layer=overlay`,

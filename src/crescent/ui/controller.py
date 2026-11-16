@@ -459,8 +459,9 @@ class AppController(QObject):
         if self.history_model.add(result.src, result.dst, result.provider, result.ocr_engine):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
-        self._context.append(result.src)
-        del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
+        if not getattr(result, "reused", False):
+            self._context.append(result.src)
+            del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
         self._update_overlay_overlap()
         self.translationReady.emit()
         self.stateChanged.emit()

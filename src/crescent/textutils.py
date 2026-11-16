@@ -72,6 +72,26 @@ def clean_ocr_text(raw: str | list[str]) -> str:
     return text
 
 
+def text_similarity(a: str, b: str) -> float:
+    """Similarity ratio in [0, 1] for the reuse gate (Luna-style threshold).
+
+    1.0 for identical text after normalization, 0.0 when either side is
+    empty. difflib is plenty fast for textbox-length strings.
+    """
+    a = normalize(a or "")
+    b = normalize(b or "")
+    if not a or not b:
+        return 1.0 if a == b else 0.0
+    if a == b:
+        return 1.0
+    # Lengths far apart can never reach a high threshold; skip the O(n*m).
+    longest = max(len(a), len(b))
+    if abs(len(a) - len(b)) > longest // 2:
+        return 0.0
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, a, b).ratio()
+
+
 def looks_japanese(text: str) -> bool:
     return any(0x3040 <= ord(c) <= 0x30FF or 0x4E00 <= ord(c) <= 0x9FFF for c in text)
 

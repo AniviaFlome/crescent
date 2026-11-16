@@ -1,4 +1,6 @@
-from crescent.textutils import clean_ocr_text, guess_source_lang, join_ocr_lines, strip_furigana
+from crescent.textutils import (clean_ocr_text, guess_source_lang,
+                                 join_ocr_lines, strip_furigana,
+                                 text_similarity)
 
 
 def test_strip_furigana():
@@ -20,3 +22,20 @@ def test_clean_list():
 def test_guess_lang():
     assert guess_source_lang("異議あり!") == "Japanese"
     assert guess_source_lang("hello world") == "English"
+
+
+def test_similarity_identical():
+    assert text_similarity("異議あり!", "異議あり!") == 1.0
+
+
+def test_similarity_jitter_high():
+    assert text_similarity("今日はいい天気ですね!", "今日はいい天気ですね。") > 0.9
+
+
+def test_similarity_different_low():
+    assert text_similarity("異議あり!", "完全に別の文章ですよ") < 0.5
+
+
+def test_similarity_empty():
+    assert text_similarity("", "abc") == 0.0
+    assert text_similarity("", "") == 1.0

@@ -72,6 +72,48 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "Speed"
+            subtitle: "Classifier off and change-gating keep CPU usage low"
+
+            SettingRow {
+                label: "Direction classifier"
+                description: "Slow; only enable for vertical or rotated text"
+                AppSwitch {
+                    checked: App.settings.values.ocr_cls_enabled
+                    onToggled: App.settings.setValue("ocr_cls_enabled", checked)
+                }
+            }
+            SettingRow {
+                label: "Custom recognition model"
+                description: "Full path to a .onnx rec model; empty uses the bundled one"
+                AppTextField {
+                    Layout.preferredWidth: 220
+                    text: App.settings.values.ocr_rec_model
+                    placeholderText: "Empty = bundled default"
+                    onEditingFinished: App.settings.setValue("ocr_rec_model", text)
+                }
+            }
+            SettingRow {
+                label: "Reuse similar translations"
+                description: "Skip the translator when OCR text barely changed"
+                AppComboBox {
+                    Layout.preferredWidth: 160
+                    model: ["off", "lenient", "balanced", "strict"]
+                    currentIndex: {
+                        var v = Number(App.settings.values.ocr_reuse_threshold)
+                        if (!(v > 0)) return 0
+                        if (v <= 0.8) return 1
+                        if (v <= 0.9) return 2
+                        return 3
+                    }
+                    onActivated: App.settings.setValue(
+                        "ocr_reuse_threshold", [0, 0.8, 0.9, 0.98][currentIndex])
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Text cleanup"
             subtitle: "Always on"
 

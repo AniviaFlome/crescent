@@ -114,6 +114,7 @@ def _ocr_once() -> int:
         return 1
 
     pipeline = TranslationPipeline(cfg, profile)
+    pipeline.warmup()
     res = pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
     if res.skipped:
         print("crescent: no text found", file=sys.stderr)

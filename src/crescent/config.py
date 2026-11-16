@@ -38,6 +38,12 @@ class AppConfig:
     auto_detect_lang: bool = True
     interval_ms: int = 600
     ocr_engine: str = "auto"  # auto | rapid | manga
+    ocr_cls_enabled: bool = False  # direction classifier: slow, only for vertical text
+    ocr_rec_model: str = ""  # custom recognition .onnx path; empty = bundled default
+    ocr_max_side: int = 1280  # longest side handed to detection (downscale-only cap)
+    ocr_det_limit: int = 960  # detector long-side target; raise if tiny text is missed
+    ocr_threads: int = 0  # onnxruntime intra-op threads; 0 = all CPU cores
+    ocr_reuse_threshold: float = 0.9  # skip re-translate when OCR text is this similar; 0 = off
     translators: list[str] = field(default_factory=lambda: ["google"])
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = "milmmt-46-1b"

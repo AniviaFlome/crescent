@@ -164,3 +164,57 @@ def test_pipeline_auto_detects_language():
     pipeline = TranslationPipeline(cfg, _profile(), ocr=FakeOcr(text="Hello there"), chain=chain)
     pipeline.run(_png())
     assert chain.calls[0][1] == "English"
+
+
+class _MutableOcr:
+    def __init__(self, text: str):
+        self.text = text
+
+    def run(self, png: bytes) -> OcrResult:
+        return OcrResult([self.text], self.text, "fake-ocr", [], 0.9, {"det": 5})
+
+
+def test_pipeline_reuses_similar_text_without_retranslating():
+    chain = FakeChain(result=TranslateResult("Objection!", "google"))
+    ocr = _MutableOcr("今日はいい天気ですね!")
+    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=ocr, chain=chain)
+    first = pipeline.run(_png())
+    assert first.reused is False
+    assert first.dst == "Objection!"
+    ocr.text = "今日はいい天気ですね。"  # one-char OCR jitter
+    second = pipeline.run(_png())
+    assert second.reused is True
+    assert second.dst == "Objection!"
+    assert second.provider == "google"
+    assert len(chain.calls) == 1
+    assert second.timings["translate"] == 0
+
+
+def test_pipeline_retranslates_dissimilar_text():
+    chain = FakeChain(result=TranslateResult("x", "google"))
+    ocr = _MutableOcr("異議あり!")
+    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=ocr, chain=chain)
+    pipeline.run(_png())
+    ocr.text = "完全に別の文章がここにあります"
+    second = pipeline.run(_png())
+    assert second.reused is False
+    assert len(chain.calls) == 2
+
+
+def test_pipeline_reuse_disabled_at_zero_threshold():
+    cfg = AppConfig(ocr_reuse_threshold=0)
+    chain = FakeChain(result=TranslateResult("Objection!", "google"))
+    ocr = _MutableOcr("異議あり!")
+    pipeline = TranslationPipeline(cfg, _profile(), ocr=ocr, chain=chain)
+    pipeline.run(_png())
+    pipeline.run(_png())
+    assert len(chain.calls) == 2
+
+
+def test_pipeline_merges_ocr_stage_timings():
+    chain = FakeChain(result=TranslateResult("hi", "google"))
+    pipeline = TranslationPipeline(AppConfig(), _profile(),
+                                   ocr=_MutableOcr("hi"), chain=chain)
+    result = pipeline.run(_png())
+    assert result.timings["ocr_det"] == 5
+    assert "ocr" in result.timings

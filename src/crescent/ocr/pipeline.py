@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import io
+import time
 from dataclasses import dataclass, field
 
 from ..textutils import clean_ocr_text
 from .manga import MangaOcrEngine
-from .preprocess import preprocess_for_ocr
+from .preprocess import DEFAULT_MAX_SIDE, preprocess_array, preprocess_for_ocr
 from .rapid import RapidOcrEngine
 
 
@@ -17,6 +18,7 @@ class OcrResult:
     engine: str
     boxes: list[tuple[float, float, float, float]] = field(default_factory=list)
     confidence: float = 0.0
+    stage_ms: dict = field(default_factory=dict)
 
 
 def _image_size(png: bytes) -> tuple[int, int]:
@@ -26,6 +28,17 @@ def _image_size(png: bytes) -> tuple[int, int]:
             return int(img.width), int(img.height)
     except Exception:
         return 0, 0
+
+
+def _png_from_array(arr) -> bytes | None:
+    try:
+        import io as _io
+        from PIL import Image
+        buf = _io.BytesIO()
+        Image.fromarray(arr[:, :, 0]).save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return None
 
 
 def _scale_boxes(boxes, src_size: tuple[int, int], dst_size: tuple[int, int]):
@@ -39,23 +52,60 @@ def _scale_boxes(boxes, src_size: tuple[int, int], dst_size: tuple[int, int]):
 
 class OcrPipeline:
     def __init__(self, mode: str = "auto", rapid: RapidOcrEngine | None = None,
-                 manga: MangaOcrEngine | None = None):
+                 manga: MangaOcrEngine | None = None,
+                 max_side: int = DEFAULT_MAX_SIDE):
         self.mode = mode  # auto | rapid | manga
         self.rapid = rapid or RapidOcrEngine()
         self.manga = manga or MangaOcrEngine()
+        self.max_side = max_side or DEFAULT_MAX_SIDE
+
+    def warmup(self) -> bool:
+        """Pre-load the engine so the first real OCR isn't cold."""
+        try:
+            return bool(self.rapid.warmup())
+        except Exception:
+            return False
 
     def run(self, png_bytes: bytes) -> OcrResult:
+        t0 = time.perf_counter()
+        arr, (orig_w, orig_h) = preprocess_array(png_bytes, self.max_side)
+        pre_ms = (time.perf_counter() - t0) * 1000.0
+        if arr is None:
+            # Pillow/numpy missing or undecodable: keep old behavior and let
+            # the engines try the raw bytes.
+            return self._run_legacy(png_bytes, pre_ms)
+        arr_h, arr_w = arr.shape[0], arr.shape[1]
+        if self.mode == "manga":
+            proc = _png_from_array(arr) or png_bytes
+            lines, boxes, conf = self.manga.recognize_with_boxes(proc)
+            engine = "manga"
+            stages: dict = {}
+        else:
+            lines, boxes, conf, stages = self.rapid.recognize_array(arr)
+            engine = "rapid"
+            if not lines and self.mode == "auto":
+                proc = _png_from_array(arr) or png_bytes
+                lines, boxes, conf = self.manga.recognize_with_boxes(proc)
+                engine = "manga-fallback" if lines else "rapid"
+        boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
+        stages = {"preprocess": pre_ms, **stages}
+        return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)
+
+    def _run_legacy(self, png_bytes: bytes, pre_ms: float) -> OcrResult:
         proc = preprocess_for_ocr(png_bytes)
         orig_size = _image_size(png_bytes)
         proc_size = _image_size(proc)
+        stages = {"preprocess": pre_ms}
         if self.mode == "manga":
-            lines, boxes, conf = self.manga.recognize_with_boxes(proc)
+            lines, boxes, conf = self.manga.recognize_with_boxes(proc)[:3]
             engine = "manga"
         else:
-            lines, boxes, conf = self.rapid.recognize_with_boxes(proc)
+            out = self.rapid.recognize_with_boxes(proc)
+            lines, boxes, conf, rapid_stages = out[0], out[1], out[2], out[3]
+            stages.update(rapid_stages)
             engine = "rapid"
             if not lines and self.mode == "auto":
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)
                 engine = "manga-fallback" if lines else "rapid"
         boxes = _scale_boxes(boxes, proc_size, orig_size)
-        return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf)
+        return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)

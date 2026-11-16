@@ -19,7 +19,8 @@ from .capture.region import RegionSelector, detect_textbox
 from .capture.screenshot import grab_screenshot
 from .config import AppConfig, Profile
 from .ocr.pipeline import OcrPipeline
-from .textutils import guess_source_lang
+from .ocr.rapid import RapidOcrEngine
+from .textutils import guess_source_lang, text_similarity
 from .translate.chain import ChainResult, TranslationAttempt, TranslatorChain
 
 
@@ -52,6 +53,7 @@ class PipelineResult:
     error: str = ""
     png: bytes = b""
     skipped: bool = False
+    reused: bool = False  # dst carried over by the similarity gate, no translate call
 
 
 def _png_from_bgrx(raw: bytes, w: int, h: int) -> bytes:
@@ -197,16 +199,32 @@ class TranslationPipeline:
         self.profile = profile
         self.ocr = ocr or self._build_ocr()
         self.chain = chain or self._build_chain()
+        self._last: tuple[str, str, str] | None = None  # (src, dst, provider)
 
     def configure(self, cfg: AppConfig, profile: Profile) -> None:
         self.cfg = cfg
         self.profile = profile
         self.ocr = self._build_ocr()
         self.chain = self._build_chain()
+        self._last = None
+
+    def warmup(self) -> bool:
+        """Pre-load the OCR engine so the first real pass isn't cold."""
+        try:
+            return bool(self.ocr.warmup())
+        except Exception:
+            return False
 
     def _build_ocr(self) -> OcrPipeline:
         mode = self.cfg.ocr_engine if self.cfg.ocr_engine in ("rapid", "manga") else "auto"
-        return OcrPipeline(mode=mode)
+        rapid = RapidOcrEngine(
+            rec_model_path=getattr(self.cfg, "ocr_rec_model", "") or None,
+            use_cls=bool(getattr(self.cfg, "ocr_cls_enabled", False)),
+            intra_op_num_threads=int(getattr(self.cfg, "ocr_threads", 0) or 0) or None,
+            det_limit_side_len=int(getattr(self.cfg, "ocr_det_limit", 0) or 960),
+        )
+        return OcrPipeline(mode=mode, rapid=rapid,
+                           max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280))
 
     def _build_chain(self) -> TranslatorChain:
         return TranslatorChain.from_names(
@@ -225,6 +243,8 @@ class TranslationPipeline:
             on_stage("ocr")
         res = self.ocr.run(png)
         timings["ocr"] = _ms(t0)
+        for stage, ms in (res.stage_ms or {}).items():
+            timings[f"ocr_{stage}"] = int(round(ms))
         base = PipelineResult(
             src=res.text, ocr_engine=res.engine, confidence=res.confidence,
             boxes=list(res.boxes), capture_backend=capture_backend,
@@ -233,6 +253,16 @@ class TranslationPipeline:
         base.capture_width, base.capture_height = _image_size(png)
         if not res.text:
             base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+
+        reused = self._reuse(res.text)
+        if reused is not None:
+            dst, provider = reused
+            base.dst = dst
+            base.provider = provider
+            base.reused = True
+            base.timings["translate"] = 0
             base.timings["total"] = _ms(t0)
             return base
 
@@ -255,7 +285,30 @@ class TranslationPipeline:
         base.provider = out.result.provider
         if not base.dst.strip():
             base.error = "Translator returned empty text"
+            return base
+        if base.dst:
+            self._last = (res.text, base.dst, base.provider)
         return base
+
+    def _reuse(self, text: str) -> tuple[str, str] | None:
+        """Return (dst, provider) when the new text is near-identical to the
+        last translated line (Luna-style similarity gate). Skips a network
+        roundtrip when OCR jitters on a static textbox."""
+        try:
+            threshold = float(getattr(self.cfg, "ocr_reuse_threshold", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        if threshold <= 0 or self._last is None:
+            return None
+        last_src, last_dst, last_provider = self._last
+        if not last_dst:
+            return None
+        try:
+            if text_similarity(text, last_src) >= threshold:
+                return last_dst, last_provider
+        except Exception:
+            pass
+        return None
 
 
 def _grab_png(profile: Profile, portal=None) -> bytes | None:
