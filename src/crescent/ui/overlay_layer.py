@@ -280,6 +280,31 @@ def _empty_region():
     return None
 
 
+def apply_input_shape(gdk_win, click_through: bool) -> bool:
+    """Apply (or clear) the empty input shape on a Gdk window.
+
+    GDK3's ``gdk_window_input_shape_combine_region`` takes
+    ``(region, offset_x, offset_y)`` — earlier code passed only the region,
+    so every call raised ``takes exactly 4 arguments (2 given)`` and the
+    overlay kept swallowing clicks. Returns True on success, False when
+    no cairo region backend is available (caller falls back to an
+    insensitive window). Never raises.
+    """
+    try:
+        if gdk_win is None:
+            return False
+        if click_through:
+            region = _empty_region()
+            if region is None:
+                return False
+            gdk_win.input_shape_combine_region(region, 0, 0)
+        else:
+            gdk_win.input_shape_combine_region(None, 0, 0)
+        return True
+    except Exception:
+        return False
+
+
 def _run_child() -> int:
     import gi
     gi.require_version("Gtk", "3.0")
@@ -444,30 +469,32 @@ def _run_child() -> int:
             GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, max(0, rel_y + oy))
         relayout()
 
+    _warned: list[bool] = []
+
     def make_click_through() -> None:
         """Empty input region: the overlay never swallows game clicks."""
         try:
             gdk_win = win.get_window()
             if gdk_win is None:
                 return
-            if state.get("click_through", True):
-                region = _empty_region()
-                if region is not None:
-                    gdk_win.input_shape_combine_region(region)
-                else:
-                    # No cairo available: fall back to an unclickable window.
-                    # Hidden windows never intercept, and visible ones at
-                    # least don't take focus (keyboard mode NONE is set).
-                    win.set_sensitive(False)
-            else:
-                gdk_win.input_shape_combine_region(None)
-                win.set_sensitive(True)
+            if apply_input_shape(gdk_win, bool(state.get("click_through", True))):
+                try:
+                    win.set_sensitive(True)
+                except Exception:
+                    pass
+                return
+            # No cairo region backend: fall back to an insensitive window.
+            # Hidden windows never intercept, and visible ones at least
+            # don't take focus (keyboard mode NONE is set).
+            win.set_sensitive(False)
         except Exception as e:
-            try:
-                import sys as _sys
-                _sys.stderr.write(f"crescent overlay: click-through failed: {e}\n")
-            except Exception:
-                pass
+            if not _warned:
+                _warned.append(True)
+                try:
+                    import sys as _sys
+                    _sys.stderr.write(f"crescent overlay: click-through failed: {e}\n")
+                except Exception:
+                    pass
 
     win.connect("realize", lambda _w: make_click_through())
     # Some compositors reset the input shape when the surface is

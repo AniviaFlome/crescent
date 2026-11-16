@@ -59,3 +59,46 @@ def test_empty_region_helper_never_raises():
     from crescent.ui.overlay_layer import _empty_region
     # Either an empty region or None (cairo missing) — must not raise.
     _empty_region()
+
+
+def test_apply_input_shape_uses_offsets(monkeypatch):
+    """GDK3 needs (region, 0, 0): the old 1-arg call always raised."""
+    from crescent.ui import overlay_layer as layer
+
+    sentinel = object()
+    monkeypatch.setattr(layer, "_empty_region", lambda: sentinel)
+
+    calls = []
+
+    class FakeWin:
+        def input_shape_combine_region(self, *args):
+            calls.append(args)
+
+    assert layer.apply_input_shape(FakeWin(), True) is True
+    assert calls == [(sentinel, 0, 0)]
+
+
+def test_apply_input_shape_clear_uses_offsets():
+    from crescent.ui.overlay_layer import apply_input_shape
+
+    calls = []
+
+    class FakeWin:
+        def input_shape_combine_region(self, *args):
+            calls.append(args)
+
+    assert apply_input_shape(FakeWin(), False) is True
+    assert calls == [(None, 0, 0)]
+
+
+def test_apply_input_shape_no_backend(monkeypatch):
+    from crescent.ui import overlay_layer as layer
+
+    monkeypatch.setattr(layer, "_empty_region", lambda: None)
+
+    class FakeWin:
+        def input_shape_combine_region(self, *args):
+            raise AssertionError("must not be called without a region")
+
+    assert layer.apply_input_shape(FakeWin(), True) is False
+    assert layer.apply_input_shape(None, True) is False

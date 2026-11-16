@@ -29,6 +29,7 @@ ocr = [
 portal = [
   "dbus-next>=0.2",
   "PyGObject>=3.46",
+  "pycairo>=1.20",
 ]
 dev = [
   "pytest>=8",

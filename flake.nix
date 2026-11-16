@@ -89,6 +89,7 @@
               onnxruntime
               opencv4
               pygobject3
+              pycairo
               gst-python
               # QML modules live in qtdeclarative, not in the PySide6 wheel.
               pkgsStable.qt6.qtdeclarative
