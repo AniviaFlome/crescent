@@ -7,17 +7,21 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
             Layout.fillWidth: true
             title: "Configuration"
+            subtitle: "Copied JSON includes API keys. Share only with people you trust."
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
@@ -35,9 +39,10 @@ ScrollView {
                     text: "Revert"
                     iconName: "refresh-cw"
                     variant: "ghost"
+                    enabled: App.settings.dirty
                     onClicked: App.revertSettings()
                 }
-                Item { Layout.fillWidth: true }
+
             }
         }
 
@@ -69,8 +74,8 @@ ScrollView {
             title: "Experimental"
 
             Text {
-                text: "The Textractor-style hook backend (Frida / /proc/PID/mem) is "
-                      + "available on the CLI but is not exposed in this UI yet. "
+                text: "The experimental Textractor-style hook backend (Frida / /proc/PID/mem) "
+                      + "is available under Profiles → Game & hooks and on the CLI. "
                       + "OCR remains the supported path."
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily

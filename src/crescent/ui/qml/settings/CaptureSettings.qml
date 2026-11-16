@@ -7,10 +7,13 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -54,12 +57,13 @@ ScrollView {
             title: "Portal"
             subtitle: "The compositor picker is the most reliable Wayland path"
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
                     text: "Select portal source"
                     iconName: "monitor"
+                    enabled: App.portalAvailable
                     onClicked: App.selectPortal()
                 }
                 AppButton {
@@ -67,7 +71,6 @@ ScrollView {
                     iconName: "zap"
                     onClicked: App.testCapture()
                 }
-                Item { Layout.fillWidth: true }
                 Badge {
                     text: App.portalAvailable ? "portal ready" : "portal unavailable"
                     tone: App.portalAvailable ? "success" : "warning"
@@ -94,9 +97,13 @@ ScrollView {
                         color: Colors.colors.textPrimary
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontSmall
-                        Layout.fillWidth: true
+                        Layout.preferredWidth: 150
+                        wrapMode: Text.Wrap
                     }
                     Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.WrapAnywhere
                         text: modelData.detail
                         color: Colors.colors.textMuted
                         font.family: Colors.fontFamily

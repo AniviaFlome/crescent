@@ -99,14 +99,18 @@ The whole UI is Qt Quick/QML in `src/crescent/ui/qml/`, driven by a single
 `AppController` QObject (`ui/controller.py`). Capture, OCR and translation run
 on a worker thread (`ui/worker.py`), so the window never freezes.
 
-- **Live** — current translation, capture preview with OCR boxes, per-stage
-  pipeline timings, provider chain, recent context, first-run checklist.
+- **Live** — a reading-first translation workspace with persistent profile,
+  region and capture controls; selectable, untruncated source/translation;
+  capture preview, pipeline status, recent lines and a compact first-run guide.
+  Clipboard, file and multi-region actions live in the region toolbar menu.
 - **Profiles** — master/detail CRUD, region picker, languages, interval,
   overlay anchor/offset, test capture.
 - **History** — search, provider/session filters, CSV/JSON export, reading pane
   with copy/re-translate.
 - **Settings** — General, Capture, OCR, Translation, Overlay, Hotkeys,
-  Advanced, About.
+  Advanced, About. Changes remain drafts until **Save settings**; **Revert**
+  restores the saved configuration. Theme changes preview immediately.
+  Profile overrides have their own Save action.
 - **Diagnostics** — capabilities, per-stage self-test, provider checks, copyable
   report.
 - **Theme** — Catppuccin Mocha (default), Macchiato, Frappé, Latte or System;
@@ -115,8 +119,15 @@ on a worker thread (`ui/worker.py`), so the window never freezes.
   `F10` show/hide overlay, `Ctrl+K` command palette. Pausing hides the
   overlay; toggle it back with the Live-page button, `F10`, or the palette.
 
-`--ui-smoke` loads the QML tree offscreen and fails on any QML warning; it runs
-in CI and in the nix check. The nix package and the AppImage both ship the QML
+Clipboard and file translation use the background worker, keeping the UI
+responsive during provider requests. Pausing or changing configuration drops
+obsolete results; canceled file jobs leave existing output intact unless the
+atomic output replacement has already completed. Closing during a network call
+hides the UI normally, but the process can remain alive until that call returns.
+
+`--ui-smoke` loads and settles the QML tree offscreen and fails on any QML warning;
+it runs in CI and in the nix check. The UI tests also resize every page, click
+navigation/capture controls, and exercise long translations and theme switching. The nix package and the AppImage both ship the QML
 modules (Basic style only) and the SVG icon set.
 
 ## Layout

@@ -20,34 +20,54 @@ def screenshot_available() -> bool:
 
 def grab_screenshot() -> bytes | None:
     """Full-screen PNG bytes via org.freedesktop.portal.Screenshot, or None."""
+    sub = None
+    timer = None
+    bus = None
+    glib = None
     try:
         import gi
         gi.require_version("Gio", "2.0")
-    except Exception:
-        return None
-    from gi.repository import Gio, GLib  # type: ignore
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    loop = GLib.MainLoop()
-    out: dict = {}
-    err: list = []
-    token = "crescent_shot1"
+        from gi.repository import Gio, GLib  # type: ignore
 
-    def on_response(conn, sender, path, iface, sig, params, user=None):
-        try:
-            response, results = params.unpack()
-            if response != 0:
-                err.append("screenshot cancelled")
-            else:
-                out.update(dict(results))
-        except Exception as e:  # pragma: no cover
-            err.append(str(e))
-        loop.quit()
+        glib = GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        loop = GLib.MainLoop()
+        out: dict = {}
+        err: list = []
+        req = None
+        pending: dict = {}
+        received = False
+        token = "crescent_shot1"
 
-    sub = bus.signal_subscribe("org.freedesktop.portal.Desktop",
-                               "org.freedesktop.portal.Request", "Response",
-                               None, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
-                               on_response)
-    try:
+        def on_response(conn, sender, path, iface, sig, params, user=None):
+            nonlocal received
+            if req is None:
+                # A response can arrive before call_sync returns the request path.
+                pending[path] = params
+                return
+            if path != req or received:
+                return
+            received = True
+            try:
+                response, results = params.unpack()
+                if response != 0:
+                    err.append("screenshot cancelled")
+                else:
+                    out.update(dict(results))
+            except Exception as e:
+                err.append(str(e))
+            loop.quit()
+
+        def on_timeout():
+            nonlocal timer
+            timer = None
+            loop.quit()
+            return False
+
+        sub = bus.signal_subscribe("org.freedesktop.portal.Desktop",
+                                   "org.freedesktop.portal.Request", "Response",
+                                   None, None, Gio.DBusSignalFlags.NONE,
+                                   on_response)
         reply = bus.call_sync(
             "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
             "org.freedesktop.portal.Screenshot", "Screenshot",
@@ -56,25 +76,27 @@ def grab_screenshot() -> bytes | None:
                                            "interactive": GLib.Variant("b", False)})),
             None, Gio.DBusCallFlags.NONE, -1, None)
         req = reply.unpack()[0]
-        bus.signal_unsubscribe(sub)
-        bus.signal_subscribe("org.freedesktop.portal.Desktop",
-                             "org.freedesktop.portal.Request", "Response",
-                             req, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
-                             on_response)
-        GLib.timeout_add_seconds(60, loop.quit)
-        loop.run()
-    finally:
-        try:
-            bus.signal_unsubscribe(sub)
-        except Exception:
-            pass
-    if err or "uri" not in out:
-        return None
-    uri = str(out["uri"])
-    try:
-        from gi.repository import Gio as _Gio  # type: ignore
-        f = _Gio.File.new_for_uri(uri)
+        if req in pending:
+            on_response(None, None, req, None, None, pending[req])
+        pending.clear()
+        if not received:
+            timer = GLib.timeout_add_seconds(60, on_timeout)
+            loop.run()
+        if err or "uri" not in out:
+            return None
+        f = Gio.File.new_for_uri(str(out["uri"]))
         ok, data, _ = f.load_contents(None)
         return bytes(data) if ok else None
     except Exception:
         return None
+    finally:
+        if timer is not None and glib is not None:
+            try:
+                glib.source_remove(timer)
+            except Exception:
+                pass
+        if sub is not None and bus is not None:
+            try:
+                bus.signal_unsubscribe(sub)
+            except Exception:
+                pass

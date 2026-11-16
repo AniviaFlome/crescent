@@ -7,9 +7,27 @@ import "../components"
 Item {
     id: page
 
-    property var selected: {
-        var _count = App.historyModel.count
+    property int selectionRevision: 0
+    readonly property var selected: {
+        // Proxy rows can change without either the count or current index changing.
+        var revision = page.selectionRevision
+        var count = historyList.count
+        var sourceCount = App.historyModel.count
         return App.historyFilter.entryAt(historyList.currentIndex)
+    }
+    readonly property bool hasSelection: selected.src !== undefined
+
+    Connections {
+        target: App.historyFilter
+        function onChanged() {
+            historyList.currentIndex = historyList.count === 0 ? -1
+                : (followNewest.checked ? historyList.count - 1 : Math.max(0, Math.min(historyList.currentIndex, historyList.count - 1)))
+            page.selectionRevision++
+        }
+    }
+    Connections {
+        target: App.historyModel
+        function onChanged() { page.selectionRevision++ }
     }
 
     ColumnLayout {
@@ -19,22 +37,45 @@ Item {
 
         PageHeader {
             title: "History"
-            subtitle: "Every translated line, saved automatically."
+            subtitle: "Search the transcript or select a line to copy it."
+            AppButton {
+                text: "Export all"
+                iconName: "download"
+                variant: "secondary"
+                enabled: App.historyModel.count > 0
+                onClicked: App.exportHistoryDialog()
+            }
+            AppButton {
+                text: "Clear all"
+                iconName: "trash-2"
+                variant: "danger"
+                enabled: App.historyModel.count > 0
+                onClicked: clearDialog.open()
+            }
         }
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: Colors.metrics.spacing8
-
             AppTextField {
-                Layout.preferredWidth: 260
-                placeholderText: "Search history…"
-                onTextChanged: App.historyFilter.setSearchText(text)
+                width: 230
+                placeholderText: "Search source or translation…"
+                text: App.historyFilter.searchText
+                onTextEdited: App.historyFilter.setSearchText(text)
+                Accessible.name: "Search history"
             }
             AppComboBox {
-                Layout.preferredWidth: 150
-                model: ["all"].concat(App.providerNames)
+                width: 150
+                model: {
+                    var names = ["all"].concat(App.providerNames)
+                    var active = App.historyFilter.providerFilter
+                    if (names.indexOf(active) < 0)
+                        names.push(active)
+                    return names
+                }
                 currentIndex: Math.max(0, model.indexOf(App.historyFilter.providerFilter))
+                displayText: currentIndex === 0 ? "All providers" : currentText
+                Accessible.name: "Filter by provider"
                 onActivated: App.historyFilter.setProviderFilter(model[currentIndex])
             }
             AppSwitch {
@@ -42,18 +83,16 @@ Item {
                 checked: App.historyFilter.sessionOnly
                 onToggled: App.historyFilter.setSessionOnly(checked)
             }
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Export"
-                iconName: "download"
-                variant: "secondary"
-                onClicked: App.exportHistoryDialog()
-            }
-            AppButton {
-                text: "Clear"
-                iconName: "trash-2"
-                variant: "danger"
-                onClicked: App.clearHistory()
+            AppSwitch {
+                id: followNewest
+                text: "Follow newest"
+                checked: true
+                onToggled: {
+                    if (checked && historyList.count > 0) {
+                        historyList.currentIndex = historyList.count - 1
+                        historyList.positionViewAtEnd()
+                    }
+                }
             }
         }
 
@@ -63,7 +102,7 @@ Item {
             spacing: Colors.metrics.spacing16
 
             Rectangle {
-                Layout.preferredWidth: 380
+                Layout.preferredWidth: Math.min(340, page.width * 0.4)
                 Layout.fillHeight: true
                 color: Colors.colors.mantle
                 radius: Colors.metrics.radiusMd
@@ -77,25 +116,31 @@ Item {
                     clip: true
                     spacing: 2
                     model: App.historyFilter
-
-                    delegate: HistoryDelegate {}
-
-                    Component.onCompleted: {
-                        if (count > 0)
-                            currentIndex = count - 1
+                    ScrollBar.vertical: AppScrollBar {}
+                    delegate: HistoryDelegate {
+                        onClicked: {
+                            historyList.currentIndex = index
+                            followNewest.checked = index === historyList.count - 1
+                        }
                     }
                     onCountChanged: {
-                        if (count > 0)
+                        if (count === 0)
+                            currentIndex = -1
+                        else if (followNewest.checked) {
                             currentIndex = count - 1
+                            positionViewAtEnd()
+                        }
                     }
                 }
-
                 EmptyState {
                     anchors.centerIn: parent
+                    width: parent.width - 24
                     visible: historyList.count === 0
                     iconName: "history"
-                    title: "No lines yet"
-                    description: "Start a profile and Crescent will keep a transcript here."
+                    title: App.historyModel.count > 0 ? "No matching lines" : "No lines yet"
+                    description: App.historyModel.count > 0
+                        ? "Try another search, provider or session filter."
+                        : "Start a profile to keep a transcript here."
                 }
             }
 
@@ -103,71 +148,82 @@ Item {
                 id: detailScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 0
                 clip: true
+                rightPadding: Colors.metrics.spacing12
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: AppScrollBar {}
 
                 ColumnLayout {
-                    width: detailScroll.width - 16
+                    width: detailScroll.availableWidth
                     spacing: Colors.metrics.spacing16
 
                     Card {
                         Layout.fillWidth: true
                         title: "Line"
-                        subtitle: page.selected && page.selected.time
-                                  ? page.selected.time + " · "
-                                    + page.selected.provider + " · "
-                                    + (page.selected.engine || "ocr")
-                                  : "Select a line"
-
-                        Text {
-                            text: page.selected && page.selected.src ? page.selected.src : ""
+                        subtitle: page.hasSelection
+                            ? page.selected.time + " · " + page.selected.provider + " · " + (page.selected.engine || "ocr")
+                            : "Select a line from the transcript"
+                        TextArea {
+                            Layout.fillWidth: true
+                            implicitHeight: contentHeight + topPadding + bottomPadding
+                            visible: page.hasSelection
+                            readOnly: true
+                            selectByMouse: true
+                            textFormat: TextEdit.PlainText
+                            text: page.selected.src || ""
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBody
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            wrapMode: TextEdit.Wrap
+                            background: null
                         }
-                        Text {
-                            text: page.selected && page.selected.dst ? page.selected.dst : ""
+                        TextArea {
+                            Layout.fillWidth: true
+                            implicitHeight: contentHeight + topPadding + bottomPadding
+                            visible: page.hasSelection
+                            readOnly: true
+                            selectByMouse: true
+                            textFormat: TextEdit.PlainText
+                            text: page.selected.dst || ""
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontTitle2
                             font.weight: Font.Medium
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            wrapMode: TextEdit.Wrap
+                            background: null
                         }
-
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
                             spacing: 8
-                            Item { Layout.fillWidth: true }
                             AppButton {
-                                text: "Copy"
+                                text: "Copy source"
                                 iconName: "copy"
                                 variant: "ghost"
-                                enabled: page.selected && page.selected.dst !== undefined
+                                enabled: page.hasSelection
+                                onClicked: App.copyText(page.selected.src)
+                            }
+                            AppButton {
+                                text: "Copy translation"
+                                iconName: "copy"
+                                variant: "secondary"
+                                enabled: page.hasSelection
                                 onClicked: App.copyText(page.selected.dst)
                             }
                         }
                     }
-
                     Card {
                         Layout.fillWidth: true
-                        title: "Session"
-                        subtitle: "History is stored in ~/.config/crescent/history.jsonl"
-
-                        RowLayout {
+                        title: "Transcript"
+                        subtitle: "Stored in the config folder as history.jsonl. Export and Clear apply to all lines, not just filtered results."
+                        Flow {
                             Layout.fillWidth: true
                             spacing: 8
                             Badge {
-                                text: App.historyModel.count + " lines"
+                                text: historyList.count + " shown / " + App.historyModel.count + " total"
                                 tone: "muted"
                             }
-                            Badge {
-                                text: App.providerNames.length + " providers"
-                                tone: "accent"
-                            }
-                            Item { Layout.fillWidth: true }
                             AppButton {
                                 text: "Open config folder"
                                 iconName: "folder-open"
@@ -179,5 +235,31 @@ Item {
                 }
             }
         }
+    }
+
+    Dialog {
+        id: clearDialog
+        title: "Clear all history?"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(420, page.width - 32)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        implicitHeight: 240
+        contentItem: Text {
+            id: clearMessage
+            width: clearDialog.availableWidth
+            text: "Delete all " + App.historyModel.count + " transcript lines, including lines hidden by filters? This cannot be undone. Export first if you need a copy."
+            color: Colors.colors.textPrimary
+            font.family: Colors.fontFamily
+            font.pixelSize: Colors.metrics.fontBody
+            wrapMode: Text.Wrap
+        }
+        background: Rectangle {
+            color: Colors.colors.mantle
+            radius: Colors.metrics.radiusLg
+            border.width: 1
+            border.color: Colors.colors.border
+        }
+        onAccepted: App.clearHistory()
     }
 }

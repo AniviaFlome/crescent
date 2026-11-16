@@ -1,4 +1,6 @@
 """Capture state machine: launch-paused, On/Off pause, clear-context view."""
+import json
+
 import pytest
 
 from crescent.pipeline import PipelineResult
@@ -36,19 +38,74 @@ def test_pause_hides_overlay_and_drops_inflight(controller):
     assert controller.historyModel.count == 0
 
 
-def test_clear_context_clears_view_but_keeps_file(controller, tmp_path):
+def test_clear_context_clears_recent_but_keeps_full_history(controller, tmp_path):
     toasts = []
     controller.toastRequested.connect(toasts.append)
     controller.history_model.add("src1", "dst1", "google", "rapid")
     controller.history_model.add("src2", "dst2", "google", "rapid")
     controller.history.save()
+    stored = controller.history.path().read_bytes()
+    assert controller.recentHistory.count == 2
     controller._context = ["src1", "src2"]
     controller.clearContext()
     assert controller.contextCount == 0
-    assert controller.historyModel.count == 0
-    # Stored entries survive for the History page / export.
+    assert controller.recentHistory.count == 0
+    assert controller.historyModel.count == controller.historyFilter.count == 2
     assert len(controller.history.entries) == 2
+    assert controller.history.path().read_bytes() == stored
     assert any("2 lines" in t for t in toasts)
+
+    controller.history_model.add("src3", "dst3", "google", "rapid")
+    assert controller.recentHistory.count == 1
+    assert controller.recentHistory.entryAt(0)["src"] == "src3"
+    assert controller.historyModel.count == controller.historyFilter.count == 3
+    exported = tmp_path / "history.json"
+    controller._write_history(str(exported), "json")
+    assert [entry["src"] for entry in json.loads(exported.read_text())] == ["src1", "src2", "src3"]
+
+
+def test_loaded_history_is_excluded_from_recent_at_launch(qapp, tmp_path, monkeypatch):
+    import time
+
+    from crescent.history import History, HistoryEntry
+    from crescent.ui.controller import AppController
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    saved = History()
+    saved.entries = [HistoryEntry("past", "old", "google", t=time.time() - 100),
+                     HistoryEntry("future clock", "old", "deepl", t=time.time() + 100)]
+    saved.save()
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        assert ctrl.historyModel.count == ctrl.historyFilter.count == 2
+        assert ctrl.recentHistory.sourceModel() is ctrl.historyModel
+        assert ctrl.recentHistory.sessionOnly
+        assert ctrl.recentHistory.count == 0
+        ctrl.history_model.add("current", "new", "google")
+        assert ctrl.recentHistory.count == 1
+        assert ctrl.recentHistory.entryAt(0)["src"] == "current"
+        # Full-history filtering is independent of the Live list.
+        ctrl.historyFilter.setSearchText("past")
+        assert ctrl.historyFilter.count == 1
+        assert ctrl.recentHistory.count == 1
+    finally:
+        ctrl.shutdown()
+
+
+def test_recent_count_notifies_on_add_reset_and_full_clear(controller):
+    recent = controller.recentHistory
+    counts = []
+    recent.changed.connect(lambda: counts.append(recent.count))
+    controller.history_model.add("one", "ONE", "google")
+    assert counts[-1] == 1
+    controller.clearContext()
+    assert counts[-1] == 0
+    controller.history_model.add("two", "TWO", "google")
+    assert counts[-1] == 1
+    controller.clearHistory()
+    assert counts[-1] == 0
+    assert controller.historyModel.count == 0
 
 
 def test_clear_context_empty_toast(controller):

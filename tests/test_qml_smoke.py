@@ -12,9 +12,11 @@ def _qml_dir() -> Path:
 
 def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
     pytest.importorskip("PySide6.QtQml")
-    from PySide6.QtCore import QUrl, qInstallMessageHandler
-    from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
+    from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl, qInstallMessageHandler
+    from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterSingletonInstance
+    from PySide6.QtQuick import QQuickItem, QQuickWindow
     from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtTest import QTest
 
     from crescent.ui.controller import AppController
     from crescent.ui.icons import CaptureImageProvider, IconProvider
@@ -27,6 +29,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
     QQuickStyle.setStyle("Basic")
 
     controller = AppController(headless=True)
+    controller.processRequested.disconnect()
     qmlRegisterSingletonInstance(AppController, "Crescent", 1, 0, "App", controller)
     qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
 
@@ -48,14 +51,67 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         engine.load(QUrl.fromLocalFile(str(main_qml)))
         assert engine.rootObjects(), f"Main.qml failed to load: {warnings}"
 
-        # Every page must instantiate without QML errors.
+        window = engine.rootObjects()[0]
+        assert isinstance(window, QQuickWindow)
+
+        def item(name):
+            # Repeater delegates belong to the visual tree, not necessarily
+            # the window's QObject ownership tree.
+            pending = [window.contentItem()]
+            while pending:
+                candidate = pending.pop()
+                if candidate.objectName() == name:
+                    return candidate
+                pending.extend(candidate.childItems())
+            found = window.findChild(QQuickItem, name)
+            assert found is not None, name
+            return found
+
+        def click_item(name):
+            target = item(name)
+            point = target.mapToScene(QPointF(target.width() / 2, target.height() / 2))
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
+            qapp.processEvents()
+
+        # Exercise actual layouts at the supported minimum and default sizes,
+        # not just a tree that loaded successfully without ever rendering.
+        for width, height in ((960, 640), (1180, 780), (1440, 900)):
+            window.resize(width, height)
+            for page in range(5):
+                controller.setCurrentPage(page)
+                QTest.qWait(20)
+            for settings_page in range(8):
+                controller.setCurrentPage(3)
+                controller.setSettingsPage(settings_page)
+                QTest.qWait(20)
+            controller.setCurrentPage(0)
+            QTest.qWait(20)
+            for name in ("captureOnceButton", "startCaptureButton", "pickRegionButton"):
+                control = item(name)
+                position = control.mapToScene(QPointF(0, 0))
+                assert control.isVisible()
+                assert 0 <= position.x() < width
+                assert 0 <= position.y() < height
+                assert position.x() + control.width() <= width
+                assert position.y() + control.height() <= height
+            for bar in window.findChildren(QQuickItem, "appScrollBar"):
+                if bar.isVisible() and not bar.property("horizontal"):
+                    parent = bar.parentItem()
+                    assert abs(bar.x() + bar.width() - parent.width()) < 1
+                    assert abs(bar.height() - parent.height()) < 1
+
+        # Click through the real navigation and primary action wiring.
         for page in range(5):
-            controller.setCurrentPage(page)
-            qapp.processEvents()
-        for settings_page in range(8):
-            controller.setCurrentPage(3)
-            controller.setSettingsPage(settings_page)
-            qapp.processEvents()
+            click_item(f"navigationPage{page}")
+            assert controller.currentPage == page
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+        requests = []
+        controller.processRequested.connect(lambda *args: requests.append(args))
+        click_item("captureOnceButton")
+        assert len(requests) == 1
+        assert controller.busy
+        assert not item("captureOnceButton").isEnabled()
 
         # Every flavor and a few accents must re-evaluate bindings cleanly.
         for flavor in ("mocha", "macchiato", "frappe", "latte", "system"):
@@ -68,13 +124,40 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         # A translation result drives the Live page bindings.
         from crescent.pipeline import PipelineResult
 
-        controller.ocrOnce()
         controller._on_result(controller._request_id, PipelineResult(
             src="異議あり!", dst="Objection!", provider="google",
             ocr_engine="rapid", confidence=0.93, boxes=[(1, 2, 30, 12)],
             capture_backend="portal", timings={"total": 40},
             capture_width=640, capture_height=120))
-        qapp.processEvents()
+        QTest.qWait(20)
+        assert item("liveSourceText").property("text") == "異議あり!"
+        translation = item("liveTranslationText")
+        assert translation.property("text") == "Objection!"
+        assert translation.property("readOnly")
+        assert translation.property("selectByMouse")
+        assert item("captureOnceButton").isEnabled()
+
+        # Long text stays selectable and expands instead of being elided.
+        long_text = "A long line of dialogue that must remain readable. " * 100
+        controller._present_text("<b>literal source</b>", long_text, "test")
+        QTest.qWait(20)
+        assert translation.property("text") == long_text
+        assert translation.height() >= translation.property("contentHeight")
+        source = item("liveSourceText")
+        expression = QQmlExpression(engine.rootContext(), source, "Number(textFormat)")
+        value, undefined = expression.evaluate()
+        assert not undefined and value == 0  # PlainText
+
+        # Newly created profiles must be available without restarting the palette.
+        controller.createProfile("New game")
+        palette = window.findChild(QObject, "commandPalette")
+        assert palette is not None
+        assert QMetaObject.invokeMethod(palette, "open")
+        QTest.qWait(20)
+        item("commandSearch").setProperty("text", "Switch profile: New game")
+        QTest.qWait(20)
+        assert item("commandResults").property("count") == 1
+        assert QMetaObject.invokeMethod(palette, "close")
     finally:
         qInstallMessageHandler(previous_handler)
         controller.shutdown()

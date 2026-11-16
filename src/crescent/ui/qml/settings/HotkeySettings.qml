@@ -8,6 +8,9 @@ ScrollView {
     id: root
     property string compositor: "niri"
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     function snippetFor(name) {
@@ -25,7 +28,7 @@ ScrollView {
     }
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -44,10 +47,17 @@ ScrollView {
 
             SettingRow {
                 label: "Trigger"
-                description: "Click the field, then press a key combination"
+                description: "Click and press a combination. Escape clears it. Save to apply."
                 HotkeyField {
+                    id: triggerField
                     Layout.preferredWidth: 220
-                    Component.onCompleted: sequence = App.settings.values.hotkey_trigger
+                    sequence: App.settings.values.hotkey_trigger
+                    Connections {
+                        target: App.settings
+                        function onValuesChanged() {
+                            triggerField.sequence = App.settings.values.hotkey_trigger
+                        }
+                    }
                     onCaptured: function(sequence) {
                         App.settings.setValue("hotkey_trigger", sequence)
                     }
@@ -81,7 +91,9 @@ ScrollView {
 
             TextArea {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 110
+                Layout.preferredHeight: Math.max(110, contentHeight + topPadding + bottomPadding)
+                selectByMouse: true
+                textFormat: TextEdit.PlainText
                 readOnly: true
                 wrapMode: TextArea.Wrap
                 text: root.snippetFor(root.compositor)

@@ -7,6 +7,9 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     property var overlayModes: ["translation", "bilingual", "source"]
@@ -16,11 +19,12 @@ ScrollView {
 
     function colorOr(fallback, custom) {
         var c = (custom || "").toString().trim()
-        return c !== "" ? c : fallback
+        // Keep incomplete color edits from producing invalid-color QML warnings.
+        return /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : fallback
     }
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -211,11 +215,8 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 200
                     model: ["", "Inter", "Noto Sans", "DejaVu Sans", "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
-                    currentIndex: {
-                        var v = (App.settings.values.overlay_font_family || "").toString()
-                        var i = model.indexOf(v)
-                        return Math.max(0, i)
-                    }
+                    currentIndex: model.indexOf(App.settings.values.overlay_font_family || "")
+                    displayText: App.settings.values.overlay_font_family || "UI font (default)"
                     onActivated: App.settings.setValue("overlay_font_family", model[currentIndex])
                 }
             }
@@ -443,7 +444,7 @@ ScrollView {
             }
 
             SettingRow {
-                label: "Hide when unfocused"
+                label: "Hide while configuring"
                 description: "Hide while Crescent itself is focused"
                 AppSwitch {
                     checked: App.settings.values.overlay_hide_on_blur
@@ -459,25 +460,33 @@ ScrollView {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 150
+                Layout.preferredHeight: Math.max(180, previewContent.implicitHeight + 2 * App.settings.values.overlay_pad_y + 24)
+                clip: true
                 color: Colors.colors.base
                 radius: Colors.metrics.radiusSm
                 border.width: 1
                 border.color: Colors.colors.border
 
-                Rectangle {
+                Item {
                     anchors.centerIn: parent
-                    width: Math.min(parent.width - 40, 440)
-                    height: Math.min(parent.height - 24, 104)
-                    radius: App.settings.values.overlay_radius
-                    color: root.colorOr(Colors.colors.overlayPlate, App.settings.values.overlay_plate_color)
-                    opacity: App.settings.values.overlay_plate_opacity
-                    border.width: App.settings.values.overlay_show_edges ? 1 : 0
-                    border.color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_edge_color)
+                    width: Math.max(1, Math.min(parent.width - 40, 440))
+                    height: previewContent.implicitHeight + 2 * App.settings.values.overlay_pad_y
 
-                    ColumnLayout {
+                    Rectangle {
                         anchors.fill: parent
-                        anchors.margins: 10
+                        radius: App.settings.values.overlay_radius
+                        color: root.colorOr(Colors.colors.overlayPlate, App.settings.values.overlay_plate_color)
+                        opacity: App.settings.values.overlay_plate_opacity
+                        border.width: App.settings.values.overlay_show_edges ? 1 : 0
+                        border.color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_edge_color)
+                    }
+                    ColumnLayout {
+                        id: previewContent
+                        anchors.fill: parent
+                        anchors.leftMargin: App.settings.values.overlay_pad_x
+                        anchors.rightMargin: App.settings.values.overlay_pad_x
+                        anchors.topMargin: App.settings.values.overlay_pad_y
+                        anchors.bottomMargin: App.settings.values.overlay_pad_y
                         spacing: 2
 
                         Text {
@@ -487,18 +496,25 @@ ScrollView {
                             color: root.colorOr(Colors.colors.textSecondary, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_src_opacity
                             font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                            font.pixelSize: Math.max(10, App.settings.values.overlay_font_pt * 0.75)
+                            font.pointSize: App.settings.values.overlay_mode === "source" ? App.settings.values.overlay_font_pt : Math.max(8, App.settings.values.overlay_font_pt * 0.75)
+                            wrapMode: Text.Wrap
+                            maximumLineCount: App.settings.values.overlay_max_lines
+                            lineHeight: Number(App.settings.values.overlay_line_height)
                             font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Text {
+                            visible: App.settings.values.overlay_mode !== "source"
                             horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
                             text: (App.settings.values.overlay_show_provider && App.lastProvider ? "[" + App.lastProvider + "] " : "") + (App.lastDst || "Objection!")
                             color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_text_opacity
                             font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                            font.pixelSize: App.settings.values.overlay_font_pt
+                            font.pointSize: App.settings.values.overlay_font_pt
+                            wrapMode: Text.Wrap
+                            maximumLineCount: App.settings.values.overlay_max_lines
+                            lineHeight: Number(App.settings.values.overlay_line_height)
                             font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                             elide: Text.ElideRight
                             Layout.fillWidth: true

@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import time
 import urllib.request
+from pathlib import Path
+from threading import Event, Lock
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -28,6 +30,38 @@ def _get_json(url: str, timeout: float = 4.0) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+class InputCancellation:
+    """Serialize cancellation with the file job's final atomic replacement."""
+
+    def __init__(self):
+        self._event = Event()
+        self._lock = Lock()
+        self._committed = False
+
+    def set(self) -> None:
+        with self._lock:
+            if not self._committed:
+                self._event.set()
+
+    def is_set(self) -> bool:
+        return self._event.is_set()
+
+    def wait(self, timeout=None) -> bool:
+        return self._event.wait(timeout)
+
+    def commit_file(self, temporary: Path, destination: Path) -> bool:
+        # Only the atomic rename holds the lock, never serialization or file
+        # writes. If cancellation wins this lock, leave the destination intact.
+        # Successful replacement is the commit point; cancellation after it
+        # cannot revoke the completed file operation.
+        with self._lock:
+            if self._event.is_set():
+                return False
+            temporary.replace(destination)
+            self._committed = True
+            return True
+
+
 class PipelineWorker(QObject):
     stageChanged = Signal(str)
     resultReady = Signal(int, object)
@@ -37,6 +71,7 @@ class PipelineWorker(QObject):
     ollamaModels = Signal(list)
     selfTestStage = Signal(str, bool, int, str)
     compareReady = Signal(int, object)
+    inputReady = Signal(int, object)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -114,6 +149,76 @@ class PipelineWorker(QObject):
             self.failed.emit(request_id, str(e))
         finally:
             self.stageChanged.emit("idle")
+
+    @Slot(int, object)
+    def translateInput(self, request_id: int, job) -> None:
+        """Translate text/files using the configured chain, without capture/OCR."""
+        cancel = job["cancel"]
+        if cancel.is_set():
+            return
+        title = "File translation failed" if "path" in job else "Translation failed"
+        try:
+            if self.pipeline is None:
+                raise RuntimeError("Pipeline not configured")
+            cfg = AppConfig.from_dict(job["cfg"])
+            profile = Profile.from_dict(job["profile"])
+            chain = self.pipeline.chain
+            if "path" in job:
+                result = self._translate_file(job["path"], cfg, profile, chain, cancel)
+            else:
+                from ..textprocess import TextProcessor
+
+                text = job["text"]
+                try:
+                    text = TextProcessor().process(text) or text
+                except Exception:
+                    pass
+                src, detected = cfg.resolve_src_lang(profile, text)
+                out = chain.translate(text, src, cfg.dst_for(profile), list(job["context"]))
+                if out.result is None:
+                    raise RuntimeError("All translators failed:\n" + "\n".join(out.errors))
+                result = {"src": text, "dst": out.result.text,
+                          "provider": out.result.provider, "engine": job["engine"],
+                          "src_lang": detected}
+            if not cancel.is_set():
+                self.inputReady.emit(request_id, result)
+        except Exception as e:
+            if not cancel.is_set():
+                self.inputReady.emit(request_id, {"error": str(e), "title": title})
+
+    def _translate_file(self, path: str, cfg: AppConfig, profile: Profile, chain, cancel):
+        from ..textio.filetrans import iter_file_texts, write_translated
+
+        p = Path(path)
+        if not p.is_file():
+            raise FileNotFoundError(f"File not found: {path}")
+        pairs = iter_file_texts(p)
+        if not pairs:
+            raise ValueError("No translatable lines found")
+        _, detected = cfg.resolve_src_lang(profile, "\n".join(t for _, t in pairs[:3]))
+        dst = cfg.dst_for(profile)
+        translated: list[tuple[str, str]] = []
+        first_provider = "file"
+        for key, line in pairs:
+            if cancel.is_set():
+                return {}
+            try:
+                src, _ = cfg.resolve_src_lang(profile, line)
+                out = chain.translate(line, src, dst, None)
+                text = out.result.text if out.result else line
+                if not translated and out.result:
+                    first_provider = out.result.provider
+            except Exception:
+                text = line
+            translated.append((key, text))
+        if cancel.is_set():
+            return {}
+        dest = write_translated(p, translated, commit=cancel.commit_file)
+        if dest is None:
+            return {}
+        return {"src": pairs[0][1], "dst": translated[0][1],
+                "provider": first_provider, "engine": "file", "src_lang": detected,
+                "message": f"Translated {len(translated)} lines → {dest.name}"}
 
     @Slot(str)
     def checkProvider(self, name: str) -> None:

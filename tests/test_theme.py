@@ -1,7 +1,7 @@
 """Catppuccin theme tokens: completeness, semantic mapping, contrast."""
 import pytest
 
-from crescent.ui.theme import ACCENTS, FLAVORS, Colors, _PALETTES
+from crescent.ui.theme import ACCENTS, FLAVORS, Colors, _PALETTES, _mix
 
 PALETTE_KEYS = {
     "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
@@ -48,7 +48,10 @@ def test_semantic_aliases_track_the_palette(qapp):
         palette = colors.colors
         assert palette["windowBg"] == palette["base"]
         assert palette["sidebarBg"] == palette["mantle"]
-        assert palette["cardBg"] == palette["surface0"]
+        assert palette["cardBg"] == _mix(palette["base"], palette["surface0"], 0.45)
+        assert palette["inputBg"] == _mix(palette["base"], palette["surface0"], 0.7)
+        assert palette["border"] == _mix(palette["base"], palette["surface1"], 0.65)
+        assert _contrast(palette["textPrimary"], palette["cardBg"]) >= 4.5
         assert palette["textPrimary"] == palette["text"]
         assert palette["textSecondary"] == palette["subtext0"]
         assert palette["danger"] == palette["red"]
@@ -104,7 +107,7 @@ def test_metrics_are_stable(qapp):
     metrics = colors.metrics
     assert metrics["spacing16"] == 16
     assert metrics["radiusMd"] == 10
-    assert metrics["sidebarWidth"] == 224
+    assert metrics["sidebarWidth"] == 208
     assert metrics["sidebarCollapsed"] < metrics["sidebarWidth"]
     assert metrics["statusBarHeight"] > 0
 

@@ -5,6 +5,7 @@ import Crescent 1.0
 
 Popup {
     id: root
+    objectName: "commandPalette"
     property var allActions: []
     property var filtered: []
 
@@ -57,27 +58,13 @@ Popup {
         filtered = out
     }
 
-    function open() {
-        visible = true
-        if (search) {
-            search.text = ""
-            search.forceActiveFocus()
-        }
+    onAboutToShow: {
+        buildActions()
+        search.text = ""
         refresh()
-        if (list)
-            list.currentIndex = 0
+        list.currentIndex = 0
     }
-
-    onVisibleChanged: {
-        if (visible) {
-            if (search)
-                search.forceActiveFocus()
-            if (list)
-                list.currentIndex = 0
-        }
-    }
-
-    Component.onCompleted: buildActions()
+    onOpened: search.forceActiveFocus()
 
     background: Rectangle {
         color: Colors.colors.mantle
@@ -91,6 +78,7 @@ Popup {
 
         AppTextField {
             id: search
+            objectName: "commandSearch"
             Layout.fillWidth: true
             placeholderText: "Search pages, actions, profiles…"
             onTextChanged: root.refresh()
@@ -107,6 +95,7 @@ Popup {
 
         ListView {
             id: list
+            objectName: "commandResults"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

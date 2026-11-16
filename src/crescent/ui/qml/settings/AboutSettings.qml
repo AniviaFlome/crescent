@@ -7,10 +7,13 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -60,7 +63,7 @@ ScrollView {
             Layout.fillWidth: true
             title: "Diagnostics"
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
@@ -74,7 +77,6 @@ ScrollView {
                     variant: "secondary"
                     onClicked: App.runSelfTest()
                 }
-                Item { Layout.fillWidth: true }
             }
         }
 

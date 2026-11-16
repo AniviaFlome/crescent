@@ -55,8 +55,8 @@ Rectangle {
 
     Repeater {
         model: 4
-        visible: root.sourceWidth === 0
         Item {
+            visible: root.sourceWidth === 0
             width: 16
             height: 16
             x: index % 2 === 0 ? 8 : root.width - width - 8
@@ -79,6 +79,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.centerIn: parent
+        width: Math.max(0, parent.width - 48)
         visible: root.sourceWidth === 0
         spacing: 6
 
@@ -89,6 +90,9 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
         }
         Text {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
             text: root.placeholder
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily

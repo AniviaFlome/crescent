@@ -10,20 +10,22 @@ ItemDelegate {
     property bool active: false
     property bool collapsed: false
 
-    implicitHeight: 36
+    implicitHeight: 42
+        Accessible.name: label
+        ToolTip.visible: hovered && collapsed
+        ToolTip.text: label
+        ToolTip.delay: 400
     leftPadding: 14
     rightPadding: 12
     hoverEnabled: true
 
     contentItem: RowLayout {
         spacing: root.collapsed ? 0 : 10
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.left: parent.left
-        anchors.right: parent.right
+
 
         IconImage {
             name: root.iconName
-            color: Colors.colors.textSecondary
+            color: root.active ? Colors.colors.accent : Colors.colors.textSecondary
             size: 18
             Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
         }
@@ -44,8 +46,8 @@ ItemDelegate {
         radius: Colors.metrics.radiusSm
         color: root.active ? Colors.colors.accentFaint
                              : (root.hovered ? Colors.colors.cardHover : "transparent")
-        border.width: root.active ? 1 : 0
-        border.color: root.active ? Colors.colors.accent : "transparent"
+        border.width: root.visualFocus ? 1 : 0
+        border.color: Colors.colors.accent
 
     }
 }

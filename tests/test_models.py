@@ -17,6 +17,49 @@ def history_model(qapp):
     return model
 
 
+def test_history_model_prunes_evicted_rows_and_proxy_mapping(qapp):
+    model = HistoryModel(History(limit=2))
+    filtered = HistoryFilterModel()
+    filtered.setSourceModel(model)
+    filtered.setProviderFilter("deepl")
+    model.add("old", "OLD", "google")
+    model.add("middle", "MIDDLE", "deepl")
+    model.add("new", "NEW", "deepl")
+    assert model.count == len(model.history.entries) == 2
+    assert [model.entryAt(i).src for i in range(model.count)] == ["middle", "new"]
+    assert filtered.rowCount() == 2
+    assert filtered.entryAt(0)["src"] == "middle"
+    assert filtered.entryAt(1)["src"] == "new"
+
+
+def test_filtered_index_role_is_proxy_row(history_model):
+    filtered = HistoryFilterModel()
+    filtered.setSourceModel(history_model)
+    filtered.setProviderFilter("deepl")
+    index = filtered.index(0, 0)
+    assert filtered.mapToSource(index).row() == 1
+    assert filtered.data(index, HistoryModel.IndexRole) == 0
+    assert filtered.entryAt(filtered.data(index, HistoryModel.IndexRole))["dst"] == "Goodbye"
+
+
+def test_pruning_does_not_restore_cleared_session_view(qapp):
+    model = HistoryModel(History(limit=2))
+    model.add("hidden", "HIDDEN", "google")
+    model.clearView()
+    model.add("one", "ONE", "google")
+    model.add("two", "TWO", "google")
+    model.add("three", "THREE", "google")
+    assert [model.entryAt(i).src for i in range(model.count)] == ["two", "three"]
+    model.setLimit(1)
+    assert model.count == 1
+    assert model.entryAt(0).src == "three"
+
+
+def test_explicit_empty_provider_chain_stays_empty(qapp):
+    assert ProviderModel([]).names == []
+    assert ProviderModel().names == ["google"]
+
+
 def test_history_model_roles(history_model):
     assert history_model.rowCount() == 2
     assert history_model.count == 2
@@ -73,6 +116,36 @@ def test_history_filter_session_only(qapp):
     filter_model.setSessionOnly(True)
     assert filter_model.rowCount() == 1
     assert filter_model.entryAt(0)["src"] == "new"
+
+
+def test_reset_session_hides_existing_rows_with_equal_timestamps(qapp, monkeypatch):
+    import crescent.ui.models as models_module
+
+    monkeypatch.setattr(models_module.time, "time", lambda: 1000.0)
+    store = History(limit=10)
+    store.entries = [HistoryEntry("before", "BEFORE", "google", t=1000.0)]
+    model = HistoryModel(store)
+    recent = HistoryFilterModel()
+    recent.setSourceModel(model)
+    recent.setSessionOnly(True)
+    assert recent.count == 1
+    notified = []
+    recent.changed.connect(lambda: notified.append(recent.count))
+    recent.resetSession()
+    assert recent.count == 0
+    assert notified[-1] == 0
+    assert model.count == 1
+
+    # A new entry in the very same clock tick must still be visible.
+    store.entries.append(HistoryEntry("after", "AFTER", "google", t=1000.0))
+    model.reload()
+    assert recent.count == 1
+    assert recent.entryAt(0)["src"] == "after"
+    assert notified[-1] == 1
+    assert model.count == 2
+    recent.resetSession()
+    assert recent.count == 0
+    assert model.count == 2
 
 
 def test_profile_list_model(qapp, tmp_path, monkeypatch):

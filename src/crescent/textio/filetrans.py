@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Callable
 
 
 def iter_file_texts(path: Path) -> list[tuple[str, str]]:
@@ -57,20 +59,19 @@ def iter_file_texts(path: Path) -> list[tuple[str, str]]:
 
 
 def write_translated(path: Path, pairs: list[tuple[str, str]],
-                     keep_origin: bool = True) -> Path:
-    """Write luna_*/ts_* output next to the input. Returns output path."""
+                     keep_origin: bool = True, *,
+                     commit: Callable[[Path, Path], bool] | None = None) -> Path | None:
+    """Stage luna_*/ts_* output, then atomically replace the destination.
+
+    An optional commit callback coordinates replacement with cancellation:
+    it must replace the temporary file and return True, or return False to
+    cancel without touching the destination. None is returned on cancellation.
+    """
     suffix = path.suffix.lower()
+    prefix = "ts_" if suffix == ".json" else "luna_"
+    out_path = path.parent / f"{prefix}{path.name}"
     if suffix == ".json":
-        out_path = path.parent / f"ts_{path.name}"
-        data = {k: v for k, v in pairs}
-        out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                             encoding="utf-8")
-        return out_path
-    out_path = path.parent / f"luna_{path.name}"
-    if suffix == ".txt":
-        out_path.write_text("\n".join(v for _, v in pairs), encoding="utf-8")
-    elif suffix == ".lrc":
-        out_path.write_text("\n".join(v for _, v in pairs), encoding="utf-8")
+        content = json.dumps({k: v for k, v in pairs}, ensure_ascii=False, indent=2)
     elif suffix in (".srt", ".vtt"):
         # Re-emit cues; keep simple (no timestamps preserved beyond order).
         lines: list[str] = []
@@ -78,7 +79,23 @@ def write_translated(path: Path, pairs: list[tuple[str, str]],
             lines.append(str(i))
             lines.append(v)
             lines.append("")
-        out_path.write_text("\n".join(lines), encoding="utf-8")
+        content = "\n".join(lines)
     else:
-        out_path.write_text("\n".join(v for _, v in pairs), encoding="utf-8")
-    return out_path
+        content = "\n".join(v for _, v in pairs)
+
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=out_path.parent,
+                                prefix=f".{out_path.name}.", suffix=".tmp",
+                                delete=False) as f:
+            temporary = Path(f.name)
+            f.write(content)
+        # All writing, flushing and closing must succeed before commit.
+        if commit is None:
+            temporary.replace(out_path)
+        elif not commit(temporary, out_path):
+            return None
+        return out_path
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)

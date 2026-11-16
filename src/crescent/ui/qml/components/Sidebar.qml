@@ -7,46 +7,68 @@ Rectangle {
     property bool collapsed: false
     property int currentPage: 0
     signal pageSelected(int index)
-
     color: Colors.colors.sidebarBg
+
+    Rectangle {
+        anchors.right: parent.right
+        height: parent.height
+        width: 1
+        color: Colors.colors.border
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 4
+        anchors.margins: root.collapsed ? 8 : 16
+        spacing: 6
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.topMargin: 6
-            Layout.bottomMargin: 10
+            Layout.topMargin: 12
+            Layout.bottomMargin: 32
             spacing: 10
-
             IconImage {
                 name: "moon"
                 color: Colors.colors.accent
-                size: 20
+                size: 24
+                Layout.alignment: Qt.AlignHCenter
             }
-            Text {
+            ColumnLayout {
                 visible: !root.collapsed
-                text: "Crescent"
-                color: Colors.colors.textPrimary
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontTitle3
-                font.weight: Font.DemiBold
+                spacing: 2
+                Text {
+                    text: "Crescent"
+                    color: Colors.colors.textPrimary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: "GAME TRANSLATOR"
+                    color: Colors.colors.textMuted
+                    font.family: Colors.fontFamily
+                    font.pixelSize: 9
+                    font.letterSpacing: 1.1
+                }
             }
         }
-
+        Text {
+            visible: !root.collapsed
+            Layout.leftMargin: 12
+            Layout.bottomMargin: 8
+            text: "WORKSPACE"
+            color: Colors.colors.textMuted
+            font.family: Colors.fontFamily
+            font.pixelSize: 10
+            font.letterSpacing: 1.3
+        }
         Repeater {
             model: [
-                { icon: "activity", label: "Live" },
-                { icon: "layers", label: "Profiles" },
-                { icon: "history", label: "History" },
-                { icon: "settings", label: "Settings" },
-                { icon: "bug", label: "Diagnostics" }
+                { icon: "languages", label: "Live translation" },
+                { icon: "layers", label: "Game profiles" },
+                { icon: "history", label: "History" }
             ]
-
             NavItem {
+                objectName: "navigationPage" + index
                 Layout.fillWidth: true
                 iconName: modelData.icon
                 label: modelData.label
@@ -55,37 +77,65 @@ Rectangle {
                 onClicked: root.pageSelected(index)
             }
         }
-
         Item { Layout.fillHeight: true }
-
+        Text {
+            visible: !root.collapsed
+            Layout.leftMargin: 12
+            Layout.bottomMargin: 8
+            text: "PREFERENCES"
+            color: Colors.colors.textMuted
+            font.family: Colors.fontFamily
+            font.pixelSize: 10
+            font.letterSpacing: 1.3
+        }
+        NavItem {
+            objectName: "navigationPage3"
+            Layout.fillWidth: true
+            iconName: "settings"
+            label: "Settings"
+            collapsed: root.collapsed
+            active: root.currentPage === 3
+            onClicked: root.pageSelected(3)
+        }
+        NavItem {
+            objectName: "navigationPage4"
+            Layout.fillWidth: true
+            iconName: "activity"
+            label: "Diagnostics"
+            collapsed: root.collapsed
+            active: root.currentPage === 4
+            onClicked: root.pageSelected(4)
+        }
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 40
+            Layout.topMargin: 12
+            implicitHeight: root.collapsed ? 40 : 64
             radius: Colors.metrics.radiusSm
-            color: root.collapsed ? "transparent" : Colors.colors.cardBg
-            border.width: root.collapsed ? 0 : 1
-            border.color: Colors.colors.border
-
+            color: Colors.colors.cardBg
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
-                Layout.alignment: Qt.AlignVCenter
-
+                anchors.margins: 12
+                spacing: 8
                 StatusDot {
-                    state: App.running ? "active" : "idle"
-                    Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                    state: App.busy || App.running ? "active" : "idle"
+                    Layout.alignment: Qt.AlignHCenter
                 }
-                Text {
+                ColumnLayout {
                     visible: !root.collapsed
-                    text: App.running ? "On" : "Off"
-                    color: Colors.colors.textPrimary
-                    font.family: Colors.fontFamily
-                    font.pixelSize: Colors.metrics.fontCaption
-                    font.weight: Font.Medium
                     Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    elide: Text.ElideRight
+                    spacing: 3
+                    Text {
+                        text: App.busy ? "Reading dialogue" : (App.running ? "Auto capture on" : "Capture paused")
+                        color: Colors.colors.textPrimary
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontSmall
+                    }
+                    Text {
+                        text: "F9 to " + (App.running ? "pause" : "resume")
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
                 }
             }
         }

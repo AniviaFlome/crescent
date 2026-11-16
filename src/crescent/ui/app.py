@@ -99,13 +99,19 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         return 0 if rc == 0 else rc
 
     if screenshot_path:
+        captured = False
+
         def capture():
+            nonlocal captured
             try:
                 window = engine.rootObjects()[0]
                 image = window.grabWindow()
                 if image is not None and not image.isNull():
-                    image.save(screenshot_path)
-                    print(f"crescent: screenshot saved to {screenshot_path}")
+                    captured = image.save(screenshot_path)
+                    if captured:
+                        print(f"crescent: screenshot saved to {screenshot_path}")
+                    else:
+                        print(f"crescent: could not save screenshot to {screenshot_path}", file=sys.stderr)
                 else:
                     print("crescent: screenshot capture returned an empty image", file=sys.stderr)
             except Exception as e:
@@ -115,14 +121,17 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         QTimer.singleShot(900, capture)
         rc = app.exec()
         controller.shutdown()
-        return 0 if rc == 0 else rc
-
-    if headless:
         for w in warnings:
             print(f"crescent: QML warning: {w}", file=sys.stderr)
-        QTimer.singleShot(0, app.quit)
+        return 0 if rc == 0 and captured and not warnings else 1
+
+    if headless:
+        # Let deferred bindings and the first layout/render pass complete.
+        QTimer.singleShot(200, app.quit)
         rc = app.exec()
         controller.shutdown()
+        for w in warnings:
+            print(f"crescent: QML warning: {w}", file=sys.stderr)
         return 0 if rc == 0 and not warnings else 1
 
     controller.start()

@@ -7,10 +7,13 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -48,9 +51,13 @@ ScrollView {
                         color: Colors.colors.textPrimary
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontSmall
-                        Layout.fillWidth: true
+                        Layout.preferredWidth: 130
+                        wrapMode: Text.Wrap
                     }
                     Text {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.WrapAnywhere
                         text: modelData.detail
                         color: Colors.colors.textMuted
                         font.family: Colors.fontFamily

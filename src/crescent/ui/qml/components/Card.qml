@@ -29,6 +29,7 @@ Rectangle {
 
             Text {
                 text: root.title
+                wrapMode: Text.Wrap
                 color: Colors.colors.textPrimary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontTitle3

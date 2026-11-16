@@ -12,10 +12,14 @@ Button {
     implicitHeight: 32
     padding: 0
     hoverEnabled: true
+    opacity: enabled ? 1 : 0.4
+    Accessible.name: tooltip
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: root.hovered ? Colors.colors.cardHover : "transparent"
+                border.width: root.visualFocus ? 1 : 0
+                border.color: Colors.colors.accent
     }
 
     contentItem: Item {

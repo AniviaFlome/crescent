@@ -2,115 +2,52 @@ import QtQuick
 import QtQuick.Layouts
 import Crescent 1.0
 
-Card {
+Rectangle {
     id: root
-    title: "Let's get Crescent reading your game"
-    subtitle: "Three quick steps. You can change everything later in Settings."
+    implicitHeight: content.implicitHeight + 24
+    radius: Colors.metrics.radiusMd
+    color: Colors.colors.accentFaint
+    border.width: 1
+    border.color: Colors.colors.border
 
     RowLayout {
-        Layout.fillWidth: true
+        id: content
+        anchors.fill: parent
+        anchors.margins: 12
         spacing: 12
-
-        StatusDot { state: App.regionValid ? "ok" : "idle" }
+        IconImage { name: "circle-help"; size: 20; color: Colors.colors.accent }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 4
             Text {
-                text: "1. Select the dialogue box"
+                Layout.fillWidth: true
+                text: "A quick start, then back to your game"
                 color: Colors.colors.textPrimary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontBody
-                font.weight: Font.Medium
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
             }
             Text {
-                text: "Draw a box around the text your game shows."
+                Layout.fillWidth: true
+                text: !App.ocrAvailable
+                    ? "OCR is unavailable. Open Diagnostics to check the installation."
+                    : "1  Pick a dialogue region    ·    2  Press F8 to test    ·    3  Start translating"
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontCaption
+                font.pixelSize: Colors.metrics.fontSmall
                 wrapMode: Text.Wrap
-                Layout.fillWidth: true
             }
         }
         AppButton {
-            text: "Select region"
-            variant: "secondary"
-            iconName: "crop"
-            onClicked: App.pickRegion()
+            text: App.ocrAvailable ? "Got it" : "Diagnostics"
+            variant: "ghost"
+            onClicked: App.ocrAvailable ? App.skipOnboarding() : App.setCurrentPage(4)
         }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
-
-        StatusDot { state: App.ocrAvailable ? "ok" : "down" }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Text {
-                text: "2. Reading text"
-                color: Colors.colors.textPrimary
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontBody
-                font.weight: Font.Medium
-            }
-            Text {
-                text: App.ocrAvailable ? "RapidOCR is ready." : "RapidOCR isn't installed, so Crescent can't read text."
-                color: App.ocrAvailable ? Colors.colors.textSecondary : Colors.colors.warning
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontCaption
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-        }
-        AppButton {
+        IconButton {
             visible: !App.ocrAvailable
-            text: "Copy install"
-            variant: "ghost"
-            onClicked: App.copyText("pip install -e '.[ocr]'")
-        }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
-
-        StatusDot { state: App.providers.enabledNames.length > 0 ? "ok" : "idle" }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Text {
-                text: "3. Translating"
-                color: Colors.colors.textPrimary
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontBody
-                font.weight: Font.Medium
-            }
-            Text {
-                text: "Google (free) needs no setup. Add a local model for names and context."
-                color: Colors.colors.textSecondary
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontCaption
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-        }
-        AppButton {
-            text: "Add provider"
-            variant: "ghost"
-            onClicked: {
-                App.setCurrentPage(3)
-                App.setSettingsPage(3)
-            }
-        }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        Item { Layout.fillWidth: true }
-        AppButton {
-            text: "Skip setup"
-            variant: "ghost"
+            iconName: "x"
+            tooltip: "Dismiss getting started"
             onClicked: App.skipOnboarding()
         }
     }

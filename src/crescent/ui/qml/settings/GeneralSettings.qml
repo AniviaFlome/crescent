@@ -7,10 +7,13 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -117,7 +120,7 @@ ScrollView {
 
             SettingRow {
                 label: "Auto-read"
-                description: "Speak every translation"
+                description: "Speak every translation · Save before testing"
                 AppSwitch {
                     checked: App.settings.values.tts_auto_read
                     onToggled: App.settings.setValue("tts_auto_read", checked)

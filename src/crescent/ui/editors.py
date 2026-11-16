@@ -22,6 +22,7 @@ class SettingsEditor(QObject):
         super().__init__(parent)
         self._cfg = cfg
         self._values = asdict(cfg)
+        self._baseline = asdict(cfg)
         self._dirty = False
 
     @Property("QVariantMap", notify=valuesChanged)
@@ -39,7 +40,7 @@ class SettingsEditor(QObject):
 
     @Slot(str, "QVariant")
     def setValue(self, key: str, value) -> None:
-        if key not in self._values:
+        if key not in self._values or key in ("active_profile", "onboarding_done"):
             return
         current = getattr(self._cfg, key)
         try:
@@ -57,14 +58,20 @@ class SettingsEditor(QObject):
                 value = str(value)
         except (TypeError, ValueError):
             return
-        setattr(self._cfg, key, value)
-        self._values = asdict(self._cfg)
-        self._set_dirty(True)
+        if self._values[key] == value:
+            return
+        self._values[key] = value
+        self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 
     @Slot()
     def save(self) -> None:
-        self._cfg.save()
+        self.refresh()
+        fresh = AppConfig.from_dict(self._values)
+        fresh.save()
+        for f in fields(AppConfig):
+            setattr(self._cfg, f.name, getattr(fresh, f.name))
+        self._baseline = asdict(self._cfg)
         self._set_dirty(False)
         self.saved.emit()
 
@@ -72,13 +79,19 @@ class SettingsEditor(QObject):
     def revert(self) -> None:
         fresh = AppConfig.load()
         for f in fields(AppConfig):
-            setattr(self._cfg, f.name, getattr(fresh, f.name))
+            if f.name not in ("active_profile", "onboarding_done"):
+                setattr(self._cfg, f.name, getattr(fresh, f.name))
         self._values = asdict(self._cfg)
+        self._baseline = asdict(self._cfg)
         self._set_dirty(False)
         self.valuesChanged.emit()
 
     def refresh(self) -> None:
-        self._values = asdict(self._cfg)
+        # Controller-owned metadata may change while the settings form is open.
+        edits = {k: v for k, v in self._values.items() if v != self._baseline[k]}
+        self._baseline = asdict(self._cfg)
+        self._values = {**self._baseline, **edits}
+        self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 
 
@@ -172,7 +185,8 @@ class ProfileEditor(QObject):
 
     @Slot(str, "QVariant")
     def setValue(self, key: str, value) -> None:
-        if key not in self._KEYS:
+        # Identity changes must go through the controller's rename workflow.
+        if key not in self._KEYS or key == "name":
             return
         p = self._profile
         try:

@@ -9,8 +9,8 @@ ApplicationWindow {
     id: window
 
     visible: true
-    width: 1100
-    height: 720
+    width: 1180
+    height: 780
     minimumWidth: 960
     minimumHeight: 640
     title: "Crescent — " + App.activeProfile
@@ -32,7 +32,7 @@ ApplicationWindow {
     palette.dark: Colors.colors.crust
     palette.shadow: Colors.colors.shadow
 
-    property int sidebarWidth: width < 1000
+    property int sidebarWidth: width < 1100
                                 ? Colors.metrics.sidebarCollapsed
                                 : Colors.metrics.sidebarWidth
     property bool collapsed: sidebarWidth === Colors.metrics.sidebarCollapsed

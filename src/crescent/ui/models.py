@@ -71,12 +71,31 @@ class HistoryModel(QAbstractListModel):
         entry = self.history.add(src, dst, provider, ocr_engine)
         if entry is None:
             return False
+        self._prune_view()
         row = len(self._entries)
         self.beginInsertRows(QModelIndex(), row, row)
         self._entries.append(entry)
         self.endInsertRows()
         self.changed.emit()
         return True
+
+    def _prune_view(self) -> None:
+        retained = {id(e) for e in self.history.entries}
+        removed = 0
+        for entry in self._entries:
+            if id(entry) in retained:
+                break
+            removed += 1
+        if removed:
+            self.beginRemoveRows(QModelIndex(), 0, removed - 1)
+            del self._entries[:removed]
+            self.endRemoveRows()
+
+    def setLimit(self, limit: int) -> None:
+        self.history.limit = max(1, int(limit))
+        self.history.entries = self.history.entries[-self.history.limit:]
+        self._prune_view()
+        self.changed.emit()
 
     @Slot()
     def clear(self) -> None:
@@ -121,6 +140,18 @@ class HistoryFilterModel(QSortFilterProxyModel):
         self._provider = "all"
         self._session_only = False
         self._session_start = time.time()
+        self._session_excluded: dict[int, object] = {}
+        self.rowsInserted.connect(self._notify_count)
+        self.rowsRemoved.connect(self._notify_count)
+        self.modelReset.connect(self._notify_count)
+
+    @Slot()
+    def _notify_count(self) -> None:
+        self.changed.emit()
+
+    @Property(int, notify=changed)
+    def count(self) -> int:
+        return self.rowCount()
 
     def sourceModel(self) -> HistoryModel:
         return super().sourceModel()  # type: ignore[return-value]
@@ -130,7 +161,8 @@ class HistoryFilterModel(QSortFilterProxyModel):
         entry = model.entryAt(source_row) if model is not None else None
         if entry is None:
             return False
-        if self._session_only and entry.t < self._session_start:
+        if self._session_only and (
+                entry.t < self._session_start or id(entry) in self._session_excluded):
             return False
         if self._provider != "all" and entry.provider != self._provider:
             return False
@@ -140,6 +172,13 @@ class HistoryFilterModel(QSortFilterProxyModel):
             if needle not in hay:
                 return False
         return True
+
+    def data(self, index, role=Qt.DisplayRole):
+        # QML delegates use the exposed "index" role for selection. It must
+        # address the filtered list, not the row in the source history.
+        if role == HistoryModel.IndexRole:
+            return index.row() if index.isValid() else None
+        return super().data(index, role)
 
     @Property(str, notify=changed)
     def searchText(self) -> str:
@@ -170,6 +209,18 @@ class HistoryFilterModel(QSortFilterProxyModel):
         self._session_only = bool(value)
         self.invalidateFilter()
         self.changed.emit()
+
+    @Slot()
+    def resetSession(self) -> None:
+        self._session_start = time.time()
+        model = self.sourceModel()
+        # Retain existing identities so equal/future timestamps cannot leak
+        # pre-reset rows into Recent, or reuse their ids after history eviction.
+        self._session_excluded = {
+            id(entry): entry for row in range(model.rowCount())
+            if (entry := model.entryAt(row)) is not None
+        } if model is not None else {}
+        self.refresh()
 
     @Slot()
     def refresh(self) -> None:
@@ -290,7 +341,7 @@ class ProviderModel(QAbstractListModel):
     def __init__(self, names: list[str] | None = None, parent=None):
         super().__init__(parent)
         self._rows: list[dict] = []
-        self.setProviders(names or ["google"])
+        self.setProviders(["google"] if names is None else names)
 
     # -- model -------------------------------------------------------------
     def rowCount(self, parent=QModelIndex()) -> int:

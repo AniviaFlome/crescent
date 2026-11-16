@@ -7,10 +7,13 @@ import "../components"
 ScrollView {
     id: root
     clip: true
+    rightPadding: Colors.metrics.spacing12
+    contentWidth: availableWidth
+    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
     ColumnLayout {
-        width: root.width - 16
+        width: root.availableWidth
         spacing: Colors.metrics.spacing16
 
         Card {
@@ -21,37 +24,63 @@ ScrollView {
             Repeater {
                 model: App.providers
 
-                ProviderEditorRow {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    row: index
-                    display: model.display
-                    status: model.status
-                    detail: model.detail
-                    enabled: model.enabled
-                    onMoveUp: App.moveProviderUp(index)
-                    onMoveDown: App.moveProviderDown(index)
-                    onRemove: App.removeProvider(index)
-                    onToggle: function(enabled) { App.setProviderEnabled(index, enabled) }
+                    spacing: Colors.metrics.spacing8
+
+                    ProviderRow {
+                        Layout.fillWidth: true
+                        display: (index + 1) + ". " + model.display
+                        status: model.status
+                        detail: model.detail
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Colors.metrics.spacing8
+                        AppSwitch {
+                            text: "Enabled"
+                            checked: model.enabled
+                            onToggled: App.setProviderEnabled(index, checked)
+                        }
+                        Item { Layout.fillWidth: true }
+                        IconButton {
+                            iconName: "arrow-up"
+                            tooltip: "Move up"
+                            enabled: index > 0
+                            onClicked: App.moveProviderUp(index)
+                        }
+                        IconButton {
+                            iconName: "arrow-down"
+                            tooltip: "Move down"
+                            enabled: index < App.providers.count - 1
+                            onClicked: App.moveProviderDown(index)
+                        }
+                        IconButton {
+                            iconName: "trash-2"
+                            tooltip: "Remove provider"
+                            onClicked: App.removeProvider(index)
+                        }
+                    }
                 }
             }
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: 8
 
                 AppComboBox {
                     id: addProviderCombo
-                    Layout.preferredWidth: 220
+                    width: Math.min(220, parent.width)
                     model: ["google", "bing", "mymemory", "lingva", "libre", "deepl", "ollama", "openai-compat"]
                 }
                 AppButton {
                     text: "Add provider"
                     iconName: "plus"
                     variant: "secondary"
+                    enabled: App.providerNames.indexOf(addProviderCombo.currentText) < 0
                     onClicked: App.addProvider(
                         addProviderCombo.model[addProviderCombo.currentIndex])
                 }
-                Item { Layout.fillWidth: true }
             }
         }
 
@@ -70,6 +99,7 @@ ScrollView {
                         if (!v || v.toLowerCase() === "auto") return 0
                         return Math.max(0, model.indexOf(v))
                     }
+                    displayText: App.settings.values.src_lang || "Auto"
                     onActivated: App.settings.setValue("src_lang", currentIndex === 0 ? "auto" : model[currentIndex])
                 }
             }
@@ -161,6 +191,8 @@ ScrollView {
                 description: "Seconds to wait between translator calls"
                 AppSpinBox {
                     from: 0; to: 50
+                    textFromValue: function(value, locale) { return (value / 10).toFixed(1) + " s" }
+                    valueFromText: function(text, locale) { return Math.round(parseFloat(text) * 10) }
                     value: Math.round(Number(App.settings.values.request_interval) * 10)
                     onValueModified: App.settings.setValue("request_interval", value / 10.0)
                 }
@@ -235,7 +267,8 @@ ScrollView {
                     AppComboBox {
                         Layout.preferredWidth: 240
                         model: App.ollamaModels
-                        currentIndex: Math.max(0, model.indexOf(App.settings.values.ollama_model))
+                        currentIndex: model.indexOf(App.settings.values.ollama_model)
+                        displayText: currentIndex >= 0 ? currentText : (App.settings.values.ollama_model || "Refresh to discover models")
                         onActivated: App.settings.setValue("ollama_model", model[currentIndex])
                     }
                     AppTextField {

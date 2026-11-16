@@ -16,6 +16,8 @@ Button {
     font.pixelSize: Colors.metrics.fontBody
     font.weight: Font.Medium
     hoverEnabled: true
+    opacity: enabled ? 1 : 0.45
+    Accessible.name: text
 
     readonly property color tint: {
         if (variant === "primary") return Colors.colors.onAccent
@@ -35,12 +37,12 @@ Button {
                 return root.hovered ? Colors.colors.dangerSoft : "transparent"
             return root.hovered ? Colors.colors.cardHover : Colors.colors.inputBg
         }
-        border.width: (root.variant === "primary" || root.variant === "ghost") ? 0 : 1
-        border.color: Colors.colors.border
+        border.width: root.visualFocus ? 2 : ((root.variant === "primary" || root.variant === "ghost") ? 0 : 1)
+        border.color: root.visualFocus ? Colors.colors.accent : Colors.colors.border
     }
 
     contentItem: RowLayout {
-        anchors.centerIn: parent
+
         spacing: 6
 
         IconImage {

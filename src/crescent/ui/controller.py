@@ -10,6 +10,7 @@ import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
+from threading import Thread
 
 from PySide6.QtCore import (Property, QObject, QThread, QTimer, QUrl, Signal,
                             Slot)
@@ -27,10 +28,19 @@ from .editors import ProfileEditor, SettingsEditor
 from .models import (HistoryFilterModel, HistoryModel, ProfileListModel,
                      ProviderModel)
 from .theme import Colors
-from .worker import PipelineWorker
+from .worker import InputCancellation, PipelineWorker
+
+
+def _await_worker_exit(thread: QThread, worker: PipelineWorker) -> None:
+    # Keep both wrappers alive after their controller is destroyed. This
+    # non-daemon waiter also prevents interpreter teardown destroying a live
+    # QThread; only this background thread can wait without a time limit.
+    thread.wait()
+    thread.deleteLater()
 
 
 class AppController(QObject):
+    _WORKER_SHUTDOWN_WAIT_MS = 3000
     # UI state
     stateChanged = Signal()
     translationReady = Signal()
@@ -53,6 +63,7 @@ class AppController(QObject):
     selfTestRequested = Signal()
     compareRequested = Signal(int, str, str, str, object)
     resetStateRequested = Signal()
+    inputRequested = Signal(int, object)
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -65,6 +76,10 @@ class AppController(QObject):
         self.history_model = HistoryModel(self.history, self)
         self.history_filter = HistoryFilterModel(self)
         self.history_filter.setSourceModel(self.history_model)
+        self.recent_history = HistoryFilterModel(self)
+        self.recent_history.setSourceModel(self.history_model)
+        self.recent_history.setSessionOnly(True)
+        self.recent_history.resetSession()
         self.profiles_model = ProfileListModel(self.cfg.active_profile, self)
         self._providers = ProviderModel(self.cfg.translators, self)
         self._settings = SettingsEditor(self.cfg, self)
@@ -82,6 +97,7 @@ class AppController(QObject):
         self._stage = "idle"
         self._request_id = 0
         self._pending_once = False
+        self._input_cancel: InputCancellation | None = None
         self._shutdown_done = False
 
         self._last_src = ""
@@ -131,6 +147,7 @@ class AppController(QObject):
         self._thread = QThread(self)
         self._worker = PipelineWorker(self._wayland)
         self._worker.moveToThread(self._thread)
+        self._thread.finished.connect(self._worker.deleteLater)
         self.configureRequested.connect(self._worker.configure)
         self.processRequested.connect(self._worker.process)
         self.providerCheckRequested.connect(self._worker.checkProvider)
@@ -138,6 +155,7 @@ class AppController(QObject):
         self.selfTestRequested.connect(self._worker.selfTest)
         self.compareRequested.connect(self._worker.compareAll)
         self.resetStateRequested.connect(self._worker.resetTranslationState)
+        self.inputRequested.connect(self._worker.translateInput)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
@@ -146,6 +164,7 @@ class AppController(QObject):
         self._worker.ollamaModels.connect(self._on_ollama_models)
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
+        self._worker.inputReady.connect(self._on_input_result)
         self._thread.start()
 
         self._timer = QTimer(self)
@@ -375,7 +394,7 @@ class AppController(QObject):
     def diagnosticsReport(self) -> str:
         return self._diagnostics_report
 
-    @Property("QStringList", notify=stateChanged)
+    @Property("QStringList", notify=ollamaModelsChanged)
     def ollamaModels(self):
         return self._ollama_models
 
@@ -405,6 +424,10 @@ class AppController(QObject):
     @Property(QObject, constant=True)
     def historyFilter(self):
         return self.history_filter
+
+    @Property(QObject, constant=True)
+    def recentHistory(self):
+        return self.recent_history
 
     @Property(QObject, constant=True)
     def providers(self):
@@ -443,7 +466,14 @@ class AppController(QObject):
         if self._shutdown_done:
             return
         self._shutdown_done = True
+        self._cancel_input()
+        self._request_id += 1
+        self._compare_id += 1
+        self._busy = False
+        self._pending_once = False
+        self._stage = "idle"
         self._timer.stop()
+        self._history_save_timer.stop()
         try:
             if self._hook is not None:
                 self._hook.stop()
@@ -454,11 +484,13 @@ class AppController(QObject):
                 self._api.stop()
         except Exception:
             pass
-        try:
-            self._thread.quit()
-            self._thread.wait(3000)
-        except Exception:
-            pass
+        self._thread.quit()
+        if not self._thread.wait(self._WORKER_SHUTDOWN_WAIT_MS):
+            # The network call cannot be forcibly interrupted. Transfer
+            # ownership before the controller (and its Qt children) can die.
+            self._thread.setParent(None)
+            Thread(target=_await_worker_exit, args=(self._thread, self._worker),
+                   name="crescent-worker-shutdown", daemon=False).start()
         try:
             self.history.save()
         except Exception:
@@ -496,6 +528,8 @@ class AppController(QObject):
         self._dispatch(force=False)
 
     def _dispatch(self, force: bool) -> None:
+        if self._shutdown_done:
+            return
         if self._busy:
             if force:
                 self._pending_once = True
@@ -529,7 +563,21 @@ class AppController(QObject):
         except Exception:
             pass
 
+    def _cancel_input(self) -> None:
+        if self._input_cancel is not None:
+            self._input_cancel.set()
+            self._input_cancel = None
+
     def _configure_worker(self) -> None:
+        self._cancel_input()
+        # Queued results from the previous configuration must not update the
+        # overlay, history or context after a save/profile/region change.
+        self._request_id += 1
+        self._compare_id += 1
+        self._busy = False
+        self._pending_once = False
+        self._stage = "idle"
+        self._all_results = []
         try:
             self.configureRequested.emit(asdict(self.cfg), asdict(self.profile))
         except Exception:
@@ -538,10 +586,18 @@ class AppController(QObject):
     def _maybe_pending(self) -> None:
         if self._pending_once and not self._busy:
             self._pending_once = False
-            QTimer.singleShot(0, lambda: self._dispatch(force=True))
+            request_id = self._request_id
+
+            def dispatch_pending():
+                if request_id == self._request_id:
+                    self._dispatch(force=True)
+
+            QTimer.singleShot(0, dispatch_pending)
 
     @Slot(str)
     def _on_stage(self, stage: str) -> None:
+        if self._shutdown_done or self._input_cancel is not None:
+            return
         if stage != self._stage:
             self._stage = stage
             self.stateChanged.emit()
@@ -645,7 +701,7 @@ class AppController(QObject):
 
     @Slot(int, object)
     def _on_compare(self, request_id: int, rows) -> None:
-        if request_id != self._compare_id:
+        if request_id != self._compare_id or request_id != self._request_id:
             return
         self._busy = False
         self._stage = "idle"
@@ -666,9 +722,11 @@ class AppController(QObject):
     # ==================================================================
     @Slot()
     def pause(self) -> None:
-        if not self._running:
+        if not self._running and not self._busy:
             return
         self._running = False
+        self._cancel_input()
+        self._compare_id += 1
         # Drop any in-flight capture: its result must not pop the
         # overlay back on after pausing.
         self._request_id += 1
@@ -768,7 +826,7 @@ class AppController(QObject):
     @Slot(str)
     def switchProfile(self, name: str) -> None:
         name = (name or "").strip()
-        if not name or name == self.profile.name:
+        if not self._existing_profile(name) or name == self.profile.name:
             return
         self.profile.last_used = time.time()
         self.profile.save()
@@ -777,6 +835,7 @@ class AppController(QObject):
         self.profile.save()
         self.cfg.active_profile = name
         self.cfg.save()
+        self._settings.refresh()
         self._profile_editor.reload(self.profile)
         self.profiles_model.reload()
         self.profiles_model.setActive(name)
@@ -786,6 +845,9 @@ class AppController(QObject):
         self._reset_context()
         self._timer.setInterval(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
+
+    def _existing_profile(self, name: str) -> bool:
+        return bool(name and name == _safe_name(name) and name in Profile.list_names())
 
     @Slot(str)
     def createProfile(self, name: str) -> None:
@@ -803,10 +865,16 @@ class AppController(QObject):
 
     @Slot(str)
     def duplicateProfile(self, name: str) -> None:
+        if not self._existing_profile(name):
+            return
         src = Profile.load(name)
-        new_name = _safe_name(f"{name}-copy")
-        while (config_dir() / "profiles" / f"{new_name}.json").exists():
-            new_name = _safe_name(f"{new_name}-copy")
+        number = 1
+        while True:
+            suffix = "-copy" if number == 1 else f"-copy-{number}"
+            new_name = name[:64 - len(suffix)] + suffix
+            if not (config_dir() / "profiles" / f"{new_name}.json").exists():
+                break
+            number += 1
         src.name = new_name
         src.last_used = 0.0
         src.save()
@@ -816,7 +884,7 @@ class AppController(QObject):
     @Slot(str, str)
     def renameProfile(self, old: str, new: str) -> None:
         new = _safe_name(new)
-        if not new or new == old:
+        if not new or new == old or not self._existing_profile(old):
             return
         old_path = config_dir() / "profiles" / f"{old}.json"
         new_path = config_dir() / "profiles" / f"{new}.json"
@@ -836,12 +904,18 @@ class AppController(QObject):
             self.profile.name = new
             self.profile.save()
             self._profile_editor.reload(self.profile)
+            self._settings.refresh()
+            self._configure_worker()
+            self._reset_context()
+            self._timer.setInterval(self.cfg.interval_for(self.profile))
         self.profiles_model.reload()
         self.profiles_model.setActive(self.cfg.active_profile)
         self.stateChanged.emit()
 
     @Slot(str)
     def deleteProfile(self, name: str) -> None:
+        if not self._existing_profile(name):
+            return
         names = Profile.list_names()
         if len(names) <= 1:
             self.toastRequested.emit("Cannot delete the last profile")
@@ -871,23 +945,28 @@ class AppController(QObject):
         self._apply_overlay()
         self._update_overlay_overlap()
         self._reset_context()
+        self._timer.setInterval(self.cfg.interval_for(self.profile))
         self.toastRequested.emit("Profile saved")
         self.stateChanged.emit()
 
     # -- settings ------------------------------------------------------
     @Slot()
     def saveSettings(self) -> None:
-        self.cfg.translators = self._providers.enabledNames
-        self._settings.refresh()
+        if not self._providers.enabledNames:
+            # TranslatorChain treats an empty chain as a request for Google.
+            # Never turn "all disabled" into an unexpected external request.
+            self.toastRequested.emit("Enable at least one translation provider before saving")
+            return
+        self._settings.setValue("translators", self._providers.enabledNames)
         self._settings.save()
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
-        self.history.limit = max(20, int(self.cfg.history_limit))
-        self.history_model.history.limit = self.history.limit
+        self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
         self._timer.setInterval(self.cfg.interval_for(self.profile))
         self._apply_overlay()
         self._configure_worker()
         self._reset_context()
+        self._apply_network()
         self.settingsSaved.emit()
         self.toastRequested.emit("Settings saved")
         self.stateChanged.emit()
@@ -898,22 +977,26 @@ class AppController(QObject):
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
         self._providers.setProviders(self.cfg.translators)
+        self.providersChanged.emit()
+        self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
+        self._timer.setInterval(self.cfg.interval_for(self.profile))
         self._apply_overlay()
         self._configure_worker()
+        self._reset_context()
+        self._apply_network()
+        self.settingsSaved.emit()
         self.toastRequested.emit("Settings reverted")
         self.stateChanged.emit()
 
     @Slot(str)
     def setTheme(self, flavor: str) -> None:
         self._settings.setValue("theme", flavor)
-        self.cfg.save()
         self._colors.setFlavor(flavor)
         self.stateChanged.emit()
 
     @Slot(str)
     def setAccent(self, accent: str) -> None:
         self._settings.setValue("accent", accent)
-        self.cfg.save()
         self._colors.setAccent(accent)
         self.stateChanged.emit()
 
@@ -943,21 +1026,22 @@ class AppController(QObject):
         self._sync_providers()
 
     def _sync_providers(self) -> None:
-        self.cfg.translators = self._providers.enabledNames
-        self._settings.refresh()
-        self._configure_worker()
+        self._settings.setValue("translators", self._providers.enabledNames)
         self.providersChanged.emit()
         self.stateChanged.emit()
 
     @Slot(str)
     def testProvider(self, name: str) -> None:
+        if self._settings.dirty:
+            self.toastRequested.emit("Save settings before testing providers")
+            return
         self._providers.setStatus(name, "checking", "Testing…")
         self.providerCheckRequested.emit(name)
         self.providersChanged.emit()
 
     @Slot()
     def refreshOllamaModels(self) -> None:
-        self.ollamaModelsRequested.emit(self.cfg.ollama_host)
+        self.ollamaModelsRequested.emit(self._settings.values["ollama_host"])
 
     # -- history -------------------------------------------------------
     @Slot()
@@ -993,8 +1077,9 @@ class AppController(QObject):
                 Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
             elif fmt == "srt":
                 lines: list[str] = []
+                origin = entries[0].t if entries else 0.0
                 for i, e in enumerate(entries, 1):
-                    start = float(getattr(e, "t", 0.0) or 0.0)
+                    start = max(0.0, e.t - origin)
                     lines.append(str(i))
                     lines.append(f"{self._srt_ts(start)} --> {self._srt_ts(start + 2.0)}")
                     lines.append(e.src)
@@ -1047,7 +1132,10 @@ class AppController(QObject):
         if self._busy:
             self.toastRequested.emit("Busy — try again in a moment")
             return
-        self._compare_id += 1
+        # All foreground jobs share one id sequence, including the worker's
+        # failed signal, so late compare failures cannot finish a text job.
+        self._request_id += 1
+        self._compare_id = self._request_id
         self._busy = True
         self._stage = "translate"
         self.stateChanged.emit()
@@ -1086,88 +1174,51 @@ class AppController(QObject):
 
     @Slot(str)
     def translateFile(self, path: str) -> None:
-        """Batch file translation (Luna filetrans parity)."""
-        try:
-            from pathlib import Path as _P
-            from ..textio.filetrans import iter_file_texts, write_translated
-            from ..translate.chain import TranslatorChain
-            p = _P(path)
-            if not p.exists():
-                self.toastRequested.emit(f"File not found: {path}")
-                return
-            pairs = iter_file_texts(p)
-            if not pairs:
-                self.toastRequested.emit("No translatable lines found")
-                return
-            chain = TranslatorChain.from_names(
-                self._providers.enabledNames or self.cfg.translators,
-                ollama_host=self.cfg.ollama_host,
-                ollama_model=self.cfg.ollama_model,
-                deepl_key=self.cfg.deepl_api_key,
-                openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
-                openai_key=getattr(self.cfg, "openai_api_key", ""),
-                openai_model=getattr(self.cfg, "openai_model", ""),
-                libre_host=getattr(self.cfg, "libre_host", ""),
-                use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
-            _, file_detected = self.cfg.resolve_src_lang(
-                self.profile, "\n".join(t for _, t in pairs[:3]))
-            dst = self.cfg.dst_for(self.profile)
-            out: list[tuple[str, str]] = []
-            for key, line in pairs:
-                try:
-                    line_src, _ = self.cfg.resolve_src_lang(self.profile, line)
-                    r = chain.translate(line, line_src, dst, None)
-                    out.append((key, r.result.text if r.result else line))
-                except Exception:
-                    out.append((key, line))
-            dest = write_translated(p, out)
-            # Show first line in the UI too.
-            if out:
-                first_src = pairs[0][1]
-                first_dst = out[0][1]
-                self._present_text(first_src, first_dst,
-                                   chain.translators[0].name if chain.translators else "file",
-                                   engine="file", src_lang=file_detected)
-            self.toastRequested.emit(f"Translated {len(out)} lines → {dest.name}")
-        except Exception as e:
-            self.toastRequested.emit(f"File translation failed: {e}")
+        """Queue batch translation; file I/O and network calls stay off the UI."""
+        if path:
+            self._queue_input({"path": path})
 
     def _translate_text(self, text: str, engine: str = "text") -> None:
-        """Translate arbitrary text without capture (clipboard/manual input)."""
+        """Queue arbitrary text without running capture or OCR."""
         text = (text or "").strip()
-        if not text:
+        if text:
+            self._queue_input({"text": text, "engine": engine})
+
+    def _queue_input(self, job: dict) -> None:
+        if self._shutdown_done:
             return
-        try:
-            from ..textprocess import TextProcessor
-            tp = TextProcessor()
-            cleaned = tp.process(text) or text
-        except Exception:
-            cleaned = text
-        try:
-            from ..translate.chain import TranslatorChain
-            chain = TranslatorChain.from_names(
-                self._providers.enabledNames or self.cfg.translators,
-                ollama_host=self.cfg.ollama_host,
-                ollama_model=self.cfg.ollama_model,
-                deepl_key=self.cfg.deepl_api_key,
-                openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
-                openai_key=getattr(self.cfg, "openai_api_key", ""),
-                openai_model=getattr(self.cfg, "openai_model", ""),
-                libre_host=getattr(self.cfg, "libre_host", ""),
-                use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
-            src, detected = self.cfg.resolve_src_lang(self.profile, cleaned)
-            dst = self.cfg.dst_for(self.profile)
-            out = chain.translate(cleaned, src, dst, list(self._context))
-            if out.result is None:
-                self._set_error("All translators failed:\n" + "\n".join(out.errors))
-                self.errorRaised.emit("Translation failed", self._error_text)
-                self.stateChanged.emit()
-                return
-            self._present_text(cleaned, out.result.text, out.result.provider,
-                               engine=engine, src_lang=detected)
-        except Exception as e:
-            self._set_error(str(e))
+        if self._busy:
+            self.toastRequested.emit("Busy — try again in a moment")
+            return
+        self._input_cancel = InputCancellation()
+        job.update(cfg=asdict(self.cfg), profile=asdict(self.profile),
+                   context=list(self._context), cancel=self._input_cancel)
+        self._request_id += 1
+        self._busy = True
+        self._stage = "translate"
+        self.stateChanged.emit()
+        self.inputRequested.emit(self._request_id, job)
+
+    @Slot(int, object)
+    def _on_input_result(self, request_id: int, result) -> None:
+        if self._shutdown_done or request_id != self._request_id:
+            return
+        self._input_cancel = None
+        self._busy = False
+        self._stage = "idle"
+        if result.get("error"):
+            message = result["error"]
+            title = result["title"]
+            self._set_error(message)
+            self.errorRaised.emit(title, message)
+            self.toastRequested.emit(f"{title}: {message}")
             self.stateChanged.emit()
+        else:
+            self._present_text(result["src"], result["dst"], result["provider"],
+                               engine=result["engine"], src_lang=result["src_lang"])
+            if result.get("message"):
+                self.toastRequested.emit(result["message"])
+        self._maybe_pending()
 
     def _present_text(self, src: str, dst: str, provider: str, engine: str = "text",
                       src_lang: str = "") -> None:
@@ -1319,7 +1370,7 @@ class AppController(QObject):
     def _poll_hook(self) -> None:
         """Translate fresh hook text (called from _tick)."""
         try:
-            if self._hook is None:
+            if self._hook is None or self._busy:
                 return
             text = (self._hook.last_text or "").strip()
             if not text or text == self._hook_last_translated:
@@ -1399,21 +1450,24 @@ class AppController(QObject):
     # -- network API -----------------------------------------------------
     @Slot(bool)
     def setNetworkEnabled(self, enabled: bool) -> None:
-        self.cfg.network_enabled = bool(enabled)
-        self.cfg.save()
-        self._apply_network()
+        self._settings.setValue("network_enabled", bool(enabled))
         self.stateChanged.emit()
 
     def _apply_network(self) -> None:
         want = bool(getattr(self.cfg, "network_enabled", False))
-        if want and (self._api is None or not self._api.running):
+        port = int(getattr(self.cfg, "network_port", 45727) or 45727)
+        if self._api is not None and (
+                not want or not self._api.running or self._api.port != port):
+            self._api.stop()
+            self._api = None
+        if want and self._api is None:
             try:
                 from ..network.server import ApiServer
 
                 def _factory():
                     from ..translate.chain import TranslatorChain
                     return TranslatorChain.from_names(
-                        self._providers.enabledNames or self.cfg.translators,
+                        self.cfg.translators,
                         ollama_host=self.cfg.ollama_host,
                         ollama_model=self.cfg.ollama_model,
                         deepl_key=self.cfg.deepl_api_key,
@@ -1422,7 +1476,6 @@ class AppController(QObject):
                         openai_model=getattr(self.cfg, "openai_model", ""),
                         libre_host=getattr(self.cfg, "libre_host", ""),
                         use_cache=True)
-                port = int(getattr(self.cfg, "network_port", 45727) or 45727)
                 self._api = ApiServer(port=port, chain_factory=_factory)
                 if self._api.start():
                     self.toastRequested.emit(f"API listening on 127.0.0.1:{self._api.port}")
@@ -1432,12 +1485,7 @@ class AppController(QObject):
             except Exception as e:
                 self.toastRequested.emit(f"API failed: {e}")
                 self._api = None
-        elif not want and self._api is not None:
-            try:
-                self._api.stop()
-            except Exception:
-                pass
-            self._api = None
+
 
     @Slot()
     def openConfigFolder(self) -> None:
@@ -1449,6 +1497,7 @@ class AppController(QObject):
     @Slot()
     def runSelfTest(self) -> None:
         self._self_test.clear()
+        self.stateChanged.emit()
         self.selfTestRequested.emit()
         self.toastRequested.emit("Running self-test…")
 
@@ -1462,6 +1511,7 @@ class AppController(QObject):
         self._onboarding_done = True
         self.cfg.onboarding_done = True
         self.cfg.save()
+        self._settings.refresh()
         self.stateChanged.emit()
 
     @Slot()
@@ -1469,15 +1519,14 @@ class AppController(QObject):
         self._onboarding_done = False
         self.cfg.onboarding_done = False
         self.cfg.save()
+        self._settings.refresh()
         self.stateChanged.emit()
 
     @Slot()
     def clearContext(self) -> None:
         n = len(self._context)
         self._reset_context()
-        # The visible Recent list is the session view: clear it without
-        # touching the stored history file.
-        self.history_model.clearView()
+        self.recent_history.resetSession()
         self.historyChanged.emit()
         self.resetStateRequested.emit()
         self.toastRequested.emit(

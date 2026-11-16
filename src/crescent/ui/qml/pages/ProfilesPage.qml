@@ -12,10 +12,45 @@ Item {
         "Chinese (Traditional)", "Korean", "French", "German", "Spanish",
         "Portuguese", "Russian"
     ]
-    property var anchorsList: ["Inherit global", "above", "below", "top", "bottom", "manual"]
-    property var overlayModes: ["Inherit global", "translation", "bilingual", "source"]
-    property var fontWeights: ["Inherit global", "regular", "medium", "bold"]
-    property var textAligns: ["Inherit global", "left", "center"]
+
+    component NumericOverride: SettingRow {
+        id: overrideRow
+        required property string fieldKey
+        property int minimum: 0
+        property int maximum: 100
+        property int increment: 1
+        property int scaleFactor: 1
+        property string unit: ""
+        readonly property bool inherited: App.profileEditor.values[fieldKey] === ""
+        description: (inherited ? "Using global setting" : "Profile override") + (unit ? " · " + unit : "")
+
+        RowLayout {
+            spacing: Colors.metrics.spacing8
+            AppSpinBox {
+                editable: true
+                from: overrideRow.minimum
+                to: overrideRow.maximum
+                stepSize: overrideRow.increment
+                value: Math.round(Number(overrideRow.inherited
+                    ? App.settings.values[overrideRow.fieldKey]
+                    : App.profileEditor.values[overrideRow.fieldKey]) * overrideRow.scaleFactor)
+                textFromValue: function(value, locale) {
+                    return overrideRow.scaleFactor === 1 ? String(value)
+                        : (value / overrideRow.scaleFactor).toFixed(overrideRow.scaleFactor === 100 ? 2 : 1)
+                }
+                valueFromText: function(text, locale) {
+                    return Math.round(Number(text) * overrideRow.scaleFactor)
+                }
+                onValueModified: App.profileEditor.setValue(overrideRow.fieldKey, value / overrideRow.scaleFactor)
+            }
+            AppButton {
+                text: "Inherit"
+                variant: "ghost"
+                enabled: !overrideRow.inherited
+                onClicked: App.profileEditor.setValue(overrideRow.fieldKey, "")
+            }
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -24,12 +59,17 @@ Item {
 
         PageHeader {
             title: "Profiles"
-            subtitle: "Region, languages, timing and overlay look. Empty overlay fields inherit the global settings."
+            subtitle: App.profileEditor.dirty ? "Unsaved profile changes · Save to apply." : "Capture regions and per-game overrides."
 
+            AppButton {
+                text: "Save profile"
+                iconName: "check"
+                variant: "primary"
+                onClicked: App.saveProfile()
+            }
             AppButton {
                 text: "New profile"
                 iconName: "plus"
-                variant: "primary"
                 onClicked: newDialog.open()
             }
         }
@@ -40,7 +80,7 @@ Item {
             spacing: Colors.metrics.spacing16
 
             Rectangle {
-                Layout.preferredWidth: 280
+                Layout.preferredWidth: page.width < 900 ? 200 : 240
                 Layout.fillHeight: true
                 color: Colors.colors.mantle
                 radius: Colors.metrics.radiusMd
@@ -48,29 +88,31 @@ Item {
                 border.color: Colors.colors.border
 
                 ListView {
+                    id: profilesList
                     anchors.fill: parent
                     anchors.margins: 8
                     clip: true
                     spacing: 2
                     model: App.profiles
+                    ScrollBar.vertical: AppScrollBar {}
 
                     delegate: ItemDelegate {
                         id: profileDelegate
                         width: ListView.view.width
-                        height: 58
+                        height: 66
                         hoverEnabled: true
                         onClicked: App.switchProfile(model.name)
+                        Accessible.name: model.name + (model.active ? ", active profile" : "")
 
                         background: Rectangle {
                             radius: Colors.metrics.radiusSm
-                            color: model.active
-                                   ? Colors.colors.accentFaint
-                                   : (profileDelegate.hovered ? Colors.colors.cardHover : "transparent")
+                            color: model.active ? Colors.colors.accentFaint
+                                : (profileDelegate.hovered ? Colors.colors.cardHover : "transparent")
+                            border.width: profileDelegate.activeFocus ? 1 : 0
+                            border.color: Colors.colors.accent
                         }
-
                         contentItem: ColumnLayout {
                             spacing: 2
-
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
@@ -82,6 +124,7 @@ Item {
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                 }
                                 StatusDot { state: model.active ? "active" : "idle" }
                             }
@@ -92,6 +135,7 @@ Item {
                                 font.pixelSize: Colors.metrics.fontCaption
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                             }
                         }
                     }
@@ -102,11 +146,15 @@ Item {
                 id: detailScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 0
                 clip: true
+                rightPadding: Colors.metrics.spacing12
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: AppScrollBar {}
 
                 ColumnLayout {
-                    width: detailScroll.width - 16
+                    width: detailScroll.availableWidth
                     spacing: Colors.metrics.spacing16
 
                     Card {
@@ -118,438 +166,204 @@ Item {
                             label: "Name"
                             description: "Renames the profile file"
                             AppTextField {
-                                Layout.preferredWidth: 220
+                                Layout.preferredWidth: 200
                                 text: App.profileEditor.values.name
-                                onEditingFinished: App.renameProfile(App.activeProfile, text)
+                                onEditingFinished: {
+                                    App.renameProfile(App.activeProfile, text.trim())
+                                    text = Qt.binding(function() { return App.profileEditor.values.name })
+                                }
                             }
                         }
-
-                        ColumnLayout {
+                        Text {
+                            text: "Region · " + App.profileEditor.regionText
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            wrapMode: Text.Wrap
                             Layout.fillWidth: true
-                            spacing: 4
-
-                            Text {
-                                text: "Region"
-                                color: Colors.colors.textPrimary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontBody
-                                font.weight: Font.Medium
-                            }
-                            Text {
-                                text: App.regionText
-                                color: Colors.colors.textSecondary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontCaption
-                            }
-
-                            GridLayout {
-                                Layout.fillWidth: true
-                                columns: 4
-                                columnSpacing: 6
-                                rowSpacing: 4
-
-                                Text {
-                                    text: "X"
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                }
-                                Text {
-                                    text: "Y"
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                }
-                                Text {
-                                    text: "W"
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                }
-                                Text {
-                                    text: "H"
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                }
-                                AppSpinBox {
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: Colors.metrics.spacing12
+                            rowSpacing: Colors.metrics.spacing8
+                            Repeater {
+                                model: [
+                                    { key: "region_x", label: "X position", min: -16384 },
+                                    { key: "region_y", label: "Y position", min: -16384 },
+                                    { key: "region_w", label: "Width", min: 0 },
+                                    { key: "region_h", label: "Height", min: 0 }
+                                ]
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    from: 0; to: 16384
-                                    value: App.profileEditor.values.region_x
-                                    onValueModified: App.profileEditor.setValue("region_x", value)
+                                    spacing: 4
+                                    Text {
+                                        text: modelData.label + " (px)"
+                                        color: Colors.colors.textSecondary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontCaption
+                                    }
+                                    AppSpinBox {
+                                        Layout.fillWidth: true
+                                        editable: true
+                                        from: modelData.min
+                                        to: 16384
+                                        value: App.profileEditor.values[modelData.key]
+                                        Accessible.name: modelData.label
+                                        onValueModified: App.profileEditor.setValue(modelData.key, value)
+                                    }
                                 }
-                                AppSpinBox {
-                                    Layout.fillWidth: true
-                                    from: 0; to: 16384
-                                    value: App.profileEditor.values.region_y
-                                    onValueModified: App.profileEditor.setValue("region_y", value)
-                                }
-                                AppSpinBox {
-                                    Layout.fillWidth: true
-                                    from: 1; to: 16384
-                                    value: App.profileEditor.values.region_w
-                                    onValueModified: App.profileEditor.setValue("region_w", value)
-                                }
-                                AppSpinBox {
-                                    Layout.fillWidth: true
-                                    from: 1; to: 16384
-                                    value: App.profileEditor.values.region_h
-                                    onValueModified: App.profileEditor.setValue("region_h", value)
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                AppButton {
-                                    text: "Pick region"
-                                    iconName: "crop"
-                                    onClicked: App.pickRegion()
-                                }
-                                AppButton {
-                                    text: "Auto-detect"
-                                    iconName: "crosshair"
-                                    onClicked: App.autoDetectRegion()
-                                }
-                                Item { Layout.fillWidth: true }
                             }
                         }
-
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            AppButton {
+                                text: "Pick region"
+                                iconName: "crop"
+                                onClicked: App.pickRegion()
+                            }
+                            AppButton {
+                                text: "Auto-detect"
+                                iconName: "crosshair"
+                                onClicked: App.autoDetectRegion()
+                            }
+                        }
                         SettingRow {
                             label: "Source language"
-                            description: "Auto guesses from the text; empty inherits global"
+                            description: "Inherit uses the global language"
                             AppComboBox {
                                 Layout.preferredWidth: 200
                                 model: page.languages
+                                displayText: App.profileEditor.values.src_lang === "auto" ? "Auto" : (App.profileEditor.values.src_lang || "Inherit global")
                                 currentIndex: {
                                     var v = App.profileEditor.values.src_lang
-                                    if (v === "auto") return 1
-                                    var i = model.indexOf(v || "Inherit global")
-                                    return Math.max(0, i)
+                                    return v === "auto" ? 1 : Math.max(0, model.indexOf(v || "Inherit global"))
                                 }
-                                onActivated: App.profileEditor.setValue(
-                                    "src_lang", currentIndex === 0 ? "" : (currentIndex === 1 ? "auto" : model[currentIndex]))
+                                onActivated: App.profileEditor.setValue("src_lang",
+                                    currentIndex === 0 ? "" : (currentIndex === 1 ? "auto" : model[currentIndex]))
                             }
                         }
-
                         SettingRow {
                             label: "Target language"
-                            description: "Empty means use the global setting"
+                            description: "Inherit uses the global language"
                             AppComboBox {
                                 Layout.preferredWidth: 200
                                 model: page.languages.filter(function(l) { return l !== "Auto" })
-                                currentIndex: Math.max(0, model.indexOf(
-                                    App.profileEditor.values.dst_lang || "Inherit global"))
-                                onActivated: App.profileEditor.setValue(
-                                    "dst_lang", currentIndex === 0 ? "" : model[currentIndex])
+                                displayText: App.profileEditor.values.dst_lang || "Inherit global"
+                                currentIndex: Math.max(0, model.indexOf(App.profileEditor.values.dst_lang || "Inherit global"))
+                                onActivated: App.profileEditor.setValue("dst_lang", currentIndex === 0 ? "" : model[currentIndex])
                             }
                         }
-
                         SettingRow {
                             label: "Poll interval"
-                            description: "0 means use the global interval"
+                            description: "Milliseconds · 0 inherits global"
                             AppSpinBox {
+                                editable: true
                                 from: 0; to: 5000; stepSize: 100
                                 value: App.profileEditor.values.interval_ms
                                 onValueModified: App.profileEditor.setValue("interval_ms", value)
                             }
                         }
-
-                        SettingRow {
-                            label: "Overlay anchor"
-                            description: "Where the subtitle sits relative to the region"
-                            AppComboBox {
-                                Layout.preferredWidth: 180
-                                model: page.anchorsList
-                                currentIndex: {
-                                    var v = App.profileEditor.values.overlay_anchor
-                                    if (!v) return 0
-                                    var i = model.indexOf(v)
-                                    return Math.max(0, i)
-                                }
-                                onActivated: App.profileEditor.setValue(
-                                    "overlay_anchor", currentIndex === 0 ? "" : model[currentIndex])
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Overlay mode"
-                            description: "Empty inherits the global mode"
-                            AppComboBox {
-                                Layout.preferredWidth: 180
-                                model: page.overlayModes
-                                currentIndex: {
-                                    var v = App.profileEditor.values.overlay_mode
-                                    if (!v || v === "__inherit__") return 0
-                                    var i = model.indexOf(v)
-                                    return Math.max(0, i)
-                                }
-                                onActivated: App.profileEditor.setValue(
-                                    "overlay_mode", currentIndex === 0 ? "" : model[currentIndex])
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Overlay offset"
-                            description: "Fine-tune the subtitle position · empty inherits global"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: -2000; to: 2000
-                                    value: App.profileEditor.values.overlay_offset_x === "" ? App.settings.values.overlay_offset_x : Number(App.profileEditor.values.overlay_offset_x)
-                                    onValueModified: App.profileEditor.setValue("overlay_offset_x", value)
-                                }
-                                AppSpinBox {
-                                    from: -2000; to: 2000
-                                    value: App.profileEditor.values.overlay_offset_y === "" ? App.settings.values.overlay_offset_y : Number(App.profileEditor.values.overlay_offset_y)
-                                    onValueModified: App.profileEditor.setValue("overlay_offset_y", value)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_offset_x !== "" || App.profileEditor.values.overlay_offset_y !== ""
-                                    onClicked: {
-                                        App.profileEditor.setValue("overlay_offset_x", "")
-                                        App.profileEditor.setValue("overlay_offset_y", "")
-                                    }
-                                }
-                            }
-                        }
-
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
                             spacing: 8
                             AppButton {
-                                text: "Save"
-                                variant: "primary"
-                                iconName: "check"
-                                onClicked: App.saveProfile()
-                            }
-                            AppButton {
                                 text: "Duplicate"
                                 iconName: "copy"
-                                variant: "ghost"
+                                variant: "secondary"
                                 onClicked: App.duplicateProfile(App.activeProfile)
                             }
                             AppButton {
                                 text: "Delete"
                                 iconName: "trash-2"
                                 variant: "danger"
+                                enabled: App.profiles.names.length > 1
                                 onClicked: deleteDialog.open()
                             }
-                            Item { Layout.fillWidth: true }
                         }
                     }
 
                     Card {
                         Layout.fillWidth: true
-                        title: "Overlay override"
-                        subtitle: "Per-game look · empty inherits the global Overlay settings"
+                        title: "Overlay overrides"
+                        subtitle: "Inherit uses the global Overlay settings. Each control changes only this profile."
 
-                        SettingRow {
-                            label: "Font size"
-                            description: "Points · empty inherits global"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: 8; to: 48
-                                    value: App.profileEditor.values.overlay_font_pt === "" ? App.settings.values.overlay_font_pt : Number(App.profileEditor.values.overlay_font_pt)
-                                    onValueModified: App.profileEditor.setValue("overlay_font_pt", value)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_font_pt !== ""
-                                    onClicked: App.profileEditor.setValue("overlay_font_pt", "")
+                        Repeater {
+                            model: [
+                                { key: "overlay_anchor", label: "Anchor", options: ["above", "below", "top", "bottom", "manual"] },
+                                { key: "overlay_mode", label: "Mode", options: ["translation", "bilingual", "source"] },
+                                { key: "overlay_font_weight", label: "Font weight", options: ["regular", "medium", "bold"] },
+                                { key: "overlay_text_align", label: "Alignment", options: ["left", "center"] }
+                            ]
+                            SettingRow {
+                                label: modelData.label
+                                AppComboBox {
+                                    Layout.preferredWidth: 200
+                                    model: ["Inherit global"].concat(modelData.options)
+                                    currentIndex: Math.max(0, model.indexOf(App.profileEditor.values[modelData.key]))
+                                    onActivated: App.profileEditor.setValue(modelData.key, currentIndex === 0 ? "" : model[currentIndex])
                                 }
                             }
                         }
-
-                        SettingRow {
-                            label: "Max width"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: 20; to: 100; stepSize: 5
-                                    value: App.profileEditor.values.overlay_max_width_pct === "" ? App.settings.values.overlay_max_width_pct : Number(App.profileEditor.values.overlay_max_width_pct)
-                                    onValueModified: App.profileEditor.setValue("overlay_max_width_pct", value)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_max_width_pct !== ""
-                                    onClicked: App.profileEditor.setValue("overlay_max_width_pct", "")
-                                }
+                        Repeater {
+                            model: [
+                                { key: "overlay_offset_x", label: "Offset X", min: -2000, max: 2000, unit: "px" },
+                                { key: "overlay_offset_y", label: "Offset Y", min: -2000, max: 2000, unit: "px" },
+                                { key: "overlay_font_pt", label: "Font size", min: 8, max: 64, unit: "pt" },
+                                { key: "overlay_max_width_pct", label: "Maximum width", min: 10, max: 100, unit: "%" },
+                                { key: "overlay_max_lines", label: "Maximum lines", min: 1, max: 8, unit: "lines" },
+                                { key: "overlay_plate_opacity", label: "Plate opacity", min: 0, max: 100, scale: 100, unit: "0–1" },
+                                { key: "overlay_text_opacity", label: "Text opacity", min: 10, max: 100, scale: 100, unit: "0–1" },
+                                { key: "overlay_src_opacity", label: "Source opacity", min: 10, max: 100, scale: 100, unit: "0–1" },
+                                { key: "overlay_fade_ms", label: "Fade duration", min: 0, max: 1000, unit: "ms" },
+                                { key: "overlay_auto_hide_s", label: "Auto-hide", min: 0, max: 600, scale: 10, unit: "seconds · 0 keeps visible" },
+                                { key: "overlay_radius", label: "Corner radius", min: 0, max: 24, unit: "px" },
+                                { key: "overlay_pad_x", label: "Horizontal padding", min: 0, max: 48, unit: "px" },
+                                { key: "overlay_pad_y", label: "Vertical padding", min: 0, max: 48, unit: "px" },
+                                { key: "overlay_line_height", label: "Line height", min: 100, max: 200, scale: 100, unit: "line spacing" }
+                            ]
+                            NumericOverride {
+                                required property var modelData
+                                label: modelData.label
+                                fieldKey: modelData.key
+                                minimum: modelData.min
+                                maximum: modelData.max
+                                scaleFactor: modelData.scale || 1
+                                unit: modelData.unit
                             }
                         }
-
-                        SettingRow {
-                            label: "Max lines"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: 1; to: 8
-                                    value: App.profileEditor.values.overlay_max_lines === "" ? App.settings.values.overlay_max_lines : Number(App.profileEditor.values.overlay_max_lines)
-                                    onValueModified: App.profileEditor.setValue("overlay_max_lines", value)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_max_lines !== ""
-                                    onClicked: App.profileEditor.setValue("overlay_max_lines", "")
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Plate / text opacity"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: 0; to: 100
-                                    value: Math.round((App.profileEditor.values.overlay_plate_opacity === "" ? App.settings.values.overlay_plate_opacity : Number(App.profileEditor.values.overlay_plate_opacity)) * 100)
-                                    onValueModified: App.profileEditor.setValue("overlay_plate_opacity", value / 100)
-                                }
-                                AppSpinBox {
-                                    from: 10; to: 100
-                                    value: Math.round((App.profileEditor.values.overlay_text_opacity === "" ? App.settings.values.overlay_text_opacity : Number(App.profileEditor.values.overlay_text_opacity)) * 100)
-                                    onValueModified: App.profileEditor.setValue("overlay_text_opacity", value / 100)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_plate_opacity !== "" || App.profileEditor.values.overlay_text_opacity !== ""
-                                    onClicked: {
-                                        App.profileEditor.setValue("overlay_plate_opacity", "")
-                                        App.profileEditor.setValue("overlay_text_opacity", "")
-                                    }
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Text color"
-                            description: "Hex · empty inherits global"
-                            RowLayout {
-                                spacing: 6
+                        Repeater {
+                            model: [
+                                { key: "overlay_text_color", label: "Text color" },
+                                { key: "overlay_plate_color", label: "Plate color" },
+                                { key: "overlay_src_color", label: "Source color" },
+                                { key: "overlay_edge_color", label: "Edge color" },
+                                { key: "overlay_font_family", label: "Font family" }
+                            ]
+                            SettingRow {
+                                label: modelData.label
+                                description: "Empty inherits global"
                                 AppTextField {
-                                    Layout.preferredWidth: 140
-                                    text: App.profileEditor.values.overlay_text_color
-                                    placeholderText: App.settings.values.overlay_text_color || "#cdd6f4"
-                                    onEditingFinished: App.profileEditor.setValue("overlay_text_color", text.trim())
-                                }
-                                AppTextField {
-                                    Layout.preferredWidth: 140
-                                    text: App.profileEditor.values.overlay_plate_color
-                                    placeholderText: App.settings.values.overlay_plate_color || "#11111b"
-                                    onEditingFinished: App.profileEditor.setValue("overlay_plate_color", text.trim())
+                                    Layout.preferredWidth: 200
+                                    text: App.profileEditor.values[modelData.key]
+                                    placeholderText: App.settings.values[modelData.key] || "Theme default"
+                                    onEditingFinished: App.profileEditor.setValue(modelData.key, text.trim())
                                 }
                             }
                         }
-
-                        SettingRow {
-                            label: "Font weight / align"
-                            RowLayout {
-                                spacing: 6
+                        Repeater {
+                            model: [
+                                { key: "overlay_show_provider", label: "Provider tag" },
+                                { key: "overlay_show_edges", label: "Plate edges" }
+                            ]
+                            SettingRow {
+                                label: modelData.label
                                 AppComboBox {
-                                    Layout.preferredWidth: 150
-                                    model: page.fontWeights
-                                    currentIndex: {
-                                        var v = App.profileEditor.values.overlay_font_weight
-                                        if (!v || v === "__inherit__") return 0
-                                        var i = model.indexOf(v)
-                                        return Math.max(0, i)
-                                    }
-                                    onActivated: App.profileEditor.setValue("overlay_font_weight", currentIndex === 0 ? "" : model[currentIndex])
-                                }
-                                AppComboBox {
-                                    Layout.preferredWidth: 130
-                                    model: page.textAligns
-                                    currentIndex: {
-                                        var v = App.profileEditor.values.overlay_text_align
-                                        if (!v || v === "__inherit__") return 0
-                                        var i = model.indexOf(v)
-                                        return Math.max(0, i)
-                                    }
-                                    onActivated: App.profileEditor.setValue("overlay_text_align", currentIndex === 0 ? "" : model[currentIndex])
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Provider tag / edges"
-                            RowLayout {
-                                spacing: 6
-                                AppComboBox {
-                                    Layout.preferredWidth: 150
+                                    Layout.preferredWidth: 200
                                     model: ["Inherit global", "Show", "Hide"]
-                                    currentIndex: App.profileEditor.values.overlay_show_provider === "" ? 0 : (App.profileEditor.values.overlay_show_provider ? 1 : 2)
-                                    onActivated: App.profileEditor.setValue("overlay_show_provider", currentIndex === 0 ? "" : (currentIndex === 1))
-                                }
-                                AppComboBox {
-                                    Layout.preferredWidth: 150
-                                    model: ["Inherit global", "Show", "Hide"]
-                                    currentIndex: App.profileEditor.values.overlay_show_edges === "" ? 0 : (App.profileEditor.values.overlay_show_edges ? 1 : 2)
-                                    onActivated: App.profileEditor.setValue("overlay_show_edges", currentIndex === 0 ? "" : (currentIndex === 1))
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Fade / auto-hide"
-                            description: "Milliseconds / seconds · empty inherits global"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: 0; to: 1000; stepSize: 10
-                                    value: App.profileEditor.values.overlay_fade_ms === "" ? App.settings.values.overlay_fade_ms : Number(App.profileEditor.values.overlay_fade_ms)
-                                    onValueModified: App.profileEditor.setValue("overlay_fade_ms", value)
-                                }
-                                AppSpinBox {
-                                    from: 0; to: 60
-                                    value: App.profileEditor.values.overlay_auto_hide_s === "" ? Math.round(Number(App.settings.values.overlay_auto_hide_s)) : Math.round(Number(App.profileEditor.values.overlay_auto_hide_s))
-                                    onValueModified: App.profileEditor.setValue("overlay_auto_hide_s", value)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_fade_ms !== "" || App.profileEditor.values.overlay_auto_hide_s !== ""
-                                    onClicked: {
-                                        App.profileEditor.setValue("overlay_fade_ms", "")
-                                        App.profileEditor.setValue("overlay_auto_hide_s", "")
-                                    }
-                                }
-                            }
-                        }
-
-                        SettingRow {
-                            label: "Radius / padding / line height"
-                            RowLayout {
-                                spacing: 6
-                                AppSpinBox {
-                                    from: 0; to: 24
-                                    value: App.profileEditor.values.overlay_radius === "" ? App.settings.values.overlay_radius : Number(App.profileEditor.values.overlay_radius)
-                                    onValueModified: App.profileEditor.setValue("overlay_radius", value)
-                                }
-                                AppSpinBox {
-                                    from: 0; to: 48
-                                    value: App.profileEditor.values.overlay_pad_x === "" ? App.settings.values.overlay_pad_x : Number(App.profileEditor.values.overlay_pad_x)
-                                    onValueModified: App.profileEditor.setValue("overlay_pad_x", value)
-                                }
-                                AppSpinBox {
-                                    from: 0; to: 48
-                                    value: App.profileEditor.values.overlay_pad_y === "" ? App.settings.values.overlay_pad_y : Number(App.profileEditor.values.overlay_pad_y)
-                                    onValueModified: App.profileEditor.setValue("overlay_pad_y", value)
-                                }
-                                AppButton {
-                                    text: "Inherit"
-                                    variant: "ghost"
-                                    visible: App.profileEditor.values.overlay_radius !== "" || App.profileEditor.values.overlay_pad_x !== "" || App.profileEditor.values.overlay_pad_y !== ""
-                                    onClicked: {
-                                        App.profileEditor.setValue("overlay_radius", "")
-                                        App.profileEditor.setValue("overlay_pad_x", "")
-                                        App.profileEditor.setValue("overlay_pad_y", "")
-                                    }
+                                    currentIndex: App.profileEditor.values[modelData.key] === "" ? 0 : (App.profileEditor.values[modelData.key] ? 1 : 2)
+                                    onActivated: App.profileEditor.setValue(modelData.key, currentIndex === 0 ? "" : currentIndex === 1)
                                 }
                             }
                         }
@@ -558,57 +372,63 @@ Item {
                     Card {
                         Layout.fillWidth: true
                         title: "Game & hooks"
-                        subtitle: "Per-game exe, notes and Frida hook codes (native + Wine/Proton)"
+                        subtitle: "Game info is saved separately from the profile controls above."
 
                         SettingRow {
                             label: "Game exe"
                             AppTextField {
                                 id: gameExeField
-                                Layout.fillWidth: true
+                                Layout.preferredWidth: 220
                                 text: App.gameExe
                                 placeholderText: "/path/to/game.exe or name"
                             }
                         }
-                        SettingRow {
-                            label: "Notes"
-                            description: "Memo for this profile"
-                            TextArea {
-                                id: gameNotesField
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 56
-                                text: App.gameNotes
-                                placeholderText: "Memo for this profile"
-                                wrapMode: TextArea.Wrap
-                                color: Colors.colors.textPrimary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontBody
-                                background: Rectangle {
-                                    radius: Colors.metrics.radiusSm
-                                    color: Colors.colors.inputBg
-                                    border.width: 1
-                                    border.color: gameNotesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
-                                }
+                        Text {
+                            text: "Notes"
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontBody
+                        }
+                        TextArea {
+                            id: gameNotesField
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
+                            text: App.gameNotes
+                            placeholderText: "Memo for this profile"
+                            wrapMode: TextArea.Wrap
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontBody
+                            background: Rectangle {
+                                radius: Colors.metrics.radiusSm
+                                color: Colors.colors.inputBg
+                                border.width: 1
+                                border.color: gameNotesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
                             }
                         }
-                        SettingRow {
-                            label: "Hook codes"
-                            description: "One H/R/E code per line (Textractor-style)"
-                            TextArea {
-                                id: hookCodesField
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 64
-                                text: App.hookCodesText
-                                placeholderText: "H1234..."
-                                wrapMode: TextArea.Wrap
-                                color: Colors.colors.textPrimary
-                                font.family: Colors.monoFamily
-                                font.pixelSize: Colors.metrics.fontSmall
-                                background: Rectangle {
-                                    radius: Colors.metrics.radiusSm
-                                    color: Colors.colors.inputBg
-                                    border.width: 1
-                                    border.color: hookCodesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
-                                }
+                        Text {
+                            text: "Hook codes · one H/R/E code per line (Textractor-style)"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        TextArea {
+                            id: hookCodesField
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
+                            text: App.hookCodesText
+                            placeholderText: "H1234..."
+                            wrapMode: TextArea.Wrap
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            background: Rectangle {
+                                radius: Colors.metrics.radiusSm
+                                color: Colors.colors.inputBg
+                                border.width: 1
+                                border.color: hookCodesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
                             }
                         }
                         Flow {
@@ -627,16 +447,18 @@ Item {
                             AppButton {
                                 text: "Attach"
                                 variant: "ghost"
+                                enabled: gameExeField.text.trim().length > 0
                                 onClicked: App.hookAttach(gameExeField.text)
                             }
                             AppButton {
                                 text: "Detach"
                                 variant: "ghost"
+                                enabled: App.hookAttached
                                 onClicked: App.hookDetach()
                             }
                         }
                         Text {
-                            text: "Hook: " + App.hookStatusText + (App.hookProcesses.length > 0 ? (" · " + App.hookProcesses.length + " processes") : "")
+                            text: "Hook: " + App.hookStatusText + (App.hookProcesses.length > 0 ? " · " + App.hookProcesses.length + " processes" : "")
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -644,12 +466,10 @@ Item {
                             Layout.fillWidth: true
                         }
                     }
-
                     Card {
                         Layout.fillWidth: true
                         title: "Region preview"
-                        subtitle: "What Crescent will read"
-
+                        subtitle: "Last captured frame · capture again after changing the region"
                         CapturePreview {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 170
@@ -671,36 +491,40 @@ Item {
         title: "New profile"
         modal: true
         anchors.centerIn: Overlay.overlay
-        width: 380
+        width: Math.min(380, page.width - 32)
         standardButtons: Dialog.Ok | Dialog.Cancel
-
-        contentItem: ColumnLayout {
-            spacing: 8
-            AppTextField {
-                id: newName
-                Layout.fillWidth: true
-                placeholderText: "Profile name"
+        onOpened: {
+            newName.clear()
+            newName.forceActiveFocus()
+            standardButton(Dialog.Ok).enabled = false
+        }
+        contentItem: AppTextField {
+            id: newName
+            placeholderText: "Profile name"
+            onTextChanged: {
+                if (newDialog.visible)
+                    newDialog.standardButton(Dialog.Ok).enabled = text.trim().length > 0
+            }
+            onAccepted: {
+                if (text.trim().length > 0)
+                    newDialog.accept()
             }
         }
-
         background: Rectangle {
             color: Colors.colors.mantle
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.border
         }
-
-        onAccepted: App.createProfile(newName.text)
+        onAccepted: App.createProfile(newName.text.trim())
     }
-
     Dialog {
         id: deleteDialog
         title: "Delete profile?"
         modal: true
         anchors.centerIn: Overlay.overlay
-        width: 380
+        width: Math.min(380, page.width - 32)
         standardButtons: Dialog.Ok | Dialog.Cancel
-
         contentItem: Text {
             text: "Delete '" + App.activeProfile + "'? This cannot be undone."
             color: Colors.colors.textPrimary
@@ -708,14 +532,12 @@ Item {
             font.pixelSize: Colors.metrics.fontBody
             wrapMode: Text.Wrap
         }
-
         background: Rectangle {
             color: Colors.colors.mantle
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.border
         }
-
         onAccepted: App.deleteProfile(App.activeProfile)
     }
 }

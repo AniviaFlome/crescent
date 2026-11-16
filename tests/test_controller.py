@@ -16,6 +16,312 @@ def controller(qapp, tmp_path, monkeypatch):
     ctrl.shutdown()
 
 
+def test_settings_are_drafts_until_save(controller):
+    from crescent.config import AppConfig
+
+    controller.settings.setValue("dst_lang", "French")
+    controller.setTheme("latte")
+    controller.setAccent("teal")
+    controller.addProvider("deepl")
+    controller.setNetworkEnabled(True)
+    assert controller.settings.dirty
+    assert controller.settings.values["dst_lang"] == "French"
+    assert controller.cfg.dst_lang == "English"
+    assert controller.cfg.translators == ["google"]
+    assert controller.cfg.network_enabled is False
+    assert controller.colors.flavor == "latte"  # preview only
+    assert controller._api is None
+
+    # These actions persist metadata, not the unfinished settings form.
+    controller.createProfile("game")
+    controller.skipOnboarding()
+    saved = AppConfig.load()
+    assert saved.dst_lang == "English"
+    assert saved.theme == "mocha"
+    assert saved.translators == ["google"]
+    assert saved.network_enabled is False
+    assert saved.active_profile == "game"
+    assert controller.settings.values["active_profile"] == "game"
+    assert controller.settings.values["dst_lang"] == "French"
+
+
+def test_shutdown_does_not_save_unfinished_settings(controller):
+    from crescent.config import AppConfig
+
+    controller.settings.setValue("dst_lang", "French")
+    controller.shutdown()
+    assert AppConfig.load().dst_lang == "English"
+
+
+def test_save_settings_preserves_active_profile_metadata(controller):
+    from crescent.config import AppConfig
+
+    controller.settings.setValue("dst_lang", "French")
+    controller.createProfile("game")
+    controller.settings.setValue("active_profile", "default")
+    controller.saveSettings()
+    saved = AppConfig.load()
+    assert saved.active_profile == controller.profile.name == "game"
+    assert saved.dst_lang == "French"
+    assert not controller.settings.dirty
+
+
+def test_provider_edits_mark_settings_dirty_without_reconfiguring(controller):
+    configured = []
+    controller.configureRequested.connect(lambda *args: configured.append(args))
+    controller.addProvider("deepl")
+    assert controller.settings.dirty
+    assert controller.settings.values["translators"] == ["google", "deepl"]
+    assert controller.cfg.translators == ["google"]
+    assert configured == []
+    controller.revertSettings()
+    assert controller.providerNames == ["google"]
+    assert not controller.settings.dirty
+
+
+def test_revert_refreshes_provider_bindings_and_runtime(controller):
+    controller.settings.setValue("interval_ms", 1200)
+    controller.saveSettings()
+    controller.settings.setValue("interval_ms", 2000)
+    controller.addProvider("deepl")
+    notifications = []
+    controller.providersChanged.connect(lambda: notifications.append(True))
+    controller._context = ["old language"]
+    controller._timer.setInterval(10)
+    controller.revertSettings()
+    assert controller._timer.interval() == 1200
+    assert controller.contextCount == 0
+    assert notifications
+    assert controller.providerNames == ["google"]
+
+
+def test_save_profile_applies_interval_and_inheritance(controller):
+    controller.cfg.interval_ms = 900
+    controller.profileEditor.setValue("interval_ms", 1700)
+    controller.saveProfile()
+    assert controller._timer.interval() == 1700
+    controller.profileEditor.setValue("interval_ms", 0)
+    controller.saveProfile()
+    assert controller._timer.interval() == 900
+
+
+@pytest.mark.parametrize("action", ["settings", "revert", "profile", "switch", "region"])
+def test_configuration_changes_drop_inflight_results(controller, monkeypatch, action):
+    import crescent.ui.selector as selector_module
+
+    if action == "switch":
+        from crescent.config import Profile
+        Profile(name="other").save()
+    controller.ocrOnce()
+    stale_id = controller._request_id
+    controller.ocrOnce()  # pending once also belongs to the old configuration
+    if action == "settings":
+        controller.saveSettings()
+    elif action == "revert":
+        controller.revertSettings()
+    elif action == "profile":
+        controller.saveProfile()
+    elif action == "switch":
+        controller.switchProfile("other")
+    else:
+        monkeypatch.setattr(selector_module.RegionDialog, "pick",
+                            lambda self: (10, 20, 300, 200))
+        controller.pickRegion()
+    assert not controller._pending_once
+    controller._on_result(stale_id, PipelineResult(src="old", dst="stale", provider="google"))
+    controller._on_failed(stale_id, "old failure")
+    controller._on_skipped(stale_id)
+    assert controller.lastSrc == ""
+    assert controller.errorText == ""
+    assert controller.historyModel.count == 0
+    assert controller.contextCount == 0
+    assert controller.busy is (action == "region")
+
+
+def test_configuration_changes_drop_inflight_comparison(controller):
+    controller.compareRequested.disconnect()
+    controller._last_src = "test"
+    controller.compareAllProviders()
+    stale_id = controller._compare_id
+    controller.saveSettings()
+    controller.ocrOnce()
+    controller._on_compare(stale_id, [{"provider": "old", "text": "stale"}])
+    assert controller.busy
+    assert controller.allTranslations == []
+
+
+def test_long_profile_name_can_be_duplicated_repeatedly(controller):
+    name = "x" * 64
+    controller.createProfile(name)
+    controller.duplicateProfile(name)
+    controller.duplicateProfile(name)
+    assert name in controller.profiles.names
+    assert name[:59] + "-copy" in controller.profiles.names
+    assert name[:57] + "-copy-2" in controller.profiles.names
+    assert all(len(n) <= 64 for n in controller.profiles.names)
+
+
+@pytest.mark.parametrize("name", ["../outside", "missing", "", "/tmp/outside"])
+def test_profile_operations_reject_invalid_or_unknown_sources(controller, name):
+    before = list(controller.profiles.names)
+    controller.switchProfile(name)
+    controller.duplicateProfile(name)
+    controller.renameProfile(name, "renamed")
+    controller.deleteProfile(name)
+    assert controller.activeProfile == "default"
+    assert controller.profiles.names == before
+
+
+def test_profile_editor_cannot_bypass_rename_checks(controller):
+    controller.profileEditor.setValue("name", "../outside")
+    controller.saveProfile()
+    assert controller.profile.name == controller.cfg.active_profile == "default"
+    assert controller.profileEditor.values["name"] == "default"
+
+
+def test_rename_active_profile_keeps_settings_and_worker_in_sync(controller):
+    controller.createProfile("game")
+    configured = []
+    controller.configureRequested.connect(lambda cfg, profile: configured.append(profile))
+    controller.renameProfile("game", "renamed")
+    assert controller.settings.values["active_profile"] == "renamed"
+    assert configured[-1]["name"] == "renamed"
+
+
+def test_history_limit_applies_to_existing_rows_on_save(controller):
+    from crescent.history import History
+
+    for i in range(25):
+        controller.history_model.add(f"line {i}", "translated", "google")
+    controller.settings.setValue("history_limit", 20)
+    controller.saveSettings()
+    assert controller.historyModel.count == len(controller.history.entries) == 20
+    assert controller.history_model.entryAt(0).src == "line 5"
+    controller.history_model.save()
+    stored = History(limit=20)
+    stored.load()
+    assert [e.src for e in stored.entries] == [e.src for e in controller.history.entries]
+
+
+def test_srt_export_uses_relative_timestamps(controller, tmp_path):
+    from crescent.history import HistoryEntry
+
+    controller.history.entries = [
+        HistoryEntry("one", "ONE", "google", t=1_700_000_000.0),
+        HistoryEntry("two", "TWO", "google", t=1_700_000_004.25),
+    ]
+    path = tmp_path / "history.srt"
+    controller._write_history(str(path), "srt")
+    exported = path.read_text()
+    assert "00:00:00,000 --> 00:00:02,000" in exported
+    assert "00:00:04,250 --> 00:00:06,250" in exported
+
+
+def test_api_toggle_waits_for_save_and_restarts_on_port_change(controller, monkeypatch):
+    import crescent.network.server as server_module
+
+    servers = []
+
+    class FakeServer:
+        def __init__(self, port, chain_factory):
+            self.port = port
+            self.running = False
+            servers.append(self)
+
+        def start(self):
+            self.running = True
+            return True
+
+        def stop(self):
+            self.running = False
+
+    monkeypatch.setattr(server_module, "ApiServer", FakeServer)
+    controller.setNetworkEnabled(True)
+    assert servers == []
+    controller.saveSettings()
+    assert len(servers) == 1 and servers[0].running
+    controller.settings.setValue("network_port", 45728)
+    controller.saveSettings()
+    assert len(servers) == 2
+    assert not servers[0].running
+    assert servers[1].running and servers[1].port == 45728
+    controller.setNetworkEnabled(False)
+    controller.revertSettings()
+    assert servers[1].running
+    assert controller.settings.values["network_enabled"] is True
+    controller.setNetworkEnabled(False)
+    controller.saveSettings()
+    assert not servers[1].running
+    assert controller._api is None
+
+
+def test_setting_same_value_and_restoring_value_clear_dirty(controller):
+    controller.settings.setValue("dst_lang", "English")
+    assert not controller.settings.dirty
+    controller.settings.setValue("dst_lang", "French")
+    assert controller.settings.dirty
+    controller.settings.setValue("dst_lang", "English")
+    assert not controller.settings.dirty
+
+
+def test_failed_settings_save_keeps_applied_config_and_dirty_draft(controller, monkeypatch):
+    from crescent.config import AppConfig
+
+    controller.settings.setValue("dst_lang", "French")
+
+    def fail_save(self):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AppConfig, "save", fail_save)
+        with pytest.raises(OSError, match="disk full"):
+            controller.saveSettings()
+    assert controller.cfg.dst_lang == "English"
+    assert controller.settings.values["dst_lang"] == "French"
+    assert controller.settings.dirty
+
+
+def test_provider_test_requires_saved_settings(controller):
+    controller.providerCheckRequested.disconnect()
+    requested = []
+    messages = []
+    controller.providerCheckRequested.connect(requested.append)
+    controller.toastRequested.connect(messages.append)
+    controller.settings.setValue("deepl_api_key", "new-key")
+    controller.testProvider("deepl")
+    assert requested == []
+    assert messages[-1] == "Save settings before testing providers"
+    controller.saveSettings()
+    controller.testProvider("deepl")
+    assert requested == ["deepl"]
+
+
+def test_model_refresh_uses_draft_ollama_host(controller):
+    controller.ollamaModelsRequested.disconnect()
+    requested = []
+    controller.ollamaModelsRequested.connect(requested.append)
+    controller.settings.setValue("ollama_host", "http://example.test:11434")
+    controller.refreshOllamaModels()
+    assert requested == ["http://example.test:11434"]
+    assert controller.cfg.ollama_host == "http://127.0.0.1:11434"
+
+
+def test_cannot_save_all_disabled_providers_as_google_fallback(controller):
+    from crescent.config import AppConfig
+
+    requested = []
+    messages = []
+    controller.configureRequested.connect(lambda *args: requested.append(args))
+    controller.toastRequested.connect(messages.append)
+    controller.setProviderEnabled(0, False)
+    controller.saveSettings()
+    assert controller.settings.dirty
+    assert controller.providers.enabledNames == []
+    assert controller.cfg.translators == AppConfig.load().translators == ["google"]
+    assert requested == []
+    assert "Enable at least one" in messages[-1]
+
+
 def test_initial_state(controller):
     assert controller.running is False
     assert controller.busy is False
@@ -234,10 +540,13 @@ def test_pick_region_triggers_capture(controller, monkeypatch):
     monkeypatch.setattr(selector_module.RegionDialog, "pick",
                         lambda self: (10, 20, 300, 200))
     start = controller._request_id
+    dispatched = []
+    controller.processRequested.connect(lambda request_id, *args: dispatched.append(request_id))
     controller.pickRegion()
     assert controller.profile.region.as_tuple() == (10, 20, 300, 200)
-    # An immediate capture was dispatched so the preview is not left blank.
-    assert controller._request_id == start + 1
+    # Reconfiguration invalidates old jobs, then immediately dispatches capture.
+    assert controller._request_id > start
+    assert dispatched == [controller._request_id]
     assert controller.busy is True
 
 
