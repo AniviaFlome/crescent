@@ -228,3 +228,12 @@ class PipelineWorker(QObject):
         self.selfTestStage.emit(
             "translate", bool(res.dst) and not res.error, int(res.timings.get("translate", 0)),
             f"{res.provider or 'none'} · {res.dst[:60] or res.error[:80]}")
+
+    @Slot()
+    def resetTranslationState(self) -> None:
+        """Drop the similarity-gate memory so the next OCR retranslates."""
+        try:
+            if self.pipeline is not None:
+                self.pipeline._last = None
+        except Exception:
+            pass

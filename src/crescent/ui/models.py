@@ -92,6 +92,14 @@ class HistoryModel(QAbstractListModel):
         self.endResetModel()
         self.changed.emit()
 
+    @Slot()
+    def clearView(self) -> None:
+        """Clear the visible session list, keeping the stored history file."""
+        self.beginResetModel()
+        self._entries = []
+        self.endResetModel()
+        self.changed.emit()
+
     def save(self) -> None:
         self.history.save()
 

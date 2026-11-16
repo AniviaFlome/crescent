@@ -52,6 +52,7 @@ class AppController(QObject):
     ollamaModelsRequested = Signal(str)
     selfTestRequested = Signal()
     compareRequested = Signal(int, str, str, str, object)
+    resetStateRequested = Signal()
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -132,6 +133,7 @@ class AppController(QObject):
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
         self.selfTestRequested.connect(self._worker.selfTest)
         self.compareRequested.connect(self._worker.compareAll)
+        self.resetStateRequested.connect(self._worker.resetTranslationState)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
@@ -405,17 +407,16 @@ class AppController(QObject):
     # ==================================================================
     @Slot()
     def start(self) -> None:
-        if self.headless or self._running:
+        # Launch paused: no capture polling until the user turns On.
+        # OCR-once (F8 / button / --ocr-once) still works on demand.
+        if self.headless or self.overlay is not None:
             return
         self._create_overlay()
-        self._running = True
         self._configure_worker()
         self._apply_overlay()
         self._resume_portal()
         self._apply_network()
-        self._timer.start(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
-        QTimer.singleShot(0, self._tick)
 
     @Slot()
     def shutdown(self) -> None:
@@ -647,8 +648,15 @@ class AppController(QObject):
         if not self._running:
             return
         self._running = False
+        # Drop any in-flight capture: its result must not pop the
+        # overlay back on after pausing.
+        self._request_id += 1
+        self._busy = False
+        self._pending_once = False
+        self._stage = "idle"
         self._timer.stop()
         self._pause_portal()
+        self._hide_overlay()
         self.stateChanged.emit()
 
     @Slot()
@@ -1437,8 +1445,16 @@ class AppController(QObject):
 
     @Slot()
     def clearContext(self) -> None:
+        n = len(self._context)
         self._reset_context()
-        self.toastRequested.emit("Context cleared")
+        # The visible Recent list is the session view: clear it without
+        # touching the stored history file.
+        self.history_model.clearView()
+        self.historyChanged.emit()
+        self.resetStateRequested.emit()
+        self.toastRequested.emit(
+            f"Context cleared ({n} line{'s' if n != 1 else ''})" if n
+            else "Context already empty")
 
     @Slot()
     def clearError(self) -> None:

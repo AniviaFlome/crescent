@@ -15,7 +15,7 @@ Item {
 
         PageHeader {
             title: "Live"
-            subtitle: App.running ? "Capturing" : "Paused — F8 still does a single pass"
+            subtitle: App.running ? "Capturing" : "Off — turn On to capture (F8 works anytime)"
 
             AppComboBox {
                 Layout.preferredWidth: 180
@@ -25,8 +25,8 @@ Item {
                 onActivated: App.switchProfile(model[currentIndex])
             }
             AppButton {
-                text: App.running ? "Pause" : "Resume"
-                iconName: App.running ? "pause" : "play"
+                text: App.running ? "Off" : "On"
+                iconName: "power"
                 variant: "secondary"
                 onClicked: App.togglePause()
             }

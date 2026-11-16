@@ -78,7 +78,7 @@ Rectangle {
                 }
                 Text {
                     visible: !root.collapsed
-                    text: App.running ? "Running" : "Paused"
+                    text: App.running ? "On" : "Off"
                     color: Colors.colors.textPrimary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
