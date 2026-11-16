@@ -1,6 +1,6 @@
 # Crescent — agent notes
 
-Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (Qt Quick/QML UI), Nix packaging, GTK layer-shell overlay. No git repo here — no commits/diffs.
+Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (Qt Quick/QML UI), Nix packaging, GTK layer-shell overlay. Git repo on `main` — **commit before ending a session** (uncommitted work was once lost to a tree reset). Nix flakes see tracked files including dirty modifications, but **not** untracked files — `git add` new files or builds silently use stale code.
 
 ## Python environment (do not guess this)
 
@@ -14,6 +14,7 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 - `./scripts/build.sh` — nix package build, capped at 2 cores/jobs (override with `CRESCENT_CORES`/`CRESCENT_JOBS`). Package pins `nixpkgs-stable` (nixos-25.11, binary-cached); dev shell is unstable. Keep it that way.
 - `nix build .#checks.x86_64-linux.default` — runs pytest in the sandbox (needs the `preCheck` env in `flake.nix`; QML smoke needs `QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`, `QML_DISABLE_DISK_CACHE=1`, `QML2_IMPORT_PATH`/`QML_IMPORT_PATH`).
 - `./result/bin/crescent --ui-smoke` — loads the real QML tree offscreen; **any QML warning fails it** (`ui/app.py` returns 1). Same env vars as above.
+- `./result/bin/crescent --help-engines` — also prints the portal self-diagnosis (`gi` → `Gst` namespace → `Gst.init` → `pipewiresrc`) and the `CRESCENT_BUILD_ID` stamp. Use this, not guesswork, to verify which build a portal failure comes from.
 - `./result/bin/crescent --ui-shot /tmp/x.png --ui-page N --ui-settings-page M` — screenshot pages 0–4 offscreen for visual check. `--ui-dump` prints named-item geometry instead. Do these **one page at a time** — batch-reading many PNGs hits the model image limit.
 - `./scripts/run.sh` — launch the GUI via dev shell.
 
@@ -22,7 +23,8 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 - `src/crescent/pipeline.py` — the shared capture → OCR → translate pipeline. GUI worker and headless `--ocr-once` both use it; never duplicate that logic.
 - `ui/controller.py` (`AppController`, GUI thread) + `ui/worker.py` (`PipelineWorker` on `QThread`). Portal frame pull stays on the GUI thread; bytes go to the worker. Stale `request_id` results are dropped — preserve this in tests via `ctrl.processRequested.disconnect()`.
 - `ui/qml/` — 5 pages + `components/` + `settings/`, driven only through `App.*` singleton properties/slots. `ui/theme.py` owns Catppuccin tokens; `ui/models.py` the list models; `ui/editors.py` the settings/profile property bags.
-- `ui/overlay_layer.py` — spawns a **separate GTK process** speaking JSON lines on stdin. New payload keys must be **additive only**; legacy keys (`src/dst/provider/opacity/font_pt/hide`) are pinned by `tests/test_overlay_layer.py`.
+- `ui/overlay_layer.py` — spawns a **separate GTK process** speaking JSON lines on stdin. New payload keys must be **additive only**; legacy keys (`src/dst/provider/opacity/font_pt/hide`) are pinned by `tests/test_overlay_layer.py`. `pause()` hides the overlay; `toggleOverlay` re-shows the last line (`overlayVisible` property drives the Live button label).
+- `capture/portal.py:diagnose()` returns the portal stack status dict; `--help-engines` and Diagnostics surface its `error` string. `portal_available()` requires working `Gst`, not just `import gi`.
 - Tests use `XDG_CONFIG_HOME` monkeypatched to tmp (see `tests/test_controller.py`); `tests/conftest.py` forces offscreen Qt and provides the single session `qapp` fixture.
 
 ## AppImage (`scripts/build-appimage.sh`)
@@ -31,3 +33,5 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 - QML is intentionally kept (QtQuick core + Controls.Basic + Effects + `renderers` plugin); everything else stays pruned. If linuxdeploy fails on a missing `libQt6*.so.6`, check whether the matching `PySide6/Qt*.abi3.so` binding still exists in the AppDir — stale AppDirs from before the QML pivot lack `QtQml/QtQuick/QtQuickControls2` bindings (restore from `.venv/.../PySide6/`).
 - `rapidocr-onnxruntime` drags in GUI `opencv-python` (Qt5 deps); the script force-reinstalls `opencv-python-headless` after pip install. Keep that line.
 - `flake.nix` `appimageLibs` feeds linuxdeploy's `LD_LIBRARY_PATH`. New "Could not find dependency" failures mean a package is missing there (previously: krb5, brotli tree, harfbuzz, libpng, wayland, vulkan-loader).
+- `lib.makeSearchPath` resolves `gst_all_1.gstreamer` to its **`-bin` output (no typelibs)** — always pin GStreamer packages to `.out` in `GI_TYPELIB_PATH` / `GST_PLUGIN_SYSTEM_PATH` / `LD_LIBRARY_PATH` entries.
+- The wrapper sets `FONTCONFIG_FILE` to a generated conf (nix `conf.d` + host font dirs). Never point fontconfig back at host `/etc/fonts/conf.d` — its newer syntax spams warnings on every launch.
