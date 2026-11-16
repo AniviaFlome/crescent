@@ -1086,7 +1086,7 @@ class AppController(QObject):
                 openai_model=getattr(self.cfg, "openai_model", ""),
                 libre_host=getattr(self.cfg, "libre_host", ""),
                 use_cache=bool(getattr(self.cfg, "use_trans_cache", True)))
-            src, file_detected = self.cfg.resolve_src_lang(
+            _, file_detected = self.cfg.resolve_src_lang(
                 self.profile, "\n".join(t for _, t in pairs[:3]))
             dst = self.cfg.dst_for(self.profile)
             out: list[tuple[str, str]] = []
