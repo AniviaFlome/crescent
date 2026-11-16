@@ -12,7 +12,10 @@ Item {
         "Chinese (Traditional)", "Korean", "French", "German", "Spanish",
         "Portuguese", "Russian"
     ]
-    property var anchorsList: ["above", "below", "top", "bottom", "manual"]
+    property var anchorsList: ["Inherit global", "above", "below", "top", "bottom", "manual"]
+    property var overlayModes: ["Inherit global", "translation", "bilingual", "source"]
+    property var fontWeights: ["Inherit global", "regular", "medium", "bold"]
+    property var textAligns: ["Inherit global", "left", "center"]
 
     ColumnLayout {
         anchors.fill: parent
@@ -21,7 +24,7 @@ Item {
 
         PageHeader {
             title: "Profiles"
-            subtitle: "Per-game region, languages and timing. Everything else is global."
+            subtitle: "Region, languages, timing and overlay look. Empty overlay fields inherit the global settings."
 
             AppButton {
                 text: "New profile"
@@ -256,38 +259,66 @@ Item {
                             label: "Overlay anchor"
                             description: "Where the subtitle sits relative to the region"
                             AppComboBox {
-                                Layout.preferredWidth: 160
+                                Layout.preferredWidth: 180
                                 model: page.anchorsList
-                                currentIndex: Math.max(0, model.indexOf(
-                                    App.profileEditor.values.overlay_anchor || "above"))
+                                currentIndex: {
+                                    var v = App.profileEditor.values.overlay_anchor
+                                    if (!v) return 0
+                                    var i = model.indexOf(v)
+                                    return Math.max(0, i)
+                                }
                                 onActivated: App.profileEditor.setValue(
-                                    "overlay_anchor", model[currentIndex])
+                                    "overlay_anchor", currentIndex === 0 ? "" : model[currentIndex])
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Overlay mode"
+                            description: "Empty inherits the global mode"
+                            AppComboBox {
+                                Layout.preferredWidth: 180
+                                model: page.overlayModes
+                                currentIndex: {
+                                    var v = App.profileEditor.values.overlay_mode
+                                    if (!v || v === "__inherit__") return 0
+                                    var i = model.indexOf(v)
+                                    return Math.max(0, i)
+                                }
+                                onActivated: App.profileEditor.setValue(
+                                    "overlay_mode", currentIndex === 0 ? "" : model[currentIndex])
                             }
                         }
 
                         SettingRow {
                             label: "Overlay offset"
-                            description: "Fine-tune the subtitle position"
+                            description: "Fine-tune the subtitle position · empty inherits global"
                             RowLayout {
                                 spacing: 6
                                 AppSpinBox {
                                     from: -2000; to: 2000
-                                    value: App.profileEditor.values.overlay_offset_x
+                                    value: App.profileEditor.values.overlay_offset_x === "" ? App.settings.values.overlay_offset_x : Number(App.profileEditor.values.overlay_offset_x)
                                     onValueModified: App.profileEditor.setValue("overlay_offset_x", value)
                                 }
                                 AppSpinBox {
                                     from: -2000; to: 2000
-                                    value: App.profileEditor.values.overlay_offset_y
+                                    value: App.profileEditor.values.overlay_offset_y === "" ? App.settings.values.overlay_offset_y : Number(App.profileEditor.values.overlay_offset_y)
                                     onValueModified: App.profileEditor.setValue("overlay_offset_y", value)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_offset_x !== "" || App.profileEditor.values.overlay_offset_y !== ""
+                                    onClicked: {
+                                        App.profileEditor.setValue("overlay_offset_x", "")
+                                        App.profileEditor.setValue("overlay_offset_y", "")
+                                    }
                                 }
                             }
                         }
 
-                        Flow {
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: implicitHeight
                             spacing: 8
-
                             AppButton {
                                 text: "Save"
                                 variant: "primary"
@@ -306,6 +337,221 @@ Item {
                                 variant: "danger"
                                 onClicked: deleteDialog.open()
                             }
+                            Item { Layout.fillWidth: true }
+                        }
+                    }
+
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Overlay override"
+                        subtitle: "Per-game look · empty inherits the global Overlay settings"
+
+                        SettingRow {
+                            label: "Font size"
+                            description: "Points · empty inherits global"
+                            RowLayout {
+                                spacing: 6
+                                AppSpinBox {
+                                    from: 8; to: 48
+                                    value: App.profileEditor.values.overlay_font_pt === "" ? App.settings.values.overlay_font_pt : Number(App.profileEditor.values.overlay_font_pt)
+                                    onValueModified: App.profileEditor.setValue("overlay_font_pt", value)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_font_pt !== ""
+                                    onClicked: App.profileEditor.setValue("overlay_font_pt", "")
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Max width"
+                            RowLayout {
+                                spacing: 6
+                                AppSpinBox {
+                                    from: 20; to: 100; stepSize: 5
+                                    value: App.profileEditor.values.overlay_max_width_pct === "" ? App.settings.values.overlay_max_width_pct : Number(App.profileEditor.values.overlay_max_width_pct)
+                                    onValueModified: App.profileEditor.setValue("overlay_max_width_pct", value)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_max_width_pct !== ""
+                                    onClicked: App.profileEditor.setValue("overlay_max_width_pct", "")
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Max lines"
+                            RowLayout {
+                                spacing: 6
+                                AppSpinBox {
+                                    from: 1; to: 8
+                                    value: App.profileEditor.values.overlay_max_lines === "" ? App.settings.values.overlay_max_lines : Number(App.profileEditor.values.overlay_max_lines)
+                                    onValueModified: App.profileEditor.setValue("overlay_max_lines", value)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_max_lines !== ""
+                                    onClicked: App.profileEditor.setValue("overlay_max_lines", "")
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Plate / text opacity"
+                            RowLayout {
+                                spacing: 6
+                                AppSpinBox {
+                                    from: 0; to: 100
+                                    value: Math.round((App.profileEditor.values.overlay_plate_opacity === "" ? App.settings.values.overlay_plate_opacity : Number(App.profileEditor.values.overlay_plate_opacity)) * 100)
+                                    onValueModified: App.profileEditor.setValue("overlay_plate_opacity", value / 100)
+                                }
+                                AppSpinBox {
+                                    from: 10; to: 100
+                                    value: Math.round((App.profileEditor.values.overlay_text_opacity === "" ? App.settings.values.overlay_text_opacity : Number(App.profileEditor.values.overlay_text_opacity)) * 100)
+                                    onValueModified: App.profileEditor.setValue("overlay_text_opacity", value / 100)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_plate_opacity !== "" || App.profileEditor.values.overlay_text_opacity !== ""
+                                    onClicked: {
+                                        App.profileEditor.setValue("overlay_plate_opacity", "")
+                                        App.profileEditor.setValue("overlay_text_opacity", "")
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Text color"
+                            description: "Hex · empty inherits global"
+                            RowLayout {
+                                spacing: 6
+                                AppTextField {
+                                    Layout.preferredWidth: 140
+                                    text: App.profileEditor.values.overlay_text_color
+                                    placeholderText: App.settings.values.overlay_text_color || "#cdd6f4"
+                                    onEditingFinished: App.profileEditor.setValue("overlay_text_color", text.trim())
+                                }
+                                AppTextField {
+                                    Layout.preferredWidth: 140
+                                    text: App.profileEditor.values.overlay_plate_color
+                                    placeholderText: App.settings.values.overlay_plate_color || "#11111b"
+                                    onEditingFinished: App.profileEditor.setValue("overlay_plate_color", text.trim())
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Font weight / align"
+                            RowLayout {
+                                spacing: 6
+                                AppComboBox {
+                                    Layout.preferredWidth: 150
+                                    model: page.fontWeights
+                                    currentIndex: {
+                                        var v = App.profileEditor.values.overlay_font_weight
+                                        if (!v || v === "__inherit__") return 0
+                                        var i = model.indexOf(v)
+                                        return Math.max(0, i)
+                                    }
+                                    onActivated: App.profileEditor.setValue("overlay_font_weight", currentIndex === 0 ? "" : model[currentIndex])
+                                }
+                                AppComboBox {
+                                    Layout.preferredWidth: 130
+                                    model: page.textAligns
+                                    currentIndex: {
+                                        var v = App.profileEditor.values.overlay_text_align
+                                        if (!v || v === "__inherit__") return 0
+                                        var i = model.indexOf(v)
+                                        return Math.max(0, i)
+                                    }
+                                    onActivated: App.profileEditor.setValue("overlay_text_align", currentIndex === 0 ? "" : model[currentIndex])
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Provider tag / edges"
+                            RowLayout {
+                                spacing: 6
+                                AppComboBox {
+                                    Layout.preferredWidth: 150
+                                    model: ["Inherit global", "Show", "Hide"]
+                                    currentIndex: App.profileEditor.values.overlay_show_provider === "" ? 0 : (App.profileEditor.values.overlay_show_provider ? 1 : 2)
+                                    onActivated: App.profileEditor.setValue("overlay_show_provider", currentIndex === 0 ? "" : (currentIndex === 1))
+                                }
+                                AppComboBox {
+                                    Layout.preferredWidth: 150
+                                    model: ["Inherit global", "Show", "Hide"]
+                                    currentIndex: App.profileEditor.values.overlay_show_edges === "" ? 0 : (App.profileEditor.values.overlay_show_edges ? 1 : 2)
+                                    onActivated: App.profileEditor.setValue("overlay_show_edges", currentIndex === 0 ? "" : (currentIndex === 1))
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Fade / auto-hide"
+                            description: "Milliseconds / seconds · empty inherits global"
+                            RowLayout {
+                                spacing: 6
+                                AppSpinBox {
+                                    from: 0; to: 1000; stepSize: 10
+                                    value: App.profileEditor.values.overlay_fade_ms === "" ? App.settings.values.overlay_fade_ms : Number(App.profileEditor.values.overlay_fade_ms)
+                                    onValueModified: App.profileEditor.setValue("overlay_fade_ms", value)
+                                }
+                                AppSpinBox {
+                                    from: 0; to: 60
+                                    value: App.profileEditor.values.overlay_auto_hide_s === "" ? Math.round(Number(App.settings.values.overlay_auto_hide_s)) : Math.round(Number(App.profileEditor.values.overlay_auto_hide_s))
+                                    onValueModified: App.profileEditor.setValue("overlay_auto_hide_s", value)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_fade_ms !== "" || App.profileEditor.values.overlay_auto_hide_s !== ""
+                                    onClicked: {
+                                        App.profileEditor.setValue("overlay_fade_ms", "")
+                                        App.profileEditor.setValue("overlay_auto_hide_s", "")
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Radius / padding / line height"
+                            RowLayout {
+                                spacing: 6
+                                AppSpinBox {
+                                    from: 0; to: 24
+                                    value: App.profileEditor.values.overlay_radius === "" ? App.settings.values.overlay_radius : Number(App.profileEditor.values.overlay_radius)
+                                    onValueModified: App.profileEditor.setValue("overlay_radius", value)
+                                }
+                                AppSpinBox {
+                                    from: 0; to: 48
+                                    value: App.profileEditor.values.overlay_pad_x === "" ? App.settings.values.overlay_pad_x : Number(App.profileEditor.values.overlay_pad_x)
+                                    onValueModified: App.profileEditor.setValue("overlay_pad_x", value)
+                                }
+                                AppSpinBox {
+                                    from: 0; to: 48
+                                    value: App.profileEditor.values.overlay_pad_y === "" ? App.settings.values.overlay_pad_y : Number(App.profileEditor.values.overlay_pad_y)
+                                    onValueModified: App.profileEditor.setValue("overlay_pad_y", value)
+                                }
+                                AppButton {
+                                    text: "Inherit"
+                                    variant: "ghost"
+                                    visible: App.profileEditor.values.overlay_radius !== "" || App.profileEditor.values.overlay_pad_x !== "" || App.profileEditor.values.overlay_pad_y !== ""
+                                    onClicked: {
+                                        App.profileEditor.setValue("overlay_radius", "")
+                                        App.profileEditor.setValue("overlay_pad_x", "")
+                                        App.profileEditor.setValue("overlay_pad_y", "")
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -318,31 +564,54 @@ Item {
                             label: "Game exe"
                             AppTextField {
                                 id: gameExeField
-                                Layout.preferredWidth: 260
+                                Layout.fillWidth: true
                                 text: App.gameExe
                                 placeholderText: "/path/to/game.exe or name"
                             }
                         }
                         SettingRow {
                             label: "Notes"
-                            AppTextField {
+                            description: "Memo for this profile"
+                            TextArea {
                                 id: gameNotesField
-                                Layout.preferredWidth: 260
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 56
                                 text: App.gameNotes
                                 placeholderText: "Memo for this profile"
+                                wrapMode: TextArea.Wrap
+                                color: Colors.colors.textPrimary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontBody
+                                background: Rectangle {
+                                    radius: Colors.metrics.radiusSm
+                                    color: Colors.colors.inputBg
+                                    border.width: 1
+                                    border.color: gameNotesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                                }
                             }
                         }
                         SettingRow {
                             label: "Hook codes"
                             description: "One H/R/E code per line (Textractor-style)"
-                            AppTextField {
+                            TextArea {
                                 id: hookCodesField
-                                Layout.preferredWidth: 260
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 64
                                 text: App.hookCodesText
                                 placeholderText: "H1234..."
+                                wrapMode: TextArea.Wrap
+                                color: Colors.colors.textPrimary
+                                font.family: Colors.monoFamily
+                                font.pixelSize: Colors.metrics.fontSmall
+                                background: Rectangle {
+                                    radius: Colors.metrics.radiusSm
+                                    color: Colors.colors.inputBg
+                                    border.width: 1
+                                    border.color: hookCodesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                                }
                             }
                         }
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
                             spacing: 8
                             AppButton {

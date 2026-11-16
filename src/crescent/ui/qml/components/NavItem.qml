@@ -42,8 +42,10 @@ ItemDelegate {
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
-        color: root.active ? Colors.colors.cardHover
+        color: root.active ? Colors.colors.accentFaint
                              : (root.hovered ? Colors.colors.cardHover : "transparent")
+        border.width: root.active ? 1 : 0
+        border.color: root.active ? Colors.colors.accent : "transparent"
 
     }
 }

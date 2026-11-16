@@ -123,6 +123,9 @@ class AppController(QObject):
         self._hook_processes: list[dict] = []
         self._dict_results: list[dict] = []
         self._api = None
+        self._blur_hooked = False
+        self._auto_hide_seq = 0
+        self._monitors_cache: list[dict] = []
 
         # Worker thread ----------------------------------------------------
         self._thread = QThread(self)
@@ -287,6 +290,18 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def overlayVisible(self) -> bool:
         return self.overlay is not None and self._overlay_visible
+
+    @Property("QStringList", notify=stateChanged)
+    def monitorNames(self) -> list[str]:
+        try:
+            names = ["auto"]
+            for m in list_mss_monitors():
+                label = str(m.get("name") or m.get("model") or "").strip()
+                if label and label not in names:
+                    names.append(label)
+            return names
+        except Exception:
+            return ["auto"]
 
     @Property(bool, notify=stateChanged)
     def portalAvailable(self) -> bool:
@@ -700,6 +715,8 @@ class AppController(QObject):
         self.profile.save()
         self._profile_editor.reload(self.profile)
         self._configure_worker()
+        self._apply_overlay()
+        self._update_overlay_overlap()
         self._reset_context()
         self.toastRequested.emit("Region updated — capturing…")
         self.stateChanged.emit()
@@ -721,6 +738,8 @@ class AppController(QObject):
         self.profile.save()
         self._profile_editor.reload(self.profile)
         self._configure_worker()
+        self._apply_overlay()
+        self._update_overlay_overlap()
         self._reset_context()
         self.toastRequested.emit(f"Textbox set to {self.profile.region.as_tuple()} — capturing…")
         self.stateChanged.emit()
@@ -762,6 +781,8 @@ class AppController(QObject):
         self.profiles_model.reload()
         self.profiles_model.setActive(name)
         self._configure_worker()
+        self._apply_overlay()
+        self._update_overlay_overlap()
         self._reset_context()
         self._timer.setInterval(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
@@ -847,6 +868,8 @@ class AppController(QObject):
         self.profiles_model.reload()
         self.profiles_model.setActive(self.profile.name)
         self._configure_worker()
+        self._apply_overlay()
+        self._update_overlay_overlap()
         self._reset_context()
         self.toastRequested.emit("Profile saved")
         self.stateChanged.emit()
@@ -1466,6 +1489,11 @@ class AppController(QObject):
         self._error_text = ""
         self.stateChanged.emit()
 
+    @Slot()
+    def dismissOverlap(self) -> None:
+        self._overlay_overlap = False
+        self.stateChanged.emit()
+
     @Slot(int)
     def setCurrentPage(self, page: int) -> None:
         page = max(0, min(4, int(page)))
@@ -1483,41 +1511,136 @@ class AppController(QObject):
     # ==================================================================
     # Overlay
     # ==================================================================
+    def _ov(self, key: str, default=None):
+        """Effective overlay value: per-profile override wins, else global."""
+        try:
+            pv = getattr(self.profile, key, None)
+            if isinstance(pv, str):
+                if pv.strip() not in ("", "__inherit__", "inherit"):
+                    return pv
+            elif pv is not None:
+                return pv
+        except Exception:
+            pass
+        try:
+            return getattr(self.cfg, key, default)
+        except Exception:
+            return default
+
+    def _ov_str(self, key: str, default: str = "") -> str:
+        v = self._ov(key, default)
+        return str(v if v is not None else default)
+
     def _create_overlay(self) -> None:
         if self.headless or self.overlay is not None:
             return
         try:
             from .overlay import make_overlay
             self.overlay = make_overlay(
-                opacity=self.cfg.overlay_plate_opacity,
-                font_pt=self.cfg.overlay_font_pt)
+                opacity=float(self._ov("overlay_plate_opacity", 0.72)),
+                font_pt=int(self._ov("overlay_font_pt", 14) or 14))
             self._overlay_backend = (
                 "layer-shell" if type(self.overlay).__name__ == "LayerOverlay" else "qt")
+            self._wire_hide_on_blur()
         except Exception as e:
             self.overlay = None
             self._overlay_backend = "none"
             self._set_error(f"Overlay unavailable: {e}")
 
+    def _wire_hide_on_blur(self) -> None:
+        try:
+            from PySide6.QtGui import QGuiApplication
+            app = QGuiApplication.instance()
+            if app is None or getattr(self, "_blur_hooked", False):
+                return
+            try:
+                app.focusWindowChanged.connect(self._on_focus_window)
+                self._blur_hooked = True
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    @Slot(object)
+    def _on_focus_window(self, _win=None) -> None:
+        """Hide overlay while the user works in Crescent (game lost focus)."""
+        try:
+            if not bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
+                return
+            if self.overlay is None or not self._shown[1]:
+                return
+            from PySide6.QtGui import QGuiApplication
+            app = QGuiApplication.instance()
+            focused = app.focusWindow() if app is not None else None
+            if focused is not None:
+                self._hide_overlay(silent=True)
+                self.stateChanged.emit()
+            elif not self._overlay_visible and self._shown[1]:
+                try:
+                    self.overlay.show_text(*self._shown)
+                    self._overlay_visible = True
+                except Exception:
+                    pass
+                self.stateChanged.emit()
+        except Exception:
+            pass
+
     def _apply_overlay(self) -> None:
         ov = self.overlay
         if ov is None:
             return
+        ox = self._ov("overlay_offset_x", 0)
+        oy = self._ov("overlay_offset_y", -12)
+        try:
+            ox, oy = int(ox or 0), int(oy or 0)
+        except (TypeError, ValueError):
+            ox, oy = 0, -12
+        show_provider = self._ov("overlay_show_provider", True)
+        if show_provider is None:
+            show_provider = True
+        else:
+            show_provider = bool(show_provider)
+        try:
+            radius_v = self._ov("overlay_radius", 10)
+            radius_v = 10 if radius_v is None else int(radius_v)
+        except (TypeError, ValueError):
+            radius_v = 10
         calls = (
-            ("set_opacity", (self.cfg.overlay_plate_opacity,)),
-            ("set_font", (self.cfg.overlay_font_pt,)),
-            ("set_mode", (self.cfg.overlay_mode,)),
-            ("set_anchor", (self.cfg.overlay_anchor,)),
-            ("set_offsets", (self.cfg.overlay_offset_x, self.cfg.overlay_offset_y)),
-            ("set_max_lines", (self.cfg.overlay_max_lines,)),
-            ("set_max_width", (self.cfg.overlay_max_width_pct,)),
+            ("set_plate_opacity", (float(self._ov("overlay_plate_opacity", 0.72) or 0.72),)),
+            ("set_text_opacity", (float(self._ov("overlay_text_opacity", 1.0) or 1.0),)),
+            ("set_src_opacity", (float(self._ov("overlay_src_opacity", 0.85) or 0.85),)),
+            ("set_opacity", (float(self._ov("overlay_plate_opacity", 0.72) or 0.72),)),
+            ("set_font", (int(self._ov("overlay_font_pt", 14) or 14),)),
+            ("set_mode", (self._ov_str("overlay_mode", "translation") or "translation",)),
+            ("set_anchor", (self._ov_str("overlay_anchor", "above") or "above",)),
+            ("set_offsets", (ox, oy)),
+            ("set_max_lines", (int(self._ov("overlay_max_lines", 4) or 4),)),
+            ("set_max_width", (int(self._ov("overlay_max_width_pct", 60) or 60),)),
             ("set_region", tuple(self.profile.region.as_tuple())),
-            ("set_plate_opacity", (self.cfg.overlay_plate_opacity,)),
-            ("set_text_opacity", (self.cfg.overlay_text_opacity,)),
-            ("set_click_through", (self.cfg.overlay_click_through,)),
-            ("set_show_edges", (self.cfg.overlay_show_edges,)),
-            ("set_monitor", (self.cfg.overlay_monitor,)),
-            ("set_fade", (self.cfg.overlay_fade_ms,)),
+            ("set_click_through", (bool(getattr(self.cfg, "overlay_click_through", True)),)),
+            ("set_show_edges", (bool(self._ov("overlay_show_edges", False)),)),
+            ("set_show_provider", (show_provider,)),
+            ("set_monitor", (str(getattr(self.cfg, "overlay_monitor", "auto") or "auto"),)),
+            ("set_fade", (int(self._ov("overlay_fade_ms", 120) if self._ov("overlay_fade_ms", 120) is not None else 120),)),
+            ("set_text_color", (self._ov_str("overlay_text_color", ""),)),
+            ("set_plate_color", (self._ov_str("overlay_plate_color", ""),)),
+            ("set_src_color", (self._ov_str("overlay_src_color", ""),)),
+            ("set_edge_color", (self._ov_str("overlay_edge_color", ""),)),
+            ("set_font_family", (self._ov_str("overlay_font_family", ""),)),
+            ("set_font_weight", (self._ov_str("overlay_font_weight", "medium") or "medium",)),
+            ("set_text_align", (self._ov_str("overlay_text_align", "left") or "left",)),
+            ("set_radius", (radius_v,)),
         )
+        pad_x = self._ov("overlay_pad_x", 14)
+        pad_y = self._ov("overlay_pad_y", 10)
+        try:
+            pad_x = int(pad_x if pad_x is not None else 14)
+        except (TypeError, ValueError):
+            pad_x = 14
+        try:
+            pad_y = int(pad_y if pad_y is not None else 10)
+        except (TypeError, ValueError):
+            pad_y = 10
         for name, args in calls:
             fn = getattr(ov, name, None)
             if fn is None:
@@ -1526,17 +1649,53 @@ class AppController(QObject):
                 fn(*args)
             except Exception:
                 pass
+        try:
+            set_pad = getattr(ov, "set_padding", None)
+            if set_pad is not None:
+                set_pad(pad_x, pad_y)
+        except Exception:
+            pass
+        try:
+            set_lh = getattr(ov, "set_line_height", None)
+            if set_lh is not None:
+                lh = self._ov("overlay_line_height", 1.25)
+                set_lh(float(lh if lh is not None else 1.25))
+        except Exception:
+            pass
 
     def _overlay_text(self, src: str, dst: str, provider: str) -> None:
         if self.overlay is None:
             return
         try:
+            self._apply_overlay()
             set_region = getattr(self.overlay, "set_region", None)
             if set_region is not None:
                 set_region(*self.profile.region.as_tuple())
             self.overlay.show_text(src, dst, provider)
             self._overlay_visible = True
             self._shown = (src, dst, provider)
+            try:
+                secs = self._ov("overlay_auto_hide_s", 0.0)
+                secs_f = float(secs or 0.0)
+            except (TypeError, ValueError):
+                secs_f = 0.0
+            if secs_f > 0:
+                self._auto_hide_seq = getattr(self, "_auto_hide_seq", 0) + 1
+                seq = self._auto_hide_seq
+                shown = (src, dst, provider)
+                QTimer.singleShot(int(secs_f * 1000), lambda: self._maybe_auto_hide(seq, shown))
+        except Exception:
+            pass
+
+    def _maybe_auto_hide(self, seq: int, shown: tuple) -> None:
+        try:
+            if getattr(self, "_auto_hide_seq", 0) != seq:
+                return
+            if tuple(self._shown) != tuple(shown):
+                return
+            if self._overlay_visible:
+                self._hide_overlay()
+                self.stateChanged.emit()
         except Exception:
             pass
 
@@ -1549,10 +1708,13 @@ class AppController(QObject):
         except Exception:
             pass
 
-    def _hide_overlay(self) -> None:
+    def _hide_overlay(self, silent: bool = False) -> None:
         if self.overlay is None:
             return
         try:
+            # Bump the auto-hide sequence so a pending auto-hide timer
+            # cannot re-hide (or mis-fire) after a manual hide/show.
+            self._auto_hide_seq = getattr(self, "_auto_hide_seq", 0) + 1
             hide = getattr(self.overlay, "hide", None)
             if hide is not None:
                 hide()
@@ -1586,13 +1748,29 @@ class AppController(QObject):
                 return False
             geo = screen.geometry()
             r = self.profile.region
-            anchor = self.profile.overlay_anchor or self.cfg.overlay_anchor
-            ox = self.profile.overlay_offset_x
-            oy = self.profile.overlay_offset_y
-            ox = self.cfg.overlay_offset_x if ox is None else ox
-            oy = self.cfg.overlay_offset_y if oy is None else oy
-            h = max(48, int(self.cfg.overlay_max_lines * self.cfg.overlay_font_pt * 1.5 + 24))
-            w = max(320, int(geo.width() * self.cfg.overlay_max_width_pct / 100))
+            anchor = self._ov_str("overlay_anchor", "above") or "above"
+            try:
+                ox = int(self._ov("overlay_offset_x", 0) or 0)
+            except (TypeError, ValueError):
+                ox = 0
+            try:
+                oy = int(self._ov("overlay_offset_y", 0) or 0)
+            except (TypeError, ValueError):
+                oy = 0
+            try:
+                max_lines = int(self._ov("overlay_max_lines", 4) or 4)
+            except (TypeError, ValueError):
+                max_lines = 4
+            try:
+                font_pt = int(self._ov("overlay_font_pt", 14) or 14)
+            except (TypeError, ValueError):
+                font_pt = 14
+            try:
+                max_w = int(self._ov("overlay_max_width_pct", 60) or 60)
+            except (TypeError, ValueError):
+                max_w = 60
+            h = max(48, int(max_lines * font_pt * 1.5 + 24))
+            w = max(320, int(geo.width() * max_w / 100))
             x = r.x + ox
             if anchor == "above":
                 y = r.y - h - 12 + oy

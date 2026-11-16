@@ -62,8 +62,8 @@ Rectangle {
             Layout.fillWidth: true
             implicitHeight: 40
             radius: Colors.metrics.radiusSm
-            color: Colors.colors.cardBg
-            border.width: 1
+            color: root.collapsed ? "transparent" : Colors.colors.cardBg
+            border.width: root.collapsed ? 0 : 1
             border.color: Colors.colors.border
 
             RowLayout {
@@ -74,7 +74,7 @@ Rectangle {
 
                 StatusDot {
                     state: App.running ? "active" : "idle"
-                    Layout.alignment: Qt.AlignVCenter
+                    Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                 }
                 Text {
                     visible: !root.collapsed

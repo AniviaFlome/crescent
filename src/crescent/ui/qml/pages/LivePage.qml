@@ -126,7 +126,7 @@ Item {
                                                           : "Pick a region to start")
                                     color: App.lastDst ? Colors.colors.textPrimary : Colors.colors.textMuted
                                     font.family: Colors.fontFamily
-                                    font.pixelSize: 22
+                                    font.pixelSize: Colors.metrics.fontTitle2
                                     font.weight: Font.Medium
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 6
@@ -137,7 +137,14 @@ Item {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: Colors.metrics.spacing8
-                                    Item { Layout.fillWidth: true }
+                                    Text {
+                                        text: App.overlayBackend === "none" ? "Overlay unavailable" : ("Overlay: " + App.overlayBackend + (App.overlayVisible ? " · shown" : " · hidden"))
+                                        color: Colors.colors.textMuted
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontCaption
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
                                     AppButton {
                                         text: "Copy"
                                         iconName: "copy"
@@ -169,48 +176,47 @@ Item {
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: Colors.metrics.spacing8
-
-                                AppButton {
-                                    text: "Pick region"
-                                    iconName: "crop"
-                                    onClicked: App.pickRegion()
-                                }
-                                AppButton {
-                                    text: "Auto-detect"
-                                    iconName: "crosshair"
-                                    onClicked: App.autoDetectRegion()
-                                }
-                                AppButton {
-                                    text: App.extraRegionCount > 0 ? ("+ Region (" + App.extraRegionCount + ")") : "+ Region"
-                                    iconName: "plus"
-                                    variant: "secondary"
-                                    onClicked: App.addExtraRegion()
-                                }
-                                Item { Layout.fillWidth: true }
-                                AppButton {
-                                    visible: App.extraRegionCount > 0
-                                    text: "Clear"
-                                    variant: "ghost"
-                                    onClicked: App.clearExtraRegions()
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    AppButton {
+                                        text: "Pick region"
+                                        iconName: "crop"
+                                        onClicked: App.pickRegion()
+                                    }
+                                    AppButton {
+                                        text: "Auto-detect"
+                                        iconName: "crosshair"
+                                        onClicked: App.autoDetectRegion()
+                                    }
+                                    AppButton {
+                                        text: App.extraRegionCount > 0 ? ("+ Region (" + App.extraRegionCount + ")") : "+ Region"
+                                        iconName: "plus"
+                                        variant: "secondary"
+                                        onClicked: App.addExtraRegion()
+                                    }
+                                    AppButton {
+                                        visible: App.extraRegionCount > 0
+                                        text: "Clear"
+                                        variant: "ghost"
+                                        onClicked: App.clearExtraRegions()
+                                    }
+                                    AppButton {
+                                        text: "Portal"
+                                        iconName: "monitor"
+                                        variant: "ghost"
+                                        onClicked: App.selectPortal()
+                                    }
                                 }
                             }
-                            RowLayout {
+                            Text {
+                                text: "Hook: " + App.hookStatusText
+                                visible: App.hookStatusText !== "" && App.hookStatusText !== "detached"
+                                color: Colors.colors.textMuted
+                                font.family: Colors.monoFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                elide: Text.ElideRight
                                 Layout.fillWidth: true
-                                spacing: Colors.metrics.spacing8
-                                AppButton {
-                                    text: "Portal"
-                                    iconName: "monitor"
-                                    variant: "ghost"
-                                    onClicked: App.selectPortal()
-                                }
-                                Text {
-                                    text: App.hookStatusText
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
                             }
                         }
 
@@ -218,7 +224,7 @@ Item {
                             objectName: "recentCard"
                             Layout.fillWidth: true
                             title: "Recent context"
-                            subtitle: "Sent to local models · " + App.contextCount + "/"
+                            subtitle: "Context · " + App.contextCount + "/"
                                       + App.settings.values.context_lines
 
                             ListView {
@@ -244,7 +250,14 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                Item { Layout.fillWidth: true }
+                                spacing: 8
+                                Text {
+                                    text: App.historyFilter.sessionOnly ? "Session view" : "Full history view"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    Layout.fillWidth: true
+                                }
                                 AppButton {
                                     text: "Clear context"
                                     variant: "ghost"
@@ -325,12 +338,21 @@ Item {
                             title: "Overlay overlap"
                             subtitle: "The overlay may cover the capture region and read its own text."
 
-                            AppButton {
-                                text: "Move above region"
-                                variant: "secondary"
-                                onClicked: {
-                                    App.settings.setValue("overlay_anchor", "above")
-                                    App.saveSettings()
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                AppButton {
+                                    text: "Move above region"
+                                    variant: "secondary"
+                                    onClicked: {
+                                        App.settings.setValue("overlay_anchor", "above")
+                                        App.saveSettings()
+                                    }
+                                }
+                                AppButton {
+                                    text: "Dismiss"
+                                    variant: "ghost"
+                                    onClicked: App.dismissOverlap()
                                 }
                             }
                         }

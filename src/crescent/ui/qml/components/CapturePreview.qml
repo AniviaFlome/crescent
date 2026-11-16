@@ -55,6 +55,7 @@ Rectangle {
 
     Repeater {
         model: 4
+        visible: root.sourceWidth === 0
         Item {
             width: 16
             height: 16

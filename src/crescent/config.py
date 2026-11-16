@@ -93,11 +93,25 @@ class AppConfig:
     overlay_max_lines: int = 4
     overlay_plate_opacity: float = 0.72
     overlay_text_opacity: float = 1.0
+    overlay_src_opacity: float = 0.85
     overlay_click_through: bool = True
     overlay_hide_on_blur: bool = True
     overlay_show_edges: bool = False
     overlay_monitor: str = "auto"
     overlay_fade_ms: int = 120
+    overlay_auto_hide_s: float = 0.0  # 0 = sticky
+    overlay_show_provider: bool = True
+    overlay_text_color: str = ""  # empty = theme default
+    overlay_plate_color: str = ""
+    overlay_src_color: str = ""
+    overlay_edge_color: str = ""
+    overlay_font_family: str = ""  # empty = UI font
+    overlay_font_weight: str = "medium"  # regular | medium | bold
+    overlay_text_align: str = "left"  # left | center
+    overlay_radius: int = 10
+    overlay_pad_x: int = 14
+    overlay_pad_y: int = 10
+    overlay_line_height: float = 1.25
 
     # Capture / UI
     capture_backend: str = "auto"  # auto | portal | grim | mss
@@ -206,6 +220,29 @@ class Profile:
     overlay_anchor: str = ""
     overlay_offset_x: int | None = None
     overlay_offset_y: int | None = None
+    # Per-profile overlay overrides (None/"" = inherit global).
+    overlay_mode: str = ""
+    overlay_font_pt: int | None = None
+    overlay_max_width_pct: int | None = None
+    overlay_max_lines: int | None = None
+    overlay_plate_opacity: float | None = None
+    overlay_text_opacity: float | None = None
+    overlay_src_opacity: float | None = None
+    overlay_show_edges: bool | None = None
+    overlay_show_provider: bool | None = None
+    overlay_fade_ms: int | None = None
+    overlay_auto_hide_s: float | None = None
+    overlay_text_color: str = ""
+    overlay_plate_color: str = ""
+    overlay_src_color: str = ""
+    overlay_edge_color: str = ""
+    overlay_font_family: str = ""
+    overlay_font_weight: str = ""
+    overlay_text_align: str = ""
+    overlay_radius: int | None = None
+    overlay_pad_x: int | None = None
+    overlay_pad_y: int | None = None
+    overlay_line_height: float | None = None
     last_used: float = 0.0
     # Luna per-game parity: executable, free-form notes, hook codes (H/R/E),
     # and extra OCR regions for multi-region mode.
@@ -241,6 +278,28 @@ class Profile:
             "overlay_anchor": self.overlay_anchor,
             "overlay_offset_x": self.overlay_offset_x,
             "overlay_offset_y": self.overlay_offset_y,
+            "overlay_mode": self.overlay_mode,
+            "overlay_font_pt": self.overlay_font_pt,
+            "overlay_max_width_pct": self.overlay_max_width_pct,
+            "overlay_max_lines": self.overlay_max_lines,
+            "overlay_plate_opacity": self.overlay_plate_opacity,
+            "overlay_text_opacity": self.overlay_text_opacity,
+            "overlay_src_opacity": self.overlay_src_opacity,
+            "overlay_show_edges": self.overlay_show_edges,
+            "overlay_show_provider": self.overlay_show_provider,
+            "overlay_fade_ms": self.overlay_fade_ms,
+            "overlay_auto_hide_s": self.overlay_auto_hide_s,
+            "overlay_text_color": self.overlay_text_color,
+            "overlay_plate_color": self.overlay_plate_color,
+            "overlay_src_color": self.overlay_src_color,
+            "overlay_edge_color": self.overlay_edge_color,
+            "overlay_font_family": self.overlay_font_family,
+            "overlay_font_weight": self.overlay_font_weight,
+            "overlay_text_align": self.overlay_text_align,
+            "overlay_radius": self.overlay_radius,
+            "overlay_pad_x": self.overlay_pad_x,
+            "overlay_pad_y": self.overlay_pad_y,
+            "overlay_line_height": self.overlay_line_height,
             "last_used": self.last_used,
             "game_exe": self.game_exe,
             "game_notes": self.game_notes,
@@ -297,6 +356,28 @@ class Profile:
             overlay_anchor=str(data.get("overlay_anchor", "") or ""),
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
+            overlay_mode=str(data.get("overlay_mode", "") or ""),
+            overlay_font_pt=_opt_int(data.get("overlay_font_pt")),
+            overlay_max_width_pct=_opt_int(data.get("overlay_max_width_pct")),
+            overlay_max_lines=_opt_int(data.get("overlay_max_lines")),
+            overlay_plate_opacity=_opt_float(data.get("overlay_plate_opacity")),
+            overlay_text_opacity=_opt_float(data.get("overlay_text_opacity")),
+            overlay_src_opacity=_opt_float(data.get("overlay_src_opacity")),
+            overlay_show_edges=_opt_bool(data.get("overlay_show_edges")),
+            overlay_show_provider=_opt_bool(data.get("overlay_show_provider")),
+            overlay_fade_ms=_opt_int(data.get("overlay_fade_ms")),
+            overlay_auto_hide_s=_opt_float(data.get("overlay_auto_hide_s")),
+            overlay_text_color=str(data.get("overlay_text_color", "") or ""),
+            overlay_plate_color=str(data.get("overlay_plate_color", "") or ""),
+            overlay_src_color=str(data.get("overlay_src_color", "") or ""),
+            overlay_edge_color=str(data.get("overlay_edge_color", "") or ""),
+            overlay_font_family=str(data.get("overlay_font_family", "") or ""),
+            overlay_font_weight=str(data.get("overlay_font_weight", "") or ""),
+            overlay_text_align=str(data.get("overlay_text_align", "") or ""),
+            overlay_radius=_opt_int(data.get("overlay_radius")),
+            overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
+            overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
+            overlay_line_height=_opt_float(data.get("overlay_line_height")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
@@ -318,6 +399,28 @@ class Profile:
             overlay_anchor=str(data.get("overlay_anchor", "") or ""),
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
+            overlay_mode=str(data.get("overlay_mode", "") or ""),
+            overlay_font_pt=_opt_int(data.get("overlay_font_pt")),
+            overlay_max_width_pct=_opt_int(data.get("overlay_max_width_pct")),
+            overlay_max_lines=_opt_int(data.get("overlay_max_lines")),
+            overlay_plate_opacity=_opt_float(data.get("overlay_plate_opacity")),
+            overlay_text_opacity=_opt_float(data.get("overlay_text_opacity")),
+            overlay_src_opacity=_opt_float(data.get("overlay_src_opacity")),
+            overlay_show_edges=_opt_bool(data.get("overlay_show_edges")),
+            overlay_show_provider=_opt_bool(data.get("overlay_show_provider")),
+            overlay_fade_ms=_opt_int(data.get("overlay_fade_ms")),
+            overlay_auto_hide_s=_opt_float(data.get("overlay_auto_hide_s")),
+            overlay_text_color=str(data.get("overlay_text_color", "") or ""),
+            overlay_plate_color=str(data.get("overlay_plate_color", "") or ""),
+            overlay_src_color=str(data.get("overlay_src_color", "") or ""),
+            overlay_edge_color=str(data.get("overlay_edge_color", "") or ""),
+            overlay_font_family=str(data.get("overlay_font_family", "") or ""),
+            overlay_font_weight=str(data.get("overlay_font_weight", "") or ""),
+            overlay_text_align=str(data.get("overlay_text_align", "") or ""),
+            overlay_radius=_opt_int(data.get("overlay_radius")),
+            overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
+            overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
+            overlay_line_height=_opt_float(data.get("overlay_line_height")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
@@ -335,12 +438,36 @@ class Profile:
 
 
 def _opt_int(value) -> int | None:
-    if value is None:
+    if value is None or value == "":
         return None
     try:
-        return int(value)
+        return int(float(value))
     except (TypeError, ValueError):
         return None
+
+
+def _opt_float(value) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_bool(value) -> bool | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    s = str(value).strip().lower()
+    if s in ("1", "true", "yes", "on"):
+        return True
+    if s in ("0", "false", "no", "off"):
+        return False
+    return None
 
 
 def _migrate_providers(names: list[str]) -> list[str]:

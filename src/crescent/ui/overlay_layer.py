@@ -37,6 +37,7 @@ class LayerOverlay:
     def __init__(self, opacity: float = 0.72, font_pt: int = 20):
         self._plate_opacity = float(opacity)
         self._text_opacity = 1.0
+        self._src_opacity = 0.85
         self._font_pt = int(font_pt)
         self._mode = "translation"
         self._anchor = "above"
@@ -46,8 +47,20 @@ class LayerOverlay:
         self._max_lines = 4
         self._click_through = True
         self._show_edges = False
+        self._show_provider = True
         self._monitor = "auto"
         self._fade_ms = 120
+        self._text_color = ""
+        self._plate_color = ""
+        self._src_color = ""
+        self._edge_color = ""
+        self._font_family = ""
+        self._font_weight = "medium"
+        self._text_align = "left"
+        self._radius = 10
+        self._pad_x = 14
+        self._pad_y = 10
+        self._line_height = 1.25
         self._region = {"x": 0, "y": 0, "w": 800, "h": 200}
         self._proc: subprocess.Popen | None = None
         self._last: dict = {}
@@ -96,10 +109,23 @@ class LayerOverlay:
             "max_lines": self._max_lines,
             "plate_opacity": self._plate_opacity,
             "text_opacity": self._text_opacity,
+            "src_opacity": self._src_opacity,
             "click_through": self._click_through,
             "show_edges": self._show_edges,
+            "show_provider": self._show_provider,
             "monitor": self._monitor,
             "fade_ms": self._fade_ms,
+            "text_color": self._text_color,
+            "plate_color": self._plate_color,
+            "src_color": self._src_color,
+            "edge_color": self._edge_color,
+            "font_family": self._font_family,
+            "font_weight": self._font_weight,
+            "text_align": self._text_align,
+            "radius": self._radius,
+            "pad_x": self._pad_x,
+            "pad_y": self._pad_y,
+            "line_height": self._line_height,
             "region": dict(self._region),
         }
 
@@ -126,6 +152,11 @@ class LayerOverlay:
 
     def set_text_opacity(self, opacity: float) -> None:
         self._text_opacity = float(opacity)
+        if self._last:
+            self._emit(False)
+
+    def set_src_opacity(self, opacity: float) -> None:
+        self._src_opacity = float(opacity)
         if self._last:
             self._emit(False)
 
@@ -167,6 +198,68 @@ class LayerOverlay:
 
     def set_show_edges(self, enabled: bool) -> None:
         self._show_edges = bool(enabled)
+        if self._last:
+            self._emit(False)
+
+    def set_show_provider(self, enabled: bool) -> None:
+        self._show_provider = bool(enabled)
+        if self._last:
+            self._emit(False)
+
+    def set_text_color(self, value: str) -> None:
+        self._text_color = str(value or "").strip()
+        if self._last:
+            self._emit(False)
+
+    def set_plate_color(self, value: str) -> None:
+        self._plate_color = str(value or "").strip()
+        if self._last:
+            self._emit(False)
+
+    def set_src_color(self, value: str) -> None:
+        self._src_color = str(value or "").strip()
+        if self._last:
+            self._emit(False)
+
+    def set_edge_color(self, value: str) -> None:
+        self._edge_color = str(value or "").strip()
+        if self._last:
+            self._emit(False)
+
+    def set_font_family(self, value: str) -> None:
+        self._font_family = str(value or "").strip()
+        if self._last:
+            self._emit(False)
+
+    def set_font_weight(self, value: str) -> None:
+        v = str(value or "medium").strip().lower()
+        self._font_weight = v if v in ("regular", "medium", "bold") else "medium"
+        if self._last:
+            self._emit(False)
+
+    def set_text_align(self, value: str) -> None:
+        v = str(value or "left").strip().lower()
+        self._text_align = v if v in ("left", "center") else "left"
+        if self._last:
+            self._emit(False)
+
+    def set_radius(self, value: int) -> None:
+        self._radius = max(0, min(24, int(value)))
+        if self._last:
+            self._emit(False)
+
+    def set_padding(self, x: int, y: int) -> None:
+        self._pad_x = max(0, min(48, int(x)))
+        self._pad_y = max(0, min(48, int(y)))
+        if self._last:
+            self._emit(False)
+
+    def set_line_height(self, value: float) -> None:
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            v = 1.25
+        self._line_height = max(1.0, min(2.0, v))
         if self._last:
             self._emit(False)
 
@@ -324,6 +417,7 @@ def _run_child() -> int:
         "opacity": 0.72,
         "plate_opacity": 0.72,
         "text_opacity": 1.0,
+        "src_opacity": 0.85,
         "font_pt": 20,
         "mode": "translation",
         "anchor": "above",
@@ -333,8 +427,20 @@ def _run_child() -> int:
         "max_lines": 4,
         "click_through": True,
         "show_edges": False,
+        "show_provider": True,
         "monitor": "auto",
         "fade_ms": 120,
+        "text_color": "",
+        "plate_color": "",
+        "src_color": "",
+        "edge_color": "",
+        "font_family": "",
+        "font_weight": "medium",
+        "text_align": "left",
+        "radius": 10,
+        "pad_x": 14,
+        "pad_y": 10,
+        "line_height": 1.25,
         "region": {"x": 0, "y": 0, "w": 800, "h": 200},
     }
 
@@ -380,28 +486,73 @@ def _run_child() -> int:
     Gtk.StyleContext.add_provider_for_screen(
         win.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
+    def _hex_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+        try:
+            v = str(value or "").strip().lstrip("#")
+            if len(v) == 6:
+                return int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16)
+        except Exception:
+            pass
+        return fallback
+
     def apply_style() -> None:
         plate = max(0.0, min(1.0, float(state["plate_opacity"])))
         text_a = max(0.0, min(1.0, float(state["text_opacity"])))
+        try:
+            src_a = max(0.0, min(1.0, float(state.get("src_opacity", 0.85))))
+        except Exception:
+            src_a = 0.85
         size = int(state["font_pt"])
         src_size = max(9, size - 4)
-        edge = ("border-width: 1px; border-style: solid; "
-                "border-color: rgba(205, 214, 244, 0.35);"
+        tr, tg, tb = _hex_rgb(state.get("text_color", ""), (205, 214, 244))
+        pr, pg, pb = _hex_rgb(state.get("plate_color", ""), (17, 17, 27))
+        sr, sg, sb = _hex_rgb(state.get("src_color", "") or state.get("text_color", ""),
+                              (166, 173, 200))
+        er, eg, eb = _hex_rgb(state.get("edge_color", "") or state.get("text_color", ""),
+                              (205, 214, 244))
+        radius = max(0, min(24, int(state.get("radius", 10))))
+        try:
+            pad_x = max(0, min(48, int(state.get("pad_x", 14))))
+        except Exception:
+            pad_x = 14
+        try:
+            pad_y = max(0, min(48, int(state.get("pad_y", 10))))
+        except Exception:
+            pad_y = 10
+        try:
+            lh = max(1.0, min(2.0, float(state.get("line_height", 1.25))))
+        except Exception:
+            lh = 1.25
+        edge = (f"border-width: 1px; border-style: solid; "
+                f"border-color: rgba({er}, {eg}, {eb}, 0.35);"
                 if state.get("show_edges", False) else "border-width: 0;")
+        family = str(state.get("font_family", "") or "").strip()
+        family_css = f"font-family: '{family}'; " if family else ""
+        weight = str(state.get("font_weight", "medium") or "medium").lower()
+        weight_css = {"regular": "400", "medium": "500", "bold": "700"}.get(weight, "500")
+        align = str(state.get("text_align", "left") or "left").lower()
+        xalign = 0.5 if align == "center" else 0.0
+        try:
+            src_label.set_xalign(xalign)
+            dst_label.set_xalign(xalign)
+        except Exception:
+            pass
         css.load_from_data(f"""
             window {{ background: transparent; }}
             label {{
-                color: rgba(205, 214, 244, {text_a:.2f});
-                background-color: rgba(17, 17, 27, {plate:.2f});
-                border-radius: 10px;
+                color: rgba({tr}, {tg}, {tb}, {text_a:.2f});
+                background-color: rgba({pr}, {pg}, {pb}, {plate:.2f});
+                border-radius: {radius}px;
                 {edge}
-                padding: 10px 14px;
+                padding: {pad_y}px {pad_x}px;
                 font-size: {size}pt;
+                {family_css}font-weight: {weight_css};
+                line-height: {lh:.2f};
             }}
             label#src {{
-                color: rgba(166, 173, 200, {max(0.0, text_a - 0.15):.2f});
+                color: rgba({sr}, {sg}, {sb}, {src_a:.2f});
                 font-size: {src_size}pt;
-                padding: 6px 14px;
+                padding: {max(4, pad_y - 4)}px {pad_x}px;
             }}
         """.encode())
 
@@ -536,6 +687,7 @@ def _run_child() -> int:
         state["opacity"] = float(msg.get("opacity", state["opacity"]))
         state["plate_opacity"] = float(msg.get("plate_opacity", state["opacity"]))
         state["text_opacity"] = float(msg.get("text_opacity", state["text_opacity"]))
+        state["src_opacity"] = float(msg.get("src_opacity", state.get("src_opacity", 0.85)))
         state["font_pt"] = int(msg.get("font_pt", state["font_pt"]))
         state["mode"] = str(msg.get("mode", state["mode"]))
         state["anchor"] = str(msg.get("anchor", state["anchor"]))
@@ -545,8 +697,24 @@ def _run_child() -> int:
         state["max_lines"] = int(msg.get("max_lines", state["max_lines"]))
         state["click_through"] = bool(msg.get("click_through", state["click_through"]))
         state["show_edges"] = bool(msg.get("show_edges", state.get("show_edges", False)))
+        state["show_provider"] = bool(msg.get("show_provider", state.get("show_provider", True)))
         state["monitor"] = str(msg.get("monitor", state["monitor"]))
         state["fade_ms"] = int(msg.get("fade_ms", state["fade_ms"]))
+        for _k in ("text_color", "plate_color", "src_color", "edge_color",
+                   "font_family", "font_weight", "text_align"):
+            if _k in msg:
+                state[_k] = str(msg.get(_k, state.get(_k, "")) or "")
+        for _k in ("radius", "pad_x", "pad_y"):
+            if _k in msg:
+                try:
+                    state[_k] = int(msg.get(_k, state.get(_k, 10)))
+                except (TypeError, ValueError):
+                    pass
+        if "line_height" in msg:
+            try:
+                state["line_height"] = float(msg.get("line_height", state.get("line_height", 1.25)))
+            except (TypeError, ValueError):
+                pass
         if isinstance(msg.get("region"), dict):
             state["region"] = msg["region"]
         try:
@@ -562,7 +730,8 @@ def _run_child() -> int:
         src_label.set_text(str(msg.get("src", "")))
         provider = str(msg.get("provider", ""))
         dst = str(msg.get("dst", ""))
-        dst_label.set_text(f"[{provider}] {dst}" if provider else dst)
+        show_prov = bool(state.get("show_provider", True))
+        dst_label.set_text(f"[{provider}] {dst}" if (provider and show_prov) else dst)
         relayout()
         # Never re-map here: show_all() on an already mapped layer surface
         # recreates it and drops the anchors (overlay jumps to the top).

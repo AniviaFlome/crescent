@@ -131,7 +131,7 @@ Item {
                             text: page.selected && page.selected.dst ? page.selected.dst : ""
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
-                            font.pixelSize: 20
+                            font.pixelSize: Colors.metrics.fontTitle2
                             font.weight: Font.Medium
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true

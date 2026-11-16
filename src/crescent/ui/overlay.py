@@ -32,8 +32,9 @@ def make_overlay(opacity: float = 0.72, font_pt: int = 20):
 class OverlayWindow:
     def __init__(self, opacity: float = 0.72, font_pt: int = 20):
         self._w = None
-        self._last_key: tuple[str, str, str] | None = None
+        self._last_key: tuple[str, str, str, bool] | None = None
         self._last_dst = ""
+        self._last_provider = ""
         self._opacity = opacity
         self._font_pt = font_pt
         self._mode = "translation"
@@ -44,14 +45,26 @@ class OverlayWindow:
         self._max_width_pct = 60
         self._plate_opacity = opacity
         self._text_opacity = 1.0
+        self._src_opacity = 0.85
         self._click_through = True
         self._show_edges = False
+        self._show_provider = True
         self._monitor = "auto"
         self._fade_ms = 120
+        self._text_color = ""
+        self._plate_color = ""
+        self._src_color = ""
+        self._edge_color = ""
+        self._font_family = ""
+        self._font_weight = "medium"
+        self._text_align = "left"
+        self._radius = 10
+        self._pad_x = 14
+        self._pad_y = 10
+        self._line_height = 1.25
         self._region = (0, 0, 800, 200)
         self.label_src = None
         self.label_dst = None
-        self.history_view = None
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
@@ -76,7 +89,6 @@ class OverlayWindow:
         self._w = None
         self.label_src = None
         self.label_dst = None
-        self.history_view = None
 
     def close(self) -> None:
         # Removed, not just hidden: destroy the widget so no surface remains
@@ -100,20 +112,57 @@ class OverlayWindow:
     def _text_alpha(self) -> int:
         return max(0, min(255, int(round(self._text_opacity * 255))))
 
+    def _src_alpha(self) -> int:
+        return max(0, min(255, int(round(self._src_opacity * 255))))
+
+    @staticmethod
+    def _hex(value: str, fallback: str) -> str:
+        v = str(value or "").strip()
+        if len(v) == 7 and v.startswith("#"):
+            try:
+                int(v[1:], 16)
+                return v
+            except ValueError:
+                pass
+        return fallback
+
     def _apply_style(self) -> None:
-        plate = f"rgba(17,17,27,{self._alpha()})"
-        text = f"rgba(205,214,244,{self._text_alpha()})"
-        src = f"rgba(166,173,200,{max(0, self._text_alpha() - 40)})"
-        edge = ("border:1px solid rgba(205,214,244,90);"
+        plate_rgb = self._hex(self._plate_color, "#11111b").lstrip("#")
+        text_rgb = self._hex(self._text_color, "#cdd6f4").lstrip("#")
+        src_rgb = self._hex(self._src_color or self._text_color, "#a6adc8").lstrip("#")
+        edge_rgb = self._hex(self._edge_color or self._text_color, "#cdd6f4").lstrip("#")
+        pr, pg, pb = int(plate_rgb[0:2], 16), int(plate_rgb[2:4], 16), int(plate_rgb[4:6], 16)
+        tr, tg, tb = int(text_rgb[0:2], 16), int(text_rgb[2:4], 16), int(text_rgb[4:6], 16)
+        sr, sg, sb = int(src_rgb[0:2], 16), int(src_rgb[2:4], 16), int(src_rgb[4:6], 16)
+        er, eg, eb = int(edge_rgb[0:2], 16), int(edge_rgb[2:4], 16), int(edge_rgb[4:6], 16)
+        plate = f"rgba({pr},{pg},{pb},{self._plate_opacity:.2f})"
+        text = f"rgba({tr},{tg},{tb},{self._text_opacity:.2f})"
+        src = f"rgba({sr},{sg},{sb},{self._src_opacity:.2f})"
+        edge = (f"border:1px solid rgba({er},{eg},{eb},0.35);"
                 if self._show_edges else "border:none;")
-        style = (f"color:{text};background:{plate};padding:10px 14px;"
-                 f"border-radius:10px;{edge}font-size:{self._font_pt}pt;")
-        src_style = (f"color:{src};background:{plate};padding:6px 14px;"
-                     f"border-radius:10px;{edge}font-size:{max(9, self._font_pt - 4)}pt;")
-        if self.label_src is not None:
-            self.label_src.setStyleSheet(src_style)
-        if self.label_dst is not None:
-            self.label_dst.setStyleSheet(style)
+        weight = {"regular": 400, "medium": 500, "bold": 700}.get(
+            str(self._font_weight or "medium").lower(), 500)
+        family = str(self._font_family or "").strip()
+        family_css = f"font-family:'{family}';" if family else ""
+        align = "center" if str(self._text_align or "left").lower() == "center" else "left"
+        radius = max(0, min(24, int(self._radius)))
+        pad = f"{max(0, min(48, int(self._pad_y)))}px {max(0, min(48, int(self._pad_x)))}px"
+        lh = max(1.0, min(2.0, float(self._line_height)))
+        style = (f"color:{text};background:{plate};padding:{pad};"
+                 f"border-radius:{radius}px;{edge}font-size:{self._font_pt}pt;"
+                 f"{family_css}font-weight:{weight};line-height:{lh:.2f};")
+        src_style = (f"color:{src};background:{plate};padding:{max(4, int(self._pad_y) - 4)}px {int(self._pad_x)}px;"
+                     f"border-radius:{radius}px;{edge}font-size:{max(9, self._font_pt - 4)}pt;"
+                     f"{family_css}font-weight:{weight};")
+        for lab, st in ((self.label_src, src_style), (self.label_dst, style)):
+            if lab is None:
+                continue
+            lab.setStyleSheet(st)
+            try:
+                from PySide6.QtCore import Qt
+                lab.setAlignment(Qt.AlignCenter if align == "center" else Qt.AlignLeft)
+            except Exception:
+                pass
         self._apply_max_lines()
         self._apply_mode()
 
@@ -144,6 +193,63 @@ class OverlayWindow:
 
     def set_text_opacity(self, opacity: float) -> None:
         self._text_opacity = float(opacity)
+        self._apply_style()
+
+    def set_src_opacity(self, opacity: float) -> None:
+        self._src_opacity = float(opacity)
+        self._apply_style()
+
+    def set_show_provider(self, enabled: bool) -> None:
+        self._show_provider = bool(enabled)
+        if self._last_dst:
+            self._refresh_text()
+
+    def set_text_color(self, value: str) -> None:
+        self._text_color = str(value or "").strip()
+        self._apply_style()
+
+    def set_plate_color(self, value: str) -> None:
+        self._plate_color = str(value or "").strip()
+        self._apply_style()
+
+    def set_src_color(self, value: str) -> None:
+        self._src_color = str(value or "").strip()
+        self._apply_style()
+
+    def set_edge_color(self, value: str) -> None:
+        self._edge_color = str(value or "").strip()
+        self._apply_style()
+
+    def set_font_family(self, value: str) -> None:
+        self._font_family = str(value or "").strip()
+        self._apply_style()
+        self._reposition()
+
+    def set_font_weight(self, value: str) -> None:
+        v = str(value or "medium").lower()
+        self._font_weight = v if v in ("regular", "medium", "bold") else "medium"
+        self._apply_style()
+
+    def set_text_align(self, value: str) -> None:
+        v = str(value or "left").lower()
+        self._text_align = v if v in ("left", "center") else "left"
+        self._apply_style()
+
+    def set_radius(self, value: int) -> None:
+        self._radius = max(0, min(24, int(value)))
+        self._apply_style()
+
+    def set_padding(self, x: int, y: int) -> None:
+        self._pad_x = max(0, min(48, int(x)))
+        self._pad_y = max(0, min(48, int(y)))
+        self._apply_style()
+        self._reposition()
+
+    def set_line_height(self, value: float) -> None:
+        try:
+            self._line_height = max(1.0, min(2.0, float(value)))
+        except (TypeError, ValueError):
+            self._line_height = 1.25
         self._apply_style()
 
     def set_font(self, font_pt: int) -> None:
@@ -247,9 +353,7 @@ class OverlayWindow:
 
     def build(self):
         from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget,
-                                       QPushButton, QSlider, QSpinBox,
-                                       QVBoxLayout, QWidget)
+        from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
         w = QWidget(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         w.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -257,43 +361,17 @@ class OverlayWindow:
         w.setAttribute(Qt.WA_TransparentForMouseEvents, self._click_through)
         w.setWindowFlag(Qt.WindowTransparentForInput, self._click_through)
         w.setWindowFlag(Qt.WindowDoesNotAcceptFocus, True)
-        w.resize(520, 160)
+        w.resize(520, 120)
         layout = QVBoxLayout(w)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
         self.label_src = QLabel("", w)
-        self.label_dst = QLabel("Crescent - pick a region to start", w)
+        self.label_dst = QLabel("", w)
         for lab in (self.label_src, self.label_dst):
             lab.setWordWrap(True)
             lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
             layout.addWidget(lab)
         self._apply_style()
-
-        self.history_view = QListWidget(w)
-        self.history_view.setMaximumHeight(100)
-        self.history_view.hide()
-        layout.addWidget(self.history_view)
-
-        row = QHBoxLayout()
-        self.btn_copy = QPushButton("Copy", w)
-        self.btn_copy.clicked.connect(self.copy_current)
-        row.addWidget(self.btn_copy)
-        self.btn_clear_hist = QPushButton("Clear", w)
-        self.btn_clear_hist.clicked.connect(lambda: self.history_view.clear())
-        row.addWidget(self.btn_clear_hist)
-        layout.addLayout(row)
-
-        orow = QHBoxLayout()
-        self.opacity_slider = QSlider(Qt.Horizontal, w)
-        self.opacity_slider.setRange(0, 100)
-        self.opacity_slider.setValue(int(self._plate_opacity * 100))
-        self.opacity_slider.valueChanged.connect(lambda v: self.set_plate_opacity(v / 100.0))
-        orow.addWidget(self.opacity_slider)
-        self.font_spin = QSpinBox(w)
-        self.font_spin.setRange(8, 32)
-        self.font_spin.setValue(self._font_pt)
-        self.font_spin.valueChanged.connect(self.set_font)
-        orow.addWidget(self.font_spin)
-        layout.addLayout(orow)
 
         self._w = w
         self._reposition()
@@ -307,22 +385,25 @@ class OverlayWindow:
         except Exception:
             pass
 
+    def _refresh_text(self) -> None:
+        if self.label_dst is None:
+            return
+        title = f"[{self._last_provider}] " if (self._last_provider and self._show_provider) else ""
+        self.label_dst.setText(f"{title}{self._last_dst}")
+
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
         # Repaint guard: repeated identical updates (e.g. a failing capture
         # poll) must not force a relayout every tick.
-        key = (src, dst, provider)
+        key = (src, dst, provider, bool(self._show_provider))
         if key == self._last_key and self._w is not None:
             return
         self._last_key = key
         self._last_dst = dst
+        self._last_provider = provider
         if self._w is None:
             self.build()
         self.label_src.setText(src)
-        title = f"[{provider}] " if provider else ""
-        self.label_dst.setText(f"{title}{dst}")
-        if self.history_view is not None and src and dst:
-            self.history_view.addItem(f"{src} => {title}{dst}")
-            self.history_view.scrollToBottom()
+        self._refresh_text()
         self._apply_mode()
         self._reposition()
         self._w.show()

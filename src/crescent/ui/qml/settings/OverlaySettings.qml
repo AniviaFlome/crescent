@@ -9,56 +9,115 @@ ScrollView {
     clip: true
     ScrollBar.vertical: AppScrollBar {}
 
+    property var overlayModes: ["translation", "bilingual", "source"]
+    property var overlayAnchors: ["above", "below", "top", "bottom", "manual"]
+    property var fontWeights: ["regular", "medium", "bold"]
+    property var textAligns: ["left", "center"]
+
+    function colorOr(fallback, custom) {
+        var c = (custom || "").toString().trim()
+        return c !== "" ? c : fallback
+    }
+
     ColumnLayout {
         width: root.width - 16
         spacing: Colors.metrics.spacing16
 
         Card {
             Layout.fillWidth: true
-            title: "Mode"
+            title: "Content"
             subtitle: "What the subtitle shows"
 
             SettingRow {
-                label: "Content"
+                label: "Mode"
                 description: "Translation only is the least intrusive"
                 AppComboBox {
-                    Layout.preferredWidth: 160
-                    model: ["translation", "bilingual", "source"]
+                    Layout.preferredWidth: 170
+                    model: root.overlayModes
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_mode))
                     onActivated: App.settings.setValue("overlay_mode", model[currentIndex])
                 }
             }
 
             SettingRow {
-                label: "Anchor"
-                description: "Where the subtitle sits relative to the region"
-                AppComboBox {
-                    Layout.preferredWidth: 160
-                    model: ["above", "below", "top", "bottom", "manual"]
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_anchor))
-                    onActivated: App.settings.setValue("overlay_anchor", model[currentIndex])
+                label: "Show provider tag"
+                description: "Prefix lines with [google], [deepl], …"
+                AppSwitch {
+                    checked: App.settings.values.overlay_show_provider
+                    onToggled: App.settings.setValue("overlay_show_provider", checked)
+                }
+            }
+
+            SettingRow {
+                label: "Auto-hide"
+                description: "Hide again after N seconds · 0 keeps it visible"
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 0; to: 60
+                        value: Math.round(Number(App.settings.values.overlay_auto_hide_s) || 0)
+                        onValueModified: App.settings.setValue("overlay_auto_hide_s", value)
+                    }
+                    Text {
+                        text: "s"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Geometry"
+            title: "Position"
+            subtitle: "Where the subtitle sits relative to the region"
 
             SettingRow {
-                label: "Offset"
-                description: "Fine-tune the subtitle position"
+                label: "Anchor"
+                description: "Above / below follow the capture region"
+                AppComboBox {
+                    Layout.preferredWidth: 170
+                    model: root.overlayAnchors
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_anchor))
+                    onActivated: App.settings.setValue("overlay_anchor", model[currentIndex])
+                }
+            }
+
+            SettingRow {
+                label: "Offset X"
+                description: "Horizontal nudge in pixels"
                 RowLayout {
-                    spacing: 6
+                    spacing: 8
                     AppSpinBox {
                         from: -2000; to: 2000
                         value: App.settings.values.overlay_offset_x
                         onValueModified: App.settings.setValue("overlay_offset_x", value)
                     }
+                    Text {
+                        text: "px"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+                }
+            }
+
+            SettingRow {
+                label: "Offset Y"
+                description: "Vertical nudge in pixels"
+                RowLayout {
+                    spacing: 8
                     AppSpinBox {
                         from: -2000; to: 2000
                         value: App.settings.values.overlay_offset_y
                         onValueModified: App.settings.setValue("overlay_offset_y", value)
+                    }
+                    Text {
+                        text: "px"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
                     }
                 }
             }
@@ -66,10 +125,19 @@ ScrollView {
             SettingRow {
                 label: "Max width"
                 description: "Percent of the monitor width"
-                AppSpinBox {
-                    from: 20; to: 100; stepSize: 5
-                    value: App.settings.values.overlay_max_width_pct
-                    onValueModified: App.settings.setValue("overlay_max_width_pct", value)
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 20; to: 100; stepSize: 5
+                        value: App.settings.values.overlay_max_width_pct
+                        onValueModified: App.settings.setValue("overlay_max_width_pct", value)
+                    }
+                    Text {
+                        text: "%"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
                 }
             }
 
@@ -83,57 +151,271 @@ ScrollView {
             }
 
             SettingRow {
-                label: "Font size"
-                description: "Points"
-                AppSpinBox {
-                    from: 8; to: 32
-                    value: App.settings.values.overlay_font_pt
-                    onValueModified: App.settings.setValue("overlay_font_pt", value)
+                label: "Monitor"
+                description: "Auto follows the capture region"
+                AppComboBox {
+                    Layout.preferredWidth: 200
+                    model: App.monitorNames
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_monitor))
+                    onActivated: App.settings.setValue("overlay_monitor", model[currentIndex])
                 }
             }
 
             SettingRow {
-                label: "Monitor"
-                description: "auto follows the capture region"
-                AppTextField {
-                    Layout.preferredWidth: 160
-                    text: App.settings.values.overlay_monitor
-                    onEditingFinished: App.settings.setValue("overlay_monitor", text)
+                label: "Fade"
+                description: "Crossfade duration, 0 disables animation"
+                RowLayout {
+                    spacing: 8
+                    AppSlider {
+                        Layout.preferredWidth: 180
+                        from: 0; to: 500; stepSize: 10
+                        value: App.settings.values.overlay_fade_ms
+                        onMoved: App.settings.setValue("overlay_fade_ms", Math.round(value))
+                    }
+                    Text {
+                        text: App.settings.values.overlay_fade_ms + " ms"
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        Layout.preferredWidth: 52
+                    }
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Appearance"
+            title: "Text"
 
             SettingRow {
-                label: "Plate opacity"
-                description: "Background behind the subtitle"
-                AppSlider {
-                    Layout.preferredWidth: 220
-                    from: 0; to: 1; stepSize: 0.01
-                    value: App.settings.values.overlay_plate_opacity
-                    onMoved: App.settings.setValue("overlay_plate_opacity", value)
+                label: "Font size"
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 8; to: 48
+                        value: App.settings.values.overlay_font_pt
+                        onValueModified: App.settings.setValue("overlay_font_pt", value)
+                    }
+                    Text {
+                        text: "pt"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+                }
+            }
+
+            SettingRow {
+                label: "Font family"
+                description: "Empty uses the UI font"
+                AppComboBox {
+                    Layout.preferredWidth: 200
+                    model: ["", "Inter", "Noto Sans", "DejaVu Sans", "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
+                    currentIndex: {
+                        var v = (App.settings.values.overlay_font_family || "").toString()
+                        var i = model.indexOf(v)
+                        return Math.max(0, i)
+                    }
+                    onActivated: App.settings.setValue("overlay_font_family", model[currentIndex])
+                }
+            }
+
+            SettingRow {
+                label: "Font weight"
+                AppComboBox {
+                    Layout.preferredWidth: 150
+                    model: root.fontWeights
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_font_weight))
+                    onActivated: App.settings.setValue("overlay_font_weight", model[currentIndex])
+                }
+            }
+
+            SettingRow {
+                label: "Alignment"
+                AppComboBox {
+                    Layout.preferredWidth: 150
+                    model: root.textAligns
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_text_align))
+                    onActivated: App.settings.setValue("overlay_text_align", model[currentIndex])
+                }
+            }
+
+            SettingRow {
+                label: "Line height"
+                description: "Spacing between wrapped lines"
+                RowLayout {
+                    spacing: 8
+                    AppSlider {
+                        Layout.preferredWidth: 180
+                        from: 1.0; to: 2.0; stepSize: 0.05
+                        value: Number(App.settings.values.overlay_line_height) || 1.25
+                        onMoved: App.settings.setValue("overlay_line_height", Math.round(value * 100) / 100)
+                    }
+                    Text {
+                        text: Number(App.settings.values.overlay_line_height).toFixed(2)
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        Layout.preferredWidth: 36
+                    }
                 }
             }
 
             SettingRow {
                 label: "Text opacity"
-                AppSlider {
-                    Layout.preferredWidth: 220
-                    from: 0.5; to: 1; stepSize: 0.01
-                    value: App.settings.values.overlay_text_opacity
-                    onMoved: App.settings.setValue("overlay_text_opacity", value)
+                RowLayout {
+                    spacing: 8
+                    AppSlider {
+                        Layout.preferredWidth: 180
+                        from: 0.1; to: 1; stepSize: 0.01
+                        value: App.settings.values.overlay_text_opacity
+                        onMoved: App.settings.setValue("overlay_text_opacity", Math.round(value * 100) / 100)
+                    }
+                    Text {
+                        text: Math.round(App.settings.values.overlay_text_opacity * 100) + "%"
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        Layout.preferredWidth: 40
+                    }
                 }
             }
 
             SettingRow {
-                label: "Click-through"
-                description: "Never swallow game clicks"
-                AppSwitch {
-                    checked: App.settings.values.overlay_click_through
-                    onToggled: App.settings.setValue("overlay_click_through", checked)
+                label: "Source opacity"
+                description: "Original line in bilingual mode"
+                RowLayout {
+                    spacing: 8
+                    AppSlider {
+                        Layout.preferredWidth: 180
+                        from: 0.1; to: 1; stepSize: 0.01
+                        value: App.settings.values.overlay_src_opacity
+                        onMoved: App.settings.setValue("overlay_src_opacity", Math.round(value * 100) / 100)
+                    }
+                    Text {
+                        text: Math.round(App.settings.values.overlay_src_opacity * 100) + "%"
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        Layout.preferredWidth: 40
+                    }
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "Colors"
+            subtitle: "Empty means theme default"
+
+            SettingRow {
+                label: "Text"
+                AppTextField {
+                    Layout.preferredWidth: 160
+                    text: App.settings.values.overlay_text_color
+                    placeholderText: "#cdd6f4"
+                    onEditingFinished: App.settings.setValue("overlay_text_color", text.trim())
+                }
+            }
+
+            SettingRow {
+                label: "Source"
+                description: "Original line; falls back to Text"
+                AppTextField {
+                    Layout.preferredWidth: 160
+                    text: App.settings.values.overlay_src_color
+                    placeholderText: "#a6adc8"
+                    onEditingFinished: App.settings.setValue("overlay_src_color", text.trim())
+                }
+            }
+
+            SettingRow {
+                label: "Plate"
+                description: "Background behind the subtitle"
+                AppTextField {
+                    Layout.preferredWidth: 160
+                    text: App.settings.values.overlay_plate_color
+                    placeholderText: "#11111b"
+                    onEditingFinished: App.settings.setValue("overlay_plate_color", text.trim())
+                }
+            }
+
+            SettingRow {
+                label: "Edge"
+                description: "Outline color when edges are on"
+                AppTextField {
+                    Layout.preferredWidth: 160
+                    text: App.settings.values.overlay_edge_color
+                    placeholderText: "#cdd6f4"
+                    onEditingFinished: App.settings.setValue("overlay_edge_color", text.trim())
+                }
+            }
+
+            SettingRow {
+                label: "Plate opacity"
+                RowLayout {
+                    spacing: 8
+                    AppSlider {
+                        Layout.preferredWidth: 180
+                        from: 0; to: 1; stepSize: 0.01
+                        value: App.settings.values.overlay_plate_opacity
+                        onMoved: App.settings.setValue("overlay_plate_opacity", Math.round(value * 100) / 100)
+                    }
+                    Text {
+                        text: Math.round(App.settings.values.overlay_plate_opacity * 100) + "%"
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        Layout.preferredWidth: 40
+                    }
+                }
+            }
+
+            SettingRow {
+                label: "Corner radius"
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 0; to: 24
+                        value: App.settings.values.overlay_radius
+                        onValueModified: App.settings.setValue("overlay_radius", value)
+                    }
+                    Text {
+                        text: "px"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+                }
+            }
+
+            SettingRow {
+                label: "Padding"
+                description: "Horizontal × vertical"
+                RowLayout {
+                    spacing: 6
+                    AppSpinBox {
+                        from: 0; to: 48
+                        value: App.settings.values.overlay_pad_x
+                        onValueModified: App.settings.setValue("overlay_pad_x", value)
+                    }
+                    Text {
+                        text: "×"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontBody
+                    }
+                    AppSpinBox {
+                        from: 0; to: 48
+                        value: App.settings.values.overlay_pad_y
+                        onValueModified: App.settings.setValue("overlay_pad_y", value)
+                    }
+                    Text {
+                        text: "px"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
                 }
             }
 
@@ -145,10 +427,24 @@ ScrollView {
                     onToggled: App.settings.setValue("overlay_show_edges", checked)
                 }
             }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "Behavior"
+
+            SettingRow {
+                label: "Click-through"
+                description: "Never swallow game clicks"
+                AppSwitch {
+                    checked: App.settings.values.overlay_click_through
+                    onToggled: App.settings.setValue("overlay_click_through", checked)
+                }
+            }
 
             SettingRow {
                 label: "Hide when unfocused"
-                description: "Hide the subtitle when the game loses focus"
+                description: "Hide while Crescent itself is focused"
                 AppSwitch {
                     checked: App.settings.values.overlay_hide_on_blur
                     onToggled: App.settings.setValue("overlay_hide_on_blur", checked)
@@ -159,11 +455,11 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Preview"
-            subtitle: "Approximate; the real overlay uses the same tokens"
+            subtitle: "Approximate; per-profile overrides apply on top of these"
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 130
+                Layout.preferredHeight: 150
                 color: Colors.colors.base
                 radius: Colors.metrics.radiusSm
                 border.width: 1
@@ -172,12 +468,12 @@ ScrollView {
                 Rectangle {
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 40, 440)
-                    height: Math.min(parent.height - 24, 84)
-                    radius: 8
-                    color: Colors.colors.overlayPlate
+                    height: Math.min(parent.height - 24, 104)
+                    radius: App.settings.values.overlay_radius
+                    color: root.colorOr(Colors.colors.overlayPlate, App.settings.values.overlay_plate_color)
                     opacity: App.settings.values.overlay_plate_opacity
                     border.width: App.settings.values.overlay_show_edges ? 1 : 0
-                    border.color: Colors.colors.overlayText
+                    border.color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_edge_color)
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -186,26 +482,38 @@ ScrollView {
 
                         Text {
                             visible: App.settings.values.overlay_mode !== "translation"
+                            horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
                             text: App.lastSrc || "異議あり！"
-                            color: Colors.colors.overlayText
-                            opacity: 0.75
-                            font.family: Colors.fontFamily
+                            color: root.colorOr(Colors.colors.textSecondary, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
+                            opacity: App.settings.values.overlay_src_opacity
+                            font.family: App.settings.values.overlay_font_family || Colors.fontFamily
                             font.pixelSize: Math.max(10, App.settings.values.overlay_font_pt * 0.75)
+                            font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Text {
-                            text: App.lastDst || "Objection!"
-                            color: Colors.colors.overlayText
+                            horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
+                            text: (App.settings.values.overlay_show_provider && App.lastProvider ? "[" + App.lastProvider + "] " : "") + (App.lastDst || "Objection!")
+                            color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_text_opacity
-                            font.family: Colors.fontFamily
+                            font.family: App.settings.values.overlay_font_family || Colors.fontFamily
                             font.pixelSize: App.settings.values.overlay_font_pt
-                            font.weight: Font.Medium
+                            font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                     }
                 }
+            }
+
+            Text {
+                text: "Profiles can override mode, font, size, colors, shape and timing per game."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
         }
 

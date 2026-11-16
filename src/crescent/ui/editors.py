@@ -91,7 +91,17 @@ class ProfileEditor(QObject):
         "name", "region_x", "region_y", "region_w", "region_h",
         "src_lang", "dst_lang", "interval_ms",
         "overlay_anchor", "overlay_offset_x", "overlay_offset_y",
+        "overlay_mode", "overlay_font_pt", "overlay_max_width_pct",
+        "overlay_max_lines", "overlay_plate_opacity", "overlay_text_opacity",
+        "overlay_src_opacity", "overlay_show_edges", "overlay_show_provider",
+        "overlay_fade_ms", "overlay_auto_hide_s",
+        "overlay_text_color", "overlay_plate_color", "overlay_src_color",
+        "overlay_edge_color", "overlay_font_family", "overlay_font_weight",
+        "overlay_text_align", "overlay_radius", "overlay_pad_x",
+        "overlay_pad_y", "overlay_line_height",
     )
+
+    _INHERIT_SENTINEL = "__inherit__"
 
     def __init__(self, profile: Profile, parent=None):
         super().__init__(parent)
@@ -99,6 +109,9 @@ class ProfileEditor(QObject):
         self._values: dict = {}
         self._dirty = False
         self._rebuild()
+
+    def _eff(self, name: str, empty: str | int | float | None = ""):
+        return getattr(self._profile, name, empty)
 
     def _rebuild(self) -> None:
         p = self._profile
@@ -109,8 +122,30 @@ class ProfileEditor(QObject):
             "src_lang": p.src_lang, "dst_lang": p.dst_lang,
             "interval_ms": p.interval_ms,
             "overlay_anchor": p.overlay_anchor,
-            "overlay_offset_x": p.overlay_offset_x if p.overlay_offset_x is not None else 0,
-            "overlay_offset_y": p.overlay_offset_y if p.overlay_offset_y is not None else 0,
+            "overlay_offset_x": p.overlay_offset_x if p.overlay_offset_x is not None else "",
+            "overlay_offset_y": p.overlay_offset_y if p.overlay_offset_y is not None else "",
+            "overlay_mode": p.overlay_mode or self._INHERIT_SENTINEL,
+            "overlay_font_pt": p.overlay_font_pt if p.overlay_font_pt is not None else "",
+            "overlay_max_width_pct": p.overlay_max_width_pct if p.overlay_max_width_pct is not None else "",
+            "overlay_max_lines": p.overlay_max_lines if p.overlay_max_lines is not None else "",
+            "overlay_plate_opacity": p.overlay_plate_opacity if p.overlay_plate_opacity is not None else "",
+            "overlay_text_opacity": p.overlay_text_opacity if p.overlay_text_opacity is not None else "",
+            "overlay_src_opacity": p.overlay_src_opacity if p.overlay_src_opacity is not None else "",
+            "overlay_show_edges": p.overlay_show_edges if p.overlay_show_edges is not None else "",
+            "overlay_show_provider": p.overlay_show_provider if p.overlay_show_provider is not None else "",
+            "overlay_fade_ms": p.overlay_fade_ms if p.overlay_fade_ms is not None else "",
+            "overlay_auto_hide_s": p.overlay_auto_hide_s if p.overlay_auto_hide_s is not None else "",
+            "overlay_text_color": p.overlay_text_color or "",
+            "overlay_plate_color": p.overlay_plate_color or "",
+            "overlay_src_color": p.overlay_src_color or "",
+            "overlay_edge_color": p.overlay_edge_color or "",
+            "overlay_font_family": p.overlay_font_family or "",
+            "overlay_font_weight": p.overlay_font_weight or self._INHERIT_SENTINEL,
+            "overlay_text_align": p.overlay_text_align or self._INHERIT_SENTINEL,
+            "overlay_radius": p.overlay_radius if p.overlay_radius is not None else "",
+            "overlay_pad_x": p.overlay_pad_x if p.overlay_pad_x is not None else "",
+            "overlay_pad_y": p.overlay_pad_y if p.overlay_pad_y is not None else "",
+            "overlay_line_height": p.overlay_line_height if p.overlay_line_height is not None else "",
         }
 
     @Property("QVariantMap", notify=valuesChanged)
@@ -147,25 +182,67 @@ class ProfileEditor(QObject):
                     return
                 p.name = name
             elif key == "region_x":
-                p.region.x = int(value)
+                p.region.x = int(float(value))
             elif key == "region_y":
-                p.region.y = int(value)
+                p.region.y = int(float(value))
             elif key == "region_w":
-                p.region.w = max(1, int(value))
+                p.region.w = max(1, int(float(value)))
             elif key == "region_h":
-                p.region.h = max(1, int(value))
+                p.region.h = max(1, int(float(value)))
             elif key == "src_lang":
                 p.src_lang = str(value)
             elif key == "dst_lang":
                 p.dst_lang = str(value)
             elif key == "interval_ms":
-                p.interval_ms = max(0, int(value))
+                p.interval_ms = max(0, int(float(value)))
             elif key == "overlay_anchor":
-                p.overlay_anchor = str(value)
+                v = str(value or "").strip()
+                p.overlay_anchor = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
             elif key == "overlay_offset_x":
-                p.overlay_offset_x = None if value in (None, "") else int(value)
+                p.overlay_offset_x = None if value in (None, "") else int(float(value))
             elif key == "overlay_offset_y":
-                p.overlay_offset_y = None if value in (None, "") else int(value)
+                p.overlay_offset_y = None if value in (None, "") else int(float(value))
+            elif key == "overlay_mode":
+                v = str(value or "").strip()
+                p.overlay_mode = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "overlay_font_pt":
+                p.overlay_font_pt = None if value in (None, "") else max(8, min(64, int(float(value))))
+            elif key == "overlay_max_width_pct":
+                p.overlay_max_width_pct = None if value in (None, "") else max(10, min(100, int(float(value))))
+            elif key == "overlay_max_lines":
+                p.overlay_max_lines = None if value in (None, "") else max(1, min(8, int(float(value))))
+            elif key == "overlay_plate_opacity":
+                p.overlay_plate_opacity = None if value in (None, "") else max(0.0, min(1.0, float(value)))
+            elif key == "overlay_text_opacity":
+                p.overlay_text_opacity = None if value in (None, "") else max(0.1, min(1.0, float(value)))
+            elif key == "overlay_src_opacity":
+                p.overlay_src_opacity = None if value in (None, "") else max(0.1, min(1.0, float(value)))
+            elif key == "overlay_show_edges":
+                p.overlay_show_edges = _tri_bool(value)
+            elif key == "overlay_show_provider":
+                p.overlay_show_provider = _tri_bool(value)
+            elif key == "overlay_fade_ms":
+                p.overlay_fade_ms = None if value in (None, "") else max(0, min(1000, int(float(value))))
+            elif key == "overlay_auto_hide_s":
+                p.overlay_auto_hide_s = None if value in (None, "") else max(0.0, float(value))
+            elif key in ("overlay_text_color", "overlay_plate_color",
+                         "overlay_src_color", "overlay_edge_color",
+                         "overlay_font_family"):
+                p.__setattr__(key, "" if value in (None, "") else str(value).strip())
+            elif key == "overlay_font_weight":
+                v = str(value or "").strip().lower()
+                p.overlay_font_weight = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "overlay_text_align":
+                v = str(value or "").strip().lower()
+                p.overlay_text_align = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "overlay_radius":
+                p.overlay_radius = None if value in (None, "") else max(0, min(24, int(float(value))))
+            elif key == "overlay_pad_x":
+                p.overlay_pad_x = None if value in (None, "") else max(0, min(48, int(float(value))))
+            elif key == "overlay_pad_y":
+                p.overlay_pad_y = None if value in (None, "") else max(0, min(48, int(float(value))))
+            elif key == "overlay_line_height":
+                p.overlay_line_height = None if value in (None, "") else max(1.0, min(2.0, float(value)))
         except (TypeError, ValueError):
             return
         self._rebuild()
@@ -183,3 +260,20 @@ class ProfileEditor(QObject):
         self._rebuild()
         self._set_dirty(False)
         self.valuesChanged.emit()
+
+
+def _tri_bool(value) -> bool | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    s = str(value).strip().lower()
+    if s in ("1", "true", "yes", "on", "show", "enabled"):
+        return True
+    if s in ("0", "false", "no", "off", "hide", "disabled"):
+        return False
+    if s in ("inherit", "__inherit__"):
+        return None
+    return None
