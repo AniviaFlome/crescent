@@ -179,8 +179,12 @@ class LayerOverlay:
             self._emit(False)
 
     def hide(self) -> None:
-        if self._last:
-            self._emit(True)
+        # Always emit, even before the first show_text: the GTK child
+        # starts hidden now, but older children show a placeholder on
+        # startup, and pause() must be able to remove it. "Hidden" means
+        # the surface is unmapped (removed), so it can never intercept
+        # clicks.
+        self._emit(True)
 
     def show(self) -> None:
         if self._last:
@@ -253,6 +257,27 @@ def _pick_monitor(state: dict):
         return monitor, geo
     except Exception:
         return None, None
+
+
+def _empty_region():
+    """An empty cairo input region (click-through), or None if unavailable."""
+    try:
+        import cairo
+        return cairo.Region()
+    except Exception:
+        pass
+    try:
+        # Gdk can create an empty region without pycairo.
+        from gi.repository import Gdk
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = 0, 0, 0, 0
+        try:
+            return Gdk.cairo_region_create_rectangle(rect)
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return None
 
 
 def _run_child() -> int:
@@ -422,17 +447,32 @@ def _run_child() -> int:
     def make_click_through() -> None:
         """Empty input region: the overlay never swallows game clicks."""
         try:
-            import cairo
             gdk_win = win.get_window()
-            if gdk_win is not None:
-                if state.get("click_through", True):
-                    gdk_win.input_shape_combine_region(cairo.Region())
+            if gdk_win is None:
+                return
+            if state.get("click_through", True):
+                region = _empty_region()
+                if region is not None:
+                    gdk_win.input_shape_combine_region(region)
                 else:
-                    gdk_win.input_shape_combine_region(None)
-        except Exception:
-            pass
+                    # No cairo available: fall back to an unclickable window.
+                    # Hidden windows never intercept, and visible ones at
+                    # least don't take focus (keyboard mode NONE is set).
+                    win.set_sensitive(False)
+            else:
+                gdk_win.input_shape_combine_region(None)
+                win.set_sensitive(True)
+        except Exception as e:
+            try:
+                import sys as _sys
+                _sys.stderr.write(f"crescent overlay: click-through failed: {e}\n")
+            except Exception:
+                pass
 
     win.connect("realize", lambda _w: make_click_through())
+    # Some compositors reset the input shape when the surface is
+    # (re)mapped; re-apply after every map so click-through sticks.
+    win.connect("map-event", lambda _w, _e: (make_click_through(), False)[1])
 
     def handle_line(line: str) -> bool:
         line = line.strip()
@@ -443,6 +483,13 @@ def _run_child() -> int:
         except Exception:
             return True
         if msg.get("hide"):
+            # Removed, not just hidden: unmap the surface so it can never
+            # intercept clicks, and collapse the revealer so a re-show
+            # starts from a clean state.
+            try:
+                revealer.set_reveal_child(False)
+            except Exception:
+                pass
             win.hide()
             return True
         if not win.get_visible():
@@ -515,12 +562,15 @@ def _run_child() -> int:
 
     GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN, on_stdin)
 
-    # Show immediately so the surface exists before the first update.
-    win.show_all()
+    # Start hidden: no placeholder surface. The first show_text maps it.
+    # (Previously show_all() here left a "pick a region" banner on screen
+    # that pause()/hide() could not remove, swallowing game clicks.)
+    win.hide()
     apply_style()
     apply_mode()
     apply_max_lines()
     apply_geometry()
+    make_click_through()
     Gtk.main()
     return 0
 

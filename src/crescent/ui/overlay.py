@@ -54,22 +54,37 @@ class OverlayWindow:
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
-        self.widget().show()
+        # Lazily built on first show_text; nothing mapped before that, so a
+        # fresh launch can never swallow game clicks. (Previously start()
+        # showed a "pick a region" banner until the first translation.)
         return True
 
-    def close(self) -> None:
+    def _destroy_widget(self) -> None:
         try:
             if self._w is not None:
-                self._w.hide()
+                try:
+                    self._w.hide()
+                except Exception:
+                    pass
+                try:
+                    self._w.deleteLater()
+                except Exception:
+                    pass
         except Exception:
             pass
+        self._w = None
+        self.label_src = None
+        self.label_dst = None
+        self.history_view = None
+
+    def close(self) -> None:
+        # Removed, not just hidden: destroy the widget so no surface remains
+        # to intercept clicks. Rebuilt on the next show_text.
+        self._destroy_widget()
 
     def hide(self) -> None:
-        try:
-            if self._w is not None:
-                self._w.hide()
-        except Exception:
-            pass
+        # Removed, not just hidden: see close().
+        self._destroy_widget()
 
     def show(self) -> None:
         try:
@@ -160,8 +175,13 @@ class OverlayWindow:
             return
         try:
             from PySide6.QtCore import Qt
+            # Preserve visibility: applying the flag re-shows the widget,
+            # which must not pop a hidden overlay back onto the screen.
+            visible = self._w.isVisible()
             self._w.setWindowFlag(Qt.WindowTransparentForInput, self._click_through)
-            self._w.show()
+            self._w.setAttribute(Qt.WA_TransparentForMouseEvents, self._click_through)
+            if visible:
+                self._w.show()
         except Exception:
             pass
 

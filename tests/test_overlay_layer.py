@@ -44,3 +44,18 @@ def test_layer_overlay_without_process_is_safe():
     ov.set_opacity(0.4)
     ov.set_font(18)
     ov.close()
+
+
+def test_hide_before_show_still_emits(monkeypatch):
+    """Pause before the first translation must remove the startup surface."""
+    sent = []
+    ov = LayerOverlay()
+    monkeypatch.setattr(ov, "_send", sent.append)
+    ov.hide()
+    assert sent and sent[-1]["hide"] is True
+
+
+def test_empty_region_helper_never_raises():
+    from crescent.ui.overlay_layer import _empty_region
+    # Either an empty region or None (cairo missing) — must not raise.
+    _empty_region()
