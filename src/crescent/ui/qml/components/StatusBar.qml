@@ -14,27 +14,26 @@ Rectangle {
         anchors.rightMargin: 16
         spacing: 8
 
-        StatusDot { state: App.running ? "active" : "idle" }
+        StatusDot {
+            state: App.running ? "active" : "idle"
+            Layout.alignment: Qt.AlignVCenter
+        }
         Text {
             text: App.running ? (App.stage === "idle" ? "Running" : App.stage) : "Paused"
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
-        }
-        Text {
-            text: App.captureBackend ? "· " + App.captureBackend : ""
-            color: Colors.colors.textMuted
-            font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontCaption
+            Layout.alignment: Qt.AlignVCenter
         }
 
         Item { Layout.fillWidth: true }
 
         Text {
-            text: "F8 OCR once · F9 pause · Ctrl+K palette"
+            text: "F8 OCR · F9 pause · F10 overlay"
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
+            Layout.alignment: Qt.AlignVCenter
         }
         Text {
             text: "v" + App.version

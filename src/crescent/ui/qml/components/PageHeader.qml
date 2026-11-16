@@ -13,6 +13,7 @@ RowLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
+        Layout.alignment: Qt.AlignVCenter
         spacing: 2
 
         Text {
@@ -37,5 +38,7 @@ RowLayout {
     RowLayout {
         id: actionsRow
         spacing: Colors.metrics.spacing8
+        Layout.alignment: Qt.AlignTop | Qt.AlignRight
+        Layout.topMargin: 2
     }
 }

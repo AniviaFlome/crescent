@@ -649,7 +649,6 @@ class AppController(QObject):
         self._running = False
         self._timer.stop()
         self._pause_portal()
-        self._hide_overlay()
         self.stateChanged.emit()
 
     @Slot()

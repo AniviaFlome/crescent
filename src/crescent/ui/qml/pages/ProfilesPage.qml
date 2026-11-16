@@ -145,6 +145,30 @@ Item {
                                 columnSpacing: 6
                                 rowSpacing: 4
 
+                                Text {
+                                    text: "X"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                }
+                                Text {
+                                    text: "Y"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                }
+                                Text {
+                                    text: "W"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                }
+                                Text {
+                                    text: "H"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                }
                                 AppSpinBox {
                                     Layout.fillWidth: true
                                     from: 0; to: 16384
@@ -261,20 +285,10 @@ Item {
                             spacing: 8
 
                             AppButton {
-                                text: "Save profile"
+                                text: "Save"
                                 variant: "primary"
                                 iconName: "check"
                                 onClicked: App.saveProfile()
-                            }
-                            AppButton {
-                                text: "Test capture"
-                                iconName: "zap"
-                                onClicked: App.testCapture()
-                            }
-                            AppButton {
-                                text: "Open in Live"
-                                iconName: "activity"
-                                onClicked: App.setCurrentPage(0)
                             }
                             AppButton {
                                 text: "Duplicate"

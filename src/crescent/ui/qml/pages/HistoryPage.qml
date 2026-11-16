@@ -140,26 +140,13 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
+                            Item { Layout.fillWidth: true }
                             AppButton {
-                                text: "Copy source"
-                                iconName: "copy"
-                                variant: "ghost"
-                                enabled: page.selected && page.selected.src !== undefined
-                                onClicked: App.copyText(page.selected.src)
-                            }
-                            AppButton {
-                                text: "Copy translation"
+                                text: "Copy"
                                 iconName: "copy"
                                 variant: "ghost"
                                 enabled: page.selected && page.selected.dst !== undefined
                                 onClicked: App.copyText(page.selected.dst)
-                            }
-                            Item { Layout.fillWidth: true }
-                            AppButton {
-                                text: "Open in Live"
-                                iconName: "activity"
-                                variant: "secondary"
-                                onClicked: App.setCurrentPage(0)
                             }
                         }
                     }

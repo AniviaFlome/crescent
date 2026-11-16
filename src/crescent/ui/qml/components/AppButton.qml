@@ -40,6 +40,7 @@ Button {
     }
 
     contentItem: RowLayout {
+        anchors.centerIn: parent
         spacing: 6
 
         IconImage {
@@ -47,6 +48,7 @@ Button {
             name: root.iconName
             color: root.tint
             size: 16
+            Layout.alignment: Qt.AlignVCenter
         }
         Text {
             visible: root.text !== "" && !root.loading
@@ -54,6 +56,7 @@ Button {
             color: root.tint
             font: root.font
             verticalAlignment: Text.AlignVCenter
+            Layout.alignment: Qt.AlignVCenter
         }
         BusyIndicator {
             visible: root.loading

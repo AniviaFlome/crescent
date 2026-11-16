@@ -4,7 +4,7 @@ import Crescent 1.0
 
 ColumnLayout {
     id: root
-    property string iconName: "inbox"
+    property string iconName: "image"
     property string title: ""
     property string description: ""
     property string actionText: ""

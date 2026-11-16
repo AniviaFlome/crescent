@@ -18,11 +18,15 @@ Button {
         color: root.hovered ? Colors.colors.cardHover : "transparent"
     }
 
-    contentItem: IconImage {
-        name: root.iconName
-        color: root.hovered ? Colors.colors.textPrimary : Colors.colors.textSecondary
-        size: root.iconSize
-        anchors.centerIn: parent
+    contentItem: Item {
+        anchors.fill: parent
+
+        IconImage {
+            name: root.iconName
+            color: root.hovered ? Colors.colors.textPrimary : Colors.colors.textSecondary
+            size: root.iconSize
+            anchors.centerIn: parent
+        }
     }
 
     ToolTip.visible: root.hovered && root.tooltip !== ""

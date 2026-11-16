@@ -146,7 +146,7 @@ ScrollView {
                 spacing: 8
                 AppButton {
                     text: "Speak test"
-                    iconName: "volume-2"
+                    iconName: "play"
                     onClicked: App.speakText("test")
                 }
                 AppButton {

@@ -11,7 +11,9 @@ Item {
     implicitHeight: size
 
     Image {
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: Math.min(parent.width, parent.height)
+        height: Math.min(parent.width, parent.height)
         source: root.name
                 ? "image://icons/" + root.name + "?color=" + root.color.toString()
                 : ""
@@ -19,5 +21,7 @@ Item {
         sourceSize.height: Math.max(1, root.size * 2)
         fillMode: Image.PreserveAspectFit
         smooth: true
+        verticalAlignment: Image.AlignVCenter
+        horizontalAlignment: Image.AlignHCenter
     }
 }

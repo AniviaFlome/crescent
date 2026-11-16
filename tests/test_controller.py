@@ -198,15 +198,16 @@ class _FakeOverlay:
         self.hidden += 1
 
 
-def test_pause_hides_overlay(controller):
+def test_pause_keeps_overlay_visible(controller):
     controller.overlay = _FakeOverlay()
     controller.resume()
     controller._overlay_text("a", "b", "google")
     assert controller.overlayVisible is True
     controller.pause()
     assert controller.running is False
-    assert controller.overlay.hidden == 1
-    assert controller.overlayVisible is False
+    # Pause only stops polling; overlay visibility is an independent on/off.
+    assert controller.overlay.hidden == 0
+    assert controller.overlayVisible is True
 
 
 def test_toggle_overlay_roundtrip(controller):

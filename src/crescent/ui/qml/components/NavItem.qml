@@ -16,12 +16,16 @@ ItemDelegate {
     hoverEnabled: true
 
     contentItem: RowLayout {
-        spacing: 10
+        spacing: root.collapsed ? 0 : 10
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        anchors.right: parent.right
 
         IconImage {
             name: root.iconName
             color: root.active ? Colors.colors.accent : Colors.colors.textSecondary
             size: 18
+            Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
         }
         Text {
             visible: !root.collapsed
@@ -32,6 +36,7 @@ ItemDelegate {
             font.weight: root.active ? Font.Medium : Font.Normal
             elide: Text.ElideRight
             Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
         }
     }
 

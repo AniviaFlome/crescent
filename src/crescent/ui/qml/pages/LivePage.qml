@@ -15,12 +15,11 @@ Item {
 
         PageHeader {
             title: "Live"
-            subtitle: App.running
-                      ? "Capturing · " + (App.captureBackend || "waiting")
-                      : "Paused — F8 still does a single pass"
+            subtitle: App.running ? "Capturing" : "Paused — F8 still does a single pass"
 
             AppComboBox {
                 Layout.preferredWidth: 180
+                Layout.alignment: Qt.AlignVCenter
                 model: App.profiles.names
                 currentIndex: Math.max(0, model.indexOf(App.activeProfile))
                 onActivated: App.switchProfile(model[currentIndex])
@@ -37,23 +36,26 @@ Item {
                 variant: "primary"
                 onClicked: App.ocrOnce()
             }
-            AppButton {
-                text: "Clipboard"
-                iconName: "clipboard"
-                variant: "secondary"
-                onClicked: App.readClipboard()
+            IconButton {
+                id: moreBtn
+                iconName: "ellipsis"
+                tooltip: "More actions"
+                onClicked: moreMenu.open()
             }
-            AppButton {
-                text: "File"
-                iconName: "file-text"
-                variant: "secondary"
-                onClicked: App.translateFileDialog()
-            }
-            AppButton {
-                text: App.overlayVisible ? "Hide overlay" : "Show overlay"
-                iconName: App.overlayVisible ? "eye-off" : "eye"
-                variant: "ghost"
-                onClicked: App.toggleOverlay()
+            AppMenu {
+                id: moreMenu
+                AppMenuItem {
+                    text: App.overlayVisible ? "Hide overlay" : "Show overlay"
+                    onTriggered: App.toggleOverlay()
+                }
+                AppMenuItem {
+                    text: "Translate clipboard"
+                    onTriggered: App.readClipboard()
+                }
+                AppMenuItem {
+                    text: "Translate file…"
+                    onTriggered: App.translateFileDialog()
+                }
             }
         }
 
@@ -134,70 +136,13 @@ Item {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: Colors.metrics.spacing8
-
-                                    Badge {
-                                        visible: App.lastProvider !== ""
-                                        text: App.lastProvider
-                                        tone: "accent"
-                                    }
-                                    Text {
-                                        text: App.lastLatencyMs ? App.lastLatencyMs + " ms" : ""
-                                        color: Colors.colors.textMuted
-                                        font.family: Colors.monoFamily
-                                        font.pixelSize: Colors.metrics.fontCaption
-                                    }
-                                    Text {
-                                        text: App.lastConfidence
-                                              ? "OCR " + Math.round(App.lastConfidence * 100) + "%"
-                                              : ""
-                                        color: Colors.colors.textMuted
-                                        font.family: Colors.monoFamily
-                                        font.pixelSize: Colors.metrics.fontCaption
-                                    }
                                     Item { Layout.fillWidth: true }
-                                    AppButton {
-                                        text: "Speak"
-                                        iconName: "volume-2"
-                                        variant: "ghost"
-                                        enabled: App.lastDst !== ""
-                                        onClicked: App.speakCurrent()
-                                    }
-                                    AppButton {
-                                        text: "Dict"
-                                        iconName: "book-open"
-                                        variant: "ghost"
-                                        enabled: App.lastSrc !== ""
-                                        onClicked: App.lookupWord("")
-                                    }
-                                    AppButton {
-                                        text: "Anki"
-                                        iconName: "plus"
-                                        variant: "ghost"
-                                        enabled: App.lastDst !== ""
-                                        onClicked: App.sendToAnki()
-                                    }
                                     AppButton {
                                         text: "Copy"
                                         iconName: "copy"
                                         variant: "ghost"
                                         enabled: App.lastDst !== ""
                                         onClicked: App.copyText(App.lastDst)
-                                    }
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    visible: App.dictResults.length > 0
-                                    Repeater {
-                                        model: App.dictResults
-                                        Text {
-                                            text: (modelData.word || "") + (modelData.reading ? (" [" + modelData.reading + "]") : "") + ": " + (modelData.meanings || []).join(" / ")
-                                            color: Colors.colors.textSecondary
-                                            font.family: Colors.fontFamily
-                                            font.pixelSize: Colors.metrics.fontCaption
-                                            wrapMode: Text.Wrap
-                                            Layout.fillWidth: true
-                                        }
                                     }
                                 }
                             }
@@ -242,23 +187,7 @@ Item {
                                 }
                                 Item { Layout.fillWidth: true }
                                 AppButton {
-                                    text: "Test"
-                                    iconName: "zap"
-                                    onClicked: App.testCapture()
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Colors.metrics.spacing8
-                                visible: App.extraRegionCount > 0
-                                Text {
-                                    text: App.extraRegionCount + " extra region(s) — all are OCR'd and joined"
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    Layout.fillWidth: true
-                                }
-                                AppButton {
+                                    visible: App.extraRegionCount > 0
                                     text: "Clear"
                                     variant: "ghost"
                                     onClicked: App.clearExtraRegions()
@@ -270,14 +199,16 @@ Item {
                                 AppButton {
                                     text: "Portal"
                                     iconName: "monitor"
+                                    variant: "ghost"
                                     onClicked: App.selectPortal()
                                 }
-                                Item { Layout.fillWidth: true }
                                 Text {
                                     text: App.hookStatusText
                                     color: Colors.colors.textMuted
                                     font.family: Colors.monoFamily
                                     font.pixelSize: Colors.metrics.fontCaption
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
                                 }
                             }
                         }
@@ -314,43 +245,9 @@ Item {
                                 Layout.fillWidth: true
                                 Item { Layout.fillWidth: true }
                                 AppButton {
-                                    text: "Compare all"
-                                    iconName: "layers"
-                                    variant: "ghost"
-                                    enabled: App.lastSrc !== ""
-                                    onClicked: App.compareAllProviders()
-                                }
-                                AppButton {
                                     text: "Clear context"
                                     variant: "ghost"
                                     onClicked: App.clearContext()
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                visible: App.allTranslations.length > 0
-                                Repeater {
-                                    model: App.allTranslations
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
-                                        Badge {
-                                            text: modelData.provider
-                                            tone: "accent"
-                                        }
-                                        Text {
-                                            text: modelData.text
-                                            color: Colors.colors.textSecondary
-                                            font.family: Colors.fontFamily
-                                            font.pixelSize: Colors.metrics.fontCaption
-                                            wrapMode: Text.Wrap
-                                            elide: Text.ElideRight
-                                            maximumLineCount: 3
-                                            Layout.fillWidth: true
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -367,7 +264,7 @@ Item {
                         Card {
                             objectName: "pipelineCard"
                             Layout.fillWidth: true
-                            title: "Pipeline"
+                            title: "Status"
 
                             PipelineRow {
                                 name: "Capture"
@@ -390,15 +287,16 @@ Item {
                             }
                             PipelineRow {
                                 name: "Overlay"
-                                backend: App.overlayBackend
-                                state: App.overlayBackend !== "none" ? "ok" : "down"
+                                backend: App.overlayVisible ? "shown" : App.overlayBackend
+                                state: App.overlayVisible ? "ok"
+                                     : (App.overlayBackend !== "none" ? "idle" : "down")
                             }
-                        }
 
-                        Card {
-                            objectName: "providersCard"
-                            Layout.fillWidth: true
-                            title: "Providers"
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 1
+                                color: Colors.colors.border
+                            }
 
                             Repeater {
                                 model: App.providers
@@ -417,16 +315,6 @@ Item {
                                 color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontCaption
-                            }
-
-                            AppButton {
-                                text: "Configure"
-                                iconName: "settings"
-                                variant: "ghost"
-                                onClicked: {
-                                    App.setCurrentPage(3)
-                                    App.setSettingsPage(3)
-                                }
                             }
                         }
 

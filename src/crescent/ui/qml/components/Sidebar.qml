@@ -60,54 +60,33 @@ Rectangle {
 
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: root.collapsed ? 40 : 76
+            implicitHeight: 40
             radius: Colors.metrics.radiusSm
             color: Colors.colors.cardBg
             border.width: 1
             border.color: Colors.colors.border
 
-            ColumnLayout {
+            RowLayout {
                 anchors.fill: parent
                 anchors.margins: 8
-                spacing: 2
+                spacing: 6
+                Layout.alignment: Qt.AlignVCenter
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    StatusDot { state: App.running ? "active" : "idle" }
-                    Text {
-                        visible: !root.collapsed
-                        text: App.running ? "Running" : "Paused"
-                        color: Colors.colors.textPrimary
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                        font.weight: Font.Medium
-                    }
+                StatusDot {
+                    state: App.running ? "active" : "idle"
+                    Layout.alignment: Qt.AlignVCenter
                 }
                 Text {
                     visible: !root.collapsed
-                    text: App.captureBackend || "no capture"
-                    color: Colors.colors.textMuted
+                    text: App.running ? "Running" : "Paused"
+                    color: Colors.colors.textPrimary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
-                    elide: Text.ElideRight
+                    font.weight: Font.Medium
                     Layout.fillWidth: true
-                }
-                Text {
-                    visible: !root.collapsed
-                    text: App.lastProvider || "no provider"
-                    color: Colors.colors.textMuted
-                    font.family: Colors.fontFamily
-                    font.pixelSize: Colors.metrics.fontCaption
+                    Layout.alignment: Qt.AlignVCenter
                     elide: Text.ElideRight
-                    Layout.fillWidth: true
                 }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.pageSelected(4)
             }
         }
     }
