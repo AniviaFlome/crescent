@@ -293,6 +293,73 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
+                        title: "Game & hooks"
+                        subtitle: "Per-game exe, notes and Frida hook codes (native + Wine/Proton)"
+
+                        SettingRow {
+                            label: "Game exe"
+                            AppTextField {
+                                id: gameExeField
+                                Layout.preferredWidth: 260
+                                text: App.gameExe
+                                placeholderText: "/path/to/game.exe or name"
+                            }
+                        }
+                        SettingRow {
+                            label: "Notes"
+                            AppTextField {
+                                id: gameNotesField
+                                Layout.preferredWidth: 260
+                                text: App.gameNotes
+                                placeholderText: "Memo for this profile"
+                            }
+                        }
+                        SettingRow {
+                            label: "Hook codes"
+                            description: "One H/R/E code per line (Textractor-style)"
+                            AppTextField {
+                                id: hookCodesField
+                                Layout.preferredWidth: 260
+                                text: App.hookCodesText
+                                placeholderText: "H1234..."
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            AppButton {
+                                text: "Save game info"
+                                variant: "secondary"
+                                onClicked: App.saveGameInfo(gameExeField.text, gameNotesField.text, hookCodesField.text)
+                            }
+                            AppButton {
+                                text: "Processes"
+                                variant: "ghost"
+                                onClicked: App.refreshHookProcesses()
+                            }
+                            AppButton {
+                                text: "Attach"
+                                variant: "ghost"
+                                onClicked: App.hookAttach(gameExeField.text)
+                            }
+                            AppButton {
+                                text: "Detach"
+                                variant: "ghost"
+                                onClicked: App.hookDetach()
+                            }
+                        }
+                        Text {
+                            text: "Hook: " + App.hookStatusText + (App.hookProcesses.length > 0 ? (" · " + App.hookProcesses.length + " processes") : "")
+                            color: Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    Card {
+                        Layout.fillWidth: true
                         title: "Region preview"
                         subtitle: "What Crescent will read"
 

@@ -116,6 +116,11 @@ class AppController(QObject):
         self._overlay_overlap = False
         self._all_results: list[dict] = []
         self._compare_id = 0
+        self._hook = None
+        self._hook_last = ""
+        self._hook_processes: list[dict] = []
+        self._dict_results: list[dict] = []
+        self._api = None
 
         # Worker thread ----------------------------------------------------
         self._thread = QThread(self)
@@ -149,6 +154,69 @@ class AppController(QObject):
     # ==================================================================
     # Properties: state
     # ==================================================================
+    @Property("QVariantList", notify=stateChanged)
+    def hookProcesses(self):
+        return self._hook_processes
+
+    @Property(bool, notify=stateChanged)
+    def hookAttached(self) -> bool:
+        try:
+            return bool(self._hook is not None and getattr(
+                self._hook.backend, "status", None) is not None and
+                self._hook.backend.status.attached)
+        except Exception:
+            return False
+
+    @Property(str, notify=stateChanged)
+    def hookStatusText(self) -> str:
+        try:
+            if self._hook is not None:
+                st = self._hook.backend.status
+                if getattr(st, "attached", False):
+                    return f"{st.process or ''} ({st.pid or ''})".strip()
+        except Exception:
+            pass
+        return "detached"
+
+    @Property(int, notify=stateChanged)
+    def extraRegionCount(self) -> int:
+        try:
+            return len(getattr(self.profile, "extra_regions", None) or [])
+        except Exception:
+            return 0
+
+    @Property(str, notify=stateChanged)
+    def gameExe(self) -> str:
+        try:
+            return str(getattr(self.profile, "game_exe", "") or "")
+        except Exception:
+            return ""
+
+    @Property(str, notify=stateChanged)
+    def gameNotes(self) -> str:
+        try:
+            return str(getattr(self.profile, "game_notes", "") or "")
+        except Exception:
+            return ""
+
+    @Property(str, notify=stateChanged)
+    def hookCodesText(self) -> str:
+        try:
+            return "\n".join(getattr(self.profile, "hook_codes", None) or [])
+        except Exception:
+            return ""
+
+    @Property("QVariantList", notify=stateChanged)
+    def dictResults(self):
+        return self._dict_results
+
+    @Property(bool, notify=stateChanged)
+    def networkRunning(self) -> bool:
+        try:
+            return bool(self._api is not None and self._api.running)
+        except Exception:
+            return False
+
     @Property(bool, notify=stateChanged)
     def running(self) -> bool:
         return self._running
@@ -344,6 +412,7 @@ class AppController(QObject):
         self._configure_worker()
         self._apply_overlay()
         self._resume_portal()
+        self._apply_network()
         self._timer.start(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
         QTimer.singleShot(0, self._tick)
@@ -354,6 +423,16 @@ class AppController(QObject):
             return
         self._shutdown_done = True
         self._timer.stop()
+        try:
+            if self._hook is not None:
+                self._hook.stop()
+        except Exception:
+            pass
+        try:
+            if self._api is not None:
+                self._api.stop()
+        except Exception:
+            pass
         try:
             self._thread.quit()
             self._thread.wait(3000)
@@ -383,7 +462,16 @@ class AppController(QObject):
     # ==================================================================
     def _tick(self) -> None:
         if not self._running or self._busy:
+            # Still poll hooks while busy so game text isn't lost.
+            try:
+                self._poll_hook()
+            except Exception:
+                pass
             return
+        try:
+            self._poll_hook()
+        except Exception:
+            pass
         self._dispatch(force=False)
 
     def _dispatch(self, force: bool) -> None:
@@ -1096,6 +1184,225 @@ class AppController(QObject):
                 f.write(f"[{time.strftime('%H:%M:%S')}] [{provider}]\n{src}\n{dst}\n\n")
         except Exception:
             pass
+        # Luna TTS auto-read: speak translations as they arrive.
+        try:
+            if bool(getattr(self.cfg, "tts_auto_read", False)):
+                self.speakText(dst)
+        except Exception:
+            pass
+
+    # -- multi-region / per-game --------------------------------------
+    @Slot()
+    def addExtraRegion(self) -> None:
+        try:
+            from .selector import RegionDialog
+            rect = RegionDialog().pick()
+        except Exception as e:
+            self.toastRequested.emit(f"Region picker failed: {e}")
+            return
+        if not rect:
+            return
+        x, y, w, h = rect
+        if w <= 10 or h <= 10:
+            return
+        regs = list(getattr(self.profile, "extra_regions", None) or [])
+        regs.append({"x": int(x), "y": int(y), "w": int(w), "h": int(h)})
+        self.profile.extra_regions = regs[:8]
+        self.profile.save()
+        self._configure_worker()
+        self.toastRequested.emit(f"Added region {len(regs)} — polling {1 + len(regs)} regions")
+        self.stateChanged.emit()
+
+    @Slot()
+    def clearExtraRegions(self) -> None:
+        self.profile.extra_regions = []
+        self.profile.save()
+        self._configure_worker()
+        self.toastRequested.emit("Extra regions cleared")
+        self.stateChanged.emit()
+
+    @Slot(str, str, str)
+    def saveGameInfo(self, exe: str, notes: str, hooks: str) -> None:
+        self.profile.game_exe = (exe or "").strip()
+        self.profile.game_notes = (notes or "").strip()
+        codes = [h.strip() for h in (hooks or "").splitlines() if h.strip()][:32]
+        self.profile.hook_codes = codes
+        self.profile.save()
+        self.toastRequested.emit("Game info saved")
+        self.stateChanged.emit()
+
+    # -- hooks (native + Wine/Proton via Frida / /proc) ----------------
+    @Slot()
+    def refreshHookProcesses(self) -> None:
+        try:
+            from ..hook.frida_backend import FridaBackend
+            be = FridaBackend()
+            if not be.available():
+                self._hook_processes = []
+                self.toastRequested.emit("frida not installed (pip extra 'hook')")
+                self.stateChanged.emit()
+                return
+            procs = be.list_processes()[:60]
+            self._hook_processes = [{"pid": p.get("pid"), "name": p.get("name", "")}
+                                    for p in procs]
+        except Exception as e:
+            self._hook_processes = []
+            self.toastRequested.emit(f"Process list failed: {e}")
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def hookAttach(self, target: str) -> None:
+        try:
+            from ..hook.manager import HookManager
+            if self._hook is None:
+                self._hook = HookManager()
+                # Route hook text into the controller poll loop.
+                orig = self._hook._on_text
+
+                def _cb(ev, _orig=orig, _self=self):
+                    _orig(ev)
+                    _self._hook_last = getattr(ev, "text", "")
+                self._hook._on_text = _cb  # type: ignore
+            t = (target or "").strip()
+            arg: int | str = int(t) if t.isdigit() else t
+            st = self._hook.start(arg)
+            self.toastRequested.emit(f"Hook attached: {st.process or st.pid or target}")
+        except Exception as e:
+            self.toastRequested.emit(f"Hook attach failed: {e}")
+        self.stateChanged.emit()
+
+    @Slot()
+    def hookDetach(self) -> None:
+        try:
+            if self._hook is not None:
+                self._hook.stop()
+            self.toastRequested.emit("Hook detached")
+        except Exception as e:
+            self.toastRequested.emit(f"Hook detach failed: {e}")
+        self.stateChanged.emit()
+
+    def _poll_hook(self) -> None:
+        """Translate fresh hook text (called from _tick)."""
+        try:
+            if self._hook is None:
+                return
+            text = (self._hook.last_text or "").strip()
+            if not text or text == self._hook_last_translated:
+                return
+            self._hook_last_translated = text
+            self._translate_text(text, engine="hook")
+        except Exception:
+            pass
+
+    _hook_last_translated: str = ""
+
+    # -- TTS ------------------------------------------------------------
+    @Slot(str)
+    def speakText(self, text: str) -> None:
+        if not bool(getattr(self.cfg, "tts_enabled", False)):
+            # Auto-read implies enabled; manual speak works regardless.
+            pass
+        t = (text or "").strip() or self._last_dst.strip()
+        if not t:
+            self.toastRequested.emit("Nothing to speak yet")
+            return
+        import threading
+
+        def _run():
+            try:
+                from ..tts.speak import speak
+                speak(t, engine=str(getattr(self.cfg, "tts_engine", "auto") or "auto"),
+                      voice=str(getattr(self.cfg, "tts_voice", "") or ""),
+                      rate=int(getattr(self.cfg, "tts_rate", 175) or 175))
+            except Exception:
+                pass
+        threading.Thread(target=_run, daemon=True).start()
+
+    @Slot()
+    def speakCurrent(self) -> None:
+        self.speakText(self._last_dst)
+
+    @Slot()
+    def stopSpeaking(self) -> None:
+        try:
+            from ..tts.speak import stop
+            stop()
+        except Exception:
+            pass
+
+    # -- dictionary / Anki ---------------------------------------------
+    @Slot(str)
+    def lookupWord(self, word: str) -> None:
+        w = (word or "").strip() or self._last_src.strip().split(" ")[0]
+        if not w:
+            self.toastRequested.emit("Nothing to look up")
+            return
+        try:
+            from ..dict.jisho import lookup
+            self._dict_results = lookup(w)[:5]
+            if not self._dict_results:
+                self.toastRequested.emit(f"No dictionary entry for '{w[:20]}'")
+        except Exception as e:
+            self._dict_results = []
+            self.toastRequested.emit(f"Dictionary failed: {e}")
+        self.stateChanged.emit()
+
+    @Slot()
+    def sendToAnki(self) -> None:
+        if not self._last_src or not self._last_dst:
+            self.toastRequested.emit("Nothing to send yet")
+            return
+        try:
+            from ..anki.connect import add_note
+            add_note(deck=str(getattr(self.cfg, "anki_deck", "Default") or "Default"),
+                     front=self._last_src, back=self._last_dst,
+                     host=str(getattr(self.cfg, "anki_host", "http://127.0.0.1:8765")))
+            self.toastRequested.emit("Sent to Anki")
+        except Exception as e:
+            self.toastRequested.emit(f"Anki failed (is AnkiConnect running?): {e}")
+
+    # -- network API -----------------------------------------------------
+    @Slot(bool)
+    def setNetworkEnabled(self, enabled: bool) -> None:
+        self.cfg.network_enabled = bool(enabled)
+        self.cfg.save()
+        self._apply_network()
+        self.stateChanged.emit()
+
+    def _apply_network(self) -> None:
+        want = bool(getattr(self.cfg, "network_enabled", False))
+        if want and (self._api is None or not self._api.running):
+            try:
+                from ..network.server import ApiServer
+
+                def _factory():
+                    from ..translate.chain import TranslatorChain
+                    return TranslatorChain.from_names(
+                        self._providers.enabledNames or self.cfg.translators,
+                        ollama_host=self.cfg.ollama_host,
+                        ollama_model=self.cfg.ollama_model,
+                        deepl_key=self.cfg.deepl_api_key,
+                        openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
+                        openai_key=getattr(self.cfg, "openai_api_key", ""),
+                        openai_model=getattr(self.cfg, "openai_model", ""),
+                        libre_host=getattr(self.cfg, "libre_host", ""),
+                        use_cache=True)
+                port = int(getattr(self.cfg, "network_port", 45727) or 45727)
+                self._api = ApiServer(port=port, chain_factory=_factory)
+                if self._api.start():
+                    self.toastRequested.emit(f"API listening on 127.0.0.1:{self._api.port}")
+                else:
+                    self.toastRequested.emit("API failed to start")
+                    self._api = None
+            except Exception as e:
+                self.toastRequested.emit(f"API failed: {e}")
+                self._api = None
+        elif not want and self._api is not None:
+            try:
+                self._api.stop()
+            except Exception:
+                pass
+            self._api = None
 
     @Slot()
     def openConfigFolder(self) -> None:

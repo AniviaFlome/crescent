@@ -1,0 +1,109 @@
+"""Tiny HTTP API (Luna apiservice parity, subset). Stdlib http.server.
+
+Routes:
+- GET /health -> {"ok": true}
+- GET /api/list/translator -> {"translators": [...]}
+- GET /api/translate?text=&src=&dst= -> {"src","dst","provider"} (first success)
+- GET /api/dictionary?word= -> {"results": [...]}
+"""
+from __future__ import annotations
+
+import json
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _Handler(BaseHTTPRequestHandler):
+    chain_factory = None  # set by serve(): () -> TranslatorChain
+
+    def log_message(self, *args):  # quiet
+        pass
+
+    def _send(self, obj: dict, code: int = 200) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):  # noqa: N802
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            if parsed.path == "/health":
+                return self._send({"ok": True})
+            if parsed.path == "/api/list/translator":
+                try:
+                    from ..translate.chain import TranslatorChain
+                    c = (self.chain_factory() if self.chain_factory else
+                         TranslatorChain.from_names(["google"], use_cache=False))
+                    names = [getattr(t, "name", "?") for t in c.translators]
+                except Exception:
+                    names = ["google"]
+                return self._send({"translators": names})
+            if parsed.path == "/api/translate":
+                text = (qs.get("text") or [""])[0]
+                src = (qs.get("src") or ["Japanese"])[0]
+                dst = (qs.get("dst") or ["English"])[0]
+                if not text.strip():
+                    return self._send({"error": "empty text"}, 400)
+                chain = self.chain_factory() if self.chain_factory else None
+                if chain is None:
+                    from ..translate.chain import TranslatorChain
+                    chain = TranslatorChain.from_names(["google"], use_cache=False)
+                out = chain.translate(text, src, dst, None)
+                if out.result is None:
+                    return self._send({"error": "; ".join(out.errors)}, 502)
+                return self._send({"src": text, "dst": out.result.text,
+                                    "provider": out.result.provider})
+            if parsed.path == "/api/dictionary":
+                word = (qs.get("word") or [""])[0]
+                from ..dict.jisho import lookup
+                return self._send({"word": word, "results": lookup(word)})
+            return self._send({"error": "not found"}, 404)
+        except Exception as e:  # pragma: no cover - defensive
+            try:
+                self._send({"error": str(e)}, 500)
+            except Exception:
+                pass
+
+
+class ApiServer:
+    def __init__(self, host: str = "127.0.0.1", port: int = 45727, chain_factory=None):
+        self.host = host
+        self.port = int(port)
+        self.chain_factory = chain_factory
+        self._srv: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> bool:
+        if self._thread is not None:
+            return True
+        try:
+            _Handler.chain_factory = self.chain_factory
+            self._srv = ThreadingHTTPServer((self.host, self.port), _Handler)
+            # OS may reassign port when port=0.
+            self.port = self._srv.server_address[1]
+            self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)
+            self._thread.start()
+            return True
+        except Exception:
+            self._srv = None
+            self._thread = None
+            return False
+
+    def stop(self) -> None:
+        try:
+            if self._srv is not None:
+                self._srv.shutdown()
+                self._srv.server_close()
+        except Exception:
+            pass
+        self._srv = None
+        self._thread = None
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None

@@ -65,6 +65,18 @@ class AppConfig:
     tp_dedup: bool = True
     clipboard_auto_output: str = "off"  # off | translation | original | both
     history_autosave: bool = True
+    # TTS (Linux espeak/piper/spd-say)
+    tts_enabled: bool = False
+    tts_engine: str = "auto"
+    tts_voice: str = ""
+    tts_rate: int = 175
+    tts_auto_read: bool = False
+    # AnkiConnect
+    anki_host: str = "http://127.0.0.1:8765"
+    anki_deck: str = "Default"
+    # Network API
+    network_enabled: bool = False
+    network_port: int = 45727
 
     # Hotkeys
     global_hotkey: bool = False  # opt-in: portal GlobalShortcuts (shows a dialog once)
@@ -177,12 +189,28 @@ class Profile:
     overlay_offset_x: int | None = None
     overlay_offset_y: int | None = None
     last_used: float = 0.0
+    # Luna per-game parity: executable, free-form notes, hook codes (H/R/E),
+    # and extra OCR regions for multi-region mode.
+    game_exe: str = ""
+    game_notes: str = ""
+    hook_codes: list[str] = field(default_factory=list)
+    extra_regions: list = field(default_factory=list)  # [{x,y,w,h}]
 
     def path(self) -> Path:
         return profiles_dir() / f"{self.name}.json"
 
     def valid(self) -> bool:
         return self.region.valid()
+
+    def all_regions(self) -> list["Region"]:
+        regs = [self.region]
+        for r in self.extra_regions or []:
+            try:
+                regs.append(Region(x=int(r.get("x", 0)), y=int(r.get("y", 0)),
+                                   w=int(r.get("w", 0)), h=int(r.get("h", 0))))
+            except Exception:
+                continue
+        return [r for r in regs if r.valid()]
 
     def save(self) -> None:
         profiles_dir().mkdir(parents=True, exist_ok=True)
@@ -196,8 +224,29 @@ class Profile:
             "overlay_offset_x": self.overlay_offset_x,
             "overlay_offset_y": self.overlay_offset_y,
             "last_used": self.last_used,
+            "game_exe": self.game_exe,
+            "game_notes": self.game_notes,
+            "hook_codes": list(self.hook_codes or []),
+            "extra_regions": [dict(r) for r in (self.extra_regions or [])],
         }
         self.path().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    @classmethod
+    def _parse_extra(cls, data: dict) -> list:
+        out = []
+        for r in (data.get("extra_regions") or []):
+            try:
+                if isinstance(r, dict):
+                    out.append({"x": int(r.get("x", 0)), "y": int(r.get("y", 0)),
+                                "w": int(r.get("w", 0)), "h": int(r.get("h", 0))})
+            except Exception:
+                continue
+        return out
+
+    @classmethod
+    def _parse_hooks(cls, data: dict) -> list[str]:
+        hooks = data.get("hook_codes") or []
+        return [str(h) for h in hooks if str(h).strip()][:32]
 
     @classmethod
     def load(cls, name: str) -> "Profile":
@@ -231,6 +280,10 @@ class Profile:
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
+            game_exe=str(data.get("game_exe", "") or ""),
+            game_notes=str(data.get("game_notes", "") or ""),
+            hook_codes=cls._parse_hooks(data),
+            extra_regions=cls._parse_extra(data),
         )
 
     @classmethod
@@ -248,6 +301,10 @@ class Profile:
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
+            game_exe=str(data.get("game_exe", "") or ""),
+            game_notes=str(data.get("game_notes", "") or ""),
+            hook_codes=cls._parse_hooks(data or {}),
+            extra_regions=cls._parse_extra(data or {}),
         )
 
     @classmethod

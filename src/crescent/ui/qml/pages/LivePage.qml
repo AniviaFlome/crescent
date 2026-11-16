@@ -156,11 +156,48 @@ Item {
                                     }
                                     Item { Layout.fillWidth: true }
                                     AppButton {
+                                        text: "Speak"
+                                        iconName: "volume-2"
+                                        variant: "ghost"
+                                        enabled: App.lastDst !== ""
+                                        onClicked: App.speakCurrent()
+                                    }
+                                    AppButton {
+                                        text: "Dict"
+                                        iconName: "book-open"
+                                        variant: "ghost"
+                                        enabled: App.lastSrc !== ""
+                                        onClicked: App.lookupWord("")
+                                    }
+                                    AppButton {
+                                        text: "Anki"
+                                        iconName: "plus"
+                                        variant: "ghost"
+                                        enabled: App.lastDst !== ""
+                                        onClicked: App.sendToAnki()
+                                    }
+                                    AppButton {
                                         text: "Copy"
                                         iconName: "copy"
                                         variant: "ghost"
                                         enabled: App.lastDst !== ""
                                         onClicked: App.copyText(App.lastDst)
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    visible: App.dictResults.length > 0
+                                    Repeater {
+                                        model: App.dictResults
+                                        Text {
+                                            text: (modelData.word || "") + (modelData.reading ? (" [" + modelData.reading + "]") : "") + ": " + (modelData.meanings || []).join(" / ")
+                                            color: Colors.colors.textSecondary
+                                            font.family: Colors.fontFamily
+                                            font.pixelSize: Colors.metrics.fontCaption
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
                                     }
                                 }
                             }
@@ -198,15 +235,49 @@ Item {
                                     onClicked: App.autoDetectRegion()
                                 }
                                 AppButton {
-                                    text: "Portal"
-                                    iconName: "monitor"
-                                    onClicked: App.selectPortal()
+                                    text: App.extraRegionCount > 0 ? ("+ Region (" + App.extraRegionCount + ")") : "+ Region"
+                                    iconName: "plus"
+                                    variant: "secondary"
+                                    onClicked: App.addExtraRegion()
                                 }
                                 Item { Layout.fillWidth: true }
                                 AppButton {
                                     text: "Test"
                                     iconName: "zap"
                                     onClicked: App.testCapture()
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Colors.metrics.spacing8
+                                visible: App.extraRegionCount > 0
+                                Text {
+                                    text: App.extraRegionCount + " extra region(s) — all are OCR'd and joined"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    Layout.fillWidth: true
+                                }
+                                AppButton {
+                                    text: "Clear"
+                                    variant: "ghost"
+                                    onClicked: App.clearExtraRegions()
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Colors.metrics.spacing8
+                                AppButton {
+                                    text: "Portal"
+                                    iconName: "monitor"
+                                    onClicked: App.selectPortal()
+                                }
+                                Item { Layout.fillWidth: true }
+                                Text {
+                                    text: App.hookStatusText
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
                                 }
                             }
                         }

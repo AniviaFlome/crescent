@@ -120,6 +120,32 @@ class CaptureService:
                     return CaptureResult(png, backend, w, h, _ms(t0))
         return None
 
+    def grab_all(self, profile: Profile, portal_frame=None) -> list:
+        """Main region + extra_regions (Luna multi-region)."""
+        out = []
+        main = self.grab(profile, portal_frame)
+        if main is not None:
+            out.append(main)
+        for r in (getattr(profile, "extra_regions", None) or []):
+            try:
+                from .config import Region as _R
+                tmp = _R(x=int(r.get("x", 0)), y=int(r.get("y", 0)),
+                         w=int(r.get("w", 0)), h=int(r.get("h", 0)))
+                if not tmp.valid():
+                    continue
+                # Temporarily swap region for reuse of grab().
+                orig = profile.region
+                profile.region = tmp
+                try:
+                    cap = self.grab(profile, portal_frame)
+                finally:
+                    profile.region = orig
+                if cap is not None:
+                    out.append(cap)
+            except Exception:
+                continue
+        return out
+
     # -- full screen -------------------------------------------------------
     def grab_full(self, portal_frame=None) -> CaptureResult | None:
         t0 = time.perf_counter()
@@ -344,6 +370,55 @@ class TranslationPipeline:
         if base.dst:
             self._last = (res.text, base.dst, base.provider)
         return base
+
+    def run_all(self, pngs: list[bytes], context: list[str] | None = None, *,
+                capture_backend: str = "", capture_ms: int = 0,
+                on_stage=None) -> PipelineResult:
+        """Multi-region: run each PNG, join non-empty src/dst with newlines."""
+        if not pngs:
+            return PipelineResult(skipped=True, timings={"total": 0})
+        if len(pngs) == 1:
+            return self.run(pngs[0], context, capture_backend=capture_backend,
+                            capture_ms=capture_ms, on_stage=on_stage)
+        t0 = time.perf_counter()
+        srcs: list[str] = []
+        dsts: list[str] = []
+        boxes: list = []
+        prov = ""
+        eng = ""
+        conf = 0.0
+        attempts: list = []
+        timings: dict = {"capture": int(capture_ms)}
+        first_png = pngs[0]
+        for png in pngs:
+            r = self.run(png, context, capture_backend=capture_backend,
+                         capture_ms=0, on_stage=None)
+            for k, v in (r.timings or {}).items():
+                if k != "capture":
+                    timings[k] = int(v)
+            attempts.extend(r.attempts or [])
+            if r.error or r.skipped or not r.src:
+                continue
+            srcs.append(r.src)
+            dsts.append(r.dst)
+            prov = prov or r.provider
+            eng = eng or r.ocr_engine
+            conf = max(conf, float(r.confidence or 0.0))
+            boxes.extend(list(r.boxes or []))
+        if not srcs:
+            return PipelineResult(skipped=True, timings={**timings, "total": _ms(t0)},
+                                  png=first_png, capture_backend=capture_backend)
+        # Update reuse cache to the joined text.
+        joined_src = "\n".join(srcs)
+        joined_dst = "\n".join(dsts)
+        if joined_dst:
+            self._last = (joined_src, joined_dst, prov)
+        return PipelineResult(
+            src=joined_src, dst=joined_dst, provider=prov, ocr_engine=eng,
+            confidence=conf, boxes=boxes, capture_backend=capture_backend,
+            timings={**timings, "total": _ms(t0)}, attempts=attempts,
+            png=first_png,
+        )
 
     def _reuse(self, text: str) -> tuple[str, str] | None:
         """Return (dst, provider) when the new text is near-identical to the

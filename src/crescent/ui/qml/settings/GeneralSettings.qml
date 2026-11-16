@@ -80,6 +80,14 @@ ScrollView {
                     onToggled: App.settings.setValue("history_autosave", checked)
                 }
             }
+            SettingRow {
+                label: "Local API"
+                description: "127.0.0.1:45727 /api/translate + /api/dictionary"
+                AppSwitch {
+                    checked: App.settings.values.network_enabled
+                    onToggled: { App.settings.setValue("network_enabled", checked); App.setNetworkEnabled(checked) }
+                }
+            }
 
             SettingRow {
                 label: "History limit"
@@ -98,6 +106,77 @@ ScrollView {
                     text: "Open"
                     iconName: "folder-open"
                     onClicked: App.openConfigFolder()
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "Speech (TTS)"
+            subtitle: "Linux espeak-ng / spd-say / piper"
+
+            SettingRow {
+                label: "Auto-read"
+                description: "Speak every translation"
+                AppSwitch {
+                    checked: App.settings.values.tts_auto_read
+                    onToggled: App.settings.setValue("tts_auto_read", checked)
+                }
+            }
+            SettingRow {
+                label: "Engine"
+                AppComboBox {
+                    Layout.preferredWidth: 160
+                    model: ["auto", "espeak-ng", "espeak", "spd-say", "piper"]
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.tts_engine))
+                    onActivated: App.settings.setValue("tts_engine", model[currentIndex])
+                }
+            }
+            SettingRow {
+                label: "Voice"
+                description: "espeak voice or piper .onnx path"
+                AppTextField {
+                    Layout.preferredWidth: 220
+                    text: App.settings.values.tts_voice
+                    onEditingFinished: App.settings.setValue("tts_voice", text)
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppButton {
+                    text: "Speak test"
+                    iconName: "volume-2"
+                    onClicked: App.speakText("test")
+                }
+                AppButton {
+                    text: "Stop"
+                    variant: "ghost"
+                    onClicked: App.stopSpeaking()
+                }
+                Item { Layout.fillWidth: true }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "Anki"
+            subtitle: "Requires Anki + AnkiConnect add-on"
+
+            SettingRow {
+                label: "Host"
+                AppTextField {
+                    Layout.preferredWidth: 220
+                    text: App.settings.values.anki_host
+                    onEditingFinished: App.settings.setValue("anki_host", text)
+                }
+            }
+            SettingRow {
+                label: "Deck"
+                AppTextField {
+                    Layout.preferredWidth: 200
+                    text: App.settings.values.anki_deck
+                    onEditingFinished: App.settings.setValue("anki_deck", text)
                 }
             }
         }

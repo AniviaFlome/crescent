@@ -64,19 +64,31 @@ class PipelineWorker(QObject):
             return
         try:
             self.stageChanged.emit("capture")
-            cap = self.capture.grab(self.profile, portal_frame)
-            if cap is None:
+            caps = self.capture.grab_all(self.profile, portal_frame)
+            if not caps:
                 self.failed.emit(
                     request_id,
                     "No capture backend. Try Pick region, portal, grim or mss.")
                 return
-            if not force and not self.gate.offer(hash_frame(cap.png)):
-                self.skipped.emit(request_id)
-                return
-            res = self.pipeline.run(
-                cap.png, context,
-                capture_backend=cap.backend, capture_ms=cap.ms,
-                on_stage=self.stageChanged.emit)
+            if not force:
+                import hashlib
+                combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
+                if not self.gate.offer(combined):
+                    self.skipped.emit(request_id)
+                    return
+            cap0 = caps[0]
+            pngs = [c.png for c in caps]
+            if len(pngs) == 1:
+                res = self.pipeline.run(
+                    pngs[0], context,
+                    capture_backend=cap0.backend, capture_ms=cap0.ms,
+                    on_stage=self.stageChanged.emit)
+            else:
+                res = self.pipeline.run_all(
+                    pngs, context,
+                    capture_backend="+".join(sorted({c.backend for c in caps})),
+                    capture_ms=sum(c.ms for c in caps),
+                    on_stage=self.stageChanged.emit)
             self.resultReady.emit(request_id, res)
         except Exception as e:  # pragma: no cover - defensive
             self.failed.emit(request_id, str(e))
