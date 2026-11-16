@@ -99,6 +99,21 @@ class PortalStream:
     height: int
 
 
+def _pipeline_description(fd: int, node_id: int) -> str:
+    """Gst-launch pipeline for a portal PipeWire stream.
+
+    Deliberately no ``videorate``: pipewiresrc can emit buffers without a
+    valid PTS (stream start, renegotiation after a window resize), and
+    videorate answers that with ``g_assert (GST_BUFFER_PTS_IS_VALID)`` —
+    a SIGABRT that kills the whole app. The appsink already keeps only the
+    latest buffer (``max-buffers=1 drop=true``) and frames are pulled on
+    demand, so rate-capping buys nothing here.
+    """
+    return (f"pipewiresrc fd={fd} path={node_id} ! videoconvert ! "
+            "video/x-raw,format=BGRx ! "
+            "appsink name=sink max-buffers=1 drop=true emit-signals=false sync=false")
+
+
 class PortalCapture:
     """Blocking portal session. Call select() once (shows picker), then frame()."""
 
@@ -213,12 +228,27 @@ class PortalCapture:
 
     def _start_pipeline(self, fd: int, node_id: int) -> None:
         from gi.repository import Gst  # type: ignore
-        launch = (f"pipewiresrc fd={fd} path={node_id} ! videoconvert ! "
-                  "videorate drop-only=true ! video/x-raw,format=BGRx,max-framerate=30/1 ! "
-                  "appsink name=sink max-buffers=1 drop=true emit-signals=false sync=false")
-        self._pipe = Gst.parse_launch(launch)
+        self._pipe = Gst.parse_launch(_pipeline_description(fd, node_id))
         self._pipe.set_state(Gst.State.PLAYING)
         self._sink = self._pipe.get_by_name("sink")
+
+    def pause(self) -> None:
+        """Pause the stream (no frames flow). Safe to call anytime."""
+        try:
+            if self._pipe is not None:
+                from gi.repository import Gst  # type: ignore
+                self._pipe.set_state(Gst.State.PAUSED)
+        except Exception:
+            pass
+
+    def resume(self) -> None:
+        """Resume a paused stream. Safe to call anytime."""
+        try:
+            if self._pipe is not None:
+                from gi.repository import Gst  # type: ignore
+                self._pipe.set_state(Gst.State.PLAYING)
+        except Exception:
+            pass
 
     def frame(self):
         """Return (bytes_bgrx, w, h) or None on timeout. Lazy Gst import."""

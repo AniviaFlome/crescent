@@ -334,6 +334,7 @@ class AppController(QObject):
         self._running = True
         self._configure_worker()
         self._apply_overlay()
+        self._resume_portal()
         self._timer.start(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
         QTimer.singleShot(0, self._tick)
@@ -395,6 +396,20 @@ class AppController(QObject):
             return self.portal.frame()
         except Exception:
             return None
+
+    def _pause_portal(self) -> None:
+        try:
+            if self.portal is not None:
+                self.portal.pause()
+        except Exception:
+            pass
+
+    def _resume_portal(self) -> None:
+        try:
+            if self.portal is not None:
+                self.portal.resume()
+        except Exception:
+            pass
 
     def _configure_worker(self) -> None:
         try:
@@ -516,6 +531,7 @@ class AppController(QObject):
             return
         self._running = False
         self._timer.stop()
+        self._pause_portal()
         self._hide_overlay()
         self.stateChanged.emit()
 
@@ -524,6 +540,7 @@ class AppController(QObject):
         if self._running:
             return
         self._running = True
+        self._resume_portal()
         self._timer.start(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
         QTimer.singleShot(0, self._tick)
@@ -586,6 +603,8 @@ class AppController(QObject):
             return
         try:
             self.portal.select(want_window=True)
+            if not self._running:
+                self._pause_portal()
             self.toastRequested.emit("Portal source selected")
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))

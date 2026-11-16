@@ -256,3 +256,39 @@ def test_portal_diagnose_reports_first_failure(monkeypatch):
     assert info["gst_namespace"] is False
     assert "gi import failed" in info["error"]
     assert isinstance(info["typelibs"], list)
+
+
+def test_portal_pipeline_has_no_videorate():
+    # videorate aborts the process (SIGABRT) on PTS-less pipewiresrc
+    # buffers; the appsink already keeps only the latest frame.
+    from crescent.capture.portal import _pipeline_description
+    desc = _pipeline_description(fd=42, node_id=7)
+    assert "videorate" not in desc
+    assert "pipewiresrc fd=42 path=7" in desc
+    assert "format=BGRx" in desc
+    assert "appsink name=sink" in desc
+    assert "max-buffers=1 drop=true" in desc
+
+
+def test_portal_pause_resume_without_pipeline():
+    from crescent.capture.portal import PortalCapture
+    cap = PortalCapture()
+    cap.pause()  # no pipe yet: must not raise, must not need gi
+    cap.resume()
+    assert cap.stream is None
+
+
+def test_controller_pause_resume_drives_portal(controller):
+    calls = []
+
+    class FakePortal:
+        def pause(self):
+            calls.append("pause")
+
+        def resume(self):
+            calls.append("resume")
+
+    controller.portal = FakePortal()
+    controller.resume()
+    controller.pause()
+    assert calls == ["resume", "pause"]
