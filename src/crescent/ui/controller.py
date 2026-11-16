@@ -377,6 +377,13 @@ class AppController(QObject):
     def regionValid(self) -> bool:
         return self.profile.region.valid()
 
+    @Property(bool, notify=stateChanged)
+    def regionWindowLocal(self) -> bool:
+        try:
+            return bool(getattr(self.profile, "region_window_local", False))
+        except Exception:
+            return False
+
     @Property(int, notify=stateChanged)
     def contextCount(self) -> int:
         return len(self._context)
@@ -805,8 +812,37 @@ class AppController(QObject):
             return
         self._dispatch(force=True)
 
+    def _portal_source(self) -> str:
+        try:
+            s = getattr(self.portal, "stream", None) if self.portal is not None else None
+            return str(getattr(s, "source_type", "") or "")
+        except Exception:
+            return ""
+
+    def _store_region(self, rect, window_local: bool, toast_msg: str) -> None:
+        x, y, w, h = rect
+        self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = rect
+        self.profile.region_window_local = bool(window_local)
+        self.profile.save()
+        self._profile_editor.reload(self.profile)
+        self._configure_worker()
+        self._apply_overlay()
+        self._update_overlay_overlap()
+        self._reset_context()
+        self.toastRequested.emit(toast_msg)
+        self.stateChanged.emit()
+        # Immediately show whether the region yields anything, instead of
+        # leaving the preview blank until the next poll tick.
+        self.ocrOnce()
+
     @Slot()
     def pickRegion(self) -> None:
+        # A pinned window's buffers are window-local: screen-space slurp
+        # boxes cannot be mapped onto them (Wayland exposes no window
+        # position), so draw on the window's own pixels instead.
+        if self.portalPinned and self._portal_source() == "window":
+            self.pickWindowRegion()
+            return
         try:
             from .selector import RegionDialog
             rect = RegionDialog().pick()
@@ -815,39 +851,49 @@ class AppController(QObject):
             return
         if not rect:
             return
-        self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = rect
-        self.profile.save()
-        self._profile_editor.reload(self.profile)
-        self._configure_worker()
-        self._apply_overlay()
-        self._update_overlay_overlap()
-        self._reset_context()
-        self.toastRequested.emit("Region updated — capturing…")
-        self.stateChanged.emit()
-        # Immediately show whether the region yields anything, instead of
-        # leaving the preview blank until the next poll tick.
-        self.ocrOnce()
+        self._store_region(rect, False, "Region updated — capturing…")
+
+    @Slot()
+    def pickWindowRegion(self) -> None:
+        """Draw the OCR box on the pinned window's own frame (window-local)."""
+        if not self.portalPinned or self._portal_source() != "window":
+            self.toastRequested.emit("Pin a window first, then pick its part")
+            return
+        try:
+            full = CaptureService(self._wayland).grab_full(self._portal_frame())
+        except Exception as e:
+            self.toastRequested.emit(f"Window capture failed: {e}")
+            return
+        if full is None:
+            self.toastRequested.emit("No window frame yet — wait a second and retry")
+            return
+        try:
+            from .selector import RegionDialog
+            rect = RegionDialog().pick_from_image(full.png)
+        except Exception as e:
+            self.toastRequested.emit(f"Region picker failed: {e}")
+            return
+        if not rect:
+            return
+        self._store_region(rect, True, "Window part set — capturing…")
 
     @Slot()
     def autoDetectRegion(self) -> None:
         try:
-            box = CaptureService(self._wayland).detect(self.profile, self._portal_frame())
+            portal_frame = self._portal_frame()
+            box = CaptureService(self._wayland).detect(self.profile, portal_frame)
         except Exception as e:
             self.toastRequested.emit(f"Auto-detect failed: {e}")
             return
         if not box:
             self.toastRequested.emit("Auto-detect found nothing — use Pick region")
             return
-        self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = box
-        self.profile.save()
-        self._profile_editor.reload(self.profile)
-        self._configure_worker()
-        self._apply_overlay()
-        self._update_overlay_overlap()
-        self._reset_context()
-        self.toastRequested.emit(f"Textbox set to {self.profile.region.as_tuple()} — capturing…")
-        self.stateChanged.emit()
-        self.ocrOnce()
+        # detect() returns window-local coords for a pinned window and
+        # global screen coords for a positioned monitor.
+        window_local = bool(isinstance(portal_frame, dict)
+                            and portal_frame.get("source_type") == "window")
+        self._store_region(box, window_local,
+                           f"Textbox set to {tuple(box)} — capturing…")
 
     @Slot()
     def selectPortal(self) -> None:
@@ -864,7 +910,7 @@ class AppController(QObject):
                 self._pause_portal()
             title = (getattr(stream, "title", "") or getattr(stream, "name", "") or "").strip()
             hint = f"Pinned window: {title}" if title else "Portal window pinned — OCR follows it anywhere"
-            self.toastRequested.emit(hint + " — re-pick/auto-detect the region inside it for a tight box")
+            self.toastRequested.emit(hint + " — Pick region now draws on the window itself")
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
@@ -1358,9 +1404,17 @@ class AppController(QObject):
     # -- multi-region / per-game --------------------------------------
     @Slot()
     def addExtraRegion(self) -> None:
+        window_local = self.portalPinned and self._portal_source() == "window"
         try:
             from .selector import RegionDialog
-            rect = RegionDialog().pick()
+            if window_local:
+                full = CaptureService(self._wayland).grab_full(self._portal_frame())
+                if full is None:
+                    self.toastRequested.emit("No window frame yet — wait a second and retry")
+                    return
+                rect = RegionDialog().pick_from_image(full.png)
+            else:
+                rect = RegionDialog().pick()
         except Exception as e:
             self.toastRequested.emit(f"Region picker failed: {e}")
             return

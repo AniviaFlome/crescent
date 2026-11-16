@@ -57,7 +57,7 @@ Item {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: App.regionValid ? App.regionText : "No capture region selected"
+                    text: App.regionValid ? (App.regionText + (App.regionWindowLocal ? " · window part" : "")) : "No capture region selected"
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontSmall
@@ -65,7 +65,7 @@ Item {
                 }
                 AppButton {
                     objectName: "pickRegionButton"
-                    text: "Pick region"
+                    text: App.portalPinned && App.portalSourceType === "window" ? "Pick window part" : "Pick region"
                     iconName: "crop"
                     variant: "ghost"
                     onClicked: App.pickRegion()

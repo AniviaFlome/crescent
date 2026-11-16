@@ -42,6 +42,35 @@ def pick_with_slurp(timeout_s: int = 180) -> tuple[int, int, int, int] | None:
     return parse_slurp(res.stdout)
 
 
+def image_rect_to_pixels(display_rect: tuple[int, int, int, int],
+                         display_size: tuple[int, int],
+                         image_size: tuple[int, int]) -> tuple[int, int, int, int] | None:
+    """Map a rubber-band rect in scaled-display coords to image pixels.
+
+    Pure helper so the scale math is unit-testable without a QApplication.
+    Returns None for degenerate inputs or tiny (<10px) results.
+    """
+    try:
+        dx, dy, dw, dh = (int(v) for v in display_rect)
+        vw, vh = (int(v) for v in display_size)
+        iw, ih = (int(v) for v in image_size)
+    except (TypeError, ValueError):
+        return None
+    if vw <= 0 or vh <= 0 or iw <= 0 or ih <= 0 or dw <= 0 or dh <= 0:
+        return None
+    x = int(round(dx * iw / vw))
+    y = int(round(dy * ih / vh))
+    w = int(round(dw * iw / vw))
+    h = int(round(dh * ih / vh))
+    x = max(0, min(x, iw - 1))
+    y = max(0, min(y, ih - 1))
+    w = max(0, min(w, iw - x))
+    h = max(0, min(h, ih - y))
+    if w < 10 or h < 10:
+        return None
+    return (x, y, w, h)
+
+
 class RegionDialog:
     """Pick a screen region: slurp on Wayland, Qt rubber band otherwise."""
 
@@ -53,6 +82,88 @@ class RegionDialog:
             # (Esc) or the portal denied it. Do not pop a second picker.
             return pick_with_slurp()
         return self._pick_qt()
+
+    def pick_from_image(self, png: bytes, title: str = "Drag a box over the text area — Esc cancels",
+                        ) -> tuple[int, int, int, int] | None:
+        """Pick a sub-rect of a captured frame (window-local coordinates).
+
+        Used after pinning a portal window: screen-space slurp boxes cannot
+        be mapped onto window buffers (no window position on Wayland), so
+        the user draws directly on the window's own pixels. Returns the box
+        in original image pixels, or None if cancelled/tiny.
+        """
+        from PySide6.QtCore import Qt, QRect
+        from PySide6.QtGui import QImage, QPixmap
+        from PySide6.QtWidgets import QApplication, QDialog, QLabel, QRubberBand, QVBoxLayout
+
+        image = QImage.fromData(bytes(png or b""))
+        if image.isNull():
+            return None
+        iw, ih = image.width(), image.height()
+
+        app = QApplication.instance()
+        if app is None:
+            import sys
+            app = QApplication(sys.argv)
+
+        dlg = QDialog()
+        dlg.setWindowTitle(title)
+        dlg.setModal(True)
+        label = QLabel(dlg)
+        band = QRubberBand(QRubberBand.Rectangle, label)
+        origin: dict = {}
+
+        # Fit large window captures on screen; coordinates map back via
+        # image_rect_to_pixels using the displayed pixmap size.
+        try:
+            from PySide6.QtGui import QGuiApplication
+            avail = QGuiApplication.primaryScreen().availableGeometry() \
+                if QGuiApplication.primaryScreen() is not None else None
+            max_w = max(640, (avail.width() - 80) if avail is not None else 1100)
+            max_h = max(480, (avail.height() - 120) if avail is not None else 750)
+        except Exception:
+            max_w, max_h = 1100, 750
+        shown = QPixmap.fromImage(image).scaled(
+            min(max_w, iw * 2), min(max_h, ih * 2),
+            Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        vw, vh = shown.width(), shown.height()
+        label.setPixmap(shown)
+        label.setFixedSize(shown.size())
+        label.setCursor(Qt.CrossCursor)
+
+        def press(e):
+            origin["pos"] = e.pos()
+            band.setGeometry(QRect(e.pos(), e.pos()))
+            band.show()
+
+        def move(e):
+            if "pos" in origin:
+                band.setGeometry(QRect(origin["pos"], e.pos()).normalized())
+
+        def release(e):
+            if "pos" not in origin:
+                return
+            r = QRect(origin["pos"], e.pos()).normalized()
+            mapped = image_rect_to_pixels(
+                (r.x(), r.y(), r.width(), r.height()), (vw, vh), (iw, ih))
+            if mapped is not None:
+                dlg.done(1)
+                dlg._picked = mapped
+            else:
+                origin.clear()
+                band.hide()
+
+        label.mousePressEvent = press
+        label.mouseMoveEvent = move
+        label.mouseReleaseEvent = release
+
+        layout = QVBoxLayout(dlg)
+        layout.addWidget(label)
+        dlg._picked = None
+        rc = dlg.exec()
+        if rc != 1 or dlg._picked is None:
+            return None
+        return dlg._picked
 
     def _pick_qt(self) -> tuple[int, int, int, int] | None:
         from PySide6.QtCore import Qt, QRect, QEventLoop

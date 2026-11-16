@@ -217,6 +217,9 @@ class AppConfig:
 class Profile:
     name: str = "default"
     region: Region = field(default_factory=Region)
+    # True when region coords are window-local (picked on a pinned portal
+    # window frame); False when they are global screen coords (slurp).
+    region_window_local: bool = False
     # Empty / zero means "inherit the global AppConfig value".
     src_lang: str = ""
     dst_lang: str = ""
@@ -279,6 +282,7 @@ class Profile:
         data = {
             "name": self.name,
             "region": asdict(self.region),
+            "region_window_local": bool(self.region_window_local),
             "src_lang": self.src_lang,
             "dst_lang": self.dst_lang,
             "interval_ms": self.interval_ms,
@@ -360,6 +364,7 @@ class Profile:
         return cls(
             name=str(data.get("name", name) or name),
             region=region,
+            region_window_local=bool(data.get("region_window_local", False)),
             src_lang=str(data.get("src_lang", "") or ""),
             dst_lang=str(data.get("dst_lang", "") or ""),
             interval_ms=interval,
@@ -406,6 +411,7 @@ class Profile:
             region=Region(
                 x=int(r.get("x", 0)), y=int(r.get("y", 0)),
                 w=int(r.get("w", 800)), h=int(r.get("h", 200))),
+            region_window_local=bool((data or {}).get("region_window_local", False)),
             src_lang=str(data.get("src_lang", "") or ""),
             dst_lang=str(data.get("dst_lang", "") or ""),
             interval_ms=int(data.get("interval_ms", 0) or 0),

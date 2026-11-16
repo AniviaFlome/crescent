@@ -76,6 +76,17 @@ ScrollView {
                 wrapMode: Text.Wrap
             }
 
+            Text {
+                Layout.fillWidth: true
+                visible: App.portalPinned && App.portalSourceType === "window"
+                text: App.regionWindowLocal ? "OCR reads the picked part of this window."
+                                            : "OCR reads the whole window until you Pick its part."
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                wrapMode: Text.Wrap
+            }
+
             Flow {
                 Layout.fillWidth: true
                 spacing: 8
@@ -84,6 +95,12 @@ ScrollView {
                     iconName: "monitor"
                     enabled: App.portalAvailable
                     onClicked: App.selectPortalWindow()
+                }
+                AppButton {
+                    text: "Pick window part…"
+                    iconName: "crop"
+                    enabled: App.portalPinned && App.portalSourceType === "window"
+                    onClicked: App.pickWindowRegion()
                 }
                 AppButton {
                     text: "Select monitor…"

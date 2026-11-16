@@ -123,3 +123,128 @@ def test_profile_editor_region_edges(qapp, tmp_path, monkeypatch):
         assert ctrl._ov("overlay_region_edge_width", 2) == 4
     finally:
         ctrl.shutdown()
+
+
+def test_image_rect_to_pixels_scales_and_clamps():
+    from crescent.ui.selector import image_rect_to_pixels
+    # 2x display scale: 100x50 shown for a 200x100 image.
+    assert image_rect_to_pixels((10, 5, 20, 10), (100, 50), (200, 100)) == (20, 10, 40, 20)
+    # Overflow clamps to the image bounds.
+    assert image_rect_to_pixels((90, 40, 50, 30), (100, 50), (200, 100)) == (180, 80, 20, 20)
+    # Tiny results and degenerate inputs are rejected.
+    assert image_rect_to_pixels((0, 0, 2, 2), (100, 50), (200, 100)) is None
+    assert image_rect_to_pixels((0, 0, 10, 10), (0, 0), (200, 100)) is None
+    assert image_rect_to_pixels("nope", (100, 50), (200, 100)) is None
+
+
+def test_region_window_local_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    p = Profile(name="wl", region=Region(5, 6, 120, 40), region_window_local=True)
+    p.save()
+    assert Profile.load("wl").region_window_local is True
+    from crescent.config import Profile as P2
+    assert P2.from_dict({"name": "x", "region_window_local": True}).region_window_local is True
+    assert P2.from_dict({"name": "x"}).region_window_local is False
+
+
+def _pinned_window_controller(ctrl, title="Ace Attorney"):
+    class FakeStream:
+        source_type = "window"
+        position = None
+        title = ""
+        name = "ace"
+    FakeStream.title = title
+
+    class FakePortal:
+        stream = FakeStream()
+        def frame(self):
+            return (b"1" * 16, 2, 2)
+    ctrl.portal = FakePortal()
+    return ctrl
+
+
+def test_pick_region_routes_to_window_when_pinned(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from crescent.ui import controller as ctrl_mod
+    from crescent.ui.controller import AppController
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        _pinned_window_controller(ctrl)
+        called = []
+        monkeypatch.setattr(ctrl, "pickWindowRegion", lambda: called.append(True))
+        ctrl.pickRegion()
+        assert called == [True]
+        assert ctrl.profile.region_window_local is False  # unchanged by routing
+    finally:
+        ctrl.shutdown()
+
+
+def test_pick_window_region_stores_window_local(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    import crescent.ui.controller as ctrl_mod
+    from crescent.ui.controller import AppController
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        _pinned_window_controller(ctrl)
+
+        class FakeCap:
+            png = b"fakepng"
+
+        class FakeService:
+            def __init__(self, *a):
+                pass
+            def grab_full(self, frame):
+                assert isinstance(frame, dict) and frame["source_type"] == "window"
+                return FakeCap()
+
+        monkeypatch.setattr(ctrl_mod, "CaptureService", FakeService)
+        import crescent.ui.selector as sel_mod
+        monkeypatch.setattr(sel_mod.RegionDialog, "pick_from_image",
+                            lambda self, png, title="": (10, 20, 100, 50))
+        ctrl.pickWindowRegion()
+        assert ctrl.profile.region.as_tuple() == (10, 20, 100, 50)
+        assert ctrl.profile.region_window_local is True
+        assert ctrl.regionWindowLocal is True
+    finally:
+        ctrl.shutdown()
+
+
+def test_pick_window_region_needs_pin(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from crescent.ui.controller import AppController
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        notes = []
+        ctrl.toastRequested.connect(notes.append)
+        ctrl.pickWindowRegion()
+        assert notes and "Pin a window first" in notes[0]
+        assert ctrl.profile.region_window_local is False
+    finally:
+        ctrl.shutdown()
+
+
+def test_auto_detect_sets_window_local_flag(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    import crescent.ui.controller as ctrl_mod
+    from crescent.ui.controller import AppController
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        _pinned_window_controller(ctrl)
+
+        class FakeService:
+            def __init__(self, *a):
+                pass
+            def detect(self, profile, frame):
+                assert isinstance(frame, dict) and frame["source_type"] == "window"
+                return (7, 8, 60, 30)
+
+        monkeypatch.setattr(ctrl_mod, "CaptureService", FakeService)
+        ctrl.autoDetectRegion()
+        assert ctrl.profile.region.as_tuple() == (7, 8, 60, 30)
+        assert ctrl.profile.region_window_local is True
+    finally:
+        ctrl.shutdown()
