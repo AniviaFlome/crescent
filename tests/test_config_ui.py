@@ -110,7 +110,7 @@ def test_profile_with_bad_numbers_still_loads(cfg_dir):
         "interval_ms": "fast", "overlay_offset_x": "left",
     }), encoding="utf-8")
     profile = Profile.load("bad")
-    assert profile.region.as_tuple() == (0, 0, 800, 200)
+    assert profile.region.as_tuple() == (0, 0, 0, 0)
     assert profile.interval_ms == 0
     assert profile.overlay_offset_x is None
 

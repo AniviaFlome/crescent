@@ -11,7 +11,7 @@ ItemDelegate {
     property bool collapsed: false
 
     implicitHeight: 36
-    leftPadding: 12
+    leftPadding: 14
     rightPadding: 12
     hoverEnabled: true
 

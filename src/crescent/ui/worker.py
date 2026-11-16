@@ -63,6 +63,26 @@ class PipelineWorker(QObject):
             self.failed.emit(request_id, "Pipeline not configured")
             return
         try:
+            # No region selected yet: stay idle instead of erroring or
+            # capturing the desktop (which would OCR our own window).
+            try:
+                main_valid = bool(self.profile.region.valid())
+            except Exception:
+                main_valid = False
+            try:
+                extra_valid = any(
+                    int((r or {}).get("w", 0)) > 10 and int((r or {}).get("h", 0)) > 10
+                    for r in (getattr(self.profile, "extra_regions", None) or []))
+            except Exception:
+                extra_valid = False
+            if not main_valid and not extra_valid and not force:
+                self.skipped.emit(request_id)
+                return
+            if not main_valid and not extra_valid and force:
+                self.failed.emit(
+                    request_id,
+                    "Pick a region first — draw a box around the game text.")
+                return
             self.stageChanged.emit("capture")
             caps = self.capture.grab_all(self.profile, portal_frame)
             if not caps:

@@ -20,8 +20,8 @@ def profiles_dir() -> Path:
 class Region:
     x: int = 0
     y: int = 0
-    w: int = 800
-    h: int = 200
+    w: int = 0
+    h: int = 0
 
     def as_tuple(self) -> tuple[int, int, int, int]:
         return (int(self.x), int(self.y), int(self.w), int(self.h))
