@@ -140,13 +140,50 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         # Long text stays selectable and expands instead of being elided.
         long_text = "A long line of dialogue that must remain readable. " * 100
         controller._present_text("<b>literal source</b>", long_text, "test")
-        QTest.qWait(20)
+        QTest.qWait(150)
         assert translation.property("text") == long_text
         assert translation.height() >= translation.property("contentHeight")
         source = item("liveSourceText")
         expression = QQmlExpression(engine.rootContext(), source, "Number(textFormat)")
         value, undefined = expression.evaluate()
         assert not undefined and value == 0  # PlainText
+
+        # OCR boxes reach the capture preview and follow the toggle.
+        import io as _io
+        from PIL import Image as _PILImage
+        _buf = _io.BytesIO()
+        _PILImage.new("RGB", (200, 100), (10, 20, 30)).save(_buf, format="PNG")
+        controller.settings.setValue("show_ocr_boxes", True)
+        controller._on_result(controller._request_id, PipelineResult(
+            src="s", dst="d", provider="google", ocr_engine="rapid",
+            confidence=0.9, boxes=[(10, 20, 40, 15)],
+            capture_backend="grim", capture_width=200, capture_height=100,
+            timings={"total": 5}, png=_buf.getvalue()))
+        controller.setCurrentPage(0)
+        QTest.qWait(50)
+        layers = window.findChildren(QQuickItem, "ocrBoxLayer")
+        assert layers, "no ocrBoxLayer instances"
+
+        def on_live_page(layer):
+            p = layer
+            while p is not None:
+                if p.objectName() == "livePage":
+                    return True
+                p = p.parent()
+            return False
+
+        live_layers = [l for l in layers if on_live_page(l)]
+        assert live_layers, "no ocrBoxLayer on the Live page"
+        for layer in live_layers:
+            assert layer.property("visible") is True
+            kids = [c for c in layer.childItems()
+                    if c.metaObject().className() != "QQuickRepeater"]
+            assert len(kids) == 1
+        controller.settings.setValue("show_ocr_boxes", False)
+        QTest.qWait(20)
+        for layer in live_layers:
+            assert layer.property("visible") is False
+        controller.settings.setValue("show_ocr_boxes", True)
 
         # Newly created profiles must be available without restarting the palette.
         controller.createProfile("New game")

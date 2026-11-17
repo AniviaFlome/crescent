@@ -120,6 +120,13 @@ class AppConfig:
     capture_backend: str = "auto"  # auto | portal | grim | mss
     portal_pinned_only: bool = False  # when True + portal pinned, never fall back to desktop capture
     show_ocr_boxes: bool = True
+    # Live translation card (in-app UI, global — not per-profile)
+    live_translation_pt: int = 24
+    live_src_pt: int = 15
+    live_show_source: bool = True
+    live_show_meta: bool = True
+    live_show_preview: bool = True
+    live_show_pipeline: bool = True
     history_limit: int = 200
     start_minimized: bool = False
     onboarding_done: bool = False

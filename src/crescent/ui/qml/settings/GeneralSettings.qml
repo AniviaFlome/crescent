@@ -53,6 +53,86 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "Live view"
+            subtitle: "The translation workspace card"
+
+            SettingRow {
+                label: "Translation size"
+                description: "Big translated line, in points"
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 10; to: 48
+                        value: App.settings.values.live_translation_pt
+                        onValueModified: App.settings.setValue("live_translation_pt", value)
+                    }
+                    Text {
+                        text: "pt"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+                }
+            }
+
+            SettingRow {
+                label: "Source size"
+                description: "Original line above it, in points"
+                RowLayout {
+                    spacing: 8
+                    AppSpinBox {
+                        from: 8; to: 32
+                        value: App.settings.values.live_src_pt
+                        onValueModified: App.settings.setValue("live_src_pt", value)
+                    }
+                    Text {
+                        text: "pt"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+                }
+            }
+
+            SettingRow {
+                label: "Show source text"
+                description: "Original line above the translation"
+                AppSwitch {
+                    checked: App.settings.values.live_show_source
+                    onToggled: App.settings.setValue("live_show_source", checked)
+                }
+            }
+
+            SettingRow {
+                label: "Show details line"
+                description: "Provider · latency · OCR confidence"
+                AppSwitch {
+                    checked: App.settings.values.live_show_meta
+                    onToggled: App.settings.setValue("live_show_meta", checked)
+                }
+            }
+
+            SettingRow {
+                label: "Show capture preview"
+                description: "Screenshot + OCR boxes card"
+                AppSwitch {
+                    checked: App.settings.values.live_show_preview
+                    onToggled: App.settings.setValue("live_show_preview", checked)
+                }
+            }
+
+            SettingRow {
+                label: "Show pipeline"
+                description: "Capture / OCR / provider status card"
+                AppSwitch {
+                    checked: App.settings.values.live_show_pipeline
+                    onToggled: App.settings.setValue("live_show_pipeline", checked)
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Behavior"
 
             SettingRow {

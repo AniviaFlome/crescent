@@ -205,7 +205,7 @@ Item {
                             }
 
                             Text {
-                                visible: App.lastSrc !== ""
+                                visible: App.lastSrc !== "" && App.settings.values.live_show_source
                                 text: "SOURCE" + (App.lastSrcLang ? " · " + App.lastSrcLang.toUpperCase() : "")
                                 color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
@@ -215,7 +215,7 @@ Item {
                             TextArea {
                                 objectName: "liveSourceText"
                                 Layout.fillWidth: true
-                                visible: App.lastSrc !== ""
+                                visible: App.lastSrc !== "" && App.settings.values.live_show_source
                                 text: App.lastSrc
                                 textFormat: TextEdit.PlainText
                                 readOnly: true
@@ -226,13 +226,13 @@ Item {
                                 selectionColor: Colors.colors.accent
                                 selectedTextColor: Colors.colors.onAccent
                                 font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontBodyLarge
+                                font.pixelSize: App.settings.values.live_src_pt
                                 background: null
                             }
                             Rectangle {
                                 Layout.fillWidth: true
                                 implicitHeight: 1
-                                visible: App.lastSrc !== ""
+                                visible: App.lastSrc !== "" && App.settings.values.live_show_source
                                 color: Colors.colors.border
                             }
                             TextArea {
@@ -249,13 +249,13 @@ Item {
                                 selectionColor: Colors.colors.accent
                                 selectedTextColor: Colors.colors.onAccent
                                 font.family: Colors.fontFamily
-                                font.pixelSize: 24
+                                font.pixelSize: App.settings.values.live_translation_pt
                                 font.weight: Font.Medium
                                 background: null
                             }
                             Text {
                                 Layout.fillWidth: true
-                                visible: App.lastProvider !== ""
+                                visible: App.lastProvider !== "" && App.settings.values.live_show_meta
                                 text: App.lastProvider + "  ·  " + App.lastLatencyMs + " ms"
                                       + (App.ocrEngine ? "  ·  OCR " + Math.round(App.lastConfidence * 100) + "%" : "")
                                 color: Colors.colors.textMuted
@@ -354,6 +354,7 @@ Item {
                         Card {
                             objectName: "previewCard"
                             Layout.fillWidth: true
+                            visible: App.settings.values.live_show_preview
                             title: "Capture source"
                             subtitle: App.regionValid ? App.regionText : "Select the text, not the whole screen"
                             CapturePreview {
@@ -386,6 +387,7 @@ Item {
                         Card {
                             objectName: "pipelineCard"
                             Layout.fillWidth: true
+                            visible: App.settings.values.live_show_pipeline
                             title: "Pipeline"
                             PipelineRow {
                                 name: "Capture"
@@ -427,6 +429,15 @@ Item {
                             tone: "warning"
                             actionText: "Overlay settings"
                             onActionClicked: { App.setSettingsPage(4); App.setCurrentPage(3) }
+                        }
+
+                        Banner {
+                            Layout.fillWidth: true
+                            visible: App.captureOverlapsApp
+                            text: "The capture region covers Crescent itself — you're OCR'ing the app's own text. Move it onto the game."
+                            tone: "danger"
+                            actionText: "Pick region"
+                            onActionClicked: App.pickRegion()
                         }
                     }
                 }

@@ -132,6 +132,7 @@ class AppController(QObject):
         self._layer_shell = False
         self._ocr_available = False
         self._overlay_overlap = False
+        self._app_overlap = False
         self._all_results: list[dict] = []
         self._compare_id = 0
         self._hook = None
@@ -407,6 +408,10 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def overlayOverlapsRegion(self) -> bool:
         return self._overlay_overlap
+
+    @Property(bool, notify=stateChanged)
+    def captureOverlapsApp(self) -> bool:
+        return bool(getattr(self, "_app_overlap", False))
 
     @Property("QVariantList", notify=stateChanged)
     def allTranslations(self):
@@ -692,11 +697,23 @@ class AppController(QObject):
         self._last_latency = int(result.timings.get("total", 0))
         self._capture_backend = result.capture_backend or self._capture_backend
         self._ocr_engine = result.ocr_engine or self._ocr_engine
-        self._ocr_boxes = [
-            {"x": float(b[0]), "y": float(b[1]), "w": float(b[2]), "h": float(b[3]),
-             "text": result.src[:80], "score": self._last_conf}
-            for b in (result.boxes or []) if len(b) == 4
-        ]
+        self._ocr_boxes = []
+        for b in (result.boxes or []):
+            try:
+                # Engines disagree on shape: tuples/lists of 4 numbers, or
+                # dicts with x/y/w/h keys. A single malformed box must not
+                # abort the whole result.
+                if isinstance(b, dict):
+                    x, y, w, h = (float(b[k]) for k in ("x", "y", "w", "h"))
+                elif len(b) == 4:
+                    x, y, w, h = (float(v) for v in b)
+                else:
+                    continue
+                self._ocr_boxes.append(
+                    {"x": x, "y": y, "w": w, "h": h,
+                     "text": result.src[:80], "score": self._last_conf})
+            except (TypeError, ValueError, KeyError):
+                continue
         self._error_text = ""
         self._overlay_text(result.src, result.dst, result.provider)
         if self.history_model.add(result.src, result.dst, result.provider, result.ocr_engine):
@@ -789,7 +806,37 @@ class AppController(QObject):
         self._timer.stop()
         self._pause_portal()
         self._hide_overlay()
+        self._clear_live_display()
         self.stateChanged.emit()
+
+    def _clear_live_display(self) -> None:
+        """Paused means off: drop the Live card, boxes and session list.
+
+        Full history (History page, autosave files) is untouched — only the
+        current-session display state is reset. Translator context and the
+        pipeline similarity gate are kept so resume() continues smoothly.
+        """
+        self._last_src = ""
+        self._last_dst = ""
+        self._last_provider = ""
+        self._last_src_lang = ""
+        self._last_conf = 0.0
+        self._last_latency = 0
+        self._ocr_boxes = []
+        self._all_results = []
+        self._error_text = ""
+        self._last_capture_png = b""
+        self._capture_image = None
+        self._capture_w = 0
+        self._capture_h = 0
+        try:
+            self.recent_history.resetSession()
+        except Exception:
+            pass
+        try:
+            self.captureImageChanged.emit()
+        except Exception:
+            pass
 
     @Slot()
     def resume(self) -> None:
@@ -1675,6 +1722,7 @@ class AppController(QObject):
     @Slot()
     def dismissOverlap(self) -> None:
         self._overlay_overlap = False
+        self._app_overlap = False
         self.stateChanged.emit()
 
     @Slot(int)
@@ -1758,7 +1806,9 @@ class AppController(QObject):
             if focused is not None:
                 self._hide_overlay(silent=True)
                 self.stateChanged.emit()
-            elif not self._overlay_visible and self._shown[1]:
+            elif self._running and not self._overlay_visible and self._shown[1]:
+                # Paused means off: never pop the overlay back on while the
+                # user is in the game and translation is stopped.
                 try:
                     self.overlay.show_text(*self._shown)
                     self._overlay_visible = True
@@ -1945,7 +1995,40 @@ class AppController(QObject):
 
     def _update_overlay_overlap(self) -> None:
         self._overlay_overlap = self._compute_overlap()
+        self._app_overlap = self._compute_app_overlap()
         self.stateChanged.emit()
+
+    def _compute_app_overlap(self) -> bool:
+        """True when the capture region covers one of Crescent's own windows.
+
+        Catching our own UI (Live page strings like "Pipeline" or the
+        transcript hint) produces the classic self-capture loop: OCR reads
+        our labels, the chain passes them through, and the garbage lands in
+        history. The click-through overlay widget is excluded — only real
+        app windows count.
+        """
+        try:
+            from PySide6.QtCore import Qt
+            from PySide6.QtGui import QGuiApplication
+            regs = [(r.x, r.y, r.w, r.h) for r in self.profile.all_regions()]
+            if not any(w > 10 and h > 10 for _, _, w, h in regs):
+                return False
+            for win in QGuiApplication.topLevelWindows():
+                try:
+                    if not win.isVisible():
+                        continue
+                    if bool(win.flags() & Qt.WindowTransparentForInput):
+                        continue
+                    g = win.frameGeometry()
+                except Exception:
+                    continue
+                for x, y, w, h in regs:
+                    if not (x + w <= g.x() or g.x() + g.width() <= x
+                            or y + h <= g.y() or g.y() + g.height() <= y):
+                        return True
+            return False
+        except Exception:
+            return False
 
     def _compute_overlap(self) -> bool:
         try:

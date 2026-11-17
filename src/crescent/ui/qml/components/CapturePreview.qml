@@ -29,6 +29,7 @@ Rectangle {
 
     Item {
         id: boxLayer
+        objectName: "ocrBoxLayer"
         anchors.fill: image
         visible: root.showBoxes && root.sourceWidth > 0 && root.sourceHeight > 0
 
