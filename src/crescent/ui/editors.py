@@ -23,11 +23,16 @@ class SettingsEditor(QObject):
         self._cfg = cfg
         self._values = asdict(cfg)
         self._baseline = asdict(cfg)
+        self._defaults = asdict(AppConfig())
         self._dirty = False
 
     @Property("QVariantMap", notify=valuesChanged)
     def values(self):
         return self._values
+
+    @Property("QVariantMap", notify=valuesChanged)
+    def defaults(self):
+        return self._defaults
 
     @Property(bool, notify=dirtyChanged)
     def dirty(self) -> bool:
@@ -37,6 +42,41 @@ class SettingsEditor(QObject):
         if self._dirty != value:
             self._dirty = value
             self.dirtyChanged.emit()
+
+    @Slot(str, result="QVariant")
+    def defaultValue(self, key: str):
+        return self._defaults.get(key, "")
+
+    @Slot(str, result=bool)
+    def isDefault(self, key: str) -> bool:
+        if key not in self._values:
+            return True
+        return self._values.get(key) == self._defaults.get(key)
+
+    @Slot(str)
+    def resetValue(self, key: str) -> None:
+        if key not in self._values or key in ("active_profile", "onboarding_done"):
+            return
+        default = self._defaults.get(key)
+        if self._values.get(key) == default:
+            return
+        self._values[key] = default
+        self._set_dirty(self._values != self._baseline)
+        self.valuesChanged.emit()
+
+    @Slot()
+    def resetAll(self) -> None:
+        changed = False
+        for k, v in self._defaults.items():
+            if k in ("active_profile", "onboarding_done"):
+                continue
+            if self._values.get(k) != v:
+                self._values[k] = v
+                changed = True
+        # Translators draft lives in the providers model; keep it in sync.
+        self._set_dirty(self._values != self._baseline)
+        if changed:
+            self.valuesChanged.emit()
 
     @Slot(str, "QVariant")
     def setValue(self, key: str, value) -> None:
@@ -279,6 +319,23 @@ class ProfileEditor(QObject):
         self._profile.save()
         self._set_dirty(False)
         self.saved.emit()
+
+    @Slot(str, result=bool)
+    def isInherited(self, key: str) -> bool:
+        v = self._values.get(key, "")
+        return v == "" or v == self._INHERIT_SENTINEL
+
+    @Slot(str)
+    def resetValue(self, key: str) -> None:
+        if key not in self._KEYS or key in ("name", "region_x", "region_y", "region_w", "region_h"):
+            return
+        # Inherit-global is the default for every override.
+        if key == "interval_ms":
+            self.setValue(key, 0)
+        elif key in ("overlay_anchor", "overlay_mode", "overlay_font_weight", "overlay_text_align"):
+            self.setValue(key, self._INHERIT_SENTINEL)
+        else:
+            self.setValue(key, "")
 
     def reload(self, profile: Profile) -> None:
         self._profile = profile

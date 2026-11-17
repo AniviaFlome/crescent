@@ -37,6 +37,7 @@ ScrollView {
             subtitle: "Wayland has no key grab; the portal asks once and remembers"
 
             SettingRow {
+                resetKey: "global_hotkey"
                 label: "Enable portal shortcut"
                 description: "Shows a compositor confirmation dialog the first time"
                 AppSwitch {
@@ -46,6 +47,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "hotkey_trigger"
                 label: "Trigger"
                 description: "Click and press a combination. Escape clears it. Save to apply."
                 HotkeyField {

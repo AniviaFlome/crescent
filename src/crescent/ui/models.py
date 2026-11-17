@@ -10,6 +10,23 @@ from ..config import Profile
 from ..history import History
 
 
+def format_history_time(t: float) -> str:
+    """HH:MM today, 'Mon DD, HH:MM' this year, else full date."""
+    try:
+        lt = time.localtime(t)
+        now = time.localtime()
+        if lt.tm_year == now.tm_year and lt.tm_yday == now.tm_yday:
+            return time.strftime("%H:%M", lt)
+        if lt.tm_year == now.tm_year:
+            return time.strftime("%b %d, %H:%M", lt)
+        return time.strftime("%Y-%m-%d %H:%M", lt)
+    except Exception:
+        try:
+            return time.strftime("%H:%M", time.localtime(t))
+        except Exception:
+            return ""
+
+
 class HistoryModel(QAbstractListModel):
     SrcRole = Qt.UserRole + 1
     DstRole = Qt.UserRole + 2
@@ -42,7 +59,7 @@ class HistoryModel(QAbstractListModel):
         if role == self.EngineRole:
             return e.ocr_engine
         if role == self.TimeRole:
-            return time.strftime("%H:%M", time.localtime(e.t))
+            return format_history_time(e.t)
         if role == self.TimestampRole:
             return e.t
         if role == self.IndexRole:
@@ -141,6 +158,9 @@ class HistoryFilterModel(QSortFilterProxyModel):
         self._session_only = False
         self._session_start = time.time()
         self._session_excluded: dict[int, object] = {}
+        self._newest_first = False
+        self.setSortRole(HistoryModel.TimestampRole)
+        self.setDynamicSortFilter(True)
         self.rowsInserted.connect(self._notify_count)
         self.rowsRemoved.connect(self._notify_count)
         self.modelReset.connect(self._notify_count)
@@ -172,6 +192,36 @@ class HistoryFilterModel(QSortFilterProxyModel):
             if needle not in hay:
                 return False
         return True
+
+    def lessThan(self, left, right) -> bool:
+        try:
+            model = self.sourceModel()
+            a = model.entryAt(left.row()) if model is not None else None
+            b = model.entryAt(right.row()) if model is not None else None
+            if a is None or b is None:
+                return left.row() < right.row()
+            if a.t != b.t:
+                return a.t < b.t
+            return left.row() < right.row()
+        except Exception:
+            return False
+
+    @Property(bool, notify=changed)
+    def newestFirst(self) -> bool:
+        return self._newest_first
+
+    @Slot(bool)
+    def setNewestFirst(self, value: bool) -> None:
+        newest = bool(value)
+        if newest == self._newest_first:
+            return
+        self._newest_first = newest
+        try:
+            from PySide6.QtCore import Qt as _Qt
+            self.sort(0, _Qt.DescendingOrder if newest else _Qt.AscendingOrder)
+        except Exception:
+            self.invalidateFilter()
+        self.changed.emit()
 
     def data(self, index, role=Qt.DisplayRole):
         # QML delegates use the exposed "index" role for selection. It must
@@ -243,7 +293,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
             "dst": entry.dst,
             "provider": entry.provider,
             "engine": entry.ocr_engine,
-            "time": time.strftime("%H:%M", time.localtime(entry.t)),
+            "time": format_history_time(entry.t),
             "timestamp": entry.t,
         }
 
@@ -306,11 +356,31 @@ class ProfileListModel(QAbstractListModel):
             return self._profiles[row]
         return None
 
-    def reload(self) -> None:
+    def reload(self, order: list[str] | None = None) -> None:
         self.beginResetModel()
         profiles = [Profile.load(n) for n in Profile.list_names()]
-        profiles.sort(key=lambda p: (-(p.last_used or 0), p.name.lower()))
+        by_name = {p.name: p for p in profiles}
+        if order:
+            ordered = [by_name[n] for n in order if n in by_name]
+            seen = set(order)
+            rest = [p for p in profiles if p.name not in seen]
+            rest.sort(key=lambda p: ((p.created_at or 0.0), p.name.lower()))
+            profiles = ordered + rest
+        else:
+            # Creation order: stable, never jumps on switch/save.
+            profiles.sort(key=lambda p: ((p.created_at or 0.0), p.name.lower()))
         self._profiles = profiles
+        self.endResetModel()
+        self.changed.emit()
+
+    @Slot(int, int)
+    def move(self, from_row: int, to_row: int) -> None:
+        n = len(self._profiles)
+        if from_row == to_row or not (0 <= from_row < n and 0 <= to_row < n):
+            return
+        self.beginResetModel()
+        item = self._profiles.pop(from_row)
+        self._profiles.insert(to_row, item)
         self.endResetModel()
         self.changed.emit()
 

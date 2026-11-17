@@ -33,6 +33,7 @@ ScrollView {
             subtitle: "What the subtitle shows"
 
             SettingRow {
+                resetKey: "overlay_mode"
                 label: "Mode"
                 description: "Translation only is the least intrusive"
                 AppComboBox {
@@ -44,6 +45,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_show_provider"
                 label: "Show provider tag"
                 description: "Prefix lines with [google], [deepl], …"
                 AppSwitch {
@@ -53,6 +55,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_auto_hide_s"
                 label: "Auto-hide"
                 description: "Hide again after N seconds · 0 keeps it visible"
                 RowLayout {
@@ -78,6 +81,17 @@ ScrollView {
             subtitle: "Where the subtitle sits relative to the region"
 
             SettingRow {
+                label: "Move with mouse"
+                description: "Drag the whole plate; numbers stay in sync"
+                AppButton {
+                    text: "Move overlay…"
+                    iconName: "crosshair"
+                    onClicked: App.pickOverlayPosition()
+                }
+            }
+
+            SettingRow {
+                resetKey: "overlay_anchor"
                 label: "Anchor"
                 description: "Above / below follow the capture region"
                 AppComboBox {
@@ -89,6 +103,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_offset_x"
                 label: "Offset X"
                 description: "Horizontal nudge in pixels"
                 RowLayout {
@@ -108,6 +123,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_offset_y"
                 label: "Offset Y"
                 description: "Vertical nudge in pixels"
                 RowLayout {
@@ -127,6 +143,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_max_width_pct"
                 label: "Max width"
                 description: "Percent of the monitor width"
                 RowLayout {
@@ -146,6 +163,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_max_lines"
                 label: "Max lines"
                 AppSpinBox {
                     from: 1; to: 8
@@ -155,6 +173,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_monitor"
                 label: "Monitor"
                 description: "Auto follows the capture region"
                 AppComboBox {
@@ -166,6 +185,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_fade_ms"
                 label: "Fade"
                 description: "Crossfade duration, 0 disables animation"
                 RowLayout {
@@ -192,6 +212,7 @@ ScrollView {
             title: "Text"
 
             SettingRow {
+                resetKey: "overlay_font_pt"
                 label: "Font size"
                 RowLayout {
                     spacing: 8
@@ -210,18 +231,24 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_font_family"
                 label: "Font family"
                 description: "Empty uses the UI font"
                 AppComboBox {
                     Layout.preferredWidth: 200
-                    model: ["", "Inter", "Noto Sans", "DejaVu Sans", "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
-                    currentIndex: model.indexOf(App.settings.values.overlay_font_family || "")
-                    displayText: App.settings.values.overlay_font_family || "UI font (default)"
-                    onActivated: App.settings.setValue("overlay_font_family", model[currentIndex])
+                    model: ["UI font (default)", "Inter", "Noto Sans", "DejaVu Sans", "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
+                    currentIndex: {
+                        var v = App.settings.values.overlay_font_family || ""
+                        if (!v) return 0
+                        var i = model.indexOf(v)
+                        return i >= 0 ? i : 0
+                    }
+                    onActivated: App.settings.setValue("overlay_font_family", currentIndex === 0 ? "" : model[currentIndex])
                 }
             }
 
             SettingRow {
+                resetKey: "overlay_font_weight"
                 label: "Font weight"
                 AppComboBox {
                     Layout.preferredWidth: 150
@@ -232,6 +259,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_text_align"
                 label: "Alignment"
                 AppComboBox {
                     Layout.preferredWidth: 150
@@ -242,6 +270,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_line_height"
                 label: "Line height"
                 description: "Spacing between wrapped lines"
                 RowLayout {
@@ -263,6 +292,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_text_opacity"
                 label: "Text opacity"
                 RowLayout {
                     spacing: 8
@@ -283,6 +313,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_src_opacity"
                 label: "Source opacity"
                 description: "Original line in bilingual mode"
                 RowLayout {
@@ -310,6 +341,7 @@ ScrollView {
             subtitle: "Empty means theme default"
 
             SettingRow {
+                resetKey: "overlay_text_color"
                 label: "Text"
                 AppTextField {
                     Layout.preferredWidth: 160
@@ -320,6 +352,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_src_color"
                 label: "Source"
                 description: "Original line; falls back to Text"
                 AppTextField {
@@ -331,6 +364,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_plate_color"
                 label: "Plate"
                 description: "Background behind the subtitle"
                 AppTextField {
@@ -342,6 +376,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_edge_color"
                 label: "Edge"
                 description: "Outline color when edges are on"
                 AppTextField {
@@ -353,6 +388,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_plate_opacity"
                 label: "Plate opacity"
                 RowLayout {
                     spacing: 8
@@ -373,6 +409,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_radius"
                 label: "Corner radius"
                 RowLayout {
                     spacing: 8
@@ -391,6 +428,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_pad_x"
                 label: "Padding"
                 description: "Horizontal × vertical"
                 RowLayout {
@@ -421,6 +459,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_show_edges"
                 label: "Show edges"
                 description: "Outline the subtitle plate"
                 AppSwitch {
@@ -436,6 +475,7 @@ ScrollView {
             subtitle: "Outline the picked capture area on screen"
 
             SettingRow {
+                resetKey: "overlay_show_region_edges"
                 label: "Show picked area"
                 description: "Draw edges around the capture region"
                 AppSwitch {
@@ -445,6 +485,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_region_edge_color"
                 label: "Edge color"
                 description: "Empty means #89b4fa"
                 AppTextField {
@@ -456,6 +497,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_region_edge_width"
                 label: "Edge width"
                 description: "Thickness in pixels"
                 RowLayout {
@@ -480,6 +522,7 @@ ScrollView {
             title: "Behavior"
 
             SettingRow {
+                resetKey: "overlay_click_through"
                 label: "Click-through"
                 description: "Never swallow game clicks"
                 AppSwitch {
@@ -489,6 +532,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "overlay_hide_on_blur"
                 label: "Hide while configuring"
                 description: "Hide while Crescent itself is focused"
                 AppSwitch {

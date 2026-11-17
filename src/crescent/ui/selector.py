@@ -71,6 +71,128 @@ def image_rect_to_pixels(display_rect: tuple[int, int, int, int],
     return (x, y, w, h)
 
 
+def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> tuple[int, int] | None:
+    """Drag the whole overlay rect on screen; return new top-left, or None.
+
+    Fullscreen picker showing a movable rectangle sized like the estimated
+    subtitle plate. Press inside and drag to move the whole rect, release to
+    accept. Esc cancels. Coordinates are global screen pixels.
+    """
+    from PySide6.QtCore import Qt, QRect, QEventLoop, QPoint
+    from PySide6.QtWidgets import QApplication, QWidget
+    from PySide6.QtGui import QMouseEvent, QPainter, QColor, QPen
+
+    app = QApplication.instance()
+    if app is None:
+        import sys
+        app = QApplication(sys.argv)
+
+    try:
+        from PySide6.QtGui import QGuiApplication
+        screens = QGuiApplication.screens() or []
+        if screens:
+            geos = [s.geometry() for s in screens]
+            vx = min(g.x() for g in geos)
+            vy = min(g.y() for g in geos)
+            vr = max(g.x() + g.width() for g in geos)
+            vb = max(g.y() + g.height() for g in geos)
+            vw, vh = vr - vx, vb - vy
+        else:
+            vx, vy, vw, vh = 0, 0, 1280, 720
+    except Exception:
+        vx, vy, vw, vh = 0, 0, 1280, 720
+
+    if initial and len(initial) == 4:
+        try:
+            ix, iy, iw, ih = (int(v) for v in initial)
+        except (TypeError, ValueError):
+            ix, iy, iw, ih = vx + vw // 2 - 200, vy + vh // 2 - 60, 400, 120
+    else:
+        ix, iy, iw, ih = vx + vw // 2 - 200, vy + vh // 2 - 60, 400, 120
+    iw = max(200, min(iw, vw))
+    ih = max(60, min(ih, vh))
+    ix = max(vx, min(ix, vx + vw - iw))
+    iy = max(vy, min(iy, vy + vh - ih))
+
+    result: dict = {}
+
+    class OverlayPicker(QWidget):
+        def __init__(self, loop: QEventLoop):
+            super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+            self._loop = loop
+            self.setGeometry(vx, vy, vw, vh)
+            self.setWindowState(Qt.WindowFullScreen)
+            self.setCursor(Qt.OpenHandCursor)
+            self.setWindowOpacity(1.0)
+            self.rect = QRect(ix - vx, iy - vy, iw, ih)
+            self._drag_off: QPoint | None = None
+            self.setMouseTracking(True)
+
+        def paintEvent(self, _e):
+            p = QPainter(self)
+            p.fillRect(self.rect().adjusted(0, 0, 0, 0), QColor(0, 0, 0, 140))
+            # Cut out the moving plate area.
+            p.setCompositionMode(QPainter.CompositionMode_Clear)
+            p.fillRect(self.rect, QColor(0, 0, 0, 0))
+            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            p.setPen(QPen(QColor(137, 180, 250), 2))
+            p.setBrush(QColor(17, 17, 27, 160))
+            p.drawRoundedRect(self.rect, 10, 10)
+            p.setPen(QColor(205, 214, 244))
+            p.drawText(self.rect.adjusted(12, 8, -12, -8),
+                       Qt.AlignCenter | Qt.TextWordWrap,
+                       "Drag to move the whole overlay — release to place · Esc cancels")
+            p.end()
+
+        def mousePressEvent(self, e: QMouseEvent):
+            if e.button() == Qt.LeftButton and self.rect.contains(e.pos()):
+                self._drag_off = e.pos() - self.rect.topLeft()
+                self.setCursor(Qt.ClosedHandCursor)
+            elif e.button() == Qt.LeftButton:
+                # Click outside jumps the whole rect there (centered).
+                self.rect.moveCenter(e.pos())
+                self._drag_off = QPoint(self.rect.width() // 2, self.rect.height() // 2)
+                self.setCursor(Qt.ClosedHandCursor)
+                self.update()
+
+        def mouseMoveEvent(self, e: QMouseEvent):
+            if self._drag_off is not None:
+                top = e.pos() - self._drag_off
+                top.setX(max(0, min(top.x(), self.width() - self.rect.width())))
+                top.setY(max(0, min(top.y(), self.height() - self.rect.height())))
+                self.rect.moveTopLeft(top)
+                self.update()
+
+        def mouseReleaseEvent(self, e: QMouseEvent):
+            if e.button() == Qt.LeftButton and self._drag_off is not None:
+                self._drag_off = None
+                self.setCursor(Qt.OpenHandCursor)
+                tl = self.rect.topLeft()
+                result["pos"] = (int(tl.x() + vx), int(tl.y() + vy))
+                self.close()
+                self._loop.quit()
+
+        def keyPressEvent(self, e):
+            from PySide6.QtCore import Qt as _Qt
+            if e.key() == _Qt.Key_Escape:
+                self.close()
+                self._loop.quit()
+
+    loop = QEventLoop()
+    dlg = OverlayPicker(loop)
+    dlg.show()
+    try:
+        dlg.activateWindow()
+        dlg.raise_()
+    except Exception:
+        pass
+    loop.exec()
+    pos = result.get("pos")
+    if not pos:
+        return None
+    return pos
+
+
 class RegionDialog:
     """Pick a screen region: slurp on Wayland, Qt rubber band otherwise."""
 

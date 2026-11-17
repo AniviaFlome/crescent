@@ -65,6 +65,7 @@ Item {
                 text: "Save profile"
                 iconName: "check"
                 variant: "primary"
+                enabled: App.profileEditor.dirty
                 onClicked: App.saveProfile()
             }
             AppButton {
@@ -111,31 +112,72 @@ Item {
                             border.width: profileDelegate.activeFocus ? 1 : 0
                             border.color: Colors.colors.accent
                         }
-                        contentItem: ColumnLayout {
-                            spacing: 2
-                            RowLayout {
+                        contentItem: RowLayout {
+                            spacing: 6
+                            // Drag handle: press and drag vertically to reorder.
+                            // Incremental moves keep the C++ model (creation order
+                            // + manual order) in sync without a drag proxy.
+                            Item {
+                                Layout.preferredWidth: 20
+                                Layout.fillHeight: true
+                                IconImage {
+                                    name: "grip-vertical"
+                                    size: 14
+                                    color: Colors.colors.textMuted
+                                    anchors.centerIn: parent
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.OpenHandCursor
+                                    ToolTip.visible: containsMouse
+                                    ToolTip.text: "Drag to reorder"
+                                    ToolTip.delay: 500
+                                    property int pressY: 0
+                                    property bool dragging: false
+                                    onPressed: function(mouse) { pressY = mouse.y; dragging = true }
+                                    onReleased: dragging = false
+                                    onCanceled: dragging = false
+                                    onPositionChanged: function(mouse) {
+                                        if (!dragging) return
+                                        var dy = mouse.y - pressY
+                                        if (dy > 22 && index < profilesList.count - 1) {
+                                            App.moveProfile(index, index + 1)
+                                            pressY = mouse.y
+                                        } else if (dy < -22 && index > 0) {
+                                            App.moveProfile(index, index - 1)
+                                            pressY = mouse.y
+                                        }
+                                    }
+                                }
+                            }
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 6
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Text {
+                                        text: model.name
+                                        color: Colors.colors.textPrimary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontBody
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                    }
+                                    StatusDot { state: model.active ? "active" : "idle" }
+                                }
                                 Text {
-                                    text: model.name
-                                    color: Colors.colors.textPrimary
+                                    text: model.regionText + " · " + model.langText
+                                    color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontBody
-                                    font.weight: Font.Medium
+                                    font.pixelSize: Colors.metrics.fontCaption
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
                                 }
-                                StatusDot { state: model.active ? "active" : "idle" }
-                            }
-                            Text {
-                                text: model.regionText + " · " + model.langText
-                                color: Colors.colors.textMuted
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontCaption
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
                             }
                         }
                     }
@@ -230,6 +272,8 @@ Item {
                             }
                         }
                         SettingRow {
+                resetKey: "src_lang"
+                resetTarget: "profile"
                             label: "Source language"
                             description: "Inherit uses the global language"
                             AppComboBox {
@@ -245,6 +289,8 @@ Item {
                             }
                         }
                         SettingRow {
+                resetKey: "dst_lang"
+                resetTarget: "profile"
                             label: "Target language"
                             description: "Inherit uses the global language"
                             AppComboBox {
@@ -256,6 +302,8 @@ Item {
                             }
                         }
                         SettingRow {
+                resetKey: "interval_ms"
+                resetTarget: "profile"
                             label: "Poll interval"
                             description: "Milliseconds · 0 inherits global"
                             AppSpinBox {

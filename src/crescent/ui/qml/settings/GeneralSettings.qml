@@ -57,6 +57,7 @@ ScrollView {
             subtitle: "The translation workspace card"
 
             SettingRow {
+                resetKey: "live_translation_pt"
                 label: "Translation size"
                 description: "Big translated line, in points"
                 RowLayout {
@@ -76,6 +77,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "live_src_pt"
                 label: "Source size"
                 description: "Original line above it, in points"
                 RowLayout {
@@ -95,6 +97,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "live_show_source"
                 label: "Show source text"
                 description: "Original line above the translation"
                 AppSwitch {
@@ -104,6 +107,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "live_show_meta"
                 label: "Show details line"
                 description: "Provider · latency · OCR confidence"
                 AppSwitch {
@@ -113,6 +117,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "live_show_preview"
                 label: "Show capture preview"
                 description: "Screenshot + OCR boxes card"
                 AppSwitch {
@@ -122,6 +127,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "live_show_pipeline"
                 label: "Show pipeline"
                 description: "Capture / OCR / provider status card"
                 AppSwitch {
@@ -136,6 +142,7 @@ ScrollView {
             title: "Behavior"
 
             SettingRow {
+                resetKey: "start_minimized"
                 label: "Start minimized"
                 description: "Open in the background"
                 AppSwitch {
@@ -145,6 +152,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "clipboard_auto_output"
                 label: "Auto-output to clipboard"
                 description: "Luna-style: copy results as you translate"
                 AppComboBox {
@@ -156,6 +164,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "history_autosave"
                 label: "History autosave"
                 description: "Append every line to history/YYYY-MM-DD.txt"
                 AppSwitch {
@@ -164,6 +173,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "network_enabled"
                 label: "Local API"
                 description: "127.0.0.1:45727 /api/translate + /api/dictionary"
                 AppSwitch {
@@ -173,6 +183,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "history_limit"
                 label: "History limit"
                 description: "Lines kept in memory and in history.jsonl"
                 AppSpinBox {
@@ -199,6 +210,7 @@ ScrollView {
             subtitle: "Linux espeak-ng / spd-say / piper"
 
             SettingRow {
+                resetKey: "tts_auto_read"
                 label: "Auto-read"
                 description: "Speak every translation · Save before testing"
                 AppSwitch {
@@ -207,6 +219,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "tts_engine"
                 label: "Engine"
                 AppComboBox {
                     Layout.preferredWidth: 160
@@ -216,6 +229,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "tts_voice"
                 label: "Voice"
                 description: "espeak voice or piper .onnx path"
                 AppTextField {
@@ -247,6 +261,7 @@ ScrollView {
             subtitle: "Requires Anki + AnkiConnect add-on"
 
             SettingRow {
+                resetKey: "anki_host"
                 label: "Host"
                 AppTextField {
                     Layout.preferredWidth: 220
@@ -255,6 +270,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "anki_deck"
                 label: "Deck"
                 AppTextField {
                     Layout.preferredWidth: 200

@@ -89,6 +89,7 @@ ScrollView {
             title: "Languages"
 
             SettingRow {
+                resetKey: "src_lang"
                 label: "Source language"
                 description: "Auto guesses from the OCR text"
                 AppComboBox {
@@ -104,6 +105,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "dst_lang"
                 label: "Target language"
                 AppTextField {
                     Layout.preferredWidth: 200
@@ -112,6 +114,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "auto_detect_lang"
                 label: "Auto-detect language"
                 description: "Guess the source language from the OCR text"
                 AppSwitch {
@@ -120,6 +123,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "context_lines"
                 label: "Context lines"
                 description: "Previous source lines sent to local models"
                 AppSpinBox {
@@ -153,6 +157,7 @@ ScrollView {
             subtitle: "Requires an API key"
 
             SettingRow {
+                resetKey: "deepl_api_key"
                 label: "API key"
                 description: "Stored in ~/.config/crescent/config.json"
                 AppTextField {
@@ -180,6 +185,7 @@ ScrollView {
             subtitle: "Luna-style: sqlite cache + delay between requests"
 
             SettingRow {
+                resetKey: "use_trans_cache"
                 label: "Use translation cache"
                 AppSwitch {
                     checked: App.settings.values.use_trans_cache
@@ -187,6 +193,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "request_interval"
                 label: "Request interval"
                 description: "Seconds to wait between translator calls"
                 AppSpinBox {
@@ -205,6 +212,7 @@ ScrollView {
             subtitle: "Covers DeepSeek / Gemini / Claude / Qwen / OpenRouter / Groq presets"
 
             SettingRow {
+                resetKey: "openai_endpoint"
                 label: "Endpoint"
                 AppTextField {
                     Layout.preferredWidth: 260
@@ -213,6 +221,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "openai_api_key"
                 label: "API key"
                 AppTextField {
                     Layout.preferredWidth: 260
@@ -222,6 +231,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "openai_model"
                 label: "Model"
                 AppTextField {
                     Layout.preferredWidth: 200
@@ -237,6 +247,7 @@ ScrollView {
             subtitle: "Self-hosted or public instance"
 
             SettingRow {
+                resetKey: "libre_host"
                 label: "Host"
                 AppTextField {
                     Layout.preferredWidth: 260
@@ -252,6 +263,7 @@ ScrollView {
             subtitle: "Background-only: Crescent never starts or pulls models"
 
             SettingRow {
+                resetKey: "ollama_host"
                 label: "Host"
                 AppTextField {
                     Layout.preferredWidth: 260
@@ -260,6 +272,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "ollama_model"
                 label: "Model"
                 description: "Pick from /api/tags or type a tag"
                 ColumnLayout {
@@ -298,6 +311,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "ollama_num_predict"
                 label: "num_predict"
                 description: "Maximum tokens generated per line"
                 AppSpinBox {

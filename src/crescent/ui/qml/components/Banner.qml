@@ -8,6 +8,7 @@ Rectangle {
     property string text: ""
     property string actionText: ""
     signal actionClicked()
+    signal dismissed()
 
     implicitHeight: 44
     radius: Colors.metrics.radiusSm
@@ -53,7 +54,7 @@ Rectangle {
         IconButton {
             iconName: "x"
             tooltip: "Dismiss"
-            onClicked: root.visible = false
+            onClicked: root.dismissed()
         }
     }
 }

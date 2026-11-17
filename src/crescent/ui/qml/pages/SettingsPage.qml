@@ -24,6 +24,12 @@ Item {
                 onClicked: App.revertSettings()
             }
             AppButton {
+                text: "Reset defaults"
+                iconName: "refresh-cw"
+                variant: "ghost"
+                onClicked: resetDialog.open()
+            }
+            AppButton {
                 text: "Save settings"
                 iconName: "check"
                 variant: "primary"
@@ -94,5 +100,29 @@ Item {
                 AboutSettings {}
             }
         }
+    }
+
+    Dialog {
+        id: resetDialog
+        title: "Reset all settings?"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(420, page.width - 32)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: Text {
+            width: resetDialog.availableWidth
+            text: "Reset every setting to its default? Save afterwards to apply."
+            color: Colors.colors.textPrimary
+            font.family: Colors.fontFamily
+            font.pixelSize: Colors.metrics.fontBody
+            wrapMode: Text.Wrap
+        }
+        background: Rectangle {
+            color: Colors.colors.mantle
+            radius: Colors.metrics.radiusLg
+            border.width: 1
+            border.color: Colors.colors.border
+        }
+        onAccepted: App.resetSettingsToDefaults()
     }
 }

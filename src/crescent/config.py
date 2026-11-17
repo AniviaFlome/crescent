@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -133,6 +134,7 @@ class AppConfig:
     theme: str = "mocha"  # mocha | macchiato | frappe | latte | system
     accent: str = "mauve"
     active_profile: str = "default"
+    profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
 
     # -- persistence -------------------------------------------------------
     @classmethod
@@ -261,6 +263,7 @@ class Profile:
     overlay_region_edge_color: str = ""
     overlay_region_edge_width: int | None = None
     last_used: float = 0.0
+    created_at: float = 0.0
     # Luna per-game parity: executable, free-form notes, hook codes (H/R/E),
     # and extra OCR regions for multi-region mode.
     game_exe: str = ""
@@ -286,6 +289,8 @@ class Profile:
 
     def save(self) -> None:
         profiles_dir().mkdir(parents=True, exist_ok=True)
+        if not self.created_at:
+            self.created_at = time.time()
         data = {
             "name": self.name,
             "region": asdict(self.region),
@@ -322,6 +327,7 @@ class Profile:
             "overlay_region_edge_color": self.overlay_region_edge_color,
             "overlay_region_edge_width": self.overlay_region_edge_width,
             "last_used": self.last_used,
+            "created_at": self.created_at,
             "game_exe": self.game_exe,
             "game_notes": self.game_notes,
             "hook_codes": list(self.hook_codes or []),
@@ -368,6 +374,15 @@ class Profile:
             interval = int(data.get("interval_ms", 0) or 0)
         except (TypeError, ValueError):
             interval = 0
+        try:
+            created_at = float(data.get("created_at", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            created_at = 0.0
+        if not created_at:
+            try:
+                created_at = float(p.stat().st_mtime)
+            except Exception:
+                created_at = 0.0
         return cls(
             name=str(data.get("name", name) or name),
             region=region,
@@ -404,6 +419,7 @@ class Profile:
             overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
             overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
+            created_at=float(created_at or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
             hook_codes=cls._parse_hooks(data),
@@ -451,6 +467,7 @@ class Profile:
             overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
             overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
             last_used=float(data.get("last_used", 0.0) or 0.0),
+            created_at=float(data.get("created_at", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
             hook_codes=cls._parse_hooks(data or {}),

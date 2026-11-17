@@ -22,6 +22,7 @@ ScrollView {
             subtitle: "RapidOCR is the primary engine; MangaOCR is a Japanese fallback"
 
             SettingRow {
+                resetKey: "ocr_engine"
                 label: "Engine"
                 description: "Auto uses RapidOCR and falls back to MangaOCR when it finds nothing"
                 AppComboBox {
@@ -83,6 +84,7 @@ ScrollView {
             subtitle: "Classifier off and change-gating keep CPU usage low"
 
             SettingRow {
+                resetKey: "ocr_cls_enabled"
                 label: "Direction classifier"
                 description: "Slow; only enable for vertical or rotated text"
                 AppSwitch {
@@ -91,6 +93,7 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "ocr_rec_model"
                 label: "Recognition model"
                 description: "Auto picks by source language (English model keeps word spaces); 'english' forces it, 'bundled' forces the default, or give a full .onnx path"
                 AppTextField {

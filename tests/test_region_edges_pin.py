@@ -97,6 +97,7 @@ def test_apply_overlay_pushes_region_edges(qapp, tmp_path, monkeypatch):
         ctrl.cfg.overlay_show_region_edges = True
         ctrl.cfg.overlay_region_edge_color = "#ff0000"
         ctrl.cfg.overlay_region_edge_width = 3
+        ctrl._running = True
         ctrl._apply_overlay()
         assert calls, "set_capture_regions was not called"
         regs, visible, color, width = calls[-1]
@@ -105,6 +106,10 @@ def test_apply_overlay_pushes_region_edges(qapp, tmp_path, monkeypatch):
         assert width == 3
         assert {"x": 10, "y": 20, "w": 100, "h": 50} in regs
         assert {"x": 0, "y": 0, "w": 30, "h": 30} in regs
+        # Paused means off: edges hide with the subtitle.
+        ctrl._running = False
+        ctrl._apply_overlay()
+        assert calls[-1][1] is False
     finally:
         ctrl.shutdown()
 

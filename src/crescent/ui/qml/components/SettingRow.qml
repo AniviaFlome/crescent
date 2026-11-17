@@ -8,6 +8,24 @@ RowLayout {
     property string label: ""
     property string description: ""
     property string keywords: ""
+    property string resetKey: ""
+    property string resetTarget: "settings"
+
+    readonly property bool canReset: {
+        if (resetKey === "")
+            return false
+        if (resetTarget === "profile") {
+            if (resetKey.indexOf("region_") === 0)
+                return false
+            var pv = App.profileEditor.values[resetKey]
+            if (resetKey === "interval_ms")
+                return Number(pv) !== 0
+            return pv !== "" && pv !== "__inherit__"
+        }
+        var cur = App.settings.values[resetKey]
+        var def = App.settings.defaults[resetKey]
+        return JSON.stringify(cur) !== JSON.stringify(def)
+    }
 
     Layout.fillWidth: true
     spacing: Colors.metrics.spacing12
@@ -40,5 +58,16 @@ RowLayout {
         id: controlHost
         spacing: Colors.metrics.spacing8
         Layout.alignment: Qt.AlignVCenter
+    }
+
+    ResetButton {
+        visible: root.canReset
+        Layout.alignment: Qt.AlignVCenter
+        onClicked: {
+            if (root.resetTarget === "profile")
+                App.profileEditor.resetValue(root.resetKey)
+            else
+                App.settings.resetValue(root.resetKey)
+        }
     }
 }

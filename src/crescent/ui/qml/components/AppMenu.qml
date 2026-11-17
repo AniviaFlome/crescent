@@ -6,6 +6,7 @@ Menu {
     id: root
 
     padding: 4
+    implicitWidth: 250
     delegate: AppMenuItem {}
 
     background: Rectangle {

@@ -20,8 +20,9 @@ Item {
     Connections {
         target: App.historyFilter
         function onChanged() {
+            // Newest-first: index 0 is the latest line.
             historyList.currentIndex = historyList.count === 0 ? -1
-                : (followNewest.checked ? historyList.count - 1 : Math.max(0, Math.min(historyList.currentIndex, historyList.count - 1)))
+                : (followNewest.checked ? 0 : Math.max(0, Math.min(historyList.currentIndex, historyList.count - 1)))
             page.selectionRevision++
         }
     }
@@ -89,8 +90,8 @@ Item {
                 checked: true
                 onToggled: {
                     if (checked && historyList.count > 0) {
-                        historyList.currentIndex = historyList.count - 1
-                        historyList.positionViewAtEnd()
+                        historyList.currentIndex = 0
+                        historyList.positionViewAtBeginning()
                     }
                 }
             }
@@ -120,15 +121,15 @@ Item {
                     delegate: HistoryDelegate {
                         onClicked: {
                             historyList.currentIndex = index
-                            followNewest.checked = index === historyList.count - 1
+                            followNewest.checked = index === 0
                         }
                     }
                     onCountChanged: {
                         if (count === 0)
                             currentIndex = -1
                         else if (followNewest.checked) {
-                            currentIndex = count - 1
-                            positionViewAtEnd()
+                            currentIndex = 0
+                            positionViewAtBeginning()
                         }
                     }
                 }

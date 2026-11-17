@@ -72,29 +72,31 @@ Item {
                 }
                 IconButton {
                     id: moreButton
+                    objectName: "moreActionsButton"
                     iconName: "ellipsis"
                     tooltip: "More translation actions"
                     onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
-                    AppMenu {
-                        id: moreMenu
-                        AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
-                        AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
-                        AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
-                        AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }
-                        AppMenuItem { text: "Pin monitor…"; onTriggered: App.selectPortalMonitor() }
-                        AppMenuItem {
-                            text: App.portalPinned ? ("Unpin " + (App.portalSourceTitle || App.portalSourceType || "portal")) : "Unpin portal"
-                            enabled: App.portalPinned
-                            onTriggered: App.clearPortalSource()
-                        }
-                        AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
-                        AppMenuItem {
-                            text: "Clear extra regions (" + App.extraRegionCount + ")"
-                            enabled: App.extraRegionCount > 0
-                            onTriggered: App.clearExtraRegions()
-                        }
-                    }
                 }
+            }
+        }
+
+        AppMenu {
+            id: moreMenu
+            AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
+            AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
+            AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
+            AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }
+            AppMenuItem { text: "Pin monitor…"; onTriggered: App.selectPortalMonitor() }
+            AppMenuItem {
+                text: App.portalPinned ? ("Unpin " + (App.portalSourceTitle || App.portalSourceType || "portal")) : "Unpin portal"
+                enabled: App.portalPinned
+                onTriggered: App.clearPortalSource()
+            }
+            AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
+            AppMenuItem {
+                text: "Clear extra regions (" + App.extraRegionCount + ")"
+                enabled: App.extraRegionCount > 0
+                onTriggered: App.clearExtraRegions()
             }
         }
 
@@ -429,6 +431,7 @@ Item {
                             tone: "warning"
                             actionText: "Overlay settings"
                             onActionClicked: { App.setSettingsPage(4); App.setCurrentPage(3) }
+                            onDismissed: App.dismissOverlap()
                         }
 
                         Banner {
@@ -438,6 +441,7 @@ Item {
                             tone: "danger"
                             actionText: "Pick region"
                             onActionClicked: App.pickRegion()
+                            onDismissed: App.dismissOverlap()
                         }
                     }
                 }

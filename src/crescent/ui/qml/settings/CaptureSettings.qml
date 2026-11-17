@@ -22,6 +22,7 @@ ScrollView {
             subtitle: "How Crescent grabs the game frame"
 
             SettingRow {
+                resetKey: "capture_backend"
                 label: "Backend"
                 description: "Auto tries portal, then grim, then mss"
                 AppComboBox {
@@ -33,6 +34,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "interval_ms"
                 label: "Poll interval"
                 description: "Milliseconds between capture attempts"
                 AppSpinBox {
@@ -43,6 +45,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "show_ocr_boxes"
                 label: "Show OCR boxes"
                 description: "Draw RapidOCR boxes on the capture preview"
                 AppSwitch {
@@ -128,6 +131,7 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "portal_pinned_only"
                 label: "Pinned only"
                 description: "Never fall back to desktop capture when pinned"
                 AppSwitch {

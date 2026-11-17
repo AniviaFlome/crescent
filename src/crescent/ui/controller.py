@@ -76,11 +76,14 @@ class AppController(QObject):
         self.history_model = HistoryModel(self.history, self)
         self.history_filter = HistoryFilterModel(self)
         self.history_filter.setSourceModel(self.history_model)
+        self.history_filter.setNewestFirst(True)
         self.recent_history = HistoryFilterModel(self)
         self.recent_history.setSourceModel(self.history_model)
         self.recent_history.setSessionOnly(True)
+        self.recent_history.setNewestFirst(False)
         self.recent_history.resetSession()
         self.profiles_model = ProfileListModel(self.cfg.active_profile, self)
+        self._ensure_profile_order()
         self._providers = ProviderModel(self.cfg.translators, self)
         self._settings = SettingsEditor(self.cfg, self)
         self._profile_editor = ProfileEditor(self.profile, self)
@@ -133,6 +136,7 @@ class AppController(QObject):
         self._ocr_available = False
         self._overlay_overlap = False
         self._app_overlap = False
+        self._overlap_muted = False
         self._all_results: list[dict] = []
         self._compare_id = 0
         self._hook = None
@@ -807,6 +811,7 @@ class AppController(QObject):
         self._pause_portal()
         self._hide_overlay()
         self._clear_live_display()
+        self._apply_overlay()
         self.stateChanged.emit()
 
     def _clear_live_display(self) -> None:
@@ -845,6 +850,7 @@ class AppController(QObject):
         self._running = True
         self._resume_portal()
         self._timer.start(self.cfg.interval_for(self.profile))
+        self._apply_overlay()
         self.stateChanged.emit()
         QTimer.singleShot(0, self._tick)
 
@@ -874,6 +880,7 @@ class AppController(QObject):
         self._profile_editor.reload(self.profile)
         self._configure_worker()
         self._apply_overlay()
+        self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
         self.toastRequested.emit(toast_msg)
@@ -1008,14 +1015,35 @@ class AppController(QObject):
         self.cfg.save()
         self._settings.refresh()
         self._profile_editor.reload(self.profile)
-        self.profiles_model.reload()
+        self._ensure_profile_order()
         self.profiles_model.setActive(name)
         self._configure_worker()
         self._apply_overlay()
+        self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
         self._timer.setInterval(self.cfg.interval_for(self.profile))
         self.stateChanged.emit()
+
+    def _ensure_profile_order(self) -> None:
+        try:
+            names = list(self.profiles_model.names)
+            order = list(getattr(self.cfg, "profile_order", None) or [])
+            # Drop deleted, append new in current (creation) order.
+            order = [n for n in order if n in names]
+            for n in names:
+                if n not in order:
+                    order.append(n)
+            if order != list(getattr(self.cfg, "profile_order", []) or []):
+                self.cfg.profile_order = order
+                try:
+                    self.cfg.save()
+                except Exception:
+                    pass
+            self.profiles_model.reload(order or None)
+            self.profiles_model.setActive(self.cfg.active_profile)
+        except Exception:
+            pass
 
     def _existing_profile(self, name: str) -> bool:
         return bool(name and name == _safe_name(name) and name in Profile.list_names())
@@ -1028,11 +1056,29 @@ class AppController(QObject):
         if (config_dir() / "profiles" / f"{name}.json").exists():
             self.toastRequested.emit(f"Profile '{name}' already exists")
             return
-        p = Profile(name=name)
+        p = Profile(name=name, created_at=time.time())
         p.save()
-        self.profiles_model.reload()
+        try:
+            order = list(getattr(self.cfg, "profile_order", None) or list(self.profiles_model.names))
+            if name not in order:
+                order.append(name)
+            self.cfg.profile_order = order
+            self.cfg.save()
+        except Exception:
+            pass
+        self.profiles_model.reload(self.cfg.profile_order)
         self.switchProfile(name)
         self.toastRequested.emit(f"Created profile '{name}'")
+
+    @Slot(int, int)
+    def moveProfile(self, from_row: int, to_row: int) -> None:
+        try:
+            self.profiles_model.move(int(from_row), int(to_row))
+            self.cfg.profile_order = list(self.profiles_model.names)
+            self.cfg.save()
+        except Exception:
+            pass
+        self.stateChanged.emit()
 
     @Slot(str)
     def duplicateProfile(self, name: str) -> None:
@@ -1048,8 +1094,21 @@ class AppController(QObject):
             number += 1
         src.name = new_name
         src.last_used = 0.0
+        src.created_at = time.time()
         src.save()
-        self.profiles_model.reload()
+        try:
+            order = list(getattr(self.cfg, "profile_order", None) or list(self.profiles_model.names))
+            if new_name not in order:
+                try:
+                    idx = order.index(name)
+                    order.insert(idx + 1, new_name)
+                except ValueError:
+                    order.append(new_name)
+            self.cfg.profile_order = order
+            self.cfg.save()
+        except Exception:
+            pass
+        self.profiles_model.reload(self.cfg.profile_order)
         self.toastRequested.emit(f"Duplicated as '{new_name}'")
 
     @Slot(str, str)
@@ -1079,7 +1138,17 @@ class AppController(QObject):
             self._configure_worker()
             self._reset_context()
             self._timer.setInterval(self.cfg.interval_for(self.profile))
-        self.profiles_model.reload()
+        try:
+            order = list(getattr(self.cfg, "profile_order", None) or list(self.profiles_model.names))
+            if old in order:
+                order[order.index(old)] = new
+            else:
+                order.append(new)
+            self.cfg.profile_order = order
+            self.cfg.save()
+        except Exception:
+            pass
+        self.profiles_model.reload(self.cfg.profile_order)
         self.profiles_model.setActive(self.cfg.active_profile)
         self.stateChanged.emit()
 
@@ -1094,14 +1163,22 @@ class AppController(QObject):
         if self.cfg.active_profile == name:
             # Switch first: switchProfile() saves the outgoing profile to
             # record last_used, which would resurrect a file deleted first.
-            remaining = [n for n in names if n != name]
+            remaining = [n for n in (self.cfg.profile_order or names) if n != name and n in names]
+            if not remaining:
+                remaining = [n for n in names if n != name]
             if remaining:
                 self.switchProfile(remaining[0])
         try:
             (config_dir() / "profiles" / f"{name}.json").unlink(missing_ok=True)
         except Exception:
             pass
-        self.profiles_model.reload()
+        try:
+            order = [n for n in (getattr(self.cfg, "profile_order", None) or []) if n != name]
+            self.cfg.profile_order = order
+            self.cfg.save()
+        except Exception:
+            pass
+        self.profiles_model.reload(self.cfg.profile_order)
         self.profiles_model.setActive(self.cfg.active_profile)
         self.toastRequested.emit(f"Deleted profile '{name}'")
 
@@ -1110,10 +1187,11 @@ class AppController(QObject):
         self._profile_editor.save()
         self.profile.last_used = time.time()
         self.profile.save()
-        self.profiles_model.reload()
+        self._ensure_profile_order()
         self.profiles_model.setActive(self.profile.name)
         self._configure_worker()
         self._apply_overlay()
+        self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
         self._timer.setInterval(self.cfg.interval_for(self.profile))
@@ -1139,6 +1217,8 @@ class AppController(QObject):
         self._reset_context()
         self._apply_network()
         self.settingsSaved.emit()
+        self._unmute_overlap()
+        self._update_overlay_overlap()
         self.toastRequested.emit("Settings saved")
         self.stateChanged.emit()
 
@@ -1156,7 +1236,28 @@ class AppController(QObject):
         self._reset_context()
         self._apply_network()
         self.settingsSaved.emit()
+        self._unmute_overlap()
+        self._update_overlay_overlap()
         self.toastRequested.emit("Settings reverted")
+        self.stateChanged.emit()
+
+    @Slot()
+    def resetSettingsToDefaults(self) -> None:
+        self._settings.resetAll()
+        # Draft providers follow the default chain.
+        try:
+            self._providers.setProviders(["google"])
+        except Exception:
+            pass
+        self._sync_providers()
+        try:
+            self._colors.setFlavor(str(self._settings.values.get("theme", "mocha")))
+            self._colors.setAccent(str(self._settings.values.get("accent", "mauve")))
+        except Exception:
+            pass
+        self.providersChanged.emit()
+        self.settingsSaved.emit()
+        self.toastRequested.emit("Settings reset to defaults — Save to apply")
         self.stateChanged.emit()
 
     @Slot(str)
@@ -1723,6 +1824,7 @@ class AppController(QObject):
     def dismissOverlap(self) -> None:
         self._overlay_overlap = False
         self._app_overlap = False
+        self._overlap_muted = True
         self.stateChanged.emit()
 
     @Slot(int)
@@ -1908,7 +2010,7 @@ class AppController(QObject):
                 except Exception:
                     regs = [dict(zip(("x", "y", "w", "h"),
                                      self.profile.region.as_tuple()))]
-                visible = bool(self._ov("overlay_show_region_edges", False))
+                visible = bool(self._ov("overlay_show_region_edges", False)) and bool(self._running)
                 color = self._ov_str("overlay_region_edge_color", "") or "#89b4fa"
                 try:
                     width = self._ov("overlay_region_edge_width", 2)
@@ -1993,10 +2095,106 @@ class AppController(QObject):
             self.toastRequested.emit("Overlay hidden — translate something first to show it")
         self.stateChanged.emit()
 
+    def _estimate_overlay_rect(self) -> tuple[int, int, int, int]:
+        """Current overlay plate rect in screen pixels (same math as overlap)."""
+        try:
+            from PySide6.QtCore import QPoint
+            from PySide6.QtGui import QGuiApplication
+            r = self.profile.region
+            screen = None
+            try:
+                screen = QGuiApplication.screenAt(QPoint(r.x + r.w // 2, r.y + r.h // 2))
+            except Exception:
+                screen = None
+            if screen is None:
+                try:
+                    screen = QGuiApplication.primaryScreen()
+                except Exception:
+                    screen = None
+            if screen is not None:
+                geo = screen.geometry()
+                gw, gy, gh = int(geo.width()), int(geo.y()), int(geo.height())
+            else:
+                gw, gy, gh = 1280, 0, 720
+            anchor = self._ov_str("overlay_anchor", "above") or "above"
+            try:
+                ox = int(self._ov("overlay_offset_x", 0) or 0)
+            except (TypeError, ValueError):
+                ox = 0
+            try:
+                oy = int(self._ov("overlay_offset_y", 0) or 0)
+            except (TypeError, ValueError):
+                oy = 0
+            try:
+                max_lines = int(self._ov("overlay_max_lines", 4) or 4)
+            except (TypeError, ValueError):
+                max_lines = 4
+            try:
+                font_pt = int(self._ov("overlay_font_pt", 14) or 14)
+            except (TypeError, ValueError):
+                font_pt = 14
+            try:
+                max_w = int(self._ov("overlay_max_width_pct", 60) or 60)
+            except (TypeError, ValueError):
+                max_w = 60
+            h = max(60, int(max_lines * font_pt * 1.5 + 24))
+            w = max(320, int(gw * max_w / 100))
+            x = r.x + ox
+            if anchor == "above":
+                y = r.y - h - 12 + oy
+            elif anchor == "below":
+                y = r.y + r.h + 12 + oy
+            elif anchor == "top":
+                y = gy + 24 + oy
+            elif anchor == "bottom":
+                y = gy + gh - h - 24 + oy
+            else:
+                y = r.y + oy
+            return (int(x), int(y), int(w), int(h))
+        except Exception:
+            return (0, 0, 400, 120)
+
+    @Slot()
+    def pickOverlayPosition(self) -> None:
+        """Drag the whole overlay plate; keep numeric offsets in sync."""
+        try:
+            rect = self._estimate_overlay_rect()
+            from .selector import pick_overlay_position
+            pos = pick_overlay_position(rect)
+        except Exception as e:
+            self.toastRequested.emit(f"Overlay move failed: {e}")
+            return
+        if not pos:
+            return
+        try:
+            nx, ny = int(pos[0]), int(pos[1])
+        except (TypeError, ValueError):
+            return
+        rx, ry = int(self.profile.region.x), int(self.profile.region.y)
+        ox, oy = nx - rx, ny - ry
+        # Mouse placement is explicit: switch to manual so the plate stays
+        # where dropped regardless of the previous anchor.
+        self._settings.setValue("overlay_anchor", "manual")
+        self._settings.setValue("overlay_offset_x", int(ox))
+        self._settings.setValue("overlay_offset_y", int(oy))
+        self._apply_overlay()
+        self._unmute_overlap()
+        self._update_overlay_overlap()
+        self.toastRequested.emit("Overlay moved — Save settings to keep it")
+        self.stateChanged.emit()
+
     def _update_overlay_overlap(self) -> None:
+        if getattr(self, "_overlap_muted", False):
+            self._overlay_overlap = False
+            self._app_overlap = False
+            self.stateChanged.emit()
+            return
         self._overlay_overlap = self._compute_overlap()
         self._app_overlap = self._compute_app_overlap()
         self.stateChanged.emit()
+
+    def _unmute_overlap(self) -> None:
+        self._overlap_muted = False
 
     def _compute_app_overlap(self) -> bool:
         """True when the capture region covers one of Crescent's own windows.
@@ -2032,11 +2230,24 @@ class AppController(QObject):
 
     def _compute_overlap(self) -> bool:
         try:
-            screen = QGuiApplication.primaryScreen()
+            from PySide6.QtCore import QPoint
+            from PySide6.QtGui import QGuiApplication
+            r = self.profile.region
+            if not r.valid():
+                return False
+            # Use the screen containing the region, not always the primary —
+            # the old primary-only math warned even when overlay and region
+            # were on different monitors.
+            screen = None
+            try:
+                screen = QGuiApplication.screenAt(QPoint(r.x + r.w // 2, r.y + r.h // 2))
+            except Exception:
+                screen = None
+            if screen is None:
+                screen = QGuiApplication.primaryScreen()
             if screen is None:
                 return False
             geo = screen.geometry()
-            r = self.profile.region
             anchor = self._ov_str("overlay_anchor", "above") or "above"
             try:
                 ox = int(self._ov("overlay_offset_x", 0) or 0)
@@ -2066,9 +2277,9 @@ class AppController(QObject):
             elif anchor == "below":
                 y = r.y + r.h + 12 + oy
             elif anchor == "top":
-                y = 24 + oy
+                y = geo.y() + 24 + oy
             elif anchor == "bottom":
-                y = geo.height() - h - 24 + oy
+                y = geo.y() + geo.height() - h - 24 + oy
             else:
                 y = r.y + oy
             return not (x + w <= r.x or x >= r.x + r.w or y + h <= r.y or y >= r.y + r.h)
