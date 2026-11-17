@@ -1949,9 +1949,7 @@ class AppController(QObject):
                 except Exception:
                     pass
                 self.stateChanged.emit()
-        except BaseException:
-            # Swallow even KeyboardInterrupt here: this slot can fire during
-            # Ctrl-C shutdown, where a traceback only hides the real exit.
+        except Exception:
             pass
 
     def _apply_overlay(self) -> None:

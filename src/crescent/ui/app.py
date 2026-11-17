@@ -74,6 +74,79 @@ def _hush_portal_services_warning() -> None:
         pass
 
 
+def _install_quit_signals(app) -> None:
+    """Make Ctrl-C / SIGTERM actually quit the GUI.
+
+    Qt's event loop blocks inside C++, so a plain Python `signal.signal`
+    handler never runs while the window sits idle — Ctrl-C looked ignored and
+    the app could only be killed with SIGKILL/SIGTERM. `set_wakeup_fd` makes
+    the C-level handler write a byte that a QSocketNotifier picks up, so the
+    signal wakes the loop and Python code runs for real.
+
+    A second signal force-exits (a hung worker/portal teardown must not trap
+    the user), and a watchdog does the same if the graceful path stalls.
+    """
+    import signal
+    try:
+        import socket
+        import threading
+
+        from PySide6.QtCore import QSocketNotifier
+    except Exception:
+        return
+    try:
+        rsock, wsock = socket.socketpair()
+        rsock.setblocking(False)
+        wsock.setblocking(False)
+        signal.set_wakeup_fd(wsock.fileno())
+    except Exception:
+        return
+
+    state = {"saw_signal": False}
+
+    def _handler(_signum, _frame):
+        # Actual work happens in the socket notifier below; this handler only
+        # needs to exist so CPython writes the wakeup byte.
+        pass
+
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, _handler)
+        except (OSError, ValueError):
+            pass
+
+    def _watchdog():
+        # Graceful shutdown that never finishes is worse than a hard exit:
+        # settings/history are already flushed by shutdown() long before.
+        import time
+        time.sleep(20.0)
+        os._exit(130)
+
+    notifier = QSocketNotifier(rsock.fileno(), QSocketNotifier.Type.Read, app)
+
+    def _on_wakeup():
+        try:
+            rsock.recv(64)
+        except Exception:
+            pass
+        if state["saw_signal"]:
+            os._exit(130)          # second Ctrl-C: stop waiting
+        state["saw_signal"] = True
+        try:
+            threading.Thread(target=_watchdog, daemon=True).start()
+        except Exception:
+            pass
+        app.quit()
+        return True
+
+    notifier.activated.connect(_on_wakeup)
+    # Keep the sockets and notifier alive for the process lifetime.
+    app._crescent_quit_signals = (rsock, wsock, notifier)
+
+
 def run_app(headless: bool = False, screenshot_path: str | None = None,
             dump: bool = False, page: int | None = None,
             settings_page: int | None = None) -> int:
@@ -104,6 +177,7 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         app.setDesktopFileName("crescent")
     except Exception:
         pass
+    _install_quit_signals(app)
 
     from .controller import AppController
     from .icons import CaptureImageProvider, IconProvider
