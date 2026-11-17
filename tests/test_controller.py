@@ -135,7 +135,8 @@ def test_configuration_changes_drop_inflight_results(controller, monkeypatch, ac
     assert controller.errorText == ""
     assert controller.historyModel.count == 0
     assert controller.contextCount == 0
-    assert controller.busy is (action == "region")
+    # Region pick while paused stores without dispatching (no translate when off).
+    assert controller.busy is False
 
 
 def test_configuration_changes_drop_inflight_comparison(controller):
@@ -539,6 +540,7 @@ def test_pick_region_triggers_capture(controller, monkeypatch):
     import crescent.ui.selector as selector_module
     monkeypatch.setattr(selector_module.RegionDialog, "pick",
                         lambda self: (10, 20, 300, 200))
+    controller.resume()
     start = controller._request_id
     dispatched = []
     controller.processRequested.connect(lambda request_id, *args: dispatched.append(request_id))
@@ -548,6 +550,21 @@ def test_pick_region_triggers_capture(controller, monkeypatch):
     assert controller._request_id > start
     assert dispatched == [controller._request_id]
     assert controller.busy is True
+
+
+def test_pick_region_while_paused_stores_without_translating(controller, monkeypatch):
+    import crescent.ui.selector as selector_module
+    monkeypatch.setattr(selector_module.RegionDialog, "pick",
+                        lambda self: (10, 20, 300, 200))
+    assert controller.running is False
+    dispatched = []
+    controller.processRequested.connect(lambda request_id, *args: dispatched.append(request_id))
+    controller.pickRegion()
+    assert controller.profile.region.as_tuple() == (10, 20, 300, 200)
+    assert dispatched == []
+    assert controller.busy is False
+    assert controller.lastSrc == ""
+    assert controller.overlayVisible is False
 
 
 def test_portal_available_without_gst(monkeypatch):

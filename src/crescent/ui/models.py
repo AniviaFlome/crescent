@@ -378,10 +378,25 @@ class ProfileListModel(QAbstractListModel):
         n = len(self._profiles)
         if from_row == to_row or not (0 <= from_row < n and 0 <= to_row < n):
             return
-        self.beginResetModel()
-        item = self._profiles.pop(from_row)
-        self._profiles.insert(to_row, item)
-        self.endResetModel()
+        dest = to_row + (1 if to_row > from_row else 0)
+        try:
+            self.beginMoveRows(QModelIndex(), from_row, from_row, QModelIndex(), dest)
+            item = self._profiles.pop(from_row)
+            self._profiles.insert(to_row, item)
+            self.endMoveRows()
+        except Exception:
+            # Fall back to a reset if the move announcement fails.
+            try:
+                self.endMoveRows()
+            except Exception:
+                pass
+            self.beginResetModel()
+            try:
+                if item not in self._profiles:
+                    self._profiles.insert(max(0, min(to_row, len(self._profiles))), item)
+            except Exception:
+                pass
+            self.endResetModel()
         self.changed.emit()
 
     @Slot(str)

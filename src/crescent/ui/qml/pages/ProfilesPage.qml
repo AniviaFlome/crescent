@@ -43,10 +43,9 @@ Item {
                 }
                 onValueModified: App.profileEditor.setValue(overrideRow.fieldKey, value / overrideRow.scaleFactor)
             }
-            AppButton {
-                text: "Inherit"
-                variant: "ghost"
-                enabled: !overrideRow.inherited
+            ResetButton {
+                tooltip: "Inherit global setting"
+                visible: !overrideRow.inherited
                 onClicked: App.profileEditor.setValue(overrideRow.fieldKey, "")
             }
         }
@@ -96,13 +95,21 @@ Item {
                     spacing: 2
                     model: App.profiles
                     ScrollBar.vertical: AppScrollBar {}
+                    property int dragFrom: -1
+                    property bool suppressClick: false
 
                     delegate: ItemDelegate {
                         id: profileDelegate
                         width: ListView.view.width
                         height: 66
                         hoverEnabled: true
-                        onClicked: App.switchProfile(model.name)
+                        onClicked: {
+                            if (profilesList.suppressClick) {
+                                profilesList.suppressClick = false
+                                return
+                            }
+                            App.switchProfile(model.name)
+                        }
                         Accessible.name: model.name + (model.active ? ", active profile" : "")
 
                         background: Rectangle {
@@ -114,9 +121,9 @@ Item {
                         }
                         contentItem: RowLayout {
                             spacing: 6
-                            // Drag handle: press and drag vertically to reorder.
-                            // Incremental moves keep the C++ model (creation order
-                            // + manual order) in sync without a drag proxy.
+                            // Drag handle: press-drag-release to reorder.
+                            // Single move on release keeps the C++ model in sync
+                            // without destroying the delegate mid-drag.
                             Item {
                                 Layout.preferredWidth: 20
                                 Layout.fillHeight: true
@@ -129,24 +136,53 @@ Item {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.OpenHandCursor
+                                    preventStealing: true
                                     ToolTip.visible: containsMouse
                                     ToolTip.text: "Drag to reorder"
                                     ToolTip.delay: 500
-                                    property int pressY: 0
-                                    property bool dragging: false
-                                    onPressed: function(mouse) { pressY = mouse.y; dragging = true }
-                                    onReleased: dragging = false
-                                    onCanceled: dragging = false
+                                    property bool held: false
+                                    property bool moved: false
+                                    onPressed: function(mouse) {
+                                        held = true
+                                        moved = false
+                                        profilesList.interactive = false
+                                        profilesList.dragFrom = index
+                                        mouse.accepted = true
+                                    }
                                     onPositionChanged: function(mouse) {
-                                        if (!dragging) return
-                                        var dy = mouse.y - pressY
-                                        if (dy > 22 && index < profilesList.count - 1) {
-                                            App.moveProfile(index, index + 1)
-                                            pressY = mouse.y
-                                        } else if (dy < -22 && index > 0) {
-                                            App.moveProfile(index, index - 1)
-                                            pressY = mouse.y
+                                        if (!held) return
+                                        if (Math.abs(mouse.y) > 40 || Math.abs(mouse.x) > 40)
+                                            moved = true
+                                    }
+                                    onReleased: function(mouse) {
+                                        var wasMoved = moved
+                                        held = false
+                                        moved = false
+                                        profilesList.interactive = true
+                                        if (!wasMoved) {
+                                            profilesList.dragFrom = -1
+                                            return
                                         }
+                                        // Suppress the delegate click that would switch profile.
+                                        profilesList.suppressClick = true
+                                        var from = profilesList.dragFrom
+                                        profilesList.dragFrom = -1
+                                        if (from < 0) return
+                                        var p = mapToItem(profilesList, mouse.x, mouse.y)
+                                        var target = profilesList.indexAt(p.x, p.y)
+                                        if (target < 0) {
+                                            // indexAt misses the 2px spacing gaps: estimate from row height.
+                                            var est = Math.floor((p.y - 8) / 68)
+                                            target = Math.max(0, Math.min(profilesList.count - 1, est))
+                                        }
+                                        if (target >= 0 && target !== from)
+                                            App.moveProfile(from, target)
+                                    }
+                                    onCanceled: {
+                                        held = false
+                                        moved = false
+                                        profilesList.interactive = true
+                                        profilesList.dragFrom = -1
                                     }
                                 }
                             }

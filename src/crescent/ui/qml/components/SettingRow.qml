@@ -62,6 +62,7 @@ RowLayout {
 
     ResetButton {
         visible: root.canReset
+        tooltip: root.resetTarget === "profile" ? "Inherit global setting" : "Reset to default"
         Layout.alignment: Qt.AlignVCenter
         onClicked: {
             if (root.resetTarget === "profile")

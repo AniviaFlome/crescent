@@ -883,11 +883,18 @@ class AppController(QObject):
         self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
-        self.toastRequested.emit(toast_msg)
+        if self._running:
+            self.toastRequested.emit(toast_msg)
+            self.stateChanged.emit()
+            # Immediately show whether the region yields anything, instead of
+            # leaving the preview blank until the next poll tick.
+            self.ocrOnce()
+            return
+        # Paused means off: store the region silently without translating.
+        # The preview updates from the next resume; no overlay may pop up.
+        clean = toast_msg.replace(" — capturing…", "").replace(" — capturing", "")
+        self.toastRequested.emit(clean or "Region updated")
         self.stateChanged.emit()
-        # Immediately show whether the region yields anything, instead of
-        # leaving the preview blank until the next poll tick.
-        self.ocrOnce()
 
     @Slot()
     def pickRegion(self) -> None:
