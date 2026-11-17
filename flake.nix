@@ -11,7 +11,36 @@
   };
 
   outputs = { self, nixpkgs, nixpkgs-stable, flake-utils }:
-    flake-utils.lib.eachDefaultSystem (system:
+    {
+      # Declarative install (programs.crescent.enable) is what makes
+      # xdg-desktop-portal accept the app id 'crescent': the portal daemon
+      # resolves the id through its own desktop-file lookup and requires
+      # the desktop file's Exec to exist on its PATH. `nix run` /
+      # result/bin launches provide neither, so this module (profile
+      # bin/ entry) + the crescent.desktop shipped in postInstall are the
+      # real fix for Qt's "Failed to register with host portal ...
+      # App info not found for 'crescent'" startup warning.
+      homeManagerModules.crescent =
+        { config, lib, pkgs, ... }:
+        let
+          cfg = config.programs.crescent;
+        in
+        {
+          options.programs.crescent = {
+            enable = lib.mkEnableOption "Crescent (OCR-first game translator)";
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = self.packages.${pkgs.system}.crescent;
+              description = "Crescent derivation to install.";
+            };
+          };
+
+          config = lib.mkIf cfg.enable {
+            home.packages = [ cfg.package ];
+          };
+        };
+    }
+    // flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
         pkgsStable = import nixpkgs-stable { inherit system; };

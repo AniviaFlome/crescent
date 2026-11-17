@@ -14,18 +14,6 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         os.environ.setdefault("QT_QUICK_BACKEND", "software")
         os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
 
-    # Qt registers the app ID with xdg-desktop-portal during platform-theme
-    # init. When the portal cannot resolve the ID to a desktop entry it warns
-    # "qt.qpa.services: Failed to register with host portal ... App info not
-    # found for 'crescent'". That is always the case for unpackaged runs (dev
-    # shell, `nix run`, raw result/bin, AppImage): the *portal daemon* looks
-    # the desktop file up in its own XDG_DATA_DIRS, which the client cannot
-    # influence. The registration is cosmetic for crescent (capture uses
-    # GStreamer/pipewiresrc, not Qt's portal integration), so quiet just that
-    # logging category. setdefault() keeps a user-supplied QT_LOGGING_RULES
-    # in control.
-    os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.services.warning=false")
-
     from PySide6.QtCore import QTimer, QUrl, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
