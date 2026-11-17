@@ -3,34 +3,111 @@
 The naive loop OCRs on every timer tick, which pegs a core while a textbox
 sits still. This gate only lets a frame through when it is *new* and has
 settled for `stable_ticks` consecutive polls, and never OCRs the same frame
-twice. Idle scenes cost one hash per tick and nothing else.
+twice. Idle scenes cost one comparison per tick and nothing else.
+
+Two comparison modes (LunaTranslator "periodic" vs "analyze image update"):
+
+* Exact (default): callers feed a hash string; only byte-identical frames
+  count as stable/same. Cheap, but any 1px jitter on a live2D background
+  re-triggers OCR + translate.
+* Fuzzy: callers feed a `frame_signature()` (downscaled grayscale bytes) and
+  set the thresholds below 1.0. A frame counts as *stable* once consecutive
+  screenshots are similar enough (typewriter text has settled) and as
+  *changed* once it differs enough from the last OCR'd frame. That lets the
+  poll run fast without OCR running on every tick.
 """
 from __future__ import annotations
 
+_SIG_SIDE = 32  # downscaled signature edge; 32x32 gray = 1 KiB
+
+
+def frame_signature(png: bytes) -> bytes | None:
+    """Downscale a PNG to a small grayscale signature for fuzzy comparison.
+
+    Never raises: on any decode failure the caller can fall back to exact
+    hashing (returns None).
+    """
+    if not png:
+        return None
+    try:
+        import io
+
+        from PIL import Image
+        with Image.open(io.BytesIO(png)) as img:
+            small = img.convert("L").resize((_SIG_SIDE, _SIG_SIDE))
+            return small.tobytes()
+    except Exception:
+        return None
+
+
+def signature_similarity(a: bytes | None, b: bytes | None) -> float:
+    """Mean-absolute-difference similarity of two signatures, 0.0..1.0.
+
+    Identical signatures score 1.0, unrelated ones near 0.0. Handles PIL's
+    occasional differing buffer lengths by treating that as "not similar".
+    """
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    diff = 0
+    for x, y in zip(a, b):
+        d = x - y
+        diff += d if d >= 0 else -d
+    return 1.0 - (diff / (len(a) * 255.0))
+
 
 class FrameGate:
-    def __init__(self, stable_ticks: int = 2):
+    def __init__(self, stable_ticks: int = 2,
+                 stability_threshold: float = 1.0,
+                 consistency_threshold: float = 1.0):
         self.stable_ticks = max(1, int(stable_ticks))
-        self._last_hash: str | None = None
+        # 1.0 means "must be identical" (exact hash mode).
+        self.stability_threshold = _clamp01(stability_threshold, 1.0)
+        self.consistency_threshold = _clamp01(consistency_threshold, 1.0)
+        self._last: object | None = None
         self._stable = 0
-        self._ocr_hash: str | None = None
+        self._ocr: object | None = None
 
-    def offer(self, frame_hash: str) -> bool:
-        """Feed a frame hash. True only when this frame should be OCR'd."""
-        if frame_hash == self._last_hash:
+    @property
+    def fuzzy(self) -> bool:
+        return (self.stability_threshold < 1.0
+                or self.consistency_threshold < 1.0)
+
+    def _similarity(self, a, b) -> float:
+        if isinstance(a, (bytes, bytearray)) and isinstance(b, (bytes, bytearray)):
+            return signature_similarity(bytes(a), bytes(b))
+        return 1.0 if a == b else 0.0
+
+    def offer(self, frame) -> bool:
+        """Feed a frame hash (exact mode) or signature (fuzzy). True = OCR it."""
+        if frame is None:
+            return False
+        if self._last is None:
+            self._last = frame
+            self._stable = 0
+            return False
+        if self._similarity(self._last, frame) >= self.stability_threshold:
             self._stable += 1
+            self._last = frame
         else:
-            self._last_hash = frame_hash
+            self._last = frame
             self._stable = 0
             return False
         if self._stable < self.stable_ticks:
             return False
-        if frame_hash == self._ocr_hash:
+        if self._ocr is not None and self._similarity(self._ocr, frame) >= self.consistency_threshold:
             return False
-        self._ocr_hash = frame_hash
+        self._ocr = frame
         return True
 
     def reset(self) -> None:
-        self._last_hash = None
+        self._last = None
         self._stable = 0
-        self._ocr_hash = None
+        self._ocr = None
+
+
+def _clamp01(value, default: float) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0.0, min(1.0, v))

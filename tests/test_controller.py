@@ -619,3 +619,38 @@ def test_controller_pause_resume_drives_portal(controller):
     controller.resume()
     controller.pause()
     assert calls == ["resume", "pause"]
+
+
+# -- OCR trigger mode drives the poll interval ----------------------------
+
+def test_image_update_mode_uses_fast_tick_when_portal_pinned(controller):
+    from types import SimpleNamespace
+
+    controller.cfg.ocr_auto_mode = "image_update"
+    controller.cfg.fast_tick_ms = 150
+    controller.cfg.interval_ms = 600
+    controller.profile.ocr_auto_mode = ""
+    controller.profile.fast_tick_ms = 0
+
+    # No pinned portal source: image_update cannot poll fast, stay periodic.
+    controller.portal = None
+    assert controller._poll_interval() == 600
+
+    controller.portal = SimpleNamespace(stream=object())
+    assert controller.portalPinned is True
+    assert controller._poll_interval() == 150
+
+    # Periodic mode ignores the fast tick even with a pinned source.
+    controller.cfg.ocr_auto_mode = "periodic"
+    assert controller._poll_interval() == 600
+
+
+def test_profile_override_wins_for_poll_interval(controller):
+    from types import SimpleNamespace
+
+    controller.cfg.ocr_auto_mode = "periodic"
+    controller.cfg.fast_tick_ms = 200
+    controller.profile.ocr_auto_mode = "image_update"
+    controller.profile.fast_tick_ms = 120
+    controller.portal = SimpleNamespace(stream=object())
+    assert controller._poll_interval() == 120

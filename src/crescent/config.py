@@ -17,6 +17,15 @@ def profiles_dir() -> Path:
     return config_dir() / "profiles"
 
 
+def _clamp01(value, default: float) -> float:
+    """Clamp a threshold to 0.0..1.0, falling back to `default` on garbage."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0.0, min(1.0, v))
+
+
 @dataclass
 class Region:
     x: int = 0
@@ -120,6 +129,12 @@ class AppConfig:
     # Capture / UI
     capture_backend: str = "auto"  # auto | portal | grim | mss
     portal_pinned_only: bool = False  # when True + portal pinned, never fall back to desktop capture
+    # OCR trigger: periodic polls the interval, image_update polls fast and
+    # only OCRs once the frame settles and actually differs (Luna parity).
+    ocr_auto_mode: str = "periodic"  # periodic | image_update
+    fast_tick_ms: int = 200  # image_update only (pinned portal source)
+    image_stability_threshold: float = 0.98  # consecutive frames "settled"
+    image_consistency_threshold: float = 0.97  # vs last OCR'd frame "changed"
     show_ocr_boxes: bool = True
     # Live translation card (in-app UI, global — not per-profile)
     live_translation_pt: int = 24
@@ -213,6 +228,27 @@ class AppConfig:
     def interval_for(self, profile: "Profile") -> int:
         return int(profile.interval_ms or self.interval_ms)
 
+    def auto_mode_for(self, profile: "Profile") -> str:
+        mode = (profile.ocr_auto_mode or self.ocr_auto_mode or "periodic").strip().lower()
+        return mode if mode in ("periodic", "image_update") else "periodic"
+
+    def fast_tick_for(self, profile: "Profile") -> int:
+        try:
+            ms = int(profile.fast_tick_ms or self.fast_tick_ms)
+        except (TypeError, ValueError):
+            ms = 200
+        return max(100, min(2000, ms))
+
+    def stability_for(self, profile: "Profile") -> float:
+        return _clamp01(profile.image_stability_threshold
+                        if profile.image_stability_threshold is not None
+                        else self.image_stability_threshold, 0.98)
+
+    def consistency_for(self, profile: "Profile") -> float:
+        return _clamp01(profile.image_consistency_threshold
+                        if profile.image_consistency_threshold is not None
+                        else self.image_consistency_threshold, 0.97)
+
     @classmethod
     def from_dict(cls, data: dict) -> "AppConfig":
         cfg = cls()
@@ -233,6 +269,11 @@ class Profile:
     src_lang: str = ""
     dst_lang: str = ""
     interval_ms: int = 0
+    # OCR trigger overrides (""/None/0 = inherit the global AppConfig value).
+    ocr_auto_mode: str = ""
+    fast_tick_ms: int = 0
+    image_stability_threshold: float | None = None
+    image_consistency_threshold: float | None = None
     overlay_anchor: str = ""
     overlay_offset_x: int | None = None
     overlay_offset_y: int | None = None
@@ -298,6 +339,10 @@ class Profile:
             "src_lang": self.src_lang,
             "dst_lang": self.dst_lang,
             "interval_ms": self.interval_ms,
+            "ocr_auto_mode": self.ocr_auto_mode,
+            "fast_tick_ms": self.fast_tick_ms,
+            "image_stability_threshold": self.image_stability_threshold,
+            "image_consistency_threshold": self.image_consistency_threshold,
             "overlay_anchor": self.overlay_anchor,
             "overlay_offset_x": self.overlay_offset_x,
             "overlay_offset_y": self.overlay_offset_y,
@@ -390,6 +435,10 @@ class Profile:
             src_lang=str(data.get("src_lang", "") or ""),
             dst_lang=str(data.get("dst_lang", "") or ""),
             interval_ms=interval,
+            ocr_auto_mode=str(data.get("ocr_auto_mode", "") or ""),
+            fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
+            image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
+            image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
             overlay_anchor=str(data.get("overlay_anchor", "") or ""),
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
@@ -438,6 +487,10 @@ class Profile:
             src_lang=str(data.get("src_lang", "") or ""),
             dst_lang=str(data.get("dst_lang", "") or ""),
             interval_ms=int(data.get("interval_ms", 0) or 0),
+            ocr_auto_mode=str(data.get("ocr_auto_mode", "") or ""),
+            fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
+            image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
+            image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
             overlay_anchor=str(data.get("overlay_anchor", "") or ""),
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),

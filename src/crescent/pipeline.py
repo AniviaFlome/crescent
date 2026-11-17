@@ -206,6 +206,40 @@ class CaptureService:
 
     # -- helpers -----------------------------------------------------------
     @staticmethod
+    def _crop_bgrx(raw: bytes, fw: int, fh: int,
+                   x: int, y: int, w: int, h: int) -> bytes | None:
+        """Crop tightly packed BGRx pixels and PNG-encode only the crop.
+
+        The old path encoded the full frame to PNG, then decoded it again to
+        crop — hundreds of ms per capture at 1440p, which made any sub-second
+        poll interval meaningless. Slicing rows out of the raw buffer keeps
+        the expensive work proportional to the region, not the screen.
+        """
+        left, top = max(0, x), max(0, y)
+        right, bottom = min(fw, x + w), min(fh, y + h)
+        if right <= left or bottom <= top:
+            return None
+        try:
+            import io
+
+            from PIL import Image
+            row_bytes = fw * 4
+            if left == 0 and right == fw:
+                data = raw[top * row_bytes:bottom * row_bytes]
+            else:
+                data = b"".join(
+                    raw[top * row_bytes + r * row_bytes + left * 4:
+                        top * row_bytes + r * row_bytes + right * 4]
+                    for r in range(bottom - top))
+            img = Image.frombytes("RGB", (right - left, bottom - top), data,
+                                  "raw", "BGRX")
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return buf.getvalue()
+        except Exception:
+            return None
+
+    @staticmethod
     def _portal_png(portal_frame, profile: Profile | None = None) -> bytes | None:
         """Decode legacy tuples or the pinned-source integration envelope.
 
@@ -217,29 +251,30 @@ class CaptureService:
         if frame is None:
             return None
         raw, fw, fh = frame
-        full = _png_from_bgrx(raw, fw, fh)
         if profile is None:
-            return full
+            return _png_from_bgrx(raw, fw, fh)
         x, y, w, h = profile.region.as_tuple()
-        if metadata is None:
-            return RegionSelector(x, y, w, h).crop_png(full)
-        source = metadata.get("source_type")
-        if source == "window":
+        source = metadata.get("source_type") if metadata is not None else None
+        if metadata is not None and source == "window":
             if not profile.region.valid():
-                return full
-        elif source == "monitor":
+                return _png_from_bgrx(raw, fw, fh)
+        elif metadata is not None and source == "monitor":
             position = metadata.get("position")
             if position is None:
                 return None
             px, py = position
             x, y = x - px, y - py
-        else:
+        elif metadata is not None:
             return None
-        left, top = max(0, x), max(0, y)
-        right, bottom = min(fw, x + w), min(fh, y + h)
-        if right <= left or bottom <= top:
-            return full if source == "window" else None
-        return RegionSelector(left, top, right - left, bottom - top).crop_png(full)
+        png = CaptureService._crop_bgrx(raw, fw, fh, x, y, w, h)
+        if png is not None:
+            return png
+        # Window source may legitimately crop to nothing (unpicked region):
+        # fall back to the whole window, never a different source. Legacy
+        # tuples and monitors fail closed rather than OCR the wrong pixels.
+        if metadata is not None and source == "window":
+            return _png_from_bgrx(raw, fw, fh)
+        return None
 
     @staticmethod
     def _crop_screenshot(x: int, y: int, w: int, h: int) -> bytes | None:

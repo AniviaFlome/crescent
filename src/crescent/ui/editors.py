@@ -143,6 +143,8 @@ class ProfileEditor(QObject):
     _KEYS = (
         "name", "region_x", "region_y", "region_w", "region_h",
         "src_lang", "dst_lang", "interval_ms",
+        "ocr_auto_mode", "fast_tick_ms",
+        "image_stability_threshold", "image_consistency_threshold",
         "overlay_anchor", "overlay_offset_x", "overlay_offset_y",
         "overlay_mode", "overlay_font_pt", "overlay_max_width_pct",
         "overlay_max_lines", "overlay_plate_opacity", "overlay_text_opacity",
@@ -176,6 +178,12 @@ class ProfileEditor(QObject):
             "region_w": p.region.w, "region_h": p.region.h,
             "src_lang": p.src_lang, "dst_lang": p.dst_lang,
             "interval_ms": p.interval_ms,
+            "ocr_auto_mode": p.ocr_auto_mode or self._INHERIT_SENTINEL,
+            "fast_tick_ms": p.fast_tick_ms,
+            "image_stability_threshold": (p.image_stability_threshold
+                                          if p.image_stability_threshold is not None else ""),
+            "image_consistency_threshold": (p.image_consistency_threshold
+                                            if p.image_consistency_threshold is not None else ""),
             "overlay_anchor": p.overlay_anchor,
             "overlay_offset_x": p.overlay_offset_x if p.overlay_offset_x is not None else "",
             "overlay_offset_y": p.overlay_offset_y if p.overlay_offset_y is not None else "",
@@ -254,6 +262,17 @@ class ProfileEditor(QObject):
                 p.dst_lang = str(value)
             elif key == "interval_ms":
                 p.interval_ms = max(0, int(float(value)))
+            elif key == "ocr_auto_mode":
+                v = str(value or "").strip().lower()
+                p.ocr_auto_mode = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "fast_tick_ms":
+                p.fast_tick_ms = max(0, min(2000, int(float(value))))
+            elif key == "image_stability_threshold":
+                p.image_stability_threshold = (None if value in (None, "")
+                                               else max(0.0, min(1.0, float(value))))
+            elif key == "image_consistency_threshold":
+                p.image_consistency_threshold = (None if value in (None, "")
+                                                 else max(0.0, min(1.0, float(value))))
             elif key == "overlay_anchor":
                 v = str(value or "").strip()
                 p.overlay_anchor = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
@@ -332,7 +351,8 @@ class ProfileEditor(QObject):
         # Inherit-global is the default for every override.
         if key == "interval_ms":
             self.setValue(key, 0)
-        elif key in ("overlay_anchor", "overlay_mode", "overlay_font_weight", "overlay_text_align"):
+        elif key in ("overlay_anchor", "overlay_mode", "overlay_font_weight", "overlay_text_align",
+                     "ocr_auto_mode"):
             self.setValue(key, self._INHERIT_SENTINEL)
         else:
             self.setValue(key, "")

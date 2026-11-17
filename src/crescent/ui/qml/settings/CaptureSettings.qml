@@ -36,11 +36,61 @@ ScrollView {
             SettingRow {
                 resetKey: "interval_ms"
                 label: "Poll interval"
-                description: "Milliseconds between capture attempts"
+                description: "Milliseconds between capture attempts (periodic mode)"
                 AppSpinBox {
                     from: 200; to: 5000; stepSize: 50
                     value: App.settings.values.interval_ms
                     onValueModified: App.settings.setValue("interval_ms", value)
+                }
+            }
+
+            SettingRow {
+                resetKey: "ocr_auto_mode"
+                label: "OCR trigger"
+                description: App.settings.values.ocr_auto_mode === "image_update"
+                             ? "Poll fast, OCR only when the frame settles and changes"
+                             : "OCR once per poll interval"
+                AppComboBox {
+                    Layout.preferredWidth: 180
+                    model: ["periodic", "image_update"]
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_auto_mode))
+                    onActivated: App.settings.setValue("ocr_auto_mode", model[currentIndex])
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.ocr_auto_mode === "image_update"
+                resetKey: "fast_tick_ms"
+                label: "Update poll"
+                description: "Milliseconds between frame checks; OCR runs only on a settled change"
+                AppSpinBox {
+                    from: 100; to: 1000; stepSize: 50
+                    value: App.settings.values.fast_tick_ms
+                    onValueModified: App.settings.setValue("fast_tick_ms", value)
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.ocr_auto_mode === "image_update"
+                resetKey: "image_stability_threshold"
+                label: "Settle threshold"
+                description: "How alike two frames must be to count as settled (typewriter text)"
+                AppSpinBox {
+                    from: 50; to: 100; stepSize: 1
+                    value: Math.round(App.settings.values.image_stability_threshold * 100)
+                    onValueModified: App.settings.setValue("image_stability_threshold", value / 100)
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.ocr_auto_mode === "image_update"
+                resetKey: "image_consistency_threshold"
+                label: "Change threshold"
+                description: "How different a frame must be from the last OCR to re-translate"
+                AppSpinBox {
+                    from: 50; to: 100; stepSize: 1
+                    value: Math.round(App.settings.values.image_consistency_threshold * 100)
+                    onValueModified: App.settings.setValue("image_consistency_threshold", value / 100)
                 }
             }
 
@@ -72,7 +122,9 @@ ScrollView {
             Text {
                 Layout.fillWidth: true
                 visible: !App.portalPinned
-                text: "Nothing pinned — capture reads the desktop region."
+                text: App.settings.values.ocr_auto_mode === "image_update"
+                      ? "Nothing pinned — image-update mode falls back to periodic polling until you pin a window or monitor."
+                      : "Nothing pinned — capture reads the desktop region."
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall

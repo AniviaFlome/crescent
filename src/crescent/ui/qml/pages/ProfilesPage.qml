@@ -349,6 +349,34 @@ Item {
                                 onValueModified: App.profileEditor.setValue("interval_ms", value)
                             }
                         }
+                        SettingRow {
+                            resetKey: "ocr_auto_mode"
+                            resetTarget: "profile"
+                            label: "OCR trigger"
+                            description: "Inherit uses the global trigger mode"
+                            AppComboBox {
+                                Layout.preferredWidth: 180
+                                model: ["__inherit__", "periodic", "image_update"]
+                                displayText: {
+                                    var v = App.profileEditor.values.ocr_auto_mode
+                                    return (!v || v === "__inherit__") ? "Inherit global" : v
+                                }
+                                currentIndex: Math.max(0, model.indexOf(App.profileEditor.values.ocr_auto_mode || "__inherit__"))
+                                onActivated: App.profileEditor.setValue("ocr_auto_mode", model[currentIndex])
+                            }
+                        }
+                        SettingRow {
+                            resetKey: "fast_tick_ms"
+                            resetTarget: "profile"
+                            label: "Update poll"
+                            description: "Milliseconds · 0 inherits global"
+                            AppSpinBox {
+                                editable: true
+                                from: 0; to: 1000; stepSize: 50
+                                value: App.profileEditor.values.fast_tick_ms
+                                onValueModified: App.profileEditor.setValue("fast_tick_ms", value)
+                            }
+                        }
                         Flow {
                             Layout.fillWidth: true
                             spacing: 8

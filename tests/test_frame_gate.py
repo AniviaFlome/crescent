@@ -41,3 +41,151 @@ def test_reset_allows_reocr():
     g.reset()
     assert g.offer("z") is False
     assert g.offer("z") is True
+
+
+# -- fuzzy mode (Luna "analyze image update") ------------------------------
+
+def _sig(value: int, side: int = 32) -> bytes:
+    return bytes([value]) * (side * side)
+
+
+def test_exact_mode_still_uses_hashes():
+    g = FrameGate(stable_ticks=1)
+    assert g.fuzzy is False
+    assert g.offer("a") is False
+    assert g.offer("a") is True
+    assert g.offer("a") is False
+
+
+def test_fuzzy_mode_tolerates_jitter_instead_of_ocr():
+    # Luna rule: settled as soon as a frame matches the previous one.
+    g = FrameGate(stable_ticks=1, stability_threshold=0.98,
+                  consistency_threshold=0.97)
+    assert g.fuzzy is True
+    base = _sig(100)
+    assert g.offer(base) is False        # first sighting
+    assert g.offer(_sig(101)) is True    # settled, changed vs last OCR
+    # Tiny jitter after OCR must not re-trigger a translate.
+    for _ in range(10):
+        assert g.offer(_sig(102)) is False
+
+
+def test_fuzzy_mode_refires_on_real_change():
+    g = FrameGate(stable_ticks=1, stability_threshold=0.98,
+                  consistency_threshold=0.97)
+    assert g.offer(_sig(10)) is False
+    assert g.offer(_sig(10)) is True
+    assert g.offer(_sig(10)) is False
+    # A clearly different frame: settles on the next similar frame, then OCRs.
+    assert g.offer(_sig(200)) is False
+    assert g.offer(_sig(200)) is True
+    assert g.offer(_sig(200)) is False
+
+
+def test_fuzzy_typewriter_waits_for_settled_frame():
+    g = FrameGate(stable_ticks=1, stability_threshold=0.98,
+                  consistency_threshold=0.97)
+    # Text appearing progressively: every frame differs a lot from the last.
+    for value in range(0, 250, 40):
+        assert g.offer(_sig(value)) is False
+    assert g.offer(_sig(250)) is False  # new frame -> needs one more
+    assert g.offer(_sig(250)) is True   # settled -> OCR exactly once
+    assert g.offer(_sig(250)) is False
+
+
+def test_fuzzy_dynamic_background_never_settles():
+    # Above-threshold churn: never treated as settled -> no wasted OCR.
+    g = FrameGate(stable_ticks=1, stability_threshold=0.99,
+                  consistency_threshold=0.97)
+    values = [0, 120, 10, 200, 40, 250, 90]
+    assert not any(g.offer(_sig(v)) for v in values)
+
+
+def test_signature_similarity_bounds():
+    from crescent.frame_gate import signature_similarity
+    assert signature_similarity(_sig(0), _sig(0)) == 1.0
+    assert signature_similarity(_sig(0), _sig(255)) == 0.0
+    assert 0.4 < signature_similarity(_sig(100), _sig(200)) < 0.7
+    assert signature_similarity(b"", _sig(1)) == 0.0
+    assert signature_similarity(b"ab", b"abc") == 0.0
+
+
+def test_frame_signature_downscales_png():
+    import io
+
+    from PIL import Image
+
+    from crescent.frame_gate import frame_signature
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (400, 120), (10, 20, 30, 255)).save(buf, format="PNG")
+    sig = frame_signature(buf.getvalue())
+    assert sig is not None and len(sig) == 32 * 32
+    assert frame_signature(b"not a png") is None
+
+
+def test_gate_none_frame_is_a_noop():
+    g = FrameGate(stable_ticks=1)
+    assert g.offer(None) is False
+
+
+def _gray_png(value: int) -> bytes:
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 12), (value, value, value)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_worker_image_update_gates_by_similarity(qapp):
+    """PipelineWorker wires the fuzzy gate: static jitter skips, real change OCRs."""
+    from crescent.config import Profile, Region
+    from crescent.frame_gate import FrameGate
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def __init__(self):
+            self.png = _gray_png(100)
+
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(self.png, "stub", 20, 12, 0)]
+
+    class Pipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            return PipelineResult(src="s", dst="d", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.capture = Capture()
+    w.pipeline = Pipeline()
+    w.gate = FrameGate(stable_ticks=1, stability_threshold=0.98,
+                       consistency_threshold=0.97)
+    results, skipped = [], []
+    w.resultReady.connect(lambda rid, res: results.append(rid))
+    w.skipped.connect(lambda rid: skipped.append(rid))
+
+    def tick():
+        w.process(1, None, [], False)
+
+    tick()  # first sighting: no OCR yet
+    tick()  # settled -> OCR
+    assert len(results) == 1 and w.pipeline.runs == 1
+
+    # Jitter around the same value must not re-OCR.
+    for value in (101, 102, 100):
+        w.capture.png = _gray_png(value)
+        tick()
+    assert len(results) == 1 and w.pipeline.runs == 1
+
+    # A real text change OCRs again once settled.
+    w.capture.png = _gray_png(220)
+    tick()
+    tick()
+    assert len(results) == 2 and w.pipeline.runs == 2
+    assert skipped, "static ticks must report skipped, not capture+OCR"

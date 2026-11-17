@@ -133,3 +133,63 @@ def test_profile_list_names(cfg_dir):
     Profile(name="beta").save()
     Profile(name="alpha").save()
     assert Profile.list_names() == ["alpha", "beta"]
+
+
+# -- OCR trigger mode (periodic vs image_update) ---------------------------
+
+def test_ocr_trigger_defaults_keep_periodic_behavior(cfg_dir):
+    cfg = AppConfig()
+    p = Profile(name="default")
+    assert cfg.auto_mode_for(p) == "periodic"
+    assert cfg.fast_tick_for(p) == 200
+    assert cfg.stability_for(p) == 0.98
+    assert cfg.consistency_for(p) == 0.97
+
+
+def test_profile_overrides_ocr_trigger(cfg_dir):
+    cfg = AppConfig(ocr_auto_mode="image_update", fast_tick_ms=150,
+                    image_stability_threshold=0.9,
+                    image_consistency_threshold=0.8)
+    p = Profile(name="game", ocr_auto_mode="periodic", fast_tick_ms=300,
+                image_stability_threshold=0.95,
+                image_consistency_threshold=0.6)
+    assert cfg.auto_mode_for(p) == "periodic"       # profile wins
+    assert cfg.fast_tick_for(p) == 300
+    assert cfg.stability_for(p) == 0.95
+    assert cfg.consistency_for(p) == 0.6
+    inherited = Profile(name="other")
+    assert cfg.auto_mode_for(inherited) == "image_update"
+    assert cfg.fast_tick_for(inherited) == 150
+
+
+def test_bad_ocr_trigger_values_fall_back(cfg_dir):
+    cfg = AppConfig(ocr_auto_mode="nonsense", fast_tick_ms=5,
+                    image_stability_threshold=7.0,
+                    image_consistency_threshold="x")
+    p = Profile(name="p")
+    assert cfg.auto_mode_for(p) == "periodic"
+    assert cfg.fast_tick_for(p) == 100            # clamped low bound
+    assert cfg.stability_for(p) == 1.0            # clamped high bound
+    assert cfg.consistency_for(p) == 0.97         # garbage -> default
+
+
+def test_ocr_trigger_roundtrips_through_disk(cfg_dir):
+    cfg = AppConfig(ocr_auto_mode="image_update", fast_tick_ms=150,
+                    image_stability_threshold=0.9,
+                    image_consistency_threshold=0.8)
+    cfg.save()
+    loaded = AppConfig.load()
+    assert loaded.ocr_auto_mode == "image_update"
+    assert loaded.fast_tick_ms == 150
+    assert loaded.image_stability_threshold == 0.9
+    assert loaded.image_consistency_threshold == 0.8
+
+    p = Profile(name="game", ocr_auto_mode="image_update", fast_tick_ms=250,
+                image_stability_threshold=0.93,
+                image_consistency_threshold=0.87)
+    p.save()
+    again = Profile.load("game")
+    assert again.ocr_auto_mode == "image_update"
+    assert again.fast_tick_ms == 250
+    assert again.image_stability_threshold == 0.93
+    assert again.image_consistency_threshold == 0.87

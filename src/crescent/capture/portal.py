@@ -337,8 +337,14 @@ class PortalCapture:
                         or min(offset, last) < 0
                         or max(offset, last) + row_bytes > len(mi.data)):
                     raise PortalError("portal frame has invalid row layout")
-                raw = b"".join(bytes(mi.data[offset + y * stride:offset + y * stride + row_bytes])
-                               for y in range(h))
+                if offset == 0 and stride == row_bytes and len(mi.data) >= h * row_bytes:
+                    # Tightly packed buffer: one C-level copy instead of a
+                    # per-row Python join (~10x faster at 1440p, and the fast
+                    # image-update poll pulls a frame every few hundred ms).
+                    raw = bytes(mi.data[:h * row_bytes])
+                else:
+                    raw = b"".join(bytes(mi.data[offset + y * stride:offset + y * stride + row_bytes])
+                                   for y in range(h))
             finally:
                 buf.unmap(mi)
             self._latest = (raw, w, h)

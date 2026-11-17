@@ -372,3 +372,42 @@ def test_stream_constructor_compatibility():
     assert stream.source_type == "window"
     assert stream.position is None
     assert stream.title == stream.name == ""
+
+
+def test_tightly_packed_frame_copies_without_padding(gi):
+    """stride == width*4 and offset 0: one contiguous copy, no row slicing."""
+    cap = PortalCapture()
+    data = b"ABCDEFGHIJKLMNOP"
+    buf = NS(meta=None)
+    buf.map = lambda flags: (True, NS(data=data))
+    buf.unmap = lambda mi: None
+    caps = NS(width=4, height=1, stride=[16], offset=[0])  # 4 * 4 bytes
+    sample = NS(get_buffer=lambda: buf, get_caps=lambda: caps)
+    cap._sink = NS(emit=lambda *a: sample, get_property=lambda name: False)
+    cap._pipe = NS(get_bus=lambda: NS(pop_filtered=lambda mask: None))
+    cap.stream = PortalStream(-1, 4, 1, 0)
+    assert cap.frame() == (data, 4, 1)
+
+
+def test_crop_bgrx_matches_png_crop_roundtrip():
+    """The raw-slice fast path must preserve pixels exactly."""
+    from crescent.capture.region import RegionSelector
+    from crescent.pipeline import _png_from_bgrx
+
+    w, h = 96, 48
+    raw = b"".join(bytes(((x * 3 + y) % 256, (y * 7) % 256, (x ^ y) % 256, 0))
+                   for y in range(h) for x in range(w))
+    svc = CaptureService(wayland=True)
+    full = _png_from_bgrx(raw, w, h)
+    for box in ((0, 0, w, h), (7, 5, 21, 13), (0, 10, w, 9), (90, 40, 50, 50)):
+        got = svc._crop_bgrx(raw, w, h, *box)
+        expected = RegionSelector(*box).crop_png(full)
+        with Image.open(io.BytesIO(got)) as a, Image.open(io.BytesIO(expected)) as b:
+            assert a.size == b.size, box
+            assert a.tobytes() == b.tobytes(), box
+
+
+def test_crop_bgrx_outside_frame_returns_none():
+    svc = CaptureService(wayland=True)
+    raw = bytes(4 * 4 * 2)
+    assert svc._crop_bgrx(raw, 4, 2, 10, 10, 5, 5) is None

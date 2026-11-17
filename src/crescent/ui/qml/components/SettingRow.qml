@@ -18,8 +18,10 @@ RowLayout {
             if (resetKey.indexOf("region_") === 0)
                 return false
             var pv = App.profileEditor.values[resetKey]
-            if (resetKey === "interval_ms")
-                return Number(pv) !== 0
+            if (resetKey === "interval_ms" || resetKey === "fast_tick_ms"
+                    || resetKey === "image_stability_threshold"
+                    || resetKey === "image_consistency_threshold")
+                return Number(pv) !== 0 && pv !== "" && pv !== null
             return pv !== "" && pv !== "__inherit__"
         }
         var cur = App.settings.values[resetKey]

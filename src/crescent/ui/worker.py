@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from ..capture.region import hash_frame
 from ..config import AppConfig, Profile
-from ..frame_gate import FrameGate
+from ..frame_gate import FrameGate, frame_signature
 from ..pipeline import CaptureService, TranslationPipeline
 
 
@@ -86,6 +86,19 @@ class PipelineWorker(QObject):
         self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
         self.profile = Profile.from_dict(dict(profile_dict or {}))
         self.pipeline = TranslationPipeline(self.cfg, self.profile)
+        # image_update compares downscaled signatures; periodic keeps the
+        # exact hash (thresholds default to 1.0 = identical).
+        stability = self.cfg.stability_for(self.profile)
+        consistency = self.cfg.consistency_for(self.profile)
+        fuzzy = stability < 1.0 or consistency < 1.0
+        self.gate = FrameGate(
+            # Luna's rule: a frame is settled as soon as it matches the
+            # previous one, so fuzzy needs 2 frames. Exact hashing keeps the
+            # stricter 3-frame settle that periodic mode always had.
+            stable_ticks=1 if fuzzy else 2,
+            stability_threshold=stability,
+            consistency_threshold=consistency,
+        )
         self.gate.reset()
         try:
             self.pipeline.warmup()
@@ -127,8 +140,13 @@ class PipelineWorker(QObject):
                 return
             if not force:
                 import hashlib
-                combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
-                if not self.gate.offer(combined):
+                if self.gate.fuzzy:
+                    sig = frame_signature(b"".join(c.png for c in caps))
+                    offer = sig is not None and self.gate.offer(sig)
+                else:
+                    combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
+                    offer = self.gate.offer(combined)
+                if not offer:
                     self.skipped.emit(request_id)
                     return
             cap0 = caps[0]

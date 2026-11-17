@@ -19,6 +19,10 @@ via screen OCR. No presets, generic profiles.
   knobs: `ocr_engine`, `ocr_cls_enabled`, `ocr_rec_model`
   (auto/english/bundled/path), `ocr_max_side`, `ocr_det_limit`,
   `ocr_threads`, `ocr_reuse_threshold` (all in OCR settings).
+- OCR trigger (Luna parity): `periodic` polls `interval_ms`; `image_update`
+  polls `fast_tick_ms` and only OCRs once frames settle (similarity above
+  `image_stability_threshold`) and differ from the last OCR'd frame (`image_consistency_threshold`).
+  Needs a pinned portal source; otherwise it falls back to periodic.
 - Translate: pluggable `google-free / deepl / ollama-milmmt / ollama-generic` with chain fallback
 - Ollama is **background-only**: app never installs/pulls/starts models. It only calls `http://127.0.0.1:11434`.
 - Overlay: on Wayland a GTK3 + `gtk-layer-shell` surface (`layer=overlay`,
@@ -90,8 +94,9 @@ overlay itself, so there is no window to tile and no compositor config. X11
 ## Profiles
 
 `~/.config/crescent/profiles/*.json` — generic `{x,y,w,h,src,dst,interval}`.
-No game presets shipped. Empty `src_lang` / `dst_lang` / `interval_ms` inherit
-the global setting; overlay anchor and offsets can be overridden per profile.
+No game presets shipped. Empty `src_lang` / `dst_lang` / `interval_ms` /
+`ocr_auto_mode` / `fast_tick_ms` inherit the global setting; overlay anchor and
+offsets can be overridden per profile.
 
 ## User interface
 

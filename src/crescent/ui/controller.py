@@ -843,13 +843,35 @@ class AppController(QObject):
         except Exception:
             pass
 
+    def _poll_interval(self) -> int:
+        """Timer interval for the active OCR trigger mode.
+
+        image_update polls fast and lets the worker's FrameGate decide when a
+        frame is settled/changed; it only pays off with a pinned portal source
+        (a live PipeWire buffer). grim/mss spawn a capture per tick, so those
+        stay on the configured interval.
+        """
+        try:
+            if self.cfg.auto_mode_for(self.profile) == "image_update" and self.portalPinned:
+                return self.cfg.fast_tick_for(self.profile)
+        except Exception:
+            pass
+        return self.cfg.interval_for(self.profile)
+
+    def _sync_poll_interval(self) -> None:
+        try:
+            self._timer.setInterval(self._poll_interval())
+            self._timer.setSingleShot(False)
+        except Exception:
+            pass
+
     @Slot()
     def resume(self) -> None:
         if self._running:
             return
         self._running = True
         self._resume_portal()
-        self._timer.start(self.cfg.interval_for(self.profile))
+        self._timer.start(self._poll_interval())
         self._apply_overlay()
         self.stateChanged.emit()
         QTimer.singleShot(0, self._tick)
@@ -975,6 +997,7 @@ class AppController(QObject):
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
+        self._sync_poll_interval()
         self.stateChanged.emit()
 
     @Slot()
@@ -991,6 +1014,7 @@ class AppController(QObject):
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
+        self._sync_poll_interval()
         self.stateChanged.emit()
 
     @Slot()
@@ -1000,6 +1024,7 @@ class AppController(QObject):
                 self.portal.close()
         except Exception:
             pass
+        self._sync_poll_interval()
         self.toastRequested.emit("Portal source cleared — using desktop capture")
         self.stateChanged.emit()
 
@@ -1029,7 +1054,7 @@ class AppController(QObject):
         self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
-        self._timer.setInterval(self.cfg.interval_for(self.profile))
+        self._sync_poll_interval()
         self.stateChanged.emit()
 
     def _ensure_profile_order(self) -> None:
@@ -1144,7 +1169,7 @@ class AppController(QObject):
             self._settings.refresh()
             self._configure_worker()
             self._reset_context()
-            self._timer.setInterval(self.cfg.interval_for(self.profile))
+            self._sync_poll_interval()
         try:
             order = list(getattr(self.cfg, "profile_order", None) or list(self.profiles_model.names))
             if old in order:
@@ -1201,7 +1226,7 @@ class AppController(QObject):
         self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
-        self._timer.setInterval(self.cfg.interval_for(self.profile))
+        self._sync_poll_interval()
         self.toastRequested.emit("Profile saved")
         self.stateChanged.emit()
 
@@ -1218,7 +1243,7 @@ class AppController(QObject):
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
-        self._timer.setInterval(self.cfg.interval_for(self.profile))
+        self._sync_poll_interval()
         self._apply_overlay()
         self._configure_worker()
         self._reset_context()
@@ -1237,7 +1262,7 @@ class AppController(QObject):
         self._providers.setProviders(self.cfg.translators)
         self.providersChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
-        self._timer.setInterval(self.cfg.interval_for(self.profile))
+        self._sync_poll_interval()
         self._apply_overlay()
         self._configure_worker()
         self._reset_context()
