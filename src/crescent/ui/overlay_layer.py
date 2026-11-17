@@ -986,6 +986,10 @@ def _run_child() -> int:
     GLib.idle_add(ready)
     try:
         Gtk.main()
+    except KeyboardInterrupt:
+        # Plain Ctrl-C shutdown: exit quietly instead of dumping a
+        # traceback that looks like a crash.
+        pass
     finally:
         capture_edges.close()
         win.destroy()

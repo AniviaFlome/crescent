@@ -1924,7 +1924,9 @@ class AppController(QObject):
                 except Exception:
                     pass
                 self.stateChanged.emit()
-        except Exception:
+        except BaseException:
+            # Swallow even KeyboardInterrupt here: this slot can fire during
+            # Ctrl-C shutdown, where a traceback only hides the real exit.
             pass
 
     def _apply_overlay(self) -> None:
@@ -2105,59 +2107,7 @@ class AppController(QObject):
     def _estimate_overlay_rect(self) -> tuple[int, int, int, int]:
         """Current overlay plate rect in screen pixels (same math as overlap)."""
         try:
-            from PySide6.QtCore import QPoint
-            from PySide6.QtGui import QGuiApplication
-            r = self.profile.region
-            screen = None
-            try:
-                screen = QGuiApplication.screenAt(QPoint(r.x + r.w // 2, r.y + r.h // 2))
-            except Exception:
-                screen = None
-            if screen is None:
-                try:
-                    screen = QGuiApplication.primaryScreen()
-                except Exception:
-                    screen = None
-            if screen is not None:
-                geo = screen.geometry()
-                gw, gy, gh = int(geo.width()), int(geo.y()), int(geo.height())
-            else:
-                gw, gy, gh = 1280, 0, 720
-            anchor = self._ov_str("overlay_anchor", "above") or "above"
-            try:
-                ox = int(self._ov("overlay_offset_x", 0) or 0)
-            except (TypeError, ValueError):
-                ox = 0
-            try:
-                oy = int(self._ov("overlay_offset_y", 0) or 0)
-            except (TypeError, ValueError):
-                oy = 0
-            try:
-                max_lines = int(self._ov("overlay_max_lines", 4) or 4)
-            except (TypeError, ValueError):
-                max_lines = 4
-            try:
-                font_pt = int(self._ov("overlay_font_pt", 14) or 14)
-            except (TypeError, ValueError):
-                font_pt = 14
-            try:
-                max_w = int(self._ov("overlay_max_width_pct", 60) or 60)
-            except (TypeError, ValueError):
-                max_w = 60
-            h = max(60, int(max_lines * font_pt * 1.5 + 24))
-            w = max(320, int(gw * max_w / 100))
-            x = r.x + ox
-            if anchor == "above":
-                y = r.y - h - 12 + oy
-            elif anchor == "below":
-                y = r.y + r.h + 12 + oy
-            elif anchor == "top":
-                y = gy + 24 + oy
-            elif anchor == "bottom":
-                y = gy + gh - h - 24 + oy
-            else:
-                y = r.y + oy
-            return (int(x), int(y), int(w), int(h))
+            return self._overlay_rect_estimate()
         except Exception:
             return (0, 0, 400, 120)
 
@@ -2203,6 +2153,119 @@ class AppController(QObject):
     def _unmute_overlap(self) -> None:
         self._overlap_muted = False
 
+    def _overlay_screen(self):
+        """Screen holding the capture region (region screen, else primary).
+
+        Honors an explicit `overlay_monitor` name when it matches a Qt
+        screen; otherwise falls back to the region's screen like the
+        layer-shell child does for `monitor: auto`.
+        """
+        from PySide6.QtGui import QGuiApplication
+        try:
+            wanted = str(self._ov("overlay_monitor", "auto") or "auto")
+        except Exception:
+            wanted = "auto"
+        if wanted and wanted != "auto":
+            try:
+                for s in QGuiApplication.screens() or []:
+                    parts = []
+                    for meth in ("name", "model", "manufacturer"):
+                        try:
+                            parts.append(str(getattr(s, meth)() or ""))
+                        except Exception:
+                            pass
+                    if wanted.lower() in " ".join(parts).lower():
+                        return s
+            except Exception:
+                pass
+        r = self.profile.region
+        screen = None
+        try:
+            from PySide6.QtCore import QPoint
+            if r.valid():
+                screen = QGuiApplication.screenAt(
+                    QPoint(r.x + r.w // 2, r.y + r.h // 2))
+        except Exception:
+            screen = None
+        if screen is None:
+            try:
+                screen = QGuiApplication.primaryScreen()
+            except Exception:
+                screen = None
+        return screen
+
+    def _overlay_rect_estimate(self) -> tuple[int, int, int, int]:
+        """Estimated overlay plate rect, mirroring overlay_layer.apply_geometry.
+
+        The layer-shell child centers the plate on the monitor for the
+        above/below/top/bottom anchors (LEFT+RIGHT margins) — only manual
+        anchors the plate at the region origin. The old math used
+        x = region.x for every anchor, so a left-side region always
+        "overlapped" a centered plate that was actually elsewhere.
+        """
+        from PySide6.QtGui import QGuiApplication
+        r = self.profile.region
+        screen = self._overlay_screen()
+        if screen is not None:
+            geo = screen.geometry()
+            gx, gy, gw, gh = (int(geo.x()), int(geo.y()),
+                              int(geo.width()), int(geo.height()))
+        else:
+            try:
+                s0 = QGuiApplication.primaryScreen()
+                if s0 is not None:
+                    geo = s0.geometry()
+                    gx, gy, gw, gh = (int(geo.x()), int(geo.y()),
+                                      int(geo.width()), int(geo.height()))
+                else:
+                    gx, gy, gw, gh = 0, 0, 1280, 720
+            except Exception:
+                gx, gy, gw, gh = 0, 0, 1280, 720
+        anchor = self._ov_str("overlay_anchor", "above") or "above"
+        try:
+            ox = int(self._ov("overlay_offset_x", 0) or 0)
+        except (TypeError, ValueError):
+            ox = 0
+        try:
+            oy = int(self._ov("overlay_offset_y", 0) or 0)
+        except (TypeError, ValueError):
+            oy = 0
+        try:
+            max_lines = int(self._ov("overlay_max_lines", 4) or 4)
+        except (TypeError, ValueError):
+            max_lines = 4
+        try:
+            font_pt = int(self._ov("overlay_font_pt", 14) or 14)
+        except (TypeError, ValueError):
+            font_pt = 14
+        try:
+            max_w = int(self._ov("overlay_max_width_pct", 60) or 60)
+        except (TypeError, ValueError):
+            max_w = 60
+        h = max(48, int(max_lines * font_pt * 1.5 + 24))
+        w = max(320, int(gw * max_w / 100))
+        if anchor in ("above", "below", "top", "bottom"):
+            # Centered plate: matches the child's LEFT+RIGHT margin layout.
+            # Note the child's above/bottom margins hang off the bottom edge,
+            # so +oy moves the plate up there (margin semantics), unlike the
+            # top-anchored cases. Mirror that here so the estimate tracks
+            # the real surface.
+            x = gx + max(0, (gw - w) // 2)
+            if anchor == "above":
+                y = r.y - h - 12 - oy
+            elif anchor == "below":
+                y = r.y + r.h + 12 + oy
+            elif anchor == "top":
+                y = gy + 24 + oy
+            else:
+                y = gy + gh - h - 24 - oy
+        else:
+            # Manual: plate origin follows the region origin (+ offsets),
+            # clamped to the monitor like the child's margins.
+            x = max(gx, r.x + ox)
+            y = max(gy, r.y + oy)
+        return (int(x), int(y), int(w), int(h))
+
     def _compute_app_overlap(self) -> bool:
         """True when the capture region covers one of Crescent's own windows.
 
@@ -2211,8 +2274,15 @@ class AppController(QObject):
         our labels, the chain passes them through, and the garbage lands in
         history. The click-through overlay widget is excluded — only real
         app windows count.
+
+        On Wayland this check is disabled: the compositor owns window
+        positions and Qt's frameGeometry() carries no global coordinates
+        (typically (0,0)), so every region near the origin "intersects"
+        Crescent even when tiled elsewhere — the niri false positive.
         """
         try:
+            if bool(getattr(self, "_wayland", False)):
+                return False
             from PySide6.QtCore import Qt
             from PySide6.QtGui import QGuiApplication
             regs = [(r.x, r.y, r.w, r.h) for r in self.profile.all_regions()]
@@ -2228,8 +2298,9 @@ class AppController(QObject):
                 except Exception:
                     continue
                 for x, y, w, h in regs:
-                    if not (x + w <= g.x() or g.x() + g.width() <= x
-                            or y + h <= g.y() or g.y() + g.height() <= y):
+                    iw = min(g.x() + g.width(), x + w) - max(g.x(), x)
+                    ih = min(g.y() + g.height(), y + h) - max(g.y(), y)
+                    if iw > 8 and ih > 8:
                         return True
             return False
         except Exception:
@@ -2237,59 +2308,18 @@ class AppController(QObject):
 
     def _compute_overlap(self) -> bool:
         try:
-            from PySide6.QtCore import QPoint
-            from PySide6.QtGui import QGuiApplication
             r = self.profile.region
             if not r.valid():
                 return False
-            # Use the screen containing the region, not always the primary —
-            # the old primary-only math warned even when overlay and region
-            # were on different monitors.
-            screen = None
-            try:
-                screen = QGuiApplication.screenAt(QPoint(r.x + r.w // 2, r.y + r.h // 2))
-            except Exception:
-                screen = None
-            if screen is None:
-                screen = QGuiApplication.primaryScreen()
-            if screen is None:
+            # A hidden overlay cannot be OCR'd — never warn for it.
+            if not getattr(self, "_overlay_visible", False):
                 return False
-            geo = screen.geometry()
-            anchor = self._ov_str("overlay_anchor", "above") or "above"
-            try:
-                ox = int(self._ov("overlay_offset_x", 0) or 0)
-            except (TypeError, ValueError):
-                ox = 0
-            try:
-                oy = int(self._ov("overlay_offset_y", 0) or 0)
-            except (TypeError, ValueError):
-                oy = 0
-            try:
-                max_lines = int(self._ov("overlay_max_lines", 4) or 4)
-            except (TypeError, ValueError):
-                max_lines = 4
-            try:
-                font_pt = int(self._ov("overlay_font_pt", 14) or 14)
-            except (TypeError, ValueError):
-                font_pt = 14
-            try:
-                max_w = int(self._ov("overlay_max_width_pct", 60) or 60)
-            except (TypeError, ValueError):
-                max_w = 60
-            h = max(48, int(max_lines * font_pt * 1.5 + 24))
-            w = max(320, int(geo.width() * max_w / 100))
-            x = r.x + ox
-            if anchor == "above":
-                y = r.y - h - 12 + oy
-            elif anchor == "below":
-                y = r.y + r.h + 12 + oy
-            elif anchor == "top":
-                y = geo.y() + 24 + oy
-            elif anchor == "bottom":
-                y = geo.y() + geo.height() - h - 24 + oy
-            else:
-                y = r.y + oy
-            return not (x + w <= r.x or x >= r.x + r.w or y + h <= r.y or y >= r.y + r.h)
+            x, y, w, h = self._overlay_rect_estimate()
+            # Touching edges are fine; require a real intersection so a
+            # 1px graze doesn't nag.
+            iw = min(x + w, r.x + r.w) - max(x, r.x)
+            ih = min(y + h, r.y + r.h) - max(y, r.y)
+            return bool(iw > 8 and ih > 8)
         except Exception:
             return False
 

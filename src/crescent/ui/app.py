@@ -5,6 +5,74 @@ import os
 import sys
 from pathlib import Path
 
+_DESKTOP_ENTRY = """\
+[Desktop Entry]
+Type=Application
+Name=Crescent
+Comment=Linux LunaTranslator alternative (OCR-first)
+Exec=crescent
+Icon=crescent
+Categories=Utility;
+StartupWMClass=crescent
+"""
+
+
+def _ensure_user_desktop_file() -> None:
+    """Install ~/.local/share/applications/crescent.desktop if missing.
+
+    The xdg-desktop-portal daemon resolves the Qt services app-id on the
+    *host* side, so the nix store's share/applications/crescent.desktop is
+    invisible to it ("App info not found for 'crescent'"). A user-level
+    desktop file lets the portal (and launchers) resolve the id.
+    Best-effort: never break startup over this.
+    """
+    try:
+        target = Path.home() / ".local" / "share" / "applications" / "crescent.desktop"
+        try:
+            if target.is_file() and target.read_text(encoding="utf-8") == _DESKTOP_ENTRY:
+                return
+        except OSError:
+            pass
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Don't clobber a foreign entry: only write when missing or when it
+        # already looks like ours (same Exec/StartupWMClass).
+        try:
+            if target.is_file():
+                existing = target.read_text(encoding="utf-8", errors="replace")
+                if "StartupWMClass=crescent" not in existing and "Exec=crescent" not in existing:
+                    return
+        except OSError:
+            pass
+        try:
+            target.write_text(_DESKTOP_ENTRY, encoding="utf-8")
+        except OSError:
+            pass
+    except Exception:
+        pass
+
+
+def _hush_portal_services_warning() -> None:
+    """Hide the harmless 'Failed to register with host portal' warning.
+
+    Qt's platform-services integration calls RegisterClient on startup;
+    without a Flatpak-style app-id the portal answers "App info not found"
+    and Qt logs at warning level. Crescent's own portal D-Bus calls
+    (ScreenCast/Screenshot/GlobalShortcuts) are unaffected, so filter just
+    this category instead of showing a scary line on every launch.
+    """
+    try:
+        from PySide6.QtCore import QLoggingCategory
+        QLoggingCategory.setFilterRules("qt.qpa.services.warning=false")
+    except Exception:
+        pass
+    try:
+        prev = os.environ.get("QT_LOGGING_RULES", "")
+        rule = "qt.qpa.services.warning=false"
+        if rule not in prev:
+            os.environ["QT_LOGGING_RULES"] = (prev + ";" + rule).strip(";")
+    except Exception:
+        pass
+
 
 def run_app(headless: bool = False, screenshot_path: str | None = None,
             dump: bool = False, page: int | None = None,
@@ -28,18 +96,14 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 
-    # Must be set *before* the application is constructed: Qt captures the
-    # desktop file name when it queues its host-portal registration
-    # (org.freedesktop.host.portal.Registry) during QApplication init. Set
-    # too late, the portal binds the connection to the empty PID-derived
-    # app ID on the first theme call and the queued registration is then
-    # refused ("Connection already associated with an application ID").
-    try:
-        QGuiApplication.setDesktopFileName("crescent")
-    except Exception:
-        pass
+    _hush_portal_services_warning()
+    _ensure_user_desktop_file()
 
     app = QApplication(sys.argv)
+    try:
+        app.setDesktopFileName("crescent")
+    except Exception:
+        pass
 
     from .controller import AppController
     from .icons import CaptureImageProvider, IconProvider
