@@ -11,16 +11,19 @@ Two layers keep CI deterministic while still exercising reality:
   them) and stub the translator chain, so pipeline behavior — region
   picking, reuse gate, frame gate, multi-region join, timing accounting —
   is pinned without network or model inference.
-* One gated fixture runs the *real* RapidOCR engine (bundled CJK model,
-  no download) on a real frame and checks text quality, latency budgets,
-  and the overlay payload. It needs a CJK font to render with:
-  ``CRESCENT_TEST_CJK_FONT`` (set by the nix check env), then ``fc-match``
-  / ``fc-list``, then common system paths. Skips when neither font nor
-  rapidocr is available.
+* Gated fixtures run the *real* RapidOCR engine on a Japanese frame (the
+  auto v5 multilingual rec, falling back to the bundled model offline)
+  and an English frame (the english preset rec, likewise), checking text
+  quality, latency budgets, and the overlay payload. The English one
+  also pins the EN -> Turkish translation wiring. Both need a CJK font
+  to render with: ``CRESCENT_TEST_CJK_FONT`` (set by the nix check env),
+  then ``fc-match`` / ``fc-list``, then common system paths. Skips when
+  neither font nor rapidocr is available.
 """
 import io
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -34,6 +37,7 @@ from crescent.config import AppConfig, Profile, Region
 from crescent.frame_gate import FrameGate, frame_signature
 from crescent.ocr.pipeline import OcrResult
 from crescent.pipeline import CaptureService, TranslationPipeline, _image_size
+from crescent.textutils import text_similarity
 from crescent.translate.base import TranslateResult
 from crescent.translate.chain import ChainResult, TranslationAttempt
 from crescent.ui.overlay_layer import LayerOverlay
@@ -44,6 +48,8 @@ NAMEPLATE = (80, 512, 240, 48)   # attached directly above the textbox
 LINE1 = "今日はとても良い天気ですね。"
 LINE2 = "ご飯を食べに行きましょう。"
 NAME = "アリス"
+EN_LINE = "It's a beautiful day today, isn't it?"
+TR_LINE = "Bugün hava çok güzel, değil mi?"
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
 
@@ -303,6 +309,23 @@ def test_vn_clickthrough_translate_and_reuse(vn_font):
     assert len(chain.calls) == 2
 
 
+def test_vn_english_line_translates_to_turkish(vn_font):
+    """English VN line: the chain is called as English -> Turkish."""
+    cfg = AppConfig(src_lang="English", dst_lang="Turkish",
+                    auto_detect_lang=False)
+    ocr = ScriptedOcr()
+    chain = FakeChain(mapping={EN_LINE: TR_LINE})
+    pipe = TranslationPipeline(cfg, _profile(), ocr=ocr, chain=chain)
+    frame = RegionSelector(*TEXTBOX).crop_png(
+        _vn_frame(EN_LINE, font_path=vn_font, name="Alice"))
+    ocr.register(frame, EN_LINE)
+    result = pipe.run(frame)
+    assert result.src == EN_LINE
+    assert result.dst == TR_LINE
+    assert result.provider == "stub"
+    assert chain.calls == [(EN_LINE, "English", "Turkish", [])]
+
+
 def test_vn_blank_splash_skips(vn_font):
     """A splash frame has no textbox: no region, no text, no translate."""
     splash = _vn_frame(splash=True)
@@ -452,6 +475,10 @@ def _kanji(text: str) -> list[str]:
     return [c for c in text if "\u4e00" <= c <= "\u9fff"]
 
 
+def _letters(text: str) -> str:
+    return re.sub(r"[^A-Za-z]", "", text)
+
+
 def test_real_ocr_reads_vn_textbox(real_vn_pipeline):
     result, chain = real_vn_pipeline
     assert result.error == ""
@@ -496,3 +523,51 @@ def test_real_ocr_feeds_overlay_payload(real_vn_pipeline, monkeypatch):
     assert message["hide"] is False
     # Wire format is JSON lines: the payload must round-trip.
     json.loads(json.dumps(message, ensure_ascii=False))
+
+
+@pytest.fixture(scope="module")
+def real_vn_english_pipeline(vn_font_required):
+    """English VN frame: detect -> crop -> real OCR (english preset rec)
+    -> stub chain translating English to Turkish."""
+    pytest.importorskip("rapidocr_onnxruntime")
+    full = _vn_frame(EN_LINE, font_path=vn_font_required, name="Alice")
+    envelope = _window_envelope(full)
+    service = CaptureService(wayland=True)
+    detected = service.detect(Profile(name="vn", region=Region(0, 0, W, H)),
+                              envelope)
+    assert detected is not None, "textbox not detected in English VN frame"
+    profile = Profile(name="vn", region=Region(*detected))
+    cap = service.grab(profile, envelope)
+    assert cap is not None and cap.backend == "portal"
+    chain = FakeChain(dst=TR_LINE)
+    cfg = AppConfig(src_lang="English", dst_lang="Turkish",
+                    auto_detect_lang=False)
+    pipe = TranslationPipeline(cfg, profile, chain=chain)
+    result = pipe.run(cap.png)
+    return result, chain
+
+
+def test_real_ocr_english_line_to_turkish(real_vn_english_pipeline):
+    result, chain = real_vn_english_pipeline
+    assert result.error == ""
+    assert result.ocr_engine.startswith("rapid")
+    # Letters survive on both the english preset (spaced read) and the
+    # offline bundled fallback; the nameplate adds an "Alice" line to the
+    # crop, which the letters-only comparison tolerates.
+    assert text_similarity(_letters(result.src), _letters(EN_LINE)) >= 0.8, \
+        f"OCR read {result.src!r} instead of {EN_LINE!r}"
+    # Decoding word spaces is the english preset's whole purpose; the
+    # bundled fallback has no space class, so spaces are best-effort there.
+    if result.ocr_engine == "rapid-en":
+        assert " " in result.src, \
+            f"english preset lost word spaces: {result.src!r}"
+    assert result.confidence > 0.5
+    assert result.dst == TR_LINE
+    assert result.provider == "stub"
+    # The chain was called with exactly what OCR produced, as EN -> TR.
+    assert chain.calls[0][0] == result.src
+    assert chain.calls[0][1] == "English"
+    assert chain.calls[0][2] == "Turkish"
+    assert result.boxes, "line boxes should map back to capture coords"
+    assert result.timings["ocr"] < 15000, \
+        f"OCR took {result.timings['ocr']}ms (budget 15000ms)"
