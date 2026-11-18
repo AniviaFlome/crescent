@@ -105,7 +105,12 @@
             ];
 
             nativeBuildInputs = [ pkgsStable.makeWrapper ];
-            nativeCheckInputs = pkgsStable.lib.optionals runTests [ pyStable.pkgs.pytestCheckHook ];
+            nativeCheckInputs = pkgsStable.lib.optionals runTests [
+              pyStable.pkgs.pytestCheckHook
+              # CJK font for the VN-frame end-to-end OCR test
+              # (tests/test_vn_e2e.py renders JP textbox text with it).
+              pkgsStable.noto-fonts-cjk-sans
+            ];
             doCheck = runTests;
             # The QML smoke test needs the Qt Quick modules and a headless
             # platform in the build sandbox.
@@ -115,6 +120,10 @@
               export QML_DISABLE_DISK_CACHE=1
               export QML2_IMPORT_PATH=${pkgsStable.qt6.qtdeclarative}/lib/qt-6/qml
               export QML_IMPORT_PATH=${pkgsStable.qt6.qtdeclarative}/lib/qt-6/qml
+              # VN end-to-end OCR test: where to find a CJK font for
+              # rendering JP textbox text (fontconfig is absent in the
+              # sandbox, so hand the test the store path directly).
+              export CRESCENT_TEST_CJK_FONT=${pkgsStable.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk
             '';
             # We wrap manually below; qtPreHook would otherwise demand wrapQtAppsHook.
             dontWrapQtApps = true;
