@@ -25,6 +25,8 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 - `ui/qml/` — 5 pages + `components/` + `settings/`, driven only through `App.*` singleton properties/slots. `ui/theme.py` owns Catppuccin tokens; `ui/models.py` the list models; `ui/editors.py` the settings/profile property bags.
 - `ui/overlay_layer.py` — spawns a **separate GTK process** speaking JSON lines on stdin. New payload keys must be **additive only**; legacy keys (`src/dst/provider/opacity/font_pt/hide`) are pinned by `tests/test_overlay_layer.py`. `pause()` hides the overlay; `toggleOverlay` re-shows the last line (`overlayVisible` property drives the Live button label).
 - `capture/portal.py:diagnose()` returns the portal stack status dict; `--help-engines` and Diagnostics surface its `error` string. `portal_available()` requires working `Gst`, not just `import gi`.
+- `ui/stats.py` (`StatsTracker`) feeds the Console telemetry: rolling 60 s per-stage timings (p50/p95/p99), sparkline, readability/session counters. `pause()` resets it — paused means off. `HistoryEntry.latency_ms` (additive, default 0) drives the per-line session log.
+- The QML smoke test (`tests/test_qml_smoke.py`) pins objectNames and fails on **any** QML warning: keep `navigationPage{N}`, `livePage`, `captureOnceButton`, `startCaptureButton`, `pickRegionButton`, `liveSourceText`, `liveTranslationText`, `ocrBoxLayer`, `commandPalette` when touching QML. Shell is header + tab bar (`HeaderBar`/`AppTabBar`), no sidebar.
 - Tests use `XDG_CONFIG_HOME` monkeypatched to tmp (see `tests/test_controller.py`); `tests/conftest.py` forces offscreen Qt and provides the single session `qapp` fixture.
 
 ## AppImage (`scripts/build-appimage.sh`)
