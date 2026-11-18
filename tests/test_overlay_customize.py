@@ -111,6 +111,25 @@ def test_qt_overlay_provider_toggle(qapp):
     ov.hide()
 
 
+def test_qt_overlay_never_tiles_region_edges_on_wayland(qapp, monkeypatch):
+    """Plain toplevels get tiled by niri: giant solid panels over the game."""
+    import crescent.session as session
+
+    from crescent.ui.overlay import OverlayWindow
+
+    ov = OverlayWindow()
+    monkeypatch.setattr(session, "is_wayland_session", lambda: True)
+    ov.set_capture_regions([{"x": 10, "y": 20, "w": 300, "h": 80}], True,
+                           "#cba6f7", 2)
+    assert ov._capture_edges == []
+
+    monkeypatch.setattr(session, "is_wayland_session", lambda: False)
+    ov.set_capture_regions([{"x": 10, "y": 20, "w": 300, "h": 80}], True,
+                           "#cba6f7", 2)
+    assert len(ov._capture_edges) == 4
+    ov.close()
+
+
 def test_controller_effective_override(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     from crescent.ui.controller import AppController

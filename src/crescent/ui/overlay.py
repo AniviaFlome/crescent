@@ -109,14 +109,24 @@ class OverlayWindow:
         self._capture_edges.clear()
 
     def set_capture_regions(self, regions: list[dict], visible: bool,
-                            color: str = "#89b4fa", width: int = 2) -> None:
+                            color: str = "#cba6f7", width: int = 2) -> None:
         """Screen-space, always click-through edges, independent of subtitles."""
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QWidget
         self._clear_capture_edges()
         if not visible:
             return
-        color = _safe_color(color, "#89b4fa")
+        # A plain toplevel cannot be placed or made click-through on a
+        # Wayland compositor — niri tiles it into a full column, which is how
+        # giant solid-color panels used to appear over the game. Region
+        # edges need the layer-shell child; refuse to spawn tiled windows.
+        try:
+            from ..session import is_wayland_session
+            if is_wayland_session():
+                return
+        except Exception:
+            pass
+        color = _safe_color(color, "#cba6f7")
         width = max(1, min(20, int(width)))
         for x, y, w, h in _capture_edge_rects(_normalize_regions(regions), width):
             edge = QWidget(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |

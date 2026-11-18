@@ -487,11 +487,11 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_region_edge_color"
                 label: "Edge color"
-                description: "Empty means #89b4fa"
+                description: "Empty means #cba6f7"
                 AppTextField {
                     Layout.preferredWidth: 160
                     text: App.settings.values.overlay_region_edge_color
-                    placeholderText: "#89b4fa"
+                    placeholderText: "#cba6f7"
                     onEditingFinished: App.settings.setValue("overlay_region_edge_color", text.trim())
                 }
             }

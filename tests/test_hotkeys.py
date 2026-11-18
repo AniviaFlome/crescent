@@ -11,7 +11,11 @@ def test_portal_available_is_bool():
 
 
 def test_bind_without_gi_raises_cleanly(monkeypatch):
+    import sys
+
     import crescent.hotkeys as H
+    # Simulate a missing PyGObject regardless of what the dev shell provides.
+    monkeypatch.setitem(sys.modules, "gi", None)
     monkeypatch.setattr(H, "portal_available", lambda: False)
     p = GlobalShortcutsPortal()
     try:
