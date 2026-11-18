@@ -166,13 +166,16 @@ def test_select_preset_mapping():
     assert select_preset("", "Japanese") == "v5"
     assert select_preset("", "Chinese (Simplified)") == "v5"
     assert select_preset("", "Chinese (Traditional)") == "v5"
-    # No hangul in the multilingual v5 model: Korean keeps the bundled one.
-    assert select_preset("", "Korean") == "bundled"
+    # Only the dedicated korean model reads hangul (v5/v6 measure ~0).
+    assert select_preset("", "Korean") == "korean"
     assert select_preset("bundled", "English") == "bundled"
     assert select_preset("bundled", "Japanese") == "bundled"
     assert select_preset("english", "Japanese") == "english"
     assert select_preset("v5", "English") == "v5"
     assert select_preset("V5", "Korean") == "v5"
+    for name in ("v5-server", "v6-small", "v6-medium", "korean"):
+        assert select_preset(name, "Japanese") == name
+        assert select_preset(name.upper(), "Korean") == name
     assert select_preset("ENGLISH", "Japanese") == "english"
     assert select_preset("/tmp/x.onnx", "Japanese") == "/tmp/x.onnx"
     assert select_preset("nonsense", "Japanese") == "nonsense"
@@ -188,6 +191,26 @@ def test_v5_preset_spec_is_sane():
     assert spec["min_onnx_bytes"] >= 15_000_000
     assert spec["min_dict_lines"] == 18_383
     assert engine_name_for("v5") == "rapid-v5"
+
+
+def test_all_preset_specs_have_guardrails():
+    """Every preset needs download guardrails and a distinct cache file."""
+    from crescent.ocr.recmodels import PRESETS, engine_name_for
+    onnx_files: set[str] = set()
+    dict_owners: dict[str, str] = {}
+    for name, spec in PRESETS.items():
+        assert spec["min_onnx_bytes"] >= 1_000_000, name
+        assert spec["min_dict_lines"] >= 100, name
+        assert spec["onnx_file"] not in onnx_files, name
+        owner = dict_owners.get(spec["dict_file"])
+        if owner is None:
+            dict_owners[spec["dict_file"]] = name
+        else:
+            # Only same-charset siblings may share a dict file.
+            assert (owner, name) in {("v5", "v5-server"),
+                                     ("v6-small", "v6-medium")}, name
+        onnx_files.add(spec["onnx_file"])
+        assert engine_name_for(name).startswith("rapid-"), name
 
 
 def test_prepare_custom_path_and_sidecar(tmp_path):

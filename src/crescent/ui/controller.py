@@ -2387,7 +2387,8 @@ class AppController(QObject):
             {"name": "GTK layer-shell", "ok": self._layer_shell,
              "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback"},
             {"name": "RapidOCR", "ok": rapid_ok, "detail": "primary engine" if rapid_ok else "not installed"},
-            {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else "not installed"},
+            {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else
+             "not installed (pip extra 'ocr' includes it; nix: .#with-manga)"},
             {"name": "Tesseract", "ok": tess_ok, "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing"},
             {"name": "mss monitors", "ok": bool(monitors),
              "detail": f"{max(0, len(monitors) - 1)} monitor(s)" if monitors else "unavailable"},

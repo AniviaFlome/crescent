@@ -12,10 +12,12 @@ Two layers keep CI deterministic while still exercising reality:
   picking, reuse gate, frame gate, multi-region join, timing accounting —
   is pinned without network or model inference.
 * Gated fixtures run the *real* RapidOCR engine on a Japanese frame (the
-  auto v5 multilingual rec, falling back to the bundled model offline)
-  and an English frame (the english preset rec, likewise), checking text
-  quality, latency budgets, and the overlay payload. The English one
-  also pins the EN -> Turkish translation wiring. Both need a CJK font
+  auto v5 multilingual rec, falling back to the bundled model offline),
+  an English frame (the english preset rec, likewise), and a Korean
+  frame (the korean preset — the only model in the family that reads
+  hangul), checking text quality, latency budgets, and the overlay
+  payload. The English one also pins the EN -> Turkish translation
+  wiring. All need a CJK font
   to render with: ``CRESCENT_TEST_CJK_FONT`` (set by the nix check env),
   then ``fc-match`` / ``fc-list``, then common system paths. Skips when
   neither font nor rapidocr is available.
@@ -50,6 +52,7 @@ LINE2 = "ご飯を食べに行きましょう。"
 NAME = "アリス"
 EN_LINE = "It's a beautiful day today, isn't it?"
 TR_LINE = "Bugün hava çok güzel, değil mi?"
+KO_LINE = "소녀는 조용히 미소 지었다."
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
 
@@ -326,6 +329,22 @@ def test_vn_english_line_translates_to_turkish(vn_font):
     assert chain.calls == [(EN_LINE, "English", "Turkish", [])]
 
 
+def test_vn_korean_line_wiring(vn_font):
+    """Korean VN line: auto picks the korean preset, chain sees Korean."""
+    cfg = AppConfig(src_lang="Korean", dst_lang="English",
+                    auto_detect_lang=False)
+    ocr = ScriptedOcr()
+    chain = FakeChain(mapping={KO_LINE: "The girl smiled quietly."})
+    pipe = TranslationPipeline(cfg, _profile(), ocr=ocr, chain=chain)
+    frame = RegionSelector(*TEXTBOX).crop_png(
+        _vn_frame(KO_LINE, font_path=vn_font, name="소녀"))
+    ocr.register(frame, KO_LINE)
+    result = pipe.run(frame)
+    assert result.src == KO_LINE
+    assert result.dst == "The girl smiled quietly."
+    assert chain.calls == [(KO_LINE, "Korean", "English", [])]
+
+
 def test_vn_blank_splash_skips(vn_font):
     """A splash frame has no textbox: no region, no text, no translate."""
     splash = _vn_frame(splash=True)
@@ -571,3 +590,44 @@ def test_real_ocr_english_line_to_turkish(real_vn_english_pipeline):
     assert result.boxes, "line boxes should map back to capture coords"
     assert result.timings["ocr"] < 15000, \
         f"OCR took {result.timings['ocr']}ms (budget 15000ms)"
+
+
+@pytest.fixture(scope="module")
+def real_vn_korean_pipeline(vn_font_required):
+    """Korean VN frame: auto korean preset -> real OCR -> stub chain."""
+    pytest.importorskip("rapidocr_onnxruntime")
+    full = _vn_frame(KO_LINE, font_path=vn_font_required, name="소녀")
+    envelope = _window_envelope(full)
+    service = CaptureService(wayland=True)
+    detected = service.detect(Profile(name="vn", region=Region(0, 0, W, H)),
+                              envelope)
+    assert detected is not None, "textbox not detected in Korean VN frame"
+    profile = Profile(name="vn", region=Region(*detected))
+    cap = service.grab(profile, envelope)
+    assert cap is not None and cap.backend == "portal"
+    chain = FakeChain(dst="The girl smiled quietly.")
+    cfg = AppConfig(src_lang="Korean", dst_lang="English",
+                    auto_detect_lang=False)
+    pipe = TranslationPipeline(cfg, profile, chain=chain)
+    result = pipe.run(cap.png)
+    return result, chain
+
+
+def test_real_ocr_korean_line(real_vn_korean_pipeline):
+    result, chain = real_vn_korean_pipeline
+    assert result.error == ""
+    assert chain.calls[0][1] == "Korean"
+    assert chain.calls[0][2] == "English"
+    if result.ocr_engine == "rapid-korean":
+        # The dedicated hangul model reads the line (measured 0.959
+        # char-sim across VN lines); pin a single-line floor.
+        assert text_similarity(result.src, KO_LINE) >= 0.85, \
+            f"korean preset read {result.src!r}"
+        assert result.dst == "The girl smiled quietly."
+    else:
+        # Offline first run falls back to the bundled ch model, which has
+        # no hangul at all: the pipeline must degrade gracefully, not read
+        # garbage or crash — the quality floor is pinned on the engine
+        # that actually ships it.
+        assert result.ocr_engine.startswith("rapid")
+        assert result.src == "" or text_similarity(result.src, KO_LINE) < 0.85

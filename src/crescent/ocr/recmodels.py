@@ -1,12 +1,12 @@
-"""Recognition-model presets (Luna-style): bundled + downloadable English/v5.
+"""Recognition-model presets (Luna-style): bundled + downloadable presets.
 
 Root cause this exists for: the bundled ``ch_PP-OCRv4_rec`` charset has no
-space character, so English words run together ("It'salwaysgoodpractice").
-The English preset (``en_PP-OCRv3_rec`` + ``en_dict.txt``) restores spacing;
-the v5 preset swaps in the multilingual PP-OCRv5 rec, which reads Japanese
-kana the bundled model drops. Models are fetched once into the XDG cache
-and every failure — offline, bad file, shape mismatch — falls back to the
-bundled model, never raising.
+space character, so English words run together ("It'salwaysgoodpractice"),
+and it drops Japanese kana and all hangul below its score cutoff. The
+english preset restores word spaces; v5 (multilingual) reads kana; korean
+reads hangul; the v6/v5-server tiers trade latency for precision. Models
+are fetched once into the XDG cache and every failure — offline, bad
+file, shape mismatch — falls back to the bundled model, never raising.
 """
 from __future__ import annotations
 
@@ -49,6 +49,66 @@ PRESETS = {
         "min_onnx_bytes": 15_000_000,
         "min_dict_lines": 18_383,
     },
+    "v5-server": {
+        # PP-OCRv5 server rec: the high-precision tier (Paddle rates it
+        # 86.4% vs 81.3% mobile rec accuracy). On clean VN renders it only
+        # matches the mobile model (0.989 vs 0.994 char-sim here) at ~2x
+        # latency, so it stays an explicit choice, not an auto upgrade.
+        # Same 18,383-char charset as the v5 mobile model.
+        "onnx_url": ("https://huggingface.co/PaddlePaddle/"
+                     "PP-OCRv5_server_rec_onnx/resolve/main/inference.onnx"),
+        "dict_url": ("https://raw.githubusercontent.com/PaddlePaddle/"
+                     "PaddleOCR/main/ppocr/utils/dict/ppocrv5_dict.txt"),
+        "onnx_file": "PP-OCRv5_server_rec.onnx",
+        "dict_file": "PP-OCRv5_rec_dict.txt",
+        "tag": "v5-server",
+        "min_onnx_bytes": 80_000_000,
+        "min_dict_lines": 18_383,
+    },
+    "v6-small": {
+        # PP-OCRv6 small: newest generation. Slightly better than v5
+        # mobile on JP/EN (0.996/0.994 char-sim) at the same warm latency
+        # (~86ms here), making it the high-precision choice that stays
+        # real-time. Shares the v6 dict with v6-medium. v6's "any
+        # language" marketing does not include hangul (measured ~0), so
+        # Korean still auto-selects the dedicated korean model.
+        "onnx_url": ("https://huggingface.co/PaddlePaddle/"
+                     "PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx"),
+        "dict_url": ("https://raw.githubusercontent.com/PaddlePaddle/"
+                     "PaddleOCR/main/ppocr/utils/dict/ppocrv6_dict.txt"),
+        "onnx_file": "PP-OCRv6_small_rec.onnx",
+        "dict_file": "PP-OCRv6_rec_dict.txt",
+        "tag": "v6-small",
+        "min_onnx_bytes": 20_000_000,
+        "min_dict_lines": 18_708,
+    },
+    "v6-medium": {
+        # PP-OCRv6 medium: the accuracy ceiling (0.997 JP / 1.000 EN
+        # char-sim here, Paddle rates 83.2%) at ~2x latency — the pick
+        # for stubborn fonts and tiny text.
+        "onnx_url": ("https://huggingface.co/PaddlePaddle/"
+                     "PP-OCRv6_medium_rec_onnx/resolve/main/inference.onnx"),
+        "dict_url": ("https://raw.githubusercontent.com/PaddlePaddle/"
+                     "PaddleOCR/main/ppocr/utils/dict/ppocrv6_dict.txt"),
+        "onnx_file": "PP-OCRv6_medium_rec.onnx",
+        "dict_file": "PP-OCRv6_rec_dict.txt",
+        "tag": "v6-medium",
+        "min_onnx_bytes": 75_000_000,
+        "min_dict_lines": 18_708,
+    },
+    "korean": {
+        # korean_PP-OCRv5_mobile: the only model in the family that reads
+        # hangul (0.959 char-sim on VN lines; bundled/v5/v6 all read ~0).
+        "onnx_url": ("https://huggingface.co/PaddlePaddle/"
+                     "korean_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"),
+        "dict_url": ("https://raw.githubusercontent.com/PaddlePaddle/"
+                     "PaddleOCR/main/ppocr/utils/dict/ppocrv5_korean_dict.txt"),
+        "onnx_file": "korean_PP-OCRv5_mobile_rec.onnx",
+        "dict_file": "korean_PP-OCRv5_rec_dict.txt",
+        "tag": "korean",
+        "min_onnx_bytes": 13_000_000,
+        "min_dict_lines": 11_945,
+    },
 }
 
 #: Source-language names that use the Latin script (case-insensitive match
@@ -62,10 +122,11 @@ LATIN_LANGS = frozenset({
 
 #: Source languages the multilingual PP-OCRv5 rec model covers better than
 #: the bundled ch_PP-OCRv4 (kana for Japanese; the v5 zh generation for
-#: both Chinese scripts). Korean stays bundled: v5 has a separate Korean
-#: model, the multilingual one has no hangul.
+#: both Chinese scripts). Korean auto-selects the dedicated korean preset:
+#: the multilingual v5 has no hangul and neither does v6 (measured).
 V5_LANGS = frozenset({"japanese", "chinese (simplified)",
                       "chinese (traditional)"})
+KO_LANGS = frozenset({"korean"})
 
 
 def cache_dir() -> Path:
@@ -87,6 +148,8 @@ def select_preset(setting: str | None, src_lang: str | None) -> str:
             return "english"
         if low in V5_LANGS:
             return "v5"
+        if low in KO_LANGS:
+            return "korean"
         return "bundled"
     low = s.lower()
     if low in ("bundled", "default", "cjk", "chinese", "japanese"):

@@ -15,13 +15,18 @@ via screen OCR. No presets, generic profiles.
   change-gated capture plus a text-similarity gate so jittery OCR doesn't
   retranslate. Recognition model is automatic by source language: a
   multilingual PP-OCRv5 model (downloaded once to the XDG cache) covers
-  Japanese/Chinese and reads kana the bundled model drops; a PP-OCRv5
+  Japanese/Chinese and reads kana the bundled model drops; a dedicated
+  korean model reads hangul (nothing else in the family does); a PP-OCRv5
   English model restores word spaces for Latin scripts, with wide-line
-  splitting + stitching (`MangaOCR` fallback stays opt-in via
-  `nix build .#with-manga`).
+  splitting + stitching. High-precision tiers are one dropdown away:
+  `v6-small` (fast, slightly sharper), `v6-medium` (best accuracy, ~2x
+  slower), `v5-server`. All measured on VN lines before wiring in
+  (`MangaOCR` fallback stays opt-in: the pip `ocr` extra includes it,
+  `nix build .#with-manga` for nix).
   knobs: `ocr_engine`, `ocr_cls_enabled`, `ocr_rec_model`
-  (auto/v5/english/bundled/path), `ocr_max_side`, `ocr_det_limit`,
-  `ocr_threads`, `ocr_reuse_threshold` (all in OCR settings).
+  (auto/v5/v5-server/v6-small/v6-medium/english/korean/bundled/path),
+  `ocr_max_side`, `ocr_det_limit`, `ocr_threads`, `ocr_reuse_threshold`
+  (all in OCR settings).
 - OCR trigger (Luna parity): `periodic` polls `interval_ms`; `image_update`
   polls `fast_tick_ms` and only OCRs once frames settle (similarity above
   `image_stability_threshold`) and differ from the last OCR'd frame (`image_consistency_threshold`).

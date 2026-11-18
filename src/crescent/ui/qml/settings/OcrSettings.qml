@@ -95,11 +95,35 @@ ScrollView {
             SettingRow {
                 resetKey: "ocr_rec_model"
                 label: "Recognition model"
-                description: "Auto picks by source language (multilingual PP-OCRv5 for Japanese/Chinese reads kana the bundled model drops; English model keeps word spaces); 'v5'/'english' force them, 'bundled' forces the default, or give a full .onnx path"
+                description: "Auto picks by source language: v5 multilingual for Japanese/Chinese (reads kana the bundled model drops), korean for Korean (no other model in the family reads hangul), english keeps word spaces. v6-small / v6-medium / v5-server are high-precision tiers; or set a custom .onnx path"
+                AppComboBox {
+                    id: recModelCombo
+                    Layout.preferredWidth: 240
+                    readonly property var keys: ["", "v5", "v5-server", "v6-small",
+                        "v6-medium", "english", "korean", "bundled", "__custom"]
+                    model: ["Auto (by source language)", "v5 multilingual (mobile)",
+                        "v5 server (precision, ~2x slower)", "v6 small (fast, precise)",
+                        "v6 medium (highest precision)", "english (word spaces)",
+                        "korean (hangul)", "bundled (default ch)", "Custom .onnx path…"]
+                    currentIndex: {
+                        var i = keys.indexOf(App.settings.values.ocr_rec_model)
+                        return i >= 0 ? i : keys.length - 1
+                    }
+                    onActivated: {
+                        if (keys[index] === "__custom") {
+                            recModelCustom.forceActiveFocus()
+                            return
+                        }
+                        App.settings.setValue("ocr_rec_model", keys[index])
+                    }
+                }
                 AppTextField {
-                    Layout.preferredWidth: 220
+                    id: recModelCustom
+                    visible: recModelCombo.currentIndex === recModelCombo.keys.length - 1
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 120
                     text: App.settings.values.ocr_rec_model
-                    placeholderText: "Empty = auto"
+                    placeholderText: "Full path to a custom .onnx rec model"
                     onEditingFinished: App.settings.setValue("ocr_rec_model", text)
                 }
             }
