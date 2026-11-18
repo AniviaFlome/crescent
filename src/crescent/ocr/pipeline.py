@@ -54,12 +54,15 @@ class OcrPipeline:
     def __init__(self, mode: str = "auto", rapid: RapidOcrEngine | None = None,
                  manga: MangaOcrEngine | None = None,
                  tesseract=None,
+                 ocrspace=None, gvision=None,
                  max_side: int = DEFAULT_MAX_SIDE,
                  engine_name: str = "rapid"):
-        self.mode = mode  # auto | rapid | manga | tesseract
+        self.mode = mode  # auto | rapid | manga | tesseract | ocrspace | gvision
         self.rapid = rapid or RapidOcrEngine()
         self.manga = manga or MangaOcrEngine()
         self.tesseract = tesseract
+        self.ocrspace = ocrspace
+        self.gvision = gvision
         self.max_side = max_side or DEFAULT_MAX_SIDE
         self.engine_name = engine_name or "rapid"
 
@@ -79,7 +82,18 @@ class OcrPipeline:
             # the engines try the raw bytes.
             return self._run_legacy(png_bytes, pre_ms)
         arr_h, arr_w = arr.shape[0], arr.shape[1]
-        if self.mode == "tesseract":
+        if self.mode in ("ocrspace", "gvision"):
+            # Online engines take the original PNG (the service does its
+            # own preprocessing) and fail soft to an empty read.
+            eng = self.ocrspace if self.mode == "ocrspace" else self.gvision
+            t1 = time.perf_counter()
+            if eng is None:
+                lines, boxes, conf = [], [], 0.0
+            else:
+                lines, boxes, conf = eng.recognize(png_bytes)
+            stages = {"online": (time.perf_counter() - t1) * 1000.0}
+            engine = self.mode
+        elif self.mode == "tesseract":
             proc = _png_from_array(arr) or png_bytes
             lines, boxes, conf = self._run_tesseract(proc)
             engine = "tesseract"
@@ -96,7 +110,11 @@ class OcrPipeline:
                 proc = _png_from_array(arr) or png_bytes
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)
                 engine = "manga-fallback" if lines else self.engine_name
-        boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
+        # Local engines run on the preprocessed (possibly downscaled)
+        # array, so their boxes map back to original coordinates; online
+        # engines already answer in original coordinates.
+        if self.mode not in ("ocrspace", "gvision"):
+            boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
         stages = {"preprocess": pre_ms, **stages}
         return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)
 

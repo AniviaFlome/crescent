@@ -24,12 +24,36 @@ ScrollView {
             SettingRow {
                 resetKey: "ocr_engine"
                 label: "Engine"
-                description: "Auto uses RapidOCR and falls back to MangaOCR when it finds nothing"
+                description: "Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines (ocrspace, gvision) send captures over the network — pair them with manual OCR or a slow interval, not the fast poll loop (OCR.space free tier allows 500/day)"
                 AppComboBox {
                     Layout.preferredWidth: 160
-                    model: ["auto", "rapid", "manga", "tesseract"]
+                    model: ["auto", "rapid", "manga", "tesseract", "ocrspace", "gvision"]
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_engine))
                     onActivated: App.settings.setValue("ocr_engine", model[currentIndex])
+                }
+            }
+            SettingRow {
+                visible: App.settings.values.ocr_engine === "ocrspace"
+                resetKey: "ocrspace_api_key"
+                label: "OCR.space API key"
+                description: "Free key at ocr.space; engine 2, language follows the source setting"
+                AppTextField {
+                    Layout.preferredWidth: 260
+                    text: App.settings.values.ocrspace_api_key
+                    placeholderText: "API key"
+                    onEditingFinished: App.settings.setValue("ocrspace_api_key", text)
+                }
+            }
+            SettingRow {
+                visible: App.settings.values.ocr_engine === "gvision"
+                resetKey: "gvision_api_key"
+                label: "Google Cloud Vision key"
+                description: "API key with Cloud Vision enabled; returns per-block text boxes"
+                AppTextField {
+                    Layout.preferredWidth: 260
+                    text: App.settings.values.gvision_api_key
+                    placeholderText: "API key"
+                    onEditingFinished: App.settings.setValue("gvision_api_key", text)
                 }
             }
         }

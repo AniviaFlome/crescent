@@ -336,7 +336,8 @@ class TranslationPipeline:
             return False
 
     def _build_ocr(self) -> OcrPipeline:
-        mode = self.cfg.ocr_engine if self.cfg.ocr_engine in ("rapid", "manga", "tesseract") else "auto"
+        mode = self.cfg.ocr_engine if self.cfg.ocr_engine in (
+            "rapid", "manga", "tesseract", "ocrspace", "gvision") else "auto"
         src_lang = self.cfg.src_for(self.profile)
         kind, model_path, keys_path = prepare_rec_model(
             select_preset(getattr(self.cfg, "ocr_rec_model", ""), src_lang))
@@ -361,10 +362,27 @@ class TranslationPipeline:
                 tesseract = TesseractEngine(lang=lang_map.get(src_lang, "jpn+eng"))
             except Exception:
                 tesseract = None
+        ocrspace = gvision = None
+        if mode in ("ocrspace", "gvision"):
+            # Online engines: keyless setups yield an always-empty engine,
+            # so a missing key degrades to "no text found", never a crash.
+            try:
+                if mode == "ocrspace":
+                    from .ocr.online import OcrSpaceEngine
+                    ocrspace = OcrSpaceEngine(
+                        api_key=str(getattr(self.cfg, "ocrspace_api_key", "") or ""),
+                        src_lang=src_lang)
+                else:
+                    from .ocr.online import GoogleVisionEngine
+                    gvision = GoogleVisionEngine(
+                        api_key=str(getattr(self.cfg, "gvision_api_key", "") or ""))
+            except Exception:
+                pass
         return OcrPipeline(mode=mode, rapid=rapid,
-                           tesseract=tesseract,
-                           max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
-                           engine_name=engine_name_for(kind))
+                            tesseract=tesseract,
+                            ocrspace=ocrspace, gvision=gvision,
+                            max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
+                            engine_name=engine_name_for(kind))
 
     def _ensure_english_ocr(self) -> OcrPipeline | None:
         """Lazy English rec-model pipeline for the spaceless retry.

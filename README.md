@@ -20,9 +20,12 @@ via screen OCR. No presets, generic profiles.
   English model restores word spaces for Latin scripts, with wide-line
   splitting + stitching. High-precision tiers are one dropdown away:
   `v6-small` (fast, slightly sharper), `v6-medium` (best accuracy, ~2x
-  slower), `v5-server`. All measured on VN lines before wiring in
-  (`MangaOCR` fallback stays opt-in: the pip `ocr` extra includes it,
-  `nix build .#with-manga` for nix).
+  slower), `v5-server`. All measured on VN lines before wiring in.
+  Online OCR engines (`ocrspace`, `gvision`) exist for stubborn cases the
+  local models cannot read — every capture is a network round trip, so
+  pair them with manual OCR or a slow interval (`MangaOCR` fallback stays
+  opt-in: the pip `ocr` extra includes it, `nix build .#with-manga` for
+  nix).
   knobs: `ocr_engine`, `ocr_cls_enabled`, `ocr_rec_model`
   (auto/v5/v5-server/v6-small/v6-medium/english/korean/bundled/path),
   `ocr_max_side`, `ocr_det_limit`, `ocr_threads`, `ocr_reuse_threshold`

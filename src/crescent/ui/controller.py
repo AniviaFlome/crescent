@@ -2390,6 +2390,12 @@ class AppController(QObject):
             {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else
              "not installed (pip extra 'ocr' includes it; nix: .#with-manga)"},
             {"name": "Tesseract", "ok": tess_ok, "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing"},
+            {"name": "OCR.space", "ok": bool(getattr(self.cfg, "ocrspace_api_key", "")),
+             "detail": "online engine (key set)" if getattr(self.cfg, "ocrspace_api_key", "")
+             else "online engine (no API key)"},
+            {"name": "Google Vision", "ok": bool(getattr(self.cfg, "gvision_api_key", "")),
+             "detail": "online engine (key set)" if getattr(self.cfg, "gvision_api_key", "")
+             else "online engine (no API key)"},
             {"name": "mss monitors", "ok": bool(monitors),
              "detail": f"{max(0, len(monitors) - 1)} monitor(s)" if monitors else "unavailable"},
         ]

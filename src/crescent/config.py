@@ -47,8 +47,10 @@ class AppConfig:
     dst_lang: str = "English"
     auto_detect_lang: bool = True
     interval_ms: int = 600
-    ocr_engine: str = "auto"  # auto | rapid | manga
+    ocr_engine: str = "auto"  # auto | rapid | manga | tesseract | ocrspace | gvision
     ocr_cls_enabled: bool = False  # direction classifier: slow, only for vertical text
+    ocrspace_api_key: str = ""
+    gvision_api_key: str = ""
     ocr_rec_model: str = ""  # auto by src lang | v5 | v5-server | v6-small | v6-medium | english | korean | bundled | custom .onnx path
     ocr_max_side: int = 1280  # longest side handed to detection (downscale-only cap)
     ocr_det_limit: int = 960  # detector long-side target; raise if tiny text is missed
