@@ -208,6 +208,35 @@ launch the game from Crescent, or relax with
 TTS / Anki / in-game embed remain out of scope for v1 by design
 (OCR + translate overlay MVP).
 
+## Benchmarks
+
+`scripts/benchmark.py` measures what the tests only budget — OCR quality
+and speed per recognition model, and live translation provider behavior.
+It reports, it does not pass/fail:
+
+```console
+$ nix develop -c .venv/bin/python scripts/benchmark.py            # OCR, offline
+$ nix develop -c .venv/bin/python scripts/benchmark.py --download  # fetch missing presets
+$ nix develop -c .venv/bin/python scripts/benchmark.py --full-pipeline
+$ nix develop -c .venv/bin/python scripts/benchmark.py --translate  # network
+```
+
+- **OCR**: every rec-model preset (bundled through v6-medium, korean,
+  english) on rendered VN lines (JP/KO/EN, dark textbox + white-text-with-
+  outline styles) — char similarity, 1−CER, exact rate, confidence, plus
+  cold load and warm det/rec latency. `--models`/`--sets`/`--runs` narrow
+  it; `--full-pipeline` measures the real product path (detect → portal
+  crop → pipeline, including the slow MangaOCR fallback on languages the
+  bundled model cannot read).
+- **Translation** (`--translate`): keyless providers (google, bing,
+  mymemory, lingva; deepl joins when keyed) on JP→EN / EN→TR / KO→EN
+  reference pairs — success rate, latency, chrF. Live endpoint state is
+  data: a 429 from google today is a row, not an error.
+- `--json out.json` keeps every per-line read and sample for diffing.
+
+An offline smoke (`tests/test_benchmark_script.py`) pins the script's
+bundled-model path so the harness itself cannot rot silently.
+
 ## AppImage notes
 
 Capture order is session-aware: on Wayland `portal -> grim -> screenshot
