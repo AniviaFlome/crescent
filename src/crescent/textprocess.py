@@ -41,8 +41,6 @@ def _dedup_repeat_lines(text: str) -> str:
 
 def _dedup_progressive(text: str) -> str:
     """Typewriter backlog 'ABCD BCD CD D' -> 'ABCD' (suffix chain)."""
-    # Split on whitespace; if every next token is a suffix of the previous,
-    # keep the longest (first).
     parts = text.split(" ")
     if len(parts) < 2:
         return text

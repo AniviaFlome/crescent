@@ -355,8 +355,6 @@ class TranslationPipeline:
         if mode in ("tesseract", "auto"):
             try:
                 from .ocr.tesseract import TesseractEngine
-                # Map src lang to tesseract langs.
-
                 lang_map = {"Japanese": "jpn+eng", "English": "eng",
                             "Korean": "kor+eng", "Chinese (Simplified)": "chi_sim+eng",
                             "Chinese (Traditional)": "chi_tra+eng"}

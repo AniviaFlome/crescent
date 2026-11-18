@@ -247,7 +247,6 @@ def test_vn_region_detect_finds_textbox(vn_font):
     assert x < 160 and x + w > 1000, f"expected wide plate around x=80, got {box}"
     assert y < 680 and y + h > 560, f"box must overlap the plate band, got {box}"
     assert 60 <= h <= 300
-    # The picked region crops cleanly back out of the frame.
     crop = RegionSelector(*box).crop_png(full)
     assert _image_size(crop) == (w, h)
 
@@ -298,7 +297,6 @@ def test_vn_clickthrough_translate_and_reuse(vn_font):
     assert len(chain.calls) == 1
     assert r2.timings["translate"] == 0
 
-    # The next line is a real change and must be translated again.
     r3 = pipe.run(f2)
     assert r3.reused is False
     assert r3.src == LINE2 and r3.dst == "Let's go eat."
@@ -340,7 +338,6 @@ def test_vn_frame_gate_typewriter(vn_font):
     ocr_runs += 1
     assert gate.offer(final) is False  # never the same frame twice
     assert gate.offer(final) is False
-    # Next line: reveals again suppressed, settled frame re-fires once.
     for n in range(2, len(LINE2), 2):
         assert gate.offer(frame_signature(
             _vn_frame(LINE2, font_path=vn_font, reveal=n))) is False
@@ -409,7 +406,6 @@ def test_vn_timing_stages_and_monotonic(vn_font):
     assert t["translate"] >= 35, f"translate {t['translate']}ms should cover the chain wait"
     assert t["total"] >= t["ocr"] + t["translate"]
 
-    # A static textbox reused from cache waits zero milliseconds.
     reused = pipe.run(png)
     assert reused.reused is True
     assert reused.timings["translate"] == 0
@@ -473,7 +469,6 @@ def test_real_ocr_reads_vn_textbox(real_vn_pipeline):
     assert result.confidence > 0.5
     assert result.dst == "Nice weather today."
     assert result.provider == "stub"
-    # The chain saw exactly what OCR produced, as Japanese.
     assert chain.calls[0][0] == result.src
     assert chain.calls[0][1] == "Japanese"
     assert result.boxes, "line boxes should map back to capture coords"
