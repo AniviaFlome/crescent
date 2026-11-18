@@ -8,7 +8,7 @@ Rectangle {
 
     implicitHeight: 20
     implicitWidth: label.implicitWidth + 14
-    radius: 10
+    radius: 4
     color: {
         if (tone === "accent") return Colors.colors.accentSoft
         if (tone === "success") return Colors.colors.successSoft

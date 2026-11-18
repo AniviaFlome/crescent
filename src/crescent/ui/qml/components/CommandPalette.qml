@@ -119,7 +119,7 @@ Popup {
                     elide: Text.ElideRight
                 }
                 background: Rectangle {
-                    radius: 6
+                    radius: 4
                     color: paletteDelegate.hovered
                            || (ListView.view ? ListView.view.currentIndex === index : false)
                            ? Colors.colors.cardHover : "transparent"

@@ -5,7 +5,7 @@ import Crescent 1.0
 ComboBox {
     id: root
 
-    implicitHeight: 36
+    implicitHeight: 32
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
@@ -38,7 +38,7 @@ ComboBox {
     delegate: ItemDelegate {
         id: itemDelegate
         width: root.width
-        height: 32
+        height: 28
 
         contentItem: Text {
             text: modelData

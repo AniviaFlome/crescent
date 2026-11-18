@@ -12,7 +12,7 @@ Rectangle {
     property string note: ""
     property bool active: false
 
-    implicitHeight: 74
+    implicitHeight: 78
     radius: Colors.metrics.radiusMd
     color: Colors.colors.mantle
     border.width: 1

@@ -13,8 +13,8 @@ RowLayout {
 
     Rectangle {
         implicitWidth: keyText.implicitWidth + 12
-        implicitHeight: 20
-        radius: 4
+        implicitHeight: 18
+        radius: 3
         color: Colors.colors.surface0
         border.width: 1
         border.color: Colors.colors.border

@@ -101,33 +101,39 @@ Item {
             }
         }
 
-        OnboardingCard {
+        // -- onboarding + alerts (one gutter block) ------------------------
+        ColumnLayout {
             Layout.fillWidth: true
-            Layout.margins: 16
-            visible: App.onboardingVisible
-        }
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 12
+            spacing: 12
+            visible: App.onboardingVisible || App.errorText !== ""
+                     || App.overlayOverlapsRegion
 
-        Banner {
-            Layout.fillWidth: true
-            Layout.margins: 16
-            Layout.topMargin: App.onboardingVisible ? 0 : 16
-            visible: App.errorText !== ""
-            text: App.errorText
-            tone: "danger"
-            actionText: "Dismiss"
-            onActionClicked: App.clearError()
-        }
+            OnboardingCard {
+                Layout.fillWidth: true
+                visible: App.onboardingVisible
+            }
 
-        Banner {
-            Layout.fillWidth: true
-            Layout.margins: 16
-            Layout.topMargin: (App.onboardingVisible || App.errorText !== "") ? 0 : 16
-            visible: App.overlayOverlapsRegion
-            text: "The overlay covers your capture region and may read its own text. Move it in Overlay settings."
-            tone: "warning"
-            actionText: "Overlay settings"
-            onActionClicked: { App.setSettingsPage(4); App.setCurrentPage(3) }
-            onDismissed: App.dismissOverlap()
+            Banner {
+                Layout.fillWidth: true
+                visible: App.errorText !== ""
+                text: App.errorText
+                tone: "danger"
+                actionText: "Dismiss"
+                onActionClicked: App.clearError()
+            }
+
+            Banner {
+                Layout.fillWidth: true
+                visible: App.overlayOverlapsRegion
+                text: "The overlay covers your capture region and may read its own text. Move it in Overlay settings."
+                tone: "warning"
+                actionText: "Overlay settings"
+                onActionClicked: { App.setSettingsPage(4); App.setCurrentPage(3) }
+                onDismissed: App.dismissOverlap()
+            }
         }
 
         // -- dense workspace ----------------------------------------------
@@ -135,7 +141,7 @@ Item {
             id: liveScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.topMargin: 16
+            Layout.topMargin: 12
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             clip: true
@@ -146,17 +152,18 @@ Item {
             GridLayout {
                 width: liveScroll.availableWidth
                 columns: page.wide ? 2 : 1
-                columnSpacing: 16
-                rowSpacing: 16
+                columnSpacing: 12
+                rowSpacing: 12
 
                 // ============ LEFT: source monitor + telemetry ==========
                 ColumnLayout {
                     objectName: "liveLeft"
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
-                    spacing: 10
+                    spacing: 12
 
                     SectionLabel {
+                        Layout.fillWidth: true
                         text: "SOURCE MONITOR"
                         ChipLabel {
                             text: App.regionValid ? "REGION LOCKED" : "NO REGION"
@@ -210,6 +217,7 @@ Item {
                     }
 
                     SectionLabel {
+                        Layout.fillWidth: true
                         text: "SIGNAL CHAIN"
                         Text {
                             text: "p50 · rolling 60 s"
@@ -223,8 +231,8 @@ Item {
                     GridLayout {
                         Layout.fillWidth: true
                         columns: width >= 560 ? 4 : 2
-                        columnSpacing: 10
-                        rowSpacing: 10
+                        columnSpacing: 12
+                        rowSpacing: 12
 
                         SignalChainCard {
                             Layout.fillWidth: true
@@ -286,11 +294,13 @@ Item {
                     GridLayout {
                         Layout.fillWidth: true
                         columns: width >= 560 ? 4 : 2
-                        columnSpacing: 10
-                        rowSpacing: 10
+                        columnSpacing: 12
+                        rowSpacing: 12
 
                         MetricPanel {
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.alignment: Qt.AlignTop
                             label: "LATENCY · LAST 60 S"
                             Sparkline {
                                 Layout.fillWidth: true
@@ -304,6 +314,8 @@ Item {
                         }
                         MetricPanel {
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.alignment: Qt.AlignTop
                             label: "READABILITY"
                             value: Math.round(App.stats.readability * 100) + "%"
                             valueColor: Colors.colors.success
@@ -313,6 +325,8 @@ Item {
                         }
                         MetricPanel {
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.alignment: Qt.AlignTop
                             label: "OCR CONFIDENCE"
                             value: App.lastConfidence > 0 ? App.lastConfidence.toFixed(2) : "—"
                             barValue: App.lastConfidence
@@ -321,6 +335,8 @@ Item {
                         }
                         MetricPanel {
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.alignment: Qt.AlignTop
                             label: "SESSION"
                             value: {
                                 var u = App.stats.uptimeSeconds
@@ -337,11 +353,13 @@ Item {
                 ColumnLayout {
                     objectName: "liveRight"
                     Layout.fillWidth: true
-                    Layout.maximumWidth: page.wide ? 400 : Infinity
+                    Layout.preferredWidth: page.wide ? 520 : 0
+                    Layout.maximumWidth: page.wide ? 520 : Infinity
                     Layout.alignment: Qt.AlignTop
-                    spacing: 10
+                    spacing: 12
 
                     SectionLabel {
+                        Layout.fillWidth: true
                         text: "LIVE MONITOR"
                         ChipLabel {
                             visible: App.running
@@ -472,6 +490,7 @@ Item {
                     }
 
                     SectionLabel {
+                        Layout.fillWidth: true
                         text: "SESSION LOG"
                         Text {
                             text: App.recentHistory.count + " lines"

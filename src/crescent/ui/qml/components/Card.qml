@@ -7,7 +7,7 @@ Rectangle {
     default property alias content: body.data
     property string title: ""
     property string subtitle: ""
-    property int padding: Colors.metrics.spacing16
+    property int padding: Colors.metrics.denseCardPadding
     property color cardColor: Colors.colors.cardBg
 
     implicitHeight: layout.implicitHeight + padding * 2

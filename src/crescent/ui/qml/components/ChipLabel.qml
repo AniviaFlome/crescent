@@ -19,8 +19,8 @@ Rectangle {
     }
 
     height: Colors.metrics.chipHeight
-    implicitWidth: row.implicitWidth + 20
-    radius: height / 2
+    implicitWidth: row.implicitWidth + 14
+    radius: 4
     color: Qt.rgba(fg.r, fg.g, fg.b, 0.13)
     border.width: 1
     border.color: Qt.rgba(fg.r, fg.g, fg.b, 0.35)

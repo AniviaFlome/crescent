@@ -114,17 +114,17 @@ class Colors(QObject):
             "spacing2": 2, "spacing4": 4, "spacing8": 8, "spacing12": 12,
             "spacing16": 16, "spacing20": 20, "spacing24": 24, "spacing32": 32,
             "spacing40": 40,
-            "radiusSm": 6, "radiusMd": 10, "radiusLg": 14, "radiusPill": 999,
-            "fontCaption": 11, "fontSmall": 12, "fontBody": 13,
-            "fontBodyLarge": 15, "fontTitle3": 16, "fontTitle2": 20,
-            "fontTitle1": 24, "fontDisplay": 32,
+            "radiusSm": 4, "radiusMd": 8, "radiusLg": 10, "radiusPill": 999,
+            "fontCaption": 10, "fontSmall": 11, "fontBody": 12,
+            "fontBodyLarge": 14, "fontTitle3": 15, "fontTitle2": 18,
+            "fontTitle1": 22, "fontDisplay": 30,
             "sidebarWidth": 208, "sidebarCollapsed": 64,
-            "headerHeight": 56, "statusBarHeight": 28,
+            "headerHeight": 56, "statusBarHeight": 26,
             # Dense operator-console tokens (redesign C).
             "fontMicro": 9, "fontChip": 9.5, "fontValue": 20,
-            "appHeaderHeight": 46, "tabBarHeight": 34, "sessionBarHeight": 48,
-            "chipHeight": 26, "tabUnderlineHeight": 3,
-            "denseSpacing": 10, "denseCardPadding": 12,
+            "appHeaderHeight": 42, "tabBarHeight": 32, "sessionBarHeight": 44,
+            "chipHeight": 24, "tabUnderlineHeight": 3,
+            "denseSpacing": 12, "denseCardPadding": 12,
         }
 
     @Property(str, notify=changed)
@@ -219,8 +219,9 @@ class Colors(QObject):
             "inputBg": _mix(p["base"], p["surface0"], 0.7),
             "inputBorder": p["surface2"],
             "divider": p["surface0"],
-            "border": _mix(p["base"], p["surface1"], 0.65),
-            "borderStrong": p["surface2"],
+            # Reference-style hairline: panels separate by fill + subtle edge.
+            "border": _mix(p["base"], p["surface0"], 0.8),
+            "borderStrong": p["surface1"],
             "textPrimary": p["text"],
             "textSecondary": p["subtext0"],
             "textMuted": p["overlay1"],

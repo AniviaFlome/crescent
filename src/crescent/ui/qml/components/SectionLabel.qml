@@ -2,29 +2,33 @@ import QtQuick
 import QtQuick.Layouts
 import Crescent 1.0
 
-RowLayout {
+Item {
     id: root
 
     property string text: ""
-    default property alias rightSlot: rightRow.data
+    default property alias rightSlot: rightRow.children
 
-    spacing: 8
+    // Fixed row height so every column starts its content at the same y,
+    // regardless of whether a trailing chip is visible.
+    implicitHeight: 24
     Layout.fillWidth: true
 
     Text {
+        id: label
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
         text: root.text
         color: Colors.colors.textMuted
         font.family: Colors.fontFamily
         font.pixelSize: Colors.metrics.fontMicro
         font.weight: Font.Bold
         font.letterSpacing: 2
-        Layout.alignment: Qt.AlignVCenter
     }
 
-    RowLayout {
+    Row {
         id: rightRow
-        Layout.fillWidth: true
-        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
         spacing: 8
     }
 }

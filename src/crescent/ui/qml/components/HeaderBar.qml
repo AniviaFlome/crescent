@@ -62,7 +62,7 @@ Rectangle {
 
         AppComboBox {
             objectName: "liveProfileSelector"
-            implicitHeight: 30
+            implicitHeight: 28
             Layout.preferredWidth: 170
             font.pixelSize: Colors.metrics.fontSmall
             model: App.profiles.names
@@ -82,7 +82,6 @@ Rectangle {
             iconName: "zap"
             label: "LATENCY"
             value: App.lastLatencyMs > 0 ? App.lastLatencyMs + " ms" : "—"
-            visible: App.lastLatencyMs > 0
         }
         StatChip {
             iconName: "arrow-down"
@@ -91,9 +90,9 @@ Rectangle {
             valueColor: App.stats.dropped > 0 ? Colors.colors.warning : Colors.colors.textPrimary
         }
         Rectangle {
-            implicitWidth: runningText.implicitWidth + 26
+            implicitWidth: runningText.implicitWidth + 22
             implicitHeight: Colors.metrics.chipHeight
-            radius: height / 2
+            radius: 4
             color: App.running ? Colors.colors.success : Colors.colors.surface0
 
             RowLayout {
@@ -102,9 +101,9 @@ Rectangle {
                 spacing: 6
 
                 Rectangle {
-                    implicitWidth: 7
-                    implicitHeight: 7
-                    radius: 3.5
+                    implicitWidth: 6
+                    implicitHeight: 6
+                    radius: 3
                     color: App.running ? Colors.colors.crust : Colors.colors.overlay1
                 }
                 Text {

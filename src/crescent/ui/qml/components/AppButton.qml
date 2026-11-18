@@ -9,9 +9,9 @@ Button {
     property string iconName: ""
     property bool loading: false
 
-    implicitHeight: 36
-    leftPadding: 14
-    rightPadding: 14
+    implicitHeight: 32
+    leftPadding: 12
+    rightPadding: 12
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     font.weight: Font.Medium

@@ -12,8 +12,8 @@ Rectangle {
     property color fgIcon: Colors.colors.textMuted
 
     height: Colors.metrics.chipHeight
-    implicitWidth: row.implicitWidth + 20
-    radius: height / 2
+    implicitWidth: row.implicitWidth + 14
+    radius: 4
     color: Colors.colors.surface0
 
     Row {

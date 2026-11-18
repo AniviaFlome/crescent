@@ -100,6 +100,57 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
                     assert abs(bar.x() + bar.width() - parent.width()) < 1
                     assert abs(bar.height() - parent.height()) < 1
 
+        # Dense-console geometry contracts: one gutter system, equal panel
+        # rows, aligned columns and shared control heights. The first
+        # redesign pass shipped ragged metric cards and drifting columns;
+        # these assertions keep the alignment language from regressing.
+        def live_children():
+            def in_live(target):
+                p = target
+                while p is not None:
+                    if p.objectName() == "livePage":
+                        return True
+                    p = p.parentItem()
+                return False
+            pending, out = [window.contentItem()], []
+            while pending:
+                candidate = pending.pop()
+                if in_live(candidate):
+                    out.append(candidate)
+                pending.extend(candidate.childItems())
+            return out
+
+        def by_class(prefix):
+            return [i for i in live_children()
+                    if str(i.metaObject().className()).startswith(prefix)]
+
+        for prefix in ("MetricPanel", "SignalChainCard"):
+            row = by_class(prefix)
+            assert len(row) == 4, prefix
+            assert all(abs(i.height() - row[0].height()) <= 1 for i in row), prefix
+            assert all(abs(i.mapToScene(QPointF(0, 0)).y()
+                           - row[0].mapToScene(QPointF(0, 0)).y()) <= 1 for i in row), prefix
+
+        labels = by_class("SectionLabel")
+        assert len(labels) == 4
+        assert all(abs(i.height() - labels[0].height()) <= 1 for i in labels)
+
+        bar_controls = [item(n) for n in
+                        ("captureOnceButton", "startCaptureButton",
+                         "pickRegionButton", "moreActionsButton")]
+        assert len({round(c.height()) for c in bar_controls}) == 1
+        assert all(abs(c.mapToScene(QPointF(0, 0)).y()
+                       - bar_controls[0].mapToScene(QPointF(0, 0)).y()) <= 1
+                   for c in bar_controls)
+
+        assert abs(item("previewCard").mapToScene(QPointF(0, 0)).y()
+                   - item("translationCard").mapToScene(QPointF(0, 0)).y()) <= 1
+        left_x = item("liveLeft").mapToScene(QPointF(0, 0)).x()
+        right_edge = (item("liveRight").mapToScene(QPointF(0, 0)).x()
+                      + item("liveRight").width())
+        assert abs(left_x - 16) <= 1, left_x
+        assert right_edge <= width - 16 + 1, right_edge
+
         # Click through the real navigation and primary action wiring.
         for page in range(5):
             click_item(f"navigationPage{page}")

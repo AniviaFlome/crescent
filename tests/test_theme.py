@@ -50,7 +50,7 @@ def test_semantic_aliases_track_the_palette(qapp):
         assert palette["sidebarBg"] == palette["mantle"]
         assert palette["cardBg"] == _mix(palette["base"], palette["surface0"], 0.45)
         assert palette["inputBg"] == _mix(palette["base"], palette["surface0"], 0.7)
-        assert palette["border"] == _mix(palette["base"], palette["surface1"], 0.65)
+        assert palette["border"] == _mix(palette["base"], palette["surface0"], 0.8)
         assert _contrast(palette["textPrimary"], palette["cardBg"]) >= 4.5
         assert palette["textPrimary"] == palette["text"]
         assert palette["textSecondary"] == palette["subtext0"]
@@ -106,7 +106,7 @@ def test_metrics_are_stable(qapp):
     colors = Colors()
     metrics = colors.metrics
     assert metrics["spacing16"] == 16
-    assert metrics["radiusMd"] == 10
+    assert metrics["radiusMd"] == 8
     assert metrics["sidebarWidth"] == 208
     assert metrics["sidebarCollapsed"] < metrics["sidebarWidth"]
     assert metrics["statusBarHeight"] > 0

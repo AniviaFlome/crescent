@@ -10,7 +10,7 @@ ItemDelegate {
     property bool active: false
     property bool collapsed: false
 
-    implicitHeight: 36
+    implicitHeight: 32
     Accessible.name: label
     ToolTip.visible: hovered && collapsed
     ToolTip.text: label
