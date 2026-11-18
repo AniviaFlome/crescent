@@ -9,25 +9,35 @@ RowLayout {
     property string subtitle: ""
 
     Layout.fillWidth: true
-    spacing: Colors.metrics.spacing12
+    spacing: 12
+    Layout.bottomMargin: 4
+
+    Rectangle {
+        visible: root.title !== ""
+        implicitWidth: 3
+        implicitHeight: 22
+        radius: 1.5
+        color: Colors.colors.accent
+        Layout.alignment: Qt.AlignVCenter
+    }
 
     ColumnLayout {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignVCenter
-        spacing: 2
+        spacing: 1
 
         Text {
             text: root.title
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontTitle1
-            font.weight: Font.DemiBold
+            font.pixelSize: Colors.metrics.fontTitle3
+            font.weight: Font.Bold
             Layout.fillWidth: true
         }
         Text {
             text: root.subtitle
             visible: root.subtitle !== ""
-            color: Colors.colors.textSecondary
+            color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontSmall
             wrapMode: Text.Wrap
@@ -37,7 +47,7 @@ RowLayout {
 
     RowLayout {
         id: actionsRow
-        spacing: Colors.metrics.spacing8
+        spacing: 8
         Layout.alignment: Qt.AlignTop | Qt.AlignRight
         Layout.topMargin: 2
     }

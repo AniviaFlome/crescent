@@ -10,32 +10,32 @@ ItemDelegate {
     property bool active: false
     property bool collapsed: false
 
-    implicitHeight: 42
-        Accessible.name: label
-        ToolTip.visible: hovered && collapsed
-        ToolTip.text: label
-        ToolTip.delay: 400
-    leftPadding: 14
-    rightPadding: 12
+    implicitHeight: 36
+    Accessible.name: label
+    ToolTip.visible: hovered && collapsed
+    ToolTip.text: label
+    ToolTip.delay: 400
+    leftPadding: 12
+    rightPadding: 10
     hoverEnabled: true
 
     contentItem: RowLayout {
-        spacing: root.collapsed ? 0 : 10
-
+        spacing: 8
 
         IconImage {
             name: root.iconName
-            color: root.active ? Colors.colors.accent : Colors.colors.textSecondary
-            size: 18
+            color: root.active ? Colors.colors.accent : Colors.colors.textMuted
+            size: 14
             Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
         }
         Text {
             visible: !root.collapsed
-            text: root.label
+            text: root.label.toUpperCase()
             color: root.active ? Colors.colors.textPrimary : Colors.colors.textSecondary
             font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontBody
-            font.weight: root.active ? Font.Medium : Font.Normal
+            font.pixelSize: Colors.metrics.fontChip
+            font.weight: root.active ? Font.Bold : Font.Medium
+            font.letterSpacing: 1
             elide: Text.ElideRight
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
@@ -49,5 +49,15 @@ ItemDelegate {
         border.width: root.visualFocus ? 1 : 0
         border.color: Colors.colors.accent
 
+        Rectangle {
+            visible: root.active && !root.collapsed
+            width: 3
+            height: parent.height - 12
+            radius: 1.5
+            color: Colors.colors.accent
+            anchors.left: parent.left
+            anchors.leftMargin: -1
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
 }

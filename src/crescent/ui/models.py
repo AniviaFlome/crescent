@@ -35,6 +35,7 @@ class HistoryModel(QAbstractListModel):
     TimeRole = Qt.UserRole + 5
     TimestampRole = Qt.UserRole + 6
     IndexRole = Qt.UserRole + 7
+    LatencyRole = Qt.UserRole + 8
 
     changed = Signal()
 
@@ -64,6 +65,8 @@ class HistoryModel(QAbstractListModel):
             return e.t
         if role == self.IndexRole:
             return index.row()
+        if role == self.LatencyRole:
+            return e.latency_ms
         if role == Qt.DisplayRole:
             return f"{e.src} => {e.dst}"
         return None
@@ -77,6 +80,7 @@ class HistoryModel(QAbstractListModel):
             self.TimeRole: b"time",
             self.TimestampRole: b"timestamp",
             self.IndexRole: b"index",
+            self.LatencyRole: b"latency",
         }
 
     def entryAt(self, row: int):
@@ -84,8 +88,10 @@ class HistoryModel(QAbstractListModel):
             return self._entries[row]
         return None
 
-    def add(self, src: str, dst: str, provider: str, ocr_engine: str = "") -> bool:
-        entry = self.history.add(src, dst, provider, ocr_engine)
+    def add(self, src: str, dst: str, provider: str, ocr_engine: str = "",
+            latency_ms: int = 0) -> bool:
+        entry = self.history.add(src, dst, provider, ocr_engine,
+                                 latency_ms=latency_ms)
         if entry is None:
             return False
         self._prune_view()
@@ -293,6 +299,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
             "dst": entry.dst,
             "provider": entry.provider,
             "engine": entry.ocr_engine,
+            "latency": entry.latency_ms,
             "time": format_history_time(entry.t),
             "timestamp": entry.t,
         }

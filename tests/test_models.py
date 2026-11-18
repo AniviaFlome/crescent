@@ -71,7 +71,8 @@ def test_history_model_roles(history_model):
     assert history_model.data(index, HistoryModel.IndexRole) == 0
     assert "こんにちは" in history_model.data(index)
     assert set(history_model.roleNames().values()) == {
-        b"src", b"dst", b"provider", b"engine", b"time", b"timestamp", b"index"}
+        b"src", b"dst", b"provider", b"engine", b"time", b"timestamp",
+        b"index", b"latency"}
 
 
 def test_history_model_rejects_empty_and_duplicate_lines(history_model):

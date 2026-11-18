@@ -23,7 +23,7 @@ def test_region_edge_config_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     cfg = AppConfig()
     assert cfg.overlay_show_region_edges is False
-    assert cfg.overlay_region_edge_color == "#89b4fa"
+    assert cfg.overlay_region_edge_color == "#cba6f7"
     assert cfg.overlay_region_edge_width == 2
     assert cfg.portal_pinned_only is False
     cfg.overlay_show_region_edges = True

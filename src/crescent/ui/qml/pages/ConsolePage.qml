@@ -1,0 +1,582 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Crescent 1.0
+import "../components"
+
+Item {
+    id: page
+    objectName: "livePage"
+
+    readonly property bool wide: page.width >= 1150
+    readonly property var chainStats: App.stats.stageStats
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // -- fixed session control bar ------------------------------------
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: Colors.metrics.sessionBarHeight
+            color: Colors.colors.mantle
+
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 1
+                color: Colors.colors.border
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                spacing: 8
+
+                StatusDot {
+                    state: App.busy ? "active" : (App.running ? "ok" : "idle")
+                }
+
+                AppButton {
+                    objectName: "captureOnceButton"
+                    text: App.busy ? "Reading…" : "Capture once"
+                    iconName: "scan"
+                    enabled: !App.busy
+                    onClicked: App.ocrOnce()
+                }
+                AppButton {
+                    objectName: "startCaptureButton"
+                    text: App.running ? "Pause" : "Start translating"
+                    iconName: App.running ? "pause" : "play"
+                    variant: "primary"
+                    onClicked: App.togglePause()
+                }
+                AppButton {
+                    objectName: "pickRegionButton"
+                    text: App.portalPinned && App.portalSourceType === "window"
+                          ? "Pick window part" : "Pick region"
+                    iconName: "crop"
+                    variant: "ghost"
+                    onClicked: App.pickRegion()
+                }
+                IconButton {
+                    id: moreButton
+                    objectName: "moreActionsButton"
+                    iconName: "ellipsis"
+                    tooltip: "More translation actions"
+                    onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
+                }
+
+                AppMenu {
+                    id: moreMenu
+                    AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
+                    AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
+                    AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
+                    AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }
+                    AppMenuItem { text: "Pin monitor…"; onTriggered: App.selectPortalMonitor() }
+                    AppMenuItem {
+                        text: App.portalPinned
+                              ? ("Unpin " + (App.portalSourceTitle || App.portalSourceType || "portal"))
+                              : "Unpin portal"
+                        enabled: App.portalPinned
+                        onTriggered: App.clearPortalSource()
+                    }
+                    AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
+                    AppMenuItem {
+                        text: "Clear extra regions (" + App.extraRegionCount + ")"
+                        enabled: App.extraRegionCount > 0
+                        onTriggered: App.clearExtraRegions()
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                AppButton {
+                    text: App.overlayVisible ? "Hide overlay" : "Show overlay"
+                    iconName: App.overlayVisible ? "eye-off" : "eye"
+                    variant: "ghost"
+                    onClicked: App.toggleOverlay()
+                }
+            }
+        }
+
+        OnboardingCard {
+            Layout.fillWidth: true
+            Layout.margins: 16
+            visible: App.onboardingVisible
+        }
+
+        Banner {
+            Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.topMargin: App.onboardingVisible ? 0 : 16
+            visible: App.errorText !== ""
+            text: App.errorText
+            tone: "danger"
+            actionText: "Dismiss"
+            onActionClicked: App.clearError()
+        }
+
+        Banner {
+            Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.topMargin: (App.onboardingVisible || App.errorText !== "") ? 0 : 16
+            visible: App.overlayOverlapsRegion
+            text: "The overlay covers your capture region and may read its own text. Move it in Overlay settings."
+            tone: "warning"
+            actionText: "Overlay settings"
+            onActionClicked: { App.setSettingsPage(4); App.setCurrentPage(3) }
+            onDismissed: App.dismissOverlap()
+        }
+
+        // -- dense workspace ----------------------------------------------
+        ScrollView {
+            id: liveScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.topMargin: 16
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical: AppScrollBar {}
+
+            GridLayout {
+                width: liveScroll.availableWidth
+                columns: page.wide ? 2 : 1
+                columnSpacing: 16
+                rowSpacing: 16
+
+                // ============ LEFT: source monitor + telemetry ==========
+                ColumnLayout {
+                    objectName: "liveLeft"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 10
+
+                    SectionLabel {
+                        text: "SOURCE MONITOR"
+                        ChipLabel {
+                            text: App.regionValid ? "REGION LOCKED" : "NO REGION"
+                            tone: App.regionValid ? "accent" : "muted"
+                            iconName: App.regionValid ? "check" : "crosshair"
+                        }
+                    }
+
+                    Rectangle {
+                        objectName: "previewCard"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: App.captureWidth > 0 && App.captureHeight > 0
+                            ? Math.min(280, Math.max(150, width * App.captureHeight / Math.max(1, App.captureWidth)))
+                            : 190
+                        color: Colors.colors.crust
+                        radius: Colors.metrics.radiusMd
+                        border.width: 1
+                        border.color: Colors.colors.border
+                        clip: true
+
+                        CapturePreview {
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            sourceWidth: App.captureWidth
+                            sourceHeight: App.captureHeight
+                            boxes: App.ocrBoxes
+                            showBoxes: App.settings.values.show_ocr_boxes
+                            revision: App.lastCaptureRevision
+                            placeholder: App.regionValid ? "Capture a line to preview" : "No region selected"
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: {
+                            if (!App.regionValid)
+                                return "No capture region selected"
+                            var parts = [App.regionText]
+                            if (App.captureBackend) parts.push(App.captureBackend)
+                            if (App.ocrEngine) parts.push("OCR " + App.ocrEngine)
+                            if (App.lastConfidence > 0)
+                                parts.push("conf " + Math.round(App.lastConfidence * 100) + "%")
+                            if (App.portalPinned)
+                                parts.push("pinned: " + (App.portalSourceTitle || App.portalSourceType || "window"))
+                            return parts.join("  ·  ")
+                        }
+                        color: Colors.colors.textMuted
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontChip
+                        elide: Text.ElideMiddle
+                    }
+
+                    SectionLabel {
+                        text: "SIGNAL CHAIN"
+                        Text {
+                            text: "p50 · rolling 60 s"
+                            color: Colors.colors.overlay0
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                        }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: width >= 560 ? 4 : 2
+                        columnSpacing: 10
+                        rowSpacing: 10
+
+                        SignalChainCard {
+                            Layout.fillWidth: true
+                            stage: "CAPTURE"
+                            value: page.chainStats.capture.last
+                            note: "p50 " + page.chainStats.capture.p50 + " · max " + page.chainStats.capture.max
+                            active: App.stage === "capture"
+                        }
+                        SignalChainCard {
+                            Layout.fillWidth: true
+                            stage: "OCR"
+                            value: page.chainStats.ocr.last
+                            note: "p50 " + page.chainStats.ocr.p50 + " · max " + page.chainStats.ocr.max
+                            active: App.stage === "ocr"
+                        }
+                        SignalChainCard {
+                            Layout.fillWidth: true
+                            stage: "TRANSLATE"
+                            value: page.chainStats.translate.last
+                            note: "p50 " + page.chainStats.translate.p50 + " · max " + page.chainStats.translate.max
+                            active: App.stage === "translate"
+                        }
+                        SignalChainCard {
+                            Layout.fillWidth: true
+                            stage: "OVERLAY"
+                            hasValue: false
+                            note: "vsync gated"
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: "TOTAL"
+                            color: Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                            font.weight: Font.Bold
+                            font.letterSpacing: 2
+                        }
+                        Text {
+                            text: page.chainStats.total.last + " ms"
+                            color: Colors.colors.accent
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontBodyLarge
+                            font.weight: Font.Bold
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: "subtitle on screen → translation drawn"
+                            color: Colors.colors.overlay0
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                        }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: width >= 560 ? 4 : 2
+                        columnSpacing: 10
+                        rowSpacing: 10
+
+                        MetricPanel {
+                            Layout.fillWidth: true
+                            label: "LATENCY · LAST 60 S"
+                            Sparkline {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 40
+                                points: App.stats.sparkline
+                                lineColor: Colors.colors.success
+                            }
+                            caption: "p50 " + page.chainStats.total.p50
+                                     + " · p95 " + page.chainStats.total.p95
+                                     + " · p99 " + page.chainStats.total.p99
+                        }
+                        MetricPanel {
+                            Layout.fillWidth: true
+                            label: "READABILITY"
+                            value: Math.round(App.stats.readability * 100) + "%"
+                            valueColor: Colors.colors.success
+                            barValue: App.stats.readability
+                            barColor: Colors.colors.success
+                            caption: App.stats.reads + " reads · " + App.stats.dropped + " dropped"
+                        }
+                        MetricPanel {
+                            Layout.fillWidth: true
+                            label: "OCR CONFIDENCE"
+                            value: App.lastConfidence > 0 ? App.lastConfidence.toFixed(2) : "—"
+                            barValue: App.lastConfidence
+                            barColor: Colors.colors.accent
+                            caption: App.ocrEngine ? ("engine " + App.ocrEngine) : "no read yet"
+                        }
+                        MetricPanel {
+                            Layout.fillWidth: true
+                            label: "SESSION"
+                            value: {
+                                var u = App.stats.uptimeSeconds
+                                var m = Math.floor(u / 60)
+                                var s = u % 60
+                                return m + ":" + (s < 10 ? "0" : "") + s
+                            }
+                            caption: App.recentHistory.count + " lines · " + App.stats.errors + " errors"
+                        }
+                    }
+                }
+
+                // ============ RIGHT: live monitor + session log ==========
+                ColumnLayout {
+                    objectName: "liveRight"
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: page.wide ? 400 : Infinity
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 10
+
+                    SectionLabel {
+                        text: "LIVE MONITOR"
+                        ChipLabel {
+                            visible: App.running
+                            text: "streaming"
+                            tone: "success"
+                            mono: true
+                        }
+                    }
+
+                    Card {
+                        objectName: "translationCard"
+                        Layout.fillWidth: true
+                        padding: 16
+                        cardColor: Colors.colors.mantle
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            StatusDot { state: App.busy ? "active" : (App.lastDst ? "ok" : "idle") }
+                            Text {
+                                Layout.fillWidth: true
+                                text: App.busy ? "WORKING · " + App.stage.toUpperCase() : "LIVE TRANSLATION"
+                                color: Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                                font.letterSpacing: 1.2
+                                font.weight: Font.DemiBold
+                            }
+                            IconButton {
+                                tooltip: "Copy translation"
+                                iconName: "copy"
+                                enabled: App.lastDst !== ""
+                                onClicked: App.copyText(App.lastDst)
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 14
+                            Layout.bottomMargin: 14
+                            visible: !App.lastSrc && !App.lastDst
+                            spacing: 8
+                            IconImage {
+                                name: "languages"
+                                size: 28
+                                color: Colors.colors.accent
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: App.regionValid ? "Ready when you are" : "Your next adventure, translated."
+                                color: Colors.colors.textPrimary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontBodyLarge
+                                font.weight: Font.DemiBold
+                                wrapMode: Text.Wrap
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: App.regionValid
+                                      ? "Capture a line with F8, or start translating automatically as dialogue changes."
+                                      : "Pick the dialogue region on your screen, then capture a line."
+                                color: Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontSmall
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        Text {
+                            visible: App.lastSrc !== "" && App.settings.values.live_show_source
+                            text: "SOURCE" + (App.lastSrcLang ? " · " + App.lastSrcLang.toUpperCase() : "")
+                            color: Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                            font.letterSpacing: 1
+                        }
+                        TextArea {
+                            objectName: "liveSourceText"
+                            Layout.fillWidth: true
+                            visible: App.lastSrc !== "" && App.settings.values.live_show_source
+                            text: App.lastSrc
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                            padding: 0
+                            color: Colors.colors.textSecondary
+                            selectionColor: Colors.colors.accent
+                            selectedTextColor: Colors.colors.onAccent
+                            font.family: Colors.fontFamily
+                            font.pixelSize: App.settings.values.live_src_pt
+                            background: null
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            visible: App.lastSrc !== "" && App.settings.values.live_show_source
+                            color: Colors.colors.border
+                        }
+                        TextArea {
+                            objectName: "liveTranslationText"
+                            Layout.fillWidth: true
+                            visible: App.lastDst !== ""
+                            text: App.lastDst
+                            textFormat: TextEdit.PlainText
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                            padding: 0
+                            color: Colors.colors.textPrimary
+                            selectionColor: Colors.colors.accent
+                            selectedTextColor: Colors.colors.onAccent
+                            font.family: Colors.fontFamily
+                            font.pixelSize: App.settings.values.live_translation_pt
+                            font.weight: Font.Medium
+                            background: null
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: App.lastProvider !== "" && App.settings.values.live_show_meta
+                            text: App.lastProvider + "  ·  " + App.lastLatencyMs + " ms"
+                                  + (App.ocrEngine ? "  ·  OCR " + Math.round(App.lastConfidence * 100) + "%" : "")
+                            color: Colors.colors.textMuted
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontChip
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    SectionLabel {
+                        text: "SESSION LOG"
+                        Text {
+                            text: App.recentHistory.count + " lines"
+                            color: Colors.colors.overlay0
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: recentList.count === 0
+                        text: "Translated dialogue collects here. Your full transcript is saved in History."
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontSmall
+                        wrapMode: Text.Wrap
+                    }
+
+                    ListView {
+                        id: recentList
+                        objectName: "recentLinesList"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(340, contentHeight)
+                        visible: count > 0
+                        clip: true
+                        spacing: 2
+                        model: App.recentHistory
+                        ScrollBar.vertical: AppScrollBar {}
+
+                        delegate: ItemDelegate {
+                            implicitWidth: recentList.width
+                            implicitHeight: 42
+                            onClicked: App.copyText(model.dst)
+                            ToolTip.visible: hovered
+                            ToolTip.text: "Click to copy translation"
+
+                            contentItem: RowLayout {
+                                spacing: 8
+
+                                Text {
+                                    text: model.time
+                                    color: Colors.colors.overlay0
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: model.dst
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    elide: Text.ElideRight
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                Text {
+                                    visible: model.latency > 0
+                                    text: model.latency + " ms"
+                                    color: model.latency > 400 ? Colors.colors.warning : Colors.colors.success
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                            }
+
+                            background: Rectangle {
+                                radius: 4
+                                color: parent.hovered ? Colors.colors.cardHover : "transparent"
+                            }
+                        }
+
+                        onCountChanged: Qt.callLater(function() { recentList.positionViewAtEnd() })
+                        Component.onCompleted: positionViewAtEnd()
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        AppButton {
+                            text: "Open history"
+                            iconName: "history"
+                            variant: "ghost"
+                            onClicked: App.setCurrentPage(2)
+                        }
+                        Item { Layout.fillWidth: true }
+                        AppButton {
+                            text: "Clear context"
+                            variant: "ghost"
+                            enabled: App.contextCount > 0 || recentList.count > 0
+                            onClicked: App.clearContext()
+                        }
+                    }
+
+                    Banner {
+                        Layout.fillWidth: true
+                        visible: App.captureOverlapsApp
+                        text: "The capture region covers Crescent itself — you're OCR'ing the app's own text. Move it onto the game."
+                        tone: "danger"
+                        actionText: "Pick region"
+                        onActionClicked: App.pickRegion()
+                        onDismissed: App.dismissOverlap()
+                    }
+                }
+            }
+        }
+    }
+}

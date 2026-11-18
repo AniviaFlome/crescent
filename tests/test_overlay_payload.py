@@ -125,7 +125,7 @@ def test_capture_edges_validation(monkeypatch):
                                  {"x": 1, "y": 2, "w": 3, "h": 4}], True,
                                 "red; background: black", 0)
     assert sent[-1]["capture_regions"] == [{"x": 1, "y": 2, "w": 3, "h": 4}]
-    assert sent[-1]["capture_edge_color"] == "#89b4fa"
+    assert sent[-1]["capture_edge_color"] == "#cba6f7"
     assert sent[-1]["capture_edge_width"] == 1
 
 

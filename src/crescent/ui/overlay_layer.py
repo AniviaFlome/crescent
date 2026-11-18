@@ -71,7 +71,7 @@ class LayerOverlay:
         self.last_error = ""
         self._capture_regions: list[dict] = []
         self._capture_visible = False
-        self._capture_color = "#89b4fa"
+        self._capture_color = "#cba6f7"
         self._capture_width = 2
 
     def start(self) -> bool:
@@ -316,10 +316,10 @@ class LayerOverlay:
             self._emit()
 
     def set_capture_regions(self, regions: list[dict], visible: bool,
-                            color: str = "#89b4fa", width: int = 2) -> None:
+                            color: str = "#cba6f7", width: int = 2) -> None:
         self._capture_regions = _normalize_regions(regions)
         self._capture_visible = bool(visible)
-        self._capture_color = _safe_color(color, "#89b4fa")
+        self._capture_color = _safe_color(color, "#cba6f7")
         self._capture_width = max(1, min(20, int(width)))
         self._emit()
 
@@ -588,7 +588,7 @@ class _GtkCaptureEdges:
     def update(self, state: dict) -> None:
         from gi.repository import Gdk, Gtk, GtkLayerShell
         regions = state.get("capture_regions", [])
-        color = _safe_color(state.get("capture_edge_color"), "#89b4fa")
+        color = _safe_color(state.get("capture_edge_color"), "#cba6f7")
         width = max(1, min(20, int(state.get("capture_edge_width", 2))))
         display = Gdk.Display.get_default()
         monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]

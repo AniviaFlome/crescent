@@ -126,7 +126,7 @@ class AppConfig:
     overlay_pad_y: int = 10
     overlay_line_height: float = 1.25
     overlay_show_region_edges: bool = False
-    overlay_region_edge_color: str = "#89b4fa"
+    overlay_region_edge_color: str = "#cba6f7"
     overlay_region_edge_width: int = 2
 
     # Capture / UI

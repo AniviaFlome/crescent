@@ -53,7 +53,7 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Colors.metrics.spacing24
+        anchors.margins: Colors.metrics.spacing16
         spacing: Colors.metrics.spacing16
 
         PageHeader {

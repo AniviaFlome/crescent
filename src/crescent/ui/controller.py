@@ -27,6 +27,7 @@ from ..session import is_wayland_session
 from .editors import ProfileEditor, SettingsEditor
 from .models import (HistoryFilterModel, HistoryModel, ProfileListModel,
                      ProviderModel)
+from .stats import StatsTracker
 from .theme import Colors
 from .worker import InputCancellation, PipelineWorker
 
@@ -88,6 +89,7 @@ class AppController(QObject):
         self._settings = SettingsEditor(self.cfg, self)
         self._profile_editor = ProfileEditor(self.profile, self)
         self._colors = Colors(self)
+        self._stats = StatsTracker(self)
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
 
@@ -484,6 +486,10 @@ class AppController(QObject):
     def colors(self):
         return self._colors
 
+    @Property(QObject, constant=True)
+    def stats(self):
+        return self._stats
+
     # ==================================================================
     # Lifecycle
     # ==================================================================
@@ -687,6 +693,7 @@ class AppController(QObject):
             return
         if getattr(result, "error", ""):
             self._set_error(result.error)
+            self._stats.record_failure()
             self._overlay_error(getattr(result, "src", ""), result.error)
             self.errorRaised.emit("Translation failed", result.error)
             self.stateChanged.emit()
@@ -699,6 +706,7 @@ class AppController(QObject):
         self._last_src_lang = getattr(result, "detected_lang", "") or ""
         self._last_conf = float(result.confidence or 0.0)
         self._last_latency = int(result.timings.get("total", 0))
+        self._stats.record_result(result.timings, self._last_conf)
         self._capture_backend = result.capture_backend or self._capture_backend
         self._ocr_engine = result.ocr_engine or self._ocr_engine
         self._ocr_boxes = []
@@ -720,7 +728,8 @@ class AppController(QObject):
                 continue
         self._error_text = ""
         self._overlay_text(result.src, result.dst, result.provider)
-        if self.history_model.add(result.src, result.dst, result.provider, result.ocr_engine):
+        if self.history_model.add(result.src, result.dst, result.provider,
+                                  result.ocr_engine, self._last_latency):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
             self._autosave_entry(result.src, result.dst, result.provider)
@@ -740,6 +749,7 @@ class AppController(QObject):
         self._busy = False
         self._stage = "idle"
         self._set_error(message)
+        self._stats.record_failure()
         self._overlay_error("", message)
         self.errorRaised.emit("Pipeline error", message)
         self.stateChanged.emit()
@@ -808,6 +818,7 @@ class AppController(QObject):
         self._pending_once = False
         self._stage = "idle"
         self._timer.stop()
+        self._stats.reset_session()
         self._pause_portal()
         self._hide_overlay()
         self._clear_live_display()
@@ -2043,7 +2054,7 @@ class AppController(QObject):
                     regs = [dict(zip(("x", "y", "w", "h"),
                                      self.profile.region.as_tuple()))]
                 visible = bool(self._ov("overlay_show_region_edges", False)) and bool(self._running)
-                color = self._ov_str("overlay_region_edge_color", "") or "#89b4fa"
+                color = self._ov_str("overlay_region_edge_color", "") or "#cba6f7"
                 try:
                     width = self._ov("overlay_region_edge_width", 2)
                     width = int(width if width is not None else 2)

@@ -32,43 +32,32 @@ ApplicationWindow {
     palette.dark: Colors.colors.crust
     palette.shadow: Colors.colors.shadow
 
-    property int sidebarWidth: width < 1100
-                                ? Colors.metrics.sidebarCollapsed
-                                : Colors.metrics.sidebarWidth
-    property bool collapsed: sidebarWidth === Colors.metrics.sidebarCollapsed
-
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        Sidebar {
-            Layout.fillHeight: true
-            Layout.preferredWidth: window.sidebarWidth
-            collapsed: window.collapsed
-            currentPage: App.currentPage
-            onPageSelected: function(index) { App.setCurrentPage(index) }
+        HeaderBar {
+            Layout.fillWidth: true
         }
 
-        ColumnLayout {
+        AppTabBar {
+            Layout.fillWidth: true
+        }
+
+        StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 0
+            currentIndex: App.currentPage
 
-            StackLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                currentIndex: App.currentPage
+            ConsolePage {}
+            ProfilesPage {}
+            HistoryPage {}
+            SettingsPage {}
+            DiagnosticsPage {}
+        }
 
-                LivePage {}
-                ProfilesPage {}
-                HistoryPage {}
-                SettingsPage {}
-                DiagnosticsPage {}
-            }
-
-            StatusBar {
-                Layout.fillWidth: true
-            }
+        StatusBar {
+            Layout.fillWidth: true
         }
     }
 

@@ -1,0 +1,79 @@
+import QtQuick
+import QtQuick.Layouts
+import Crescent 1.0
+
+Rectangle {
+    id: root
+
+    property string label: ""
+    property string value: ""
+    property color valueColor: Colors.colors.textPrimary
+    property string caption: ""
+    property real barValue: -1        // 0..1; negative hides the bar
+    property color barColor: Colors.colors.accent
+    default property alias extra: extraRow.data
+
+    implicitHeight: col.implicitHeight + Colors.metrics.denseCardPadding * 2
+    radius: Colors.metrics.radiusMd
+    color: Colors.colors.mantle
+    border.width: 1
+    border.color: Colors.colors.border
+
+    ColumnLayout {
+        id: col
+        anchors.fill: parent
+        anchors.margins: Colors.metrics.denseCardPadding
+        spacing: 6
+
+        Text {
+            text: root.label
+            color: Colors.colors.textMuted
+            font.family: Colors.fontFamily
+            font.pixelSize: Colors.metrics.fontMicro
+            font.weight: Font.Bold
+            font.letterSpacing: 1
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+        }
+
+        Text {
+            visible: root.value !== ""
+            text: root.value
+            color: root.valueColor
+            font.family: Colors.monoFamily
+            font.pixelSize: Colors.metrics.fontValue
+            font.weight: Font.Bold
+        }
+
+        ColumnLayout {
+            id: extraRow
+            spacing: 6
+            Layout.fillWidth: true
+        }
+
+        Rectangle {
+            visible: root.barValue >= 0
+            Layout.fillWidth: true
+            implicitHeight: 5
+            radius: 2.5
+            color: Colors.colors.surface0
+
+            Rectangle {
+                width: Math.max(0, Math.min(1, root.barValue)) * parent.width
+                height: parent.height
+                radius: parent.radius
+                color: root.barColor
+            }
+        }
+
+        Text {
+            visible: root.caption !== ""
+            text: root.caption
+            color: Colors.colors.textMuted
+            font.family: Colors.monoFamily
+            font.pixelSize: Colors.metrics.fontChip
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+        }
+    }
+}

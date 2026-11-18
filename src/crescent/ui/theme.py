@@ -120,6 +120,11 @@ class Colors(QObject):
             "fontTitle1": 24, "fontDisplay": 32,
             "sidebarWidth": 208, "sidebarCollapsed": 64,
             "headerHeight": 56, "statusBarHeight": 28,
+            # Dense operator-console tokens (redesign C).
+            "fontMicro": 9, "fontChip": 9.5, "fontValue": 20,
+            "appHeaderHeight": 46, "tabBarHeight": 34, "sessionBarHeight": 48,
+            "chipHeight": 26, "tabUnderlineHeight": 3,
+            "denseSpacing": 10, "denseCardPadding": 12,
         }
 
     @Property(str, notify=changed)

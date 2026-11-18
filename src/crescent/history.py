@@ -15,6 +15,8 @@ class HistoryEntry:
     dst: str
     provider: str
     ocr_engine: str = ""
+    # Total pipeline ms for this line (0 = unknown, e.g. clipboard input).
+    latency_ms: int = 0
     t: float = field(default_factory=time.time)
 
 
@@ -23,14 +25,16 @@ class History:
         self.limit = limit
         self.entries: list[HistoryEntry] = []
 
-    def add(self, src: str, dst: str, provider: str, ocr_engine: str = "") -> HistoryEntry | None:
+    def add(self, src: str, dst: str, provider: str, ocr_engine: str = "",
+            latency_ms: int = 0) -> HistoryEntry | None:
         src = (src or "").strip()
         dst = (dst or "").strip()
         if not src or not dst:
             return None
         if self.entries and self.entries[-1].src == src:
             return None  # dedupe consecutive typewriter repeats
-        e = HistoryEntry(src=src, dst=dst, provider=provider, ocr_engine=ocr_engine)
+        e = HistoryEntry(src=src, dst=dst, provider=provider, ocr_engine=ocr_engine,
+                         latency_ms=int(latency_ms or 0))
         self.entries.append(e)
         if len(self.entries) > self.limit:
             self.entries = self.entries[-self.limit:]
@@ -69,6 +73,7 @@ class History:
                     src=str(d.get("src", "")), dst=str(d.get("dst", "")),
                     provider=str(d.get("provider", "")),
                     ocr_engine=str(d.get("ocr_engine", "")),
+                    latency_ms=int(d.get("latency_ms", 0) or 0),
                     t=float(d.get("t", 0.0))))
         except Exception:
             pass
