@@ -1,10 +1,12 @@
-"""Recognition-model presets (Luna-style): bundled + downloadable English.
+"""Recognition-model presets (Luna-style): bundled + downloadable English/v5.
 
 Root cause this exists for: the bundled ``ch_PP-OCRv4_rec`` charset has no
 space character, so English words run together ("It'salwaysgoodpractice").
-The English preset (``en_PP-OCRv3_rec`` + ``en_dict.txt``) restores spacing.
-Models are fetched once into the XDG cache and every failure — offline,
-bad file, shape mismatch — falls back to the bundled model, never raising.
+The English preset (``en_PP-OCRv3_rec`` + ``en_dict.txt``) restores spacing;
+the v5 preset swaps in the multilingual PP-OCRv5 rec, which reads Japanese
+kana the bundled model drops. Models are fetched once into the XDG cache
+and every failure — offline, bad file, shape mismatch — falls back to the
+bundled model, never raising.
 """
 from __future__ import annotations
 
@@ -28,6 +30,25 @@ PRESETS = {
         "min_onnx_bytes": 5_000_000,
         "min_dict_lines": 200,
     },
+    "v5": {
+        # PP-OCRv5 mobile multilingual rec: one model covering simplified
+        # and traditional Chinese, English, Japanese and pinyin. Reads the
+        # Japanese kana the bundled ch_PP-OCRv4 rec drops below its score
+        # cutoff ("今日はとても良い天気ですね。" reads perfectly vs "今良天気"),
+        # at the same measured rec speed. Dict is the official charset from
+        # the PaddleOCR repo — version-named upstream (ppocrv6 has its own
+        # file), so the URL is stable; the model card's inference.yml embeds
+        # the same 18,383-char list.
+        "onnx_url": ("https://huggingface.co/PaddlePaddle/"
+                     "PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"),
+        "dict_url": ("https://raw.githubusercontent.com/PaddlePaddle/"
+                     "PaddleOCR/main/ppocr/utils/dict/ppocrv5_dict.txt"),
+        "onnx_file": "PP-OCRv5_mobile_rec.onnx",
+        "dict_file": "PP-OCRv5_rec_dict.txt",
+        "tag": "v5",
+        "min_onnx_bytes": 15_000_000,
+        "min_dict_lines": 18_383,
+    },
 }
 
 #: Source-language names that use the Latin script (case-insensitive match
@@ -39,6 +60,13 @@ LATIN_LANGS = frozenset({
     "romanian", "hungarian", "croatian", "serbian (latin)", "latin",
 })
 
+#: Source languages the multilingual PP-OCRv5 rec model covers better than
+#: the bundled ch_PP-OCRv4 (kana for Japanese; the v5 zh generation for
+#: both Chinese scripts). Korean stays bundled: v5 has a separate Korean
+#: model, the multilingual one has no hangul.
+V5_LANGS = frozenset({"japanese", "chinese (simplified)",
+                      "chinese (traditional)"})
+
 
 def cache_dir() -> Path:
     base = os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
@@ -48,13 +76,17 @@ def cache_dir() -> Path:
 def select_preset(setting: str | None, src_lang: str | None) -> str:
     """Map the ``ocr_rec_model`` setting + source language to a selection.
 
-    Returns a preset name (``"bundled"`` / ``"english"``) or a filesystem
-    path for custom models. Pure function, no I/O — safe to unit test.
+    Returns a preset name (``"bundled"`` / ``"v5"`` / ``"english"``) or a
+    filesystem path for custom models. Pure function, no I/O — safe to unit
+    test.
     """
     s = (setting or "").strip()
     if not s or s.lower() == "auto":
-        if (src_lang or "").strip().lower() in LATIN_LANGS:
+        low = (src_lang or "").strip().lower()
+        if low in LATIN_LANGS:
             return "english"
+        if low in V5_LANGS:
+            return "v5"
         return "bundled"
     low = s.lower()
     if low in ("bundled", "default", "cjk", "chinese", "japanese"):

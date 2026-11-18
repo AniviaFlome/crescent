@@ -95,7 +95,7 @@ ScrollView {
             SettingRow {
                 resetKey: "ocr_rec_model"
                 label: "Recognition model"
-                description: "Auto picks by source language (English model keeps word spaces); 'english' forces it, 'bundled' forces the default, or give a full .onnx path"
+                description: "Auto picks by source language (multilingual PP-OCRv5 for Japanese/Chinese reads kana the bundled model drops; English model keeps word spaces); 'v5'/'english' force them, 'bundled' forces the default, or give a full .onnx path"
                 AppTextField {
                     Layout.preferredWidth: 220
                     text: App.settings.values.ocr_rec_model

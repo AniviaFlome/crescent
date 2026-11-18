@@ -2,8 +2,11 @@
 
 Speed defaults (LunaTranslator-style): the direction classifier is off —
 game text is horizontal, so the classifier only burns a full model pass per
-frame — and onnxruntime uses all CPU cores instead of its single-threaded
-default. Detection/recognition models are unchanged, so accuracy is kept.
+frame — and onnxruntime gets a few worker threads instead of its
+single-threaded default. The cap matters: PP-OCR mobile models are small
+enough that ORT's spinning thread pool loses more to contention than it
+gains, measured 2-4x slower pinned across all 16 cores of a Ryzen box.
+Detection/recognition models are unchanged, so accuracy is kept.
 """
 from __future__ import annotations
 
@@ -22,9 +25,12 @@ def _bbox(box) -> tuple[float, float, float, float]:
 
 def _default_threads() -> int:
     try:
-        return max(1, int(os.cpu_count() or 1))
+        cores = int(os.cpu_count() or 1)
     except Exception:
-        return 1
+        cores = 1
+    # 4 threads is the sweet spot for the mobile det/rec models on many
+    # cores; anything past ~8 mostly spins. The game keeps the rest.
+    return max(1, min(4, cores))
 
 
 class RapidOcrEngine:

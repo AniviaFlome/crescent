@@ -49,7 +49,7 @@ class AppConfig:
     interval_ms: int = 600
     ocr_engine: str = "auto"  # auto | rapid | manga
     ocr_cls_enabled: bool = False  # direction classifier: slow, only for vertical text
-    ocr_rec_model: str = ""  # auto by src lang | english | bundled | custom .onnx path
+    ocr_rec_model: str = ""  # auto by src lang | v5 | english | bundled | custom .onnx path
     ocr_max_side: int = 1280  # longest side handed to detection (downscale-only cap)
     ocr_det_limit: int = 960  # detector long-side target; raise if tiny text is missed
     ocr_threads: int = 0  # onnxruntime intra-op threads; 0 = all CPU cores

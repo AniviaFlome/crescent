@@ -94,7 +94,9 @@ def test_rapid_warmup_false_when_unavailable(monkeypatch):
 def test_rapid_engine_defaults_skip_classifier():
     eng = RapidOcrEngine()
     assert eng.use_cls is False
-    assert eng.intra_op_num_threads >= 1
+    # Capped by default: ORT's spinning pool loses to contention past a
+    # few cores (measured 2-4x slower pinned at all 16 cores).
+    assert 1 <= eng.intra_op_num_threads <= 4
     assert eng.det_limit_type == "max"
     assert eng.det_limit_side_len == 960
 
@@ -127,9 +129,24 @@ def test_build_ocr_auto_selects_english_for_latin(monkeypatch):
     assert pipeline.ocr.rapid.rec_keys_path == "/d.txt"
 
 
-def test_build_ocr_auto_keeps_bundled_for_japanese():
+def test_build_ocr_auto_selects_v5_for_japanese(monkeypatch):
     from crescent.pipeline import TranslationPipeline
+    monkeypatch.setattr("crescent.pipeline.prepare_rec_model",
+                        lambda sel: (sel, "/m.onnx" if sel != "bundled" else None,
+                                     "/d.txt" if sel != "bundled" else None))
     cfg = AppConfig(src_lang="Japanese", auto_detect_lang=False)
+    profile = Profile(name="t", region=Region(0, 0, 10, 10))
+    pipeline = TranslationPipeline(cfg, profile, chain=_FakeChainForBuild())
+    assert pipeline.ocr.engine_name == "rapid-v5"
+    assert pipeline.ocr.rapid.split_wide_lines is False
+    assert pipeline.ocr.rapid.rec_model_path == "/m.onnx"
+    assert pipeline.ocr.rapid.rec_keys_path == "/d.txt"
+
+
+def test_build_ocr_explicit_bundled_keeps_v4():
+    from crescent.pipeline import TranslationPipeline
+    cfg = AppConfig(ocr_rec_model="bundled", src_lang="Japanese",
+                    auto_detect_lang=False)
     profile = Profile(name="t", region=Region(0, 0, 10, 10))
     pipeline = TranslationPipeline(cfg, profile, chain=_FakeChainForBuild())
     assert pipeline.ocr.engine_name == "rapid"
@@ -146,14 +163,31 @@ def test_select_preset_mapping():
     from crescent.ocr.recmodels import select_preset
     assert select_preset("", "English") == "english"
     assert select_preset("auto", "French") == "english"
-    assert select_preset("", "Japanese") == "bundled"
+    assert select_preset("", "Japanese") == "v5"
+    assert select_preset("", "Chinese (Simplified)") == "v5"
+    assert select_preset("", "Chinese (Traditional)") == "v5"
+    # No hangul in the multilingual v5 model: Korean keeps the bundled one.
     assert select_preset("", "Korean") == "bundled"
-    assert select_preset("", "Chinese (Simplified)") == "bundled"
     assert select_preset("bundled", "English") == "bundled"
+    assert select_preset("bundled", "Japanese") == "bundled"
     assert select_preset("english", "Japanese") == "english"
+    assert select_preset("v5", "English") == "v5"
+    assert select_preset("V5", "Korean") == "v5"
     assert select_preset("ENGLISH", "Japanese") == "english"
     assert select_preset("/tmp/x.onnx", "Japanese") == "/tmp/x.onnx"
     assert select_preset("nonsense", "Japanese") == "nonsense"
+
+
+def test_v5_preset_spec_is_sane():
+    from crescent.ocr.recmodels import PRESETS, engine_name_for
+    spec = PRESETS["v5"]
+    assert spec["onnx_file"] == "PP-OCRv5_mobile_rec.onnx"
+    assert spec["dict_file"] == "PP-OCRv5_rec_dict.txt"
+    # Guardrails: a wrong or truncated download must fail validation and
+    # fall back to the bundled model instead of misaligning the charset.
+    assert spec["min_onnx_bytes"] >= 15_000_000
+    assert spec["min_dict_lines"] == 18_383
+    assert engine_name_for("v5") == "rapid-v5"
 
 
 def test_prepare_custom_path_and_sidecar(tmp_path):

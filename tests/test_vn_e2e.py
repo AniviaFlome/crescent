@@ -456,11 +456,12 @@ def test_real_ocr_reads_vn_textbox(real_vn_pipeline):
     result, chain = real_vn_pipeline
     assert result.error == ""
     assert result.ocr_engine.startswith("rapid")
-    # The bundled ch_PP-OCRv4 rec model reads the kanji skeleton of a JP
-    # line and drops most kana below its score cutoff, so pin what the
-    # shipped default can actually guarantee: a non-empty, confident read
-    # covering at least half of the line's kanji. A proper Japanese rec
-    # model would read the full line and pass this too.
+    # Auto src-language selection downloads the multilingual PP-OCRv5 rec
+    # for Japanese, which reads the whole line including kana; offline (no
+    # network at first run) it falls back to the bundled ch_PP-OCRv4 rec,
+    # which reads only the kanji skeleton. Pin what both paths guarantee:
+    # a non-empty, confident read covering at least half of the line's
+    # kanji — the v5 path covers all of them.
     assert len(result.src.strip()) >= 3, f"OCR read {result.src!r}"
     kanji = _kanji(LINE1)
     hits = sum(1 for c in kanji if c in result.src)
