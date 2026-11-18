@@ -1,4 +1,5 @@
 """Load the real QML tree offscreen and exercise every page and flavor."""
+import os
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
 
     from crescent.ui.controller import AppController
     from crescent.ui.icons import CaptureImageProvider, IconProvider
-    from crescent.ui.theme import Colors
+    from crescent.ui.theme import Colors, load_fonts
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     main_qml = _qml_dir() / "Main.qml"
@@ -28,8 +29,15 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
 
     QQuickStyle.setStyle("Basic")
 
+    # The shipped look registers the bundled families; do the same so the
+    # geometry contracts and golden images measure the real typography.
+    load_fonts()
+
     controller = AppController(headless=True)
     controller.processRequested.disconnect()
+    controller.colors.setFontFamily("Inter")
+    controller.colors.setMonoFamily("JetBrains Mono")
+    controller.colors.setDisplayFamily("Space Grotesk")
     qmlRegisterSingletonInstance(AppController, "Crescent", 1, 0, "App", controller)
     qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
 
@@ -104,6 +112,36 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         # rows, aligned columns and shared control heights. The first
         # redesign pass shipped ragged metric cards and drifting columns;
         # these assertions keep the alignment language from regressing.
+        def wait_settled(targets, tries=120):
+            # Poll until every target's scene position stops moving: real
+            # fonts make the first console layout slower than a fixed
+            # qWait, and asserting mid-polish is nondeterministic. All
+            # compared items must be quiet — settling one side of a
+            # comparison races the other.
+            targets = list(targets)
+            last = [t.mapToScene(QPointF(0, 0)).y() for t in targets]
+            stable = [0] * len(targets)
+            for _ in range(tries):
+                qapp.processEvents()
+                QTest.qWait(10)
+                quiet = True
+                for i, t in enumerate(targets):
+                    y = t.mapToScene(QPointF(0, 0)).y()
+                    if abs(y - last[i]) < 0.5:
+                        stable[i] += 1
+                        if stable[i] < 3:
+                            quiet = False
+                    else:
+                        stable[i] = 0
+                        quiet = False
+                    last[i] = y
+                if quiet:
+                    return True
+            return False
+
+        assert wait_settled([item("previewCard"), item("translationCard")]), \
+            "console layout never settled"
+
         def live_children():
             def in_live(target):
                 p = target
@@ -150,6 +188,63 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
                       + item("liveRight").width())
         assert abs(left_x - 16) <= 1, left_x
         assert right_edge <= width - 16 + 1, right_edge
+
+        # Golden images: blurred, downscaled page renders vs committed PNGs.
+        # Both sides are normalized to a fixed target size first — the
+        # offscreen grab's physical size varies with the session's scale
+        # factor. Font AA and hinting noise never trips the blurred diff; a
+        # real token, layout or color regression does. Re-bake deliberately:
+        #   CRESCENT_UPDATE_GOLDENS=1 ... -m pytest tests/test_qml_smoke.py
+        from PIL import Image, ImageChops, ImageFilter
+
+        window.resize(1180, 780)
+        QTest.qWait(40)
+        assert (round(window.width()), round(window.height())) == (1180, 780)
+        # Coarse fixed grid: session scale factors change the grab's physical
+        # size and resampling phase; at ~10px cells that noise averages out
+        # while a real token/layout/color regression stays loud.
+        golden_target = (118, 78)
+
+        def normalized(path):
+            with Image.open(path) as pil:
+                return (pil.convert("RGB")
+                        .resize(golden_target, Image.LANCZOS)
+                        .filter(ImageFilter.GaussianBlur(1.0)))
+
+        golden_failures = []
+        update_goldens = bool(os.environ.get("CRESCENT_UPDATE_GOLDENS"))
+        golden_dir = Path(__file__).parent / "golden"
+        for golden_page in range(5):
+            controller.setCurrentPage(golden_page)
+            for _ in range(10):
+                qapp.processEvents()
+                QTest.qWait(50)
+            image = window.grabWindow()
+            assert image is not None and not image.isNull(), golden_page
+            shot_path = tmp_path / f"golden_page{golden_page}.png"
+            assert image.save(str(shot_path)), golden_page
+
+            golden_path = golden_dir / f"page{golden_page}.png"
+            if update_goldens or not golden_path.exists():
+                golden_dir.mkdir(exist_ok=True)
+                with Image.open(shot_path) as pil:
+                    (pil.convert("RGB")
+                     .resize(golden_target, Image.LANCZOS)
+                     .save(golden_path))
+                continue
+            current = normalized(shot_path)
+            golden = normalized(golden_path)
+            diff = ImageChops.difference(current, golden).convert("L")
+            hist = diff.histogram()
+            total = diff.width * diff.height
+            mean = sum(i * count for i, count in enumerate(hist)) / total
+            changed = sum(hist[21:]) / total
+            if mean > 3.0 or changed > 0.03:
+                golden_failures.append(
+                    f"page {golden_page}: mean={mean:.2f}, changed={changed * 100:.1f}%")
+        assert not golden_failures, (
+            "Golden image regression — restyle intended? Re-bake with "
+            "CRESCENT_UPDATE_GOLDENS=1. Otherwise:\n" + "\n".join(golden_failures))
 
         # Click through the real navigation and primary action wiring.
         for page in range(5):
@@ -250,6 +345,9 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         qInstallMessageHandler(previous_handler)
         controller.shutdown()
         engine.deleteLater()
+        # Flush deferred deletions: a pending engine teardown corrupts QML
+        # type compilation for the next QML test in this process.
+        qapp.processEvents()
 
     qml_errors = [
         f"{path}: {message}" for path, message in messages

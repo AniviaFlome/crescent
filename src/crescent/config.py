@@ -149,8 +149,8 @@ class AppConfig:
     history_limit: int = 200
     start_minimized: bool = False
     onboarding_done: bool = False
-    theme: str = "mocha"  # mocha | macchiato | frappe | latte | system
-    accent: str = "mauve"
+    theme: str = "graphite"  # graphite | mocha | macchiato | frappe | latte | system
+    accent: str = "amber"
     active_profile: str = "default"
     profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
 

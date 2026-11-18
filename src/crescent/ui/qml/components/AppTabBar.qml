@@ -11,11 +11,7 @@ Rectangle {
     Layout.fillWidth: true
 
     readonly property var tabs: [
-        { icon: "languages", label: "CONSOLE" },
-        { icon: "layers", label: "PROFILES" },
-        { icon: "history", label: "HISTORY" },
-        { icon: "settings", label: "SETTINGS" },
-        { icon: "bug", label: "DIAGNOSTICS" }
+        "CONSOLE", "PROFILES", "HISTORY", "SETTINGS", "DIAGNOSTICS"
     ]
 
     Rectangle {
@@ -36,51 +32,41 @@ Rectangle {
             AbstractButton {
                 id: tab
                 required property int index
-                required property var modelData
+                required property string modelData
 
                 objectName: "navigationPage" + index
-                implicitWidth: content.implicitWidth + 20
+                implicitWidth: tabLabel.implicitWidth + 24
                 implicitHeight: Colors.metrics.tabBarHeight
                 hoverEnabled: true
                 checked: App.currentPage === index
                 onClicked: App.setCurrentPage(index)
-                Accessible.name: modelData.label
+                Accessible.name: modelData
 
                 background: Rectangle {
-                    color: tab.hovered && !tab.checked ? Colors.colors.cardHover : "transparent"
+                    color: tab.hovered && !tab.checked
+                           ? Colors.colors.cardHover : "transparent"
                 }
 
                 contentItem: Item {
-                    id: content
-
-                    implicitWidth: row.implicitWidth
-
-                    RowLayout {
-                        id: row
+                    Text {
+                        id: tabLabel
                         anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.top: parent.top
-                        anchors.topMargin: 8
-                        spacing: 6
-
-                        IconImage {
-                            name: tab.modelData.icon
-                            size: 12
-                            color: tab.checked ? Colors.colors.accent : Colors.colors.textMuted
-                        }
-                        Text {
-                            text: tab.modelData.label
-                            color: tab.checked ? Colors.colors.textPrimary : Colors.colors.textMuted
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontChip
-                            font.weight: tab.checked ? Font.Bold : Font.Medium
-                            font.letterSpacing: 1.2
-                        }
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: 2
+                        text: tab.modelData
+                        color: tab.checked ? Colors.colors.textPrimary
+                                            : Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontChip
+                        font.weight: tab.checked ? Font.Bold : Font.Medium
+                        font.letterSpacing: 1.3
+                        renderType: Text.NativeRendering
                     }
 
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width
+                        width: tabLabel.implicitWidth
                         height: Colors.metrics.tabUnderlineHeight
                         visible: tab.checked
                         color: Colors.colors.accent

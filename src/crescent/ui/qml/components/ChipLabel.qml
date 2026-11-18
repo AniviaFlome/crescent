@@ -19,9 +19,9 @@ Rectangle {
     }
 
     height: Colors.metrics.chipHeight
-    implicitWidth: row.implicitWidth + 14
-    radius: 4
-    color: Qt.rgba(fg.r, fg.g, fg.b, 0.13)
+    implicitWidth: row.implicitWidth + 12
+    radius: 3
+    color: Qt.rgba(fg.r, fg.g, fg.b, 0.06)
     border.width: 1
     border.color: Qt.rgba(fg.r, fg.g, fg.b, 0.35)
 
@@ -42,9 +42,10 @@ Rectangle {
             text: root.text
             color: root.fg
             font.family: root.mono ? Colors.monoFamily : Colors.fontFamily
-            font.pixelSize: root.mono ? Colors.metrics.fontChip : Colors.metrics.fontMicro
+            font.pixelSize: root.mono ? Colors.metrics.fontMicro : Colors.metrics.fontMicro
             font.weight: Font.Bold
-            font.letterSpacing: root.mono ? 0 : 1
+            font.letterSpacing: root.mono ? 0 : 0.8
+            renderType: Text.NativeRendering
             anchors.verticalCenter: parent.verticalCenter
         }
     }

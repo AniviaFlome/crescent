@@ -39,7 +39,7 @@ def test_new_configs_default_to_google(cfg_dir):
 def test_malformed_config_falls_back_to_defaults(cfg_dir):
     (cfg_dir / "config.json").write_text("{not json", encoding="utf-8")
     cfg = AppConfig.load()
-    assert cfg.theme == "mocha"
+    assert cfg.theme == "graphite"
     assert cfg.translators == ["google"]
 
 
@@ -57,7 +57,7 @@ def test_bad_types_are_ignored(cfg_dir):
     }), encoding="utf-8")
     cfg = AppConfig.load()
     assert cfg.interval_ms == 600          # invalid int keeps the default
-    assert cfg.theme == "mocha"            # non-string keeps the default
+    assert cfg.theme == "graphite"        # non-string keeps the default
     assert cfg.translators == ["google", "deepl"]  # comma string -> list
     assert cfg.show_ocr_boxes is False     # truthy coercion for bools
 

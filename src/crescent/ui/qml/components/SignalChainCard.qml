@@ -39,7 +39,8 @@ Rectangle {
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontMicro
                 font.weight: Font.Bold
-                font.letterSpacing: 1.5
+                font.letterSpacing: 0.8
+                renderType: Text.NativeRendering
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
@@ -53,6 +54,7 @@ Rectangle {
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontValue
                 font.weight: Font.Bold
+                renderType: Text.NativeRendering
                 Layout.alignment: Qt.AlignBottom
             }
             Text {
@@ -60,7 +62,8 @@ Rectangle {
                 text: root.unit
                 color: Colors.colors.textMuted
                 font.family: Colors.monoFamily
-                font.pixelSize: Colors.metrics.fontChip
+                font.pixelSize: Colors.metrics.fontMicro
+                renderType: Text.NativeRendering
                 Layout.alignment: Qt.AlignBottom
                 Layout.bottomMargin: 2
             }
@@ -72,7 +75,8 @@ Rectangle {
             text: root.note
             color: Colors.colors.textMuted
             font.family: Colors.monoFamily
-            font.pixelSize: Colors.metrics.fontChip
+            font.pixelSize: Colors.metrics.fontMicro
+            renderType: Text.NativeRendering
             elide: Text.ElideRight
             Layout.fillWidth: true
         }

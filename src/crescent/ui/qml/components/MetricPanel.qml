@@ -31,7 +31,8 @@ Rectangle {
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontMicro
             font.weight: Font.Bold
-            font.letterSpacing: 1
+            font.letterSpacing: 0.8
+            renderType: Text.NativeRendering
             Layout.fillWidth: true
             elide: Text.ElideRight
         }
@@ -43,6 +44,7 @@ Rectangle {
             font.family: Colors.monoFamily
             font.pixelSize: Colors.metrics.fontValue
             font.weight: Font.Bold
+            renderType: Text.NativeRendering
         }
 
         ColumnLayout {
@@ -71,7 +73,8 @@ Rectangle {
             text: root.caption
             color: Colors.colors.textMuted
             font.family: Colors.monoFamily
-            font.pixelSize: Colors.metrics.fontChip
+            font.pixelSize: Colors.metrics.fontMicro
+            renderType: Text.NativeRendering
             Layout.fillWidth: true
             elide: Text.ElideRight
         }

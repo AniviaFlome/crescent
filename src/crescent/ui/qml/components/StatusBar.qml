@@ -30,6 +30,7 @@ Rectangle {
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontChip
+            renderType: Text.NativeRendering
             Layout.alignment: Qt.AlignVCenter
         }
         Rectangle {
@@ -44,6 +45,7 @@ Rectangle {
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontChip
+            renderType: Text.NativeRendering
             elide: Text.ElideRight
             Layout.alignment: Qt.AlignVCenter
         }
@@ -59,6 +61,7 @@ Rectangle {
             color: Colors.colors.textMuted
             font.family: Colors.monoFamily
             font.pixelSize: Colors.metrics.fontChip
+            renderType: Text.NativeRendering
             Layout.alignment: Qt.AlignVCenter
         }
     }

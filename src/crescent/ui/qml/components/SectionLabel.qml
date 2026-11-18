@@ -22,7 +22,8 @@ Item {
         font.family: Colors.fontFamily
         font.pixelSize: Colors.metrics.fontMicro
         font.weight: Font.Bold
-        font.letterSpacing: 2
+        font.letterSpacing: 0.8
+        renderType: Text.NativeRendering
     }
 
     Row {

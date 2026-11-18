@@ -37,7 +37,7 @@ def test_settings_are_drafts_until_save(controller):
     controller.skipOnboarding()
     saved = AppConfig.load()
     assert saved.dst_lang == "English"
-    assert saved.theme == "mocha"
+    assert saved.theme == "graphite"
     assert saved.translators == ["google"]
     assert saved.network_enabled is False
     assert saved.active_profile == "game"

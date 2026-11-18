@@ -22,7 +22,7 @@ _PALETTES: dict[str, dict[str, str]] = {
         "subtext1": "#bac2de", "subtext0": "#a6adc8", "overlay2": "#9399b2",
         "overlay1": "#7f849c", "overlay0": "#6c7086", "surface2": "#585b70",
         "surface1": "#45475a", "surface0": "#313244", "base": "#1e1e2e",
-        "mantle": "#181825", "crust": "#11111b",
+        "mantle": "#181825", "crust": "#11111b", "amber": "#f9e2af",
     },
     "macchiato": {
         "rosewater": "#f4dbd6", "flamingo": "#f0c6c6", "pink": "#f5bde6",
@@ -33,7 +33,7 @@ _PALETTES: dict[str, dict[str, str]] = {
         "subtext1": "#b8c0e0", "subtext0": "#a5adcb", "overlay2": "#939ab7",
         "overlay1": "#8087a2", "overlay0": "#6e738d", "surface2": "#5b6078",
         "surface1": "#494d64", "surface0": "#363a4f", "base": "#24273a",
-        "mantle": "#1e2030", "crust": "#181926",
+        "mantle": "#1e2030", "crust": "#181926", "amber": "#eed49f",
     },
     "frappe": {
         "rosewater": "#f2d5cf", "flamingo": "#eebebe", "pink": "#f4b8e4",
@@ -44,7 +44,7 @@ _PALETTES: dict[str, dict[str, str]] = {
         "subtext1": "#b5bfe2", "subtext0": "#a5adce", "overlay2": "#949cbb",
         "overlay1": "#838ba7", "overlay0": "#737994", "surface2": "#626880",
         "surface1": "#51576d", "surface0": "#414559", "base": "#303446",
-        "mantle": "#292c3c", "crust": "#232634",
+        "mantle": "#292c3c", "crust": "#232634", "amber": "#e5c890",
     },
     "latte": {
         "rosewater": "#dc8a78", "flamingo": "#dd7878", "pink": "#ea76cb",
@@ -55,16 +55,31 @@ _PALETTES: dict[str, dict[str, str]] = {
         "subtext1": "#5c5f77", "subtext0": "#6c6f85", "overlay2": "#7c7f93",
         "overlay1": "#8c8fa1", "overlay0": "#9ca0b0", "surface2": "#acb0be",
         "surface1": "#bcc0cc", "surface0": "#ccd0da", "base": "#eff1f5",
-        "mantle": "#e6e9ef", "crust": "#dce0e8",
+        "mantle": "#e6e9ef", "crust": "#dce0e8", "amber": "#df8e1d",
+    },
+    # Reference look: neutral near-black on an even ~2-3 L* ladder with a
+    # mid-lightness amber state accent (professional consoles: OBS Yami,
+    # Linear). Semantic colors are desaturated and quieter than body text.
+    "graphite": {
+        "rosewater": "#d9c4b2", "flamingo": "#cf9d8d", "pink": "#c98fb5",
+        "mauve": "#a58fd1", "red": "#c95c53", "maroon": "#b26a5f",
+        "peach": "#e0955a", "yellow": "#cdb87e", "green": "#7fc98c",
+        "teal": "#6fbfae", "sky": "#7fb3cc", "sapphire": "#6e9dc0",
+        "blue": "#7f9fd1", "lavender": "#9c9cd8", "text": "#e8e8ea",
+        "subtext1": "#bcbcc4", "subtext0": "#a8a8b0", "overlay2": "#8a8a92",
+        "overlay1": "#75757e", "overlay0": "#62626a", "surface2": "#26262c",
+        "surface1": "#1e1e23", "surface0": "#16161a", "base": "#101012",
+        "mantle": "#0d0d0f", "crust": "#080809", "amber": "#e9a13b",
     },
 }
 
 ACCENTS = [
     "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
     "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender",
+    "amber",
 ]
 
-FLAVORS = ["mocha", "macchiato", "frappe", "latte", "system"]
+FLAVORS = ["graphite", "mocha", "macchiato", "frappe", "latte", "system"]
 
 
 def _hex_to_rgb(value: str) -> tuple[int, int, int]:
@@ -96,11 +111,12 @@ class Colors(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._requested = "mocha"
-        self._flavor = "mocha"
-        self._accent = "mauve"
+        self._requested = "graphite"
+        self._flavor = "graphite"
+        self._accent = "amber"
         self._font_family = "Inter"
         self._mono_family = "JetBrains Mono"
+        self._display_family = "Space Grotesk"
         self._colors = self._build_colors()
 
     # -- properties --------------------------------------------------------
@@ -115,15 +131,16 @@ class Colors(QObject):
             "spacing16": 16, "spacing20": 20, "spacing24": 24, "spacing32": 32,
             "spacing40": 40,
             "radiusSm": 4, "radiusMd": 8, "radiusLg": 10, "radiusPill": 999,
-            "fontCaption": 10, "fontSmall": 11, "fontBody": 12,
-            "fontBodyLarge": 14, "fontTitle3": 15, "fontTitle2": 18,
-            "fontTitle1": 22, "fontDisplay": 30,
+            "fontMicro": 10, "fontChip": 10.5, "fontBody": 12,
+            "fontCaption": 11, "fontSmall": 11.5, "fontBodyLarge": 14,
+            "fontTitle3": 15, "fontTitle2": 18,
+            "fontTitle1": 22, "fontDisplay": 28,
             "sidebarWidth": 208, "sidebarCollapsed": 64,
             "headerHeight": 56, "statusBarHeight": 26,
-            # Dense operator-console tokens (redesign C).
-            "fontMicro": 9, "fontChip": 9.5, "fontValue": 20,
-            "appHeaderHeight": 42, "tabBarHeight": 32, "sessionBarHeight": 44,
-            "chipHeight": 24, "tabUnderlineHeight": 3,
+            # Dense operator-console tokens.
+            "fontValue": 20,
+            "appHeaderHeight": 42, "tabBarHeight": 36, "sessionBarHeight": 44,
+            "chipHeight": 22, "tabUnderlineHeight": 3,
             "denseSpacing": 12, "denseCardPadding": 12,
         }
 
@@ -159,6 +176,20 @@ class Colors(QObject):
     def monoFamilies(self):
         return [self._mono_family, "Noto Sans Mono", "DejaVu Sans Mono", "monospace"]
 
+    @Property(str, notify=changed)
+    def displayFamily(self):
+        return self._display_family
+
+    @Property("QStringList", notify=changed)
+    def displayFamilies(self):
+        return [self._display_family, "Space Grotesk", "Noto Sans", "DejaVu Sans"]
+
+    @Slot(str)
+    def setDisplayFamily(self, family: str) -> None:
+        if family:
+            self._display_family = family
+            self.changed.emit()
+
     @Property("QStringList", constant=True)
     def availableFlavors(self):
         return FLAVORS
@@ -170,21 +201,21 @@ class Colors(QObject):
     # -- slots -------------------------------------------------------------
     @Slot(str)
     def setFlavor(self, name: str) -> None:
-        name = (name or "mocha").lower()
+        name = (name or "graphite").lower()
         if name not in FLAVORS:
-            name = "mocha"
+            name = "graphite"
         self._requested = name
         resolved = name
         if name == "system":
-            resolved = "latte" if _system_is_light() else "mocha"
+            resolved = "latte" if _system_is_light() else "graphite"
         self._flavor = resolved
         self._colors = self._build_colors()
         self.changed.emit()
 
     @Slot(str)
     def setAccent(self, name: str) -> None:
-        name = (name or "mauve").lower()
-        self._accent = name if name in ACCENTS else "mauve"
+        name = (name or "amber").lower()
+        self._accent = name if name in ACCENTS else "amber"
         self._colors = self._build_colors()
         self.changed.emit()
 
@@ -233,6 +264,8 @@ class Colors(QObject):
             "warningSoft": _alpha(p["peach"], 0x28),
             "dangerSoft": _alpha(p["red"], 0x28),
             "infoSoft": _alpha(p["blue"], 0x28),
+            "dangerHover": _mix(p["red"], "#ffffff" if dark else "#000000", 0.10),
+            "dangerPressed": _mix(p["red"], "#000000" if dark else "#ffffff", 0.14),
             "mutedSoft": _alpha(p["overlay1"], 0x28),
             "overlayPlate": p["crust"],
             "overlayText": p["text"],

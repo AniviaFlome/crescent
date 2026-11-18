@@ -49,7 +49,7 @@ Item {
                     objectName: "startCaptureButton"
                     text: App.running ? "Pause" : "Start translating"
                     iconName: App.running ? "pause" : "play"
-                    variant: "primary"
+                    variant: App.running ? "danger" : "primary"
                     onClicked: App.togglePause()
                 }
                 AppButton {
@@ -65,6 +65,8 @@ Item {
                     objectName: "moreActionsButton"
                     iconName: "ellipsis"
                     tooltip: "More translation actions"
+                    implicitHeight: 38
+                    iconSize: 18
                     onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
                 }
 
@@ -213,6 +215,7 @@ Item {
                         color: Colors.colors.textMuted
                         font.family: Colors.monoFamily
                         font.pixelSize: Colors.metrics.fontChip
+                        renderType: Text.NativeRendering
                         elide: Text.ElideMiddle
                     }
 
@@ -221,7 +224,7 @@ Item {
                         text: "SIGNAL CHAIN"
                         Text {
                             text: "p50 · rolling 60 s"
-                            color: Colors.colors.overlay0
+                            color: Colors.colors.textMuted
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontMicro
                             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
@@ -273,7 +276,8 @@ Item {
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontMicro
                             font.weight: Font.Bold
-                            font.letterSpacing: 2
+                            font.letterSpacing: 0.8
+                            renderType: Text.NativeRendering
                         }
                         Text {
                             text: page.chainStats.total.last + " ms"
@@ -285,7 +289,7 @@ Item {
                         Item { Layout.fillWidth: true }
                         Text {
                             text: "subtitle on screen → translation drawn"
-                            color: Colors.colors.overlay0
+                            color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontMicro
                         }
@@ -494,7 +498,7 @@ Item {
                         text: "SESSION LOG"
                         Text {
                             text: App.recentHistory.count + " lines"
-                            color: Colors.colors.overlay0
+                            color: Colors.colors.textMuted
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontMicro
                             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
@@ -534,9 +538,10 @@ Item {
 
                                 Text {
                                     text: model.time
-                                    color: Colors.colors.overlay0
+                                    color: Colors.colors.textMuted
                                     font.family: Colors.monoFamily
                                     font.pixelSize: Colors.metrics.fontMicro
+                                    renderType: Text.NativeRendering
                                     Layout.alignment: Qt.AlignVCenter
                                 }
                                 Text {
@@ -554,6 +559,7 @@ Item {
                                     color: model.latency > 400 ? Colors.colors.warning : Colors.colors.success
                                     font.family: Colors.monoFamily
                                     font.pixelSize: Colors.metrics.fontMicro
+                                    renderType: Text.NativeRendering
                                     Layout.alignment: Qt.AlignVCenter
                                 }
                             }

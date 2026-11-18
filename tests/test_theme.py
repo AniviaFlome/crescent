@@ -8,9 +8,10 @@ PALETTE_KEYS = {
     "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender",
     "text", "subtext1", "subtext0", "overlay2", "overlay1", "overlay0",
     "surface2", "surface1", "surface0", "base", "mantle", "crust",
+    "amber",
 }
 
-CONCRETE_FLAVORS = ["mocha", "macchiato", "frappe", "latte"]
+CONCRETE_FLAVORS = ["graphite", "mocha", "macchiato", "frappe", "latte"]
 
 
 def _luminance(hex_color: str) -> float:
@@ -36,9 +37,10 @@ def test_every_flavor_defines_the_full_palette(flavor):
 
 
 def test_flavor_and_accent_lists_are_exposed():
-    assert FLAVORS == ["mocha", "macchiato", "frappe", "latte", "system"]
-    assert len(ACCENTS) == 14
+    assert FLAVORS == ["graphite", "mocha", "macchiato", "frappe", "latte", "system"]
+    assert len(ACCENTS) == 15
     assert "mauve" in ACCENTS
+    assert "amber" in ACCENTS
 
 
 def test_semantic_aliases_track_the_palette(qapp):
@@ -75,16 +77,16 @@ def test_accent_selection_changes_accent_only(qapp):
 def test_invalid_flavor_and_accent_fall_back(qapp):
     colors = Colors()
     colors.setFlavor("solarized")
-    assert colors.flavor == "mocha"
+    assert colors.flavor == "graphite"
     colors.setAccent("chartreuse")
-    assert colors.accentName == "mauve"
+    assert colors.accentName == "amber"
 
 
 def test_system_flavor_resolves_to_a_concrete_palette(qapp):
     colors = Colors()
     colors.setFlavor("system")
     assert colors.flavor == "system"
-    assert colors.resolvedFlavor in ("mocha", "latte")
+    assert colors.resolvedFlavor in ("graphite", "latte")
 
 
 @pytest.mark.parametrize("flavor", CONCRETE_FLAVORS)

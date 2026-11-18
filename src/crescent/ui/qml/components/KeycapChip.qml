@@ -27,6 +27,7 @@ RowLayout {
             font.family: Colors.monoFamily
             font.pixelSize: Colors.metrics.fontMicro
             font.weight: Font.Bold
+            renderType: Text.NativeRendering
         }
     }
 
@@ -35,7 +36,8 @@ RowLayout {
         text: root.label
         color: Colors.colors.textMuted
         font.family: Colors.fontFamily
-        font.pixelSize: Colors.metrics.fontChip
+        font.pixelSize: Colors.metrics.fontMicro
+        renderType: Text.NativeRendering
         Layout.alignment: Qt.AlignVCenter
     }
 }
