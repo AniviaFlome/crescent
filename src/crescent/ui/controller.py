@@ -2351,7 +2351,7 @@ class AppController(QObject):
     # ==================================================================
     def _refresh_capabilities(self) -> None:
         from ..ocr.manga import MangaOcrEngine
-        from ..ocr.rapid import RapidOcrEngine
+        from ..ocr.rapid import RapidOcrEngine, runtime_providers
         try:
             from .overlay_layer import available as layer_available
             self._layer_shell = bool(layer_available())
@@ -2387,6 +2387,8 @@ class AppController(QObject):
             {"name": "GTK layer-shell", "ok": self._layer_shell,
              "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback"},
             {"name": "RapidOCR", "ok": rapid_ok, "detail": "primary engine" if rapid_ok else "not installed"},
+            {"name": "onnxruntime", "ok": rapid_ok,
+             "detail": ", ".join(runtime_providers()) if rapid_ok else "not installed"},
             {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else
              "not installed (pip extra 'ocr' includes it; nix: .#with-manga)"},
             {"name": "Tesseract", "ok": tess_ok, "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing"},

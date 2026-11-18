@@ -351,6 +351,7 @@ class TranslationPipeline:
             # lines get squished and lose their tails; overlapping tiles
             # keep every segment readable. Bundled model needs no splitting.
             split_wide_lines=(kind == "english"),
+            use_cuda=bool(getattr(self.cfg, "ocr_use_cuda", False)),
         )
         tesseract = None
         if mode in ("tesseract", "auto"):

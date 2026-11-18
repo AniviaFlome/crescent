@@ -101,6 +101,50 @@ def test_rapid_engine_defaults_skip_classifier():
     assert eng.det_limit_side_len == 960
 
 
+def test_runtime_providers_lists_cpu_on_default_build():
+    from crescent.ocr.rapid import runtime_providers
+    providers = runtime_providers()
+    assert "CPUExecutionProvider" in providers
+    assert all(isinstance(p, str) for p in providers)
+
+
+def test_use_cuda_degrades_without_provider(monkeypatch):
+    monkeypatch.setattr("crescent.ocr.rapid._cuda_available", lambda: False)
+    eng = RapidOcrEngine(use_cuda=True)
+    assert eng.use_cuda is False
+    assert "det_use_cuda" not in eng._kwargs(True)
+
+
+def test_use_cuda_wires_all_three_sessions(monkeypatch):
+    monkeypatch.setattr("crescent.ocr.rapid._cuda_available", lambda: True)
+    eng = RapidOcrEngine(use_cuda=True)
+    assert eng.use_cuda is True
+    kw = eng._kwargs(True)
+    assert kw["det_use_cuda"] is True
+    assert kw["rec_use_cuda"] is True
+    assert kw["cls_use_cuda"] is True
+
+
+def test_build_ocr_passes_use_cuda_setting(monkeypatch):
+    from crescent.pipeline import TranslationPipeline
+    monkeypatch.setattr("crescent.ocr.rapid._cuda_available", lambda: True)
+    monkeypatch.setattr("crescent.pipeline.prepare_rec_model",
+                        lambda sel: (sel, None, None))
+    cfg = AppConfig(ocr_use_cuda=True, src_lang="Japanese",
+                    auto_detect_lang=False)
+    pipeline = TranslationPipeline(
+        cfg, Profile(name="t", region=Region(0, 0, 10, 10)),
+        chain=_FakeChainForBuild())
+    assert pipeline.ocr.rapid.use_cuda is True
+    # And the flag clears again when the setting is off.
+    cfg2 = AppConfig(ocr_use_cuda=False, src_lang="Japanese",
+                    auto_detect_lang=False)
+    pipeline2 = TranslationPipeline(
+        cfg2, Profile(name="t", region=Region(0, 0, 10, 10)),
+        chain=_FakeChainForBuild())
+    assert pipeline2.ocr.rapid.use_cuda is False
+
+
 def test_build_ocr_wires_speed_options(tmp_path):
     from crescent.pipeline import TranslationPipeline
     custom = tmp_path / "custom_rec.onnx"

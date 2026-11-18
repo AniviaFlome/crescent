@@ -117,6 +117,15 @@ ScrollView {
                 }
             }
             SettingRow {
+                resetKey: "ocr_use_cuda"
+                label: "GPU inference (CUDA)"
+                description: "Needs onnxruntime-gpu and an NVIDIA GPU; turns itself off automatically when the CUDA provider is missing, so a CPU-only setup never breaks"
+                AppSwitch {
+                    checked: App.settings.values.ocr_use_cuda
+                    onToggled: App.settings.setValue("ocr_use_cuda", checked)
+                }
+            }
+            SettingRow {
                 resetKey: "ocr_rec_model"
                 label: "Recognition model"
                 description: "Auto picks by source language: v5 multilingual for Japanese/Chinese (reads kana the bundled model drops), korean for Korean (no other model in the family reads hangul), english keeps word spaces. v6-small / v6-medium / v5-server are high-precision tiers; or set a custom .onnx path"

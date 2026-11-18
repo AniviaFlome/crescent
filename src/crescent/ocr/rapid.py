@@ -33,6 +33,24 @@ def _default_threads() -> int:
     return max(1, min(4, cores))
 
 
+def runtime_providers() -> list[str]:
+    """onnxruntime execution providers available in this process.
+
+    ``["CPUExecutionProvider"]`` on the default pip/nix build; gains CUDA
+    entries when onnxruntime-gpu is importable. Never raises — used by
+    diagnostics and to gate the CUDA opt-in.
+    """
+    try:
+        import onnxruntime as _ort
+        return [str(p) for p in _ort.get_available_providers()]
+    except Exception:
+        return []
+
+
+def _cuda_available() -> bool:
+    return "CUDAExecutionProvider" in runtime_providers()
+
+
 class RapidOcrEngine:
     def __init__(self, rec_model_path: str | None = None,
                  rec_keys_path: str | None = None,
@@ -43,10 +61,16 @@ class RapidOcrEngine:
                  det_limit_side_len: int = 960,
                  split_wide_lines: bool = False,
                  split_ratio: float = 6.0,
-                 split_overlap: float = 0.2):
+                 split_overlap: float = 0.2,
+                 use_cuda: bool = False):
         self.rec_model_path = rec_model_path
         self.rec_keys_path = rec_keys_path
         self.use_cls = bool(use_cls)
+        # CUDA is opt-in and auto-degrades: without onnxruntime-gpu (and
+        # an NVIDIA GPU) the ORT session would fail to build and every
+        # read would silently come back empty, so the flag only sticks
+        # when the provider is actually present.
+        self.use_cuda = bool(use_cuda) and _cuda_available()
         self.intra_op_num_threads = intra_op_num_threads or _default_threads()
         self.inter_op_num_threads = max(1, int(inter_op_num_threads or 1))
         # Detection geometry: limit_type="max" (PaddleOCR/Luna default)
@@ -81,6 +105,9 @@ class RapidOcrEngine:
             "intra_op_num_threads": self.intra_op_num_threads,
             "inter_op_num_threads": self.inter_op_num_threads,
         }
+        if self.use_cuda:
+            kwargs.update(det_use_cuda=True, cls_use_cuda=True,
+                          rec_use_cuda=True)
         if with_custom_rec and self.rec_model_path:
             kwargs["rec_model_path"] = self.rec_model_path
         if self.rec_keys_path:
