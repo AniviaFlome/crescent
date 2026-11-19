@@ -16,12 +16,18 @@ ScrollBar {
     width: horizontal && parent ? parent.width : implicitWidth
     height: !horizontal && parent ? parent.height : implicitHeight
 
+    property color thumbColor: Colors.colors.surface2
+
     contentItem: Rectangle {
         implicitWidth: 6
         implicitHeight: 6
         radius: 3
-        color: root.pressed ? Colors.colors.accent : Colors.colors.surface2
+        color: root.pressed ? Colors.colors.accent : root.thumbColor
         opacity: root.active ? 1.0 : 0.55
+
+        Behavior on color {
+            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+        }
     }
 
     background: Rectangle {

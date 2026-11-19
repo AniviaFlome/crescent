@@ -10,6 +10,8 @@ Rectangle {
     property bool showBoxes: true
     property string placeholder: "No capture yet"
     property int revision: 0
+    property color boxColor: Colors.colors.accent
+    property int boxWidth: 1
 
     color: Colors.colors.base
     radius: Colors.metrics.radiusSm
@@ -47,8 +49,8 @@ Rectangle {
                 width: Math.max(1, modelData.w * boxLayer.renderScale)
                 height: Math.max(1, modelData.h * boxLayer.renderScale)
                 color: "transparent"
-                border.width: 1
-                border.color: Colors.colors.accent
+                border.width: root.boxWidth
+                border.color: root.boxColor
                 radius: 2
             }
         }

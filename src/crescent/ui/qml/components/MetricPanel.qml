@@ -2,7 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 import Crescent 1.0
 
-Rectangle {
+// Borderless metric cell: the console wraps four of these in one bordered
+// strip with hairline dividers (reference structure), so the cell itself
+// carries no chrome.
+Item {
     id: root
 
     property string label: ""
@@ -14,10 +17,8 @@ Rectangle {
     default property alias extra: extraRow.data
 
     implicitHeight: col.implicitHeight + Colors.metrics.denseCardPadding * 2
-    radius: Colors.metrics.radiusMd
-    color: Colors.colors.mantle
-    border.width: 1
-    border.color: Colors.colors.border
+    Layout.fillWidth: true
+    Layout.fillHeight: true
 
     ColumnLayout {
         id: col
@@ -58,13 +59,16 @@ Rectangle {
             Layout.fillWidth: true
             implicitHeight: 5
             radius: 2.5
-            color: Colors.colors.surface0
+            color: Colors.colors.divider
 
             Rectangle {
                 width: Math.max(0, Math.min(1, root.barValue)) * parent.width
                 height: parent.height
                 radius: parent.radius
                 color: root.barColor
+                Behavior on width {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
             }
         }
 

@@ -10,6 +10,9 @@ Item {
 
     readonly property bool wide: page.width >= 1150
     readonly property var chainStats: App.stats.stageStats
+    readonly property real chainTotal: Math.max(1,
+        page.chainStats.capture.last + page.chainStats.ocr.last
+        + page.chainStats.translate.last)
 
     ColumnLayout {
         anchors.fill: parent
@@ -153,7 +156,7 @@ Item {
 
             GridLayout {
                 width: liveScroll.availableWidth
-                columns: page.wide ? 2 : 1
+                columns: page.wide ? 3 : 1
                 columnSpacing: 12
                 rowSpacing: 12
 
@@ -194,6 +197,8 @@ Item {
                             boxes: App.ocrBoxes
                             showBoxes: App.settings.values.show_ocr_boxes
                             revision: App.lastCaptureRevision
+                            boxColor: Colors.colors.danger
+                            boxWidth: 2
                             placeholder: App.regionValid ? "Capture a line to preview" : "No region selected"
                         }
                     }
@@ -219,6 +224,14 @@ Item {
                         elide: Text.ElideMiddle
                     }
 
+                    // Band rule: separates the monitor band from telemetry.
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Colors.colors.border
+                        opacity: 0.7
+                    }
+
                     SectionLabel {
                         Layout.fillWidth: true
                         text: "SIGNAL CHAIN"
@@ -242,6 +255,7 @@ Item {
                             stage: "CAPTURE"
                             value: page.chainStats.capture.last
                             note: "p50 " + page.chainStats.capture.p50 + " · max " + page.chainStats.capture.max
+                            meter: page.chainStats.capture.last / page.chainTotal
                             active: App.stage === "capture"
                         }
                         SignalChainCard {
@@ -249,6 +263,7 @@ Item {
                             stage: "OCR"
                             value: page.chainStats.ocr.last
                             note: "p50 " + page.chainStats.ocr.p50 + " · max " + page.chainStats.ocr.max
+                            meter: page.chainStats.ocr.last / page.chainTotal
                             active: App.stage === "ocr"
                         }
                         SignalChainCard {
@@ -256,6 +271,7 @@ Item {
                             stage: "TRANSLATE"
                             value: page.chainStats.translate.last
                             note: "p50 " + page.chainStats.translate.p50 + " · max " + page.chainStats.translate.max
+                            meter: page.chainStats.translate.last / page.chainTotal
                             active: App.stage === "translate"
                         }
                         SignalChainCard {
@@ -263,6 +279,7 @@ Item {
                             stage: "OVERLAY"
                             hasValue: false
                             note: "vsync gated"
+                            meter: -1
                         }
                     }
 
@@ -295,65 +312,96 @@ Item {
                         }
                     }
 
-                    GridLayout {
+                    // Band rule: separates the chain band from metrics.
+                    Rectangle {
                         Layout.fillWidth: true
-                        columns: width >= 560 ? 4 : 2
-                        columnSpacing: 12
-                        rowSpacing: 12
+                        implicitHeight: 1
+                        color: Colors.colors.border
+                        opacity: 0.7
+                    }
 
-                        MetricPanel {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.alignment: Qt.AlignTop
-                            label: "LATENCY · LAST 60 S"
-                            Sparkline {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 40
-                                points: App.stats.sparkline
-                                lineColor: Colors.colors.success
+                    // One bordered metric strip with hairline dividers — the
+                    // reference reads this as a single instrument, not cards.
+                    Rectangle {
+                        objectName: "metricStrip"
+                        Layout.fillWidth: true
+                        implicitHeight: metricRow.implicitHeight
+                        radius: Colors.metrics.radiusMd
+                        color: Colors.colors.cardBg
+                        border.width: 1
+                        border.color: Colors.colors.border
+
+                        RowLayout {
+                            id: metricRow
+                            anchors.fill: parent
+                            spacing: 0
+
+                            MetricPanel {
+                                label: "LATENCY · LAST 60 S"
+                                Sparkline {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 40
+                                    points: App.stats.sparkline
+                                    lineColor: Colors.colors.success
+                                    refLine: page.chainStats.total.p95
+                                }
+                                caption: "p50 " + page.chainStats.total.p50
+                                         + " · p95 " + page.chainStats.total.p95
+                                         + " · p99 " + page.chainStats.total.p99
                             }
-                            caption: "p50 " + page.chainStats.total.p50
-                                     + " · p95 " + page.chainStats.total.p95
-                                     + " · p99 " + page.chainStats.total.p99
-                        }
-                        MetricPanel {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.alignment: Qt.AlignTop
-                            label: "READABILITY"
-                            value: Math.round(App.stats.readability * 100) + "%"
-                            valueColor: Colors.colors.success
-                            barValue: App.stats.readability
-                            barColor: Colors.colors.success
-                            caption: App.stats.reads + " reads · " + App.stats.dropped + " dropped"
-                        }
-                        MetricPanel {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.alignment: Qt.AlignTop
-                            label: "OCR CONFIDENCE"
-                            value: App.lastConfidence > 0 ? App.lastConfidence.toFixed(2) : "—"
-                            barValue: App.lastConfidence
-                            barColor: Colors.colors.accent
-                            caption: App.ocrEngine ? ("engine " + App.ocrEngine) : "no read yet"
-                        }
-                        MetricPanel {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.alignment: Qt.AlignTop
-                            label: "SESSION"
-                            value: {
-                                var u = App.stats.uptimeSeconds
-                                var m = Math.floor(u / 60)
-                                var s = u % 60
-                                return m + ":" + (s < 10 ? "0" : "") + s
+                            Rectangle {
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: 1
+                                color: Colors.colors.border
                             }
-                            caption: App.recentHistory.count + " lines · " + App.stats.errors + " errors"
+                            MetricPanel {
+                                label: "READABILITY"
+                                value: Math.round(App.stats.readability * 100) + "%"
+                                valueColor: Colors.colors.success
+                                barValue: App.stats.readability
+                                barColor: Colors.colors.success
+                                caption: App.stats.reads + " reads · " + App.stats.dropped + " dropped"
+                            }
+                            Rectangle {
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: 1
+                                color: Colors.colors.border
+                            }
+                            MetricPanel {
+                                label: "OCR CONFIDENCE"
+                                value: App.lastConfidence > 0 ? App.lastConfidence.toFixed(2) : "—"
+                                barValue: App.lastConfidence
+                                barColor: Colors.colors.accent
+                                caption: App.ocrEngine ? ("engine " + App.ocrEngine) : "no read yet"
+                            }
+                            Rectangle {
+                                Layout.fillHeight: true
+                                Layout.preferredWidth: 1
+                                color: Colors.colors.border
+                            }
+                            MetricPanel {
+                                label: "SESSION"
+                                value: {
+                                    var u = App.stats.uptimeSeconds
+                                    var m = Math.floor(u / 60)
+                                    var s = u % 60
+                                    return m + ":" + (s < 10 ? "0" : "") + s
+                                }
+                                caption: App.recentHistory.count + " lines · " + App.stats.errors + " errors"
+                            }
                         }
                     }
                 }
 
                 // ============ RIGHT: live monitor + session log ==========
+                // Full-height hairline separating the telemetry column.
+                Rectangle {
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    visible: page.wide
+                    color: Colors.colors.border
+                }
+
                 ColumnLayout {
                     objectName: "liveRight"
                     Layout.fillWidth: true
@@ -493,6 +541,14 @@ Item {
                         }
                     }
 
+                    // Band rule: separates the live line from the log.
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Colors.colors.border
+                        opacity: 0.7
+                    }
+
                     SectionLabel {
                         Layout.fillWidth: true
                         text: "SESSION LOG"
@@ -522,13 +578,15 @@ Item {
                         Layout.preferredHeight: Math.min(340, contentHeight)
                         visible: count > 0
                         clip: true
-                        spacing: 2
+                        spacing: 0
                         model: App.recentHistory
-                        ScrollBar.vertical: AppScrollBar {}
+                        ScrollBar.vertical: AppScrollBar {
+                            thumbColor: Colors.colors.accent
+                        }
 
                         delegate: ItemDelegate {
                             implicitWidth: recentList.width
-                            implicitHeight: 42
+                            implicitHeight: 26
                             onClicked: App.copyText(model.dst)
                             ToolTip.visible: hovered
                             ToolTip.text: "Click to copy translation"
@@ -565,8 +623,17 @@ Item {
                             }
 
                             background: Rectangle {
-                                radius: 4
                                 color: parent.hovered ? Colors.colors.cardHover : "transparent"
+                                Behavior on color {
+                                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                }
+                                Rectangle {
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    height: 1
+                                    visible: index < recentList.count - 1
+                                    color: Colors.colors.divider
+                                }
                             }
                         }
 

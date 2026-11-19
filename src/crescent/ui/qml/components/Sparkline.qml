@@ -8,8 +8,11 @@ Canvas {
     property color lineColor: Colors.colors.success
     property real lineAlpha: 0.9
     property real fillAlpha: 0.16
+    // Optional dashed reference line (e.g. p95) drawn across the chart.
+    property real refLine: -1
 
     onPointsChanged: requestPaint()
+    onRefLineChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
 
@@ -24,6 +27,8 @@ Canvas {
         var maxV = 1
         for (var i = 0; i < n; i++)
             maxV = Math.max(maxV, points[i])
+        if (root.refLine >= 0)
+            maxV = Math.max(maxV, root.refLine)
         var stepX = n > 1 ? W / (n - 1) : 0
         var px = function(i) { return n > 1 ? i * stepX : W / 2 }
         var py = function(v) { return H - 3 - (v / maxV) * (H - 6) }
@@ -38,6 +43,18 @@ Canvas {
         ctx.fillStyle = Qt.rgba(lineColor.r, lineColor.g, lineColor.b, fillAlpha)
         ctx.fill()
 
+        if (root.refLine >= 0) {
+            var by = py(Math.min(root.refLine, maxV))
+            ctx.setLineDash([4, 3])
+            ctx.strokeStyle = Qt.rgba(lineColor.r, lineColor.g, lineColor.b, 0.35)
+            ctx.lineWidth = 1
+            ctx.beginPath()
+            ctx.moveTo(0, by)
+            ctx.lineTo(W, by)
+            ctx.stroke()
+            ctx.setLineDash([])
+        }
+
         ctx.beginPath()
         ctx.moveTo(px(0), py(points[0]))
         for (var k = 1; k < n; k++)
@@ -45,5 +62,11 @@ Canvas {
         ctx.strokeStyle = Qt.rgba(lineColor.r, lineColor.g, lineColor.b, lineAlpha)
         ctx.lineWidth = 1.4
         ctx.stroke()
+
+        // Live dot: the current sample, so the instrument reads as moving.
+        ctx.beginPath()
+        ctx.arc(px(n - 1), py(points[n - 1]), 2.6, 0, Math.PI * 2)
+        ctx.fillStyle = Qt.rgba(lineColor.r, lineColor.g, lineColor.b, 1.0)
+        ctx.fill()
     }
 }

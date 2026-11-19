@@ -42,6 +42,9 @@ Button {
                 return root.hovered ? Colors.colors.cardHover : "transparent"
             return root.hovered ? Colors.colors.cardHover : Colors.colors.inputBg
         }
+        Behavior on color {
+            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+        }
         border.width: root.visualFocus ? 2
                                        : ((root.variant === "primary" || root.variant === "ghost") ? 0 : 1)
         border.color: root.visualFocus ? Colors.colors.accent : Colors.colors.borderStrong
