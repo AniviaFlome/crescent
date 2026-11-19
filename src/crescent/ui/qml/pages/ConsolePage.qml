@@ -131,7 +131,8 @@ Item {
             Layout.topMargin: 12
             spacing: 12
             visible: App.onboardingVisible || App.errorText !== ""
-                     || App.overlayOverlapsRegion
+                     || App.overlayOverlapsRegion || App.regionStale
+                     || App.desktopCaptureHint
 
             OnboardingCard {
                 Layout.fillWidth: true
@@ -148,13 +149,27 @@ Item {
             }
 
             Banner {
+                objectName: "regionStaleBanner"
                 Layout.fillWidth: true
-                visible: App.overlayOverlapsRegion
-                text: "The overlay covers your capture region and may read its own text. Move it in Overlay settings."
+                visible: App.regionStale
+                text: (App.portalPinned && App.portalSourceType === "window")
+                      ? "The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again."
+                      : "The saved region belongs to a pinned window. Pin a window, or pick a screen region again."
                 tone: "warning"
-                actionText: "Overlay settings"
-                onActionClicked: { App.setSettingsPage(4); App.setCurrentPage(3) }
-                onDismissed: App.dismissOverlap()
+                actionText: "Pick region"
+                onActionClicked: App.pickRegion()
+                onDismissed: App.dismissRegionStale()
+            }
+
+            Banner {
+                objectName: "desktopCaptureBanner"
+                Layout.fillWidth: true
+                visible: App.desktopCaptureHint && !App.regionStale
+                text: "Desktop capture uses fixed screen coordinates. Scrolling/tiling compositors move the game when Crescent takes focus — pin the game window so OCR follows it."
+                tone: "info"
+                actionText: "Pin window…"
+                onActionClicked: App.selectPortalWindow()
+                onDismissed: App.dismissDesktopHint()
             }
         }
 
@@ -222,25 +237,43 @@ Item {
                         }
                     }
 
-                    Text {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: {
-                            if (!App.regionValid)
-                                return "No capture region selected"
-                            var parts = [App.regionText]
-                            if (App.captureBackend) parts.push(App.captureBackend)
-                            if (App.ocrEngine) parts.push("OCR " + App.ocrEngine)
-                            if (App.lastConfidence > 0)
-                                parts.push("conf " + Math.round(App.lastConfidence * 100) + "%")
-                            if (App.portalPinned)
-                                parts.push("pinned: " + (App.portalSourceTitle || App.portalSourceType || "window"))
-                            return parts.join("  ·  ")
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: {
+                                if (!App.regionValid)
+                                    return "No capture region selected"
+                                var parts = [App.regionText]
+                                if (App.captureBackend) parts.push(App.captureBackend)
+                                if (App.ocrEngine) parts.push("OCR " + App.ocrEngine)
+                                if (App.lastConfidence > 0)
+                                    parts.push("conf " + Math.round(App.lastConfidence * 100) + "%")
+                                if (App.portalPinned)
+                                    parts.push("pinned: " + (App.portalSourceTitle || App.portalSourceType || "window"))
+                                return parts.join("  ·  ")
+                            }
+                            color: Colors.colors.textMuted
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontChip
+                            renderType: Text.NativeRendering
+                            elide: Text.ElideMiddle
                         }
-                        color: Colors.colors.textMuted
-                        font.family: Colors.monoFamily
-                        font.pixelSize: Colors.metrics.fontChip
-                        renderType: Text.NativeRendering
-                        elide: Text.ElideMiddle
+
+                        AppButton {
+                            visible: App.wayland && App.portalAvailable && !App.portalPinned
+                            text: "Pin window"
+                            iconName: "monitor"
+                            variant: "ghost"
+                            implicitHeight: 28
+                            leftPadding: 8
+                            rightPadding: 8
+                            iconSize: 14
+                            onClicked: App.selectPortalWindow()
+                        }
                     }
 
                     // Band rule: separates the monitor band from telemetry.

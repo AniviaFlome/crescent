@@ -70,7 +70,24 @@ def test_portal_frame_envelope(qapp, tmp_path, monkeypatch):
         assert env["frame"] == (b"1234", 1, 1)
         assert env["source_type"] == "window"
         assert env["position"] is None
-        assert env["required"] is False
+        # Window coordinates are window-local; a desktop fallback would
+        # point at unrelated pixels, so windows fail closed by default.
+        assert env["required"] is True
+        ctrl.cfg.portal_pinned_only = True
+        assert ctrl._portal_frame()["required"] is True
+
+        class FakeMonitorStream(FakeStream):
+            source_type = "monitor"
+            position = (1920, 0)
+            title = "HDMI-1"
+            name = "monitor"
+
+        class FakeMonitorPortal(FakePortal):
+            stream = FakeMonitorStream()
+
+        ctrl.portal = FakeMonitorPortal()
+        ctrl.cfg.portal_pinned_only = False
+        assert ctrl._portal_frame()["required"] is False
         ctrl.cfg.portal_pinned_only = True
         assert ctrl._portal_frame()["required"] is True
     finally:

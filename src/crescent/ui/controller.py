@@ -152,6 +152,8 @@ class AppController(QObject):
         self._current_page = 0
         self._settings_page = 0
         self._tray_available = False
+        self._region_stale_muted = False
+        self._desktop_hint_muted = False
         self._onboarding_done = bool(self.cfg.onboarding_done)
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
@@ -358,6 +360,10 @@ class AppController(QObject):
     def portalAvailable(self) -> bool:
         return self._portal_available
 
+    @Property(bool, constant=True)
+    def wayland(self) -> bool:
+        return bool(self._wayland)
+
     @Property(bool, notify=stateChanged)
     def portalPinned(self) -> bool:
         try:
@@ -415,6 +421,39 @@ class AppController(QObject):
             return bool(getattr(self.profile, "region_window_local", False))
         except Exception:
             return False
+
+    def _region_stale_now(self) -> bool:
+        """True when the saved region belongs to a different source type.
+
+        Window-local coordinates only make sense for a pinned window; global
+        coordinates only make sense for a monitor or desktop capture. Using
+        the wrong pair silently crops the wrong pixels (often our own window).
+        """
+        try:
+            if not self.profile.region.valid():
+                return False
+        except Exception:
+            return False
+        local = self.regionWindowLocal
+        if self.portalPinned:
+            return (self._portal_source() == "window") != local
+        # No pinned portal source: desktop/grim coordinates are screen-global.
+        return local
+
+    @Property(bool, notify=stateChanged)
+    def regionStale(self) -> bool:
+        return not self._region_stale_muted and self._region_stale_now()
+
+    @Property(bool, notify=stateChanged)
+    def desktopCaptureHint(self) -> bool:
+        """Wayland desktop capture uses fixed screen coordinates.
+
+        Tiling/scrolling compositors move windows when Crescent takes focus,
+        so OCR may end up reading Crescent itself unless the game is pinned.
+        """
+        return (self._wayland and self._portal_available and self._running
+                and not self.portalPinned and not self._desktop_hint_muted
+                and not self._region_stale_now())
 
     @Property(int, notify=stateChanged)
     def contextCount(self) -> int:
@@ -645,6 +684,13 @@ class AppController(QObject):
     def _dispatch(self, force: bool) -> None:
         if self._shutdown_done:
             return
+        if self._region_stale_now():
+            # Wrong coordinate space for the current source: capturing would
+            # read unrelated pixels (often Crescent's own window).
+            if self._stage != "idle":
+                self._stage = "idle"
+                self.stateChanged.emit()
+            return
         if self._busy:
             if force:
                 self._pending_once = True
@@ -659,33 +705,38 @@ class AppController(QObject):
     def _portal_frame(self):
         if self.portal is None or getattr(self.portal, "stream", None) is None:
             return None
+        stream = getattr(self.portal, "stream", None)
+        try:
+            source_type = str(getattr(stream, "source_type", "") or "")
+        except Exception:
+            source_type = ""
+        try:
+            position = getattr(stream, "position", None)
+            if position is not None:
+                position = (int(position[0]), int(position[1]))
+        except Exception:
+            position = None
+        try:
+            required = bool(getattr(self.cfg, "portal_pinned_only", False))
+        except Exception:
+            required = False
+        # Window coordinates are window-local, so a desktop fallback can
+        # never be mapped back onto them. Fail closed even when the explicit
+        # "pinned only" switch is off; otherwise a missed PipeWire buffer
+        # silently OCRs the desktop.
+        if source_type == "window":
+            required = True
         try:
             frame = self.portal.frame()
-            if frame is None:
-                return None
-            stream = getattr(self.portal, "stream", None)
-            try:
-                source_type = str(getattr(stream, "source_type", "") or "")
-            except Exception:
-                source_type = ""
-            try:
-                position = getattr(stream, "position", None)
-                if position is not None:
-                    position = (int(position[0]), int(position[1]))
-            except Exception:
-                position = None
-            try:
-                required = bool(getattr(self.cfg, "portal_pinned_only", False))
-            except Exception:
-                required = False
-            # Pinned envelope: _portal_png crops window-local coords, or
-            # monitor coords minus position, so OCR keeps reading the picked
-            # window (e.g. Ace Attorney) even while the browser is focused.
-            # Delivery while minimized/occluded depends on the compositor.
-            return {"frame": frame, "source_type": source_type or "window",
-                    "position": position, "required": required}
         except Exception:
-            return None
+            frame = None
+            if not required:
+                return None
+        # Keep returning the envelope when the buffer is missing: the worker
+        # then skips the tick instead of switching sources.
+        # Delivery while minimized/occluded depends on the compositor.
+        return {"frame": frame, "source_type": source_type or "window",
+                "position": position, "required": required}
 
     def _pause_portal(self) -> None:
         try:
@@ -950,12 +1001,34 @@ class AppController(QObject):
     def resume(self) -> None:
         if self._running:
             return
+        if self._region_stale_now():
+            self.toastRequested.emit(
+                "Region does not match the capture source — pick it again")
+            return
         self._running = True
+        # A fresh start must OCR the current frame even when it is identical
+        # to the one paused on: the worker's frame gate otherwise treats it
+        # as "already translated" forever.
+        self.resetStateRequested.emit()
         self._resume_portal()
         self._timer.start(self._poll_interval())
         self._apply_overlay()
         self.stateChanged.emit()
-        QTimer.singleShot(0, self._tick)
+        QTimer.singleShot(0, self._resume_tick)
+
+    def _resume_tick(self, attempt: int = 0) -> None:
+        if not self._running or self._shutdown_done:
+            return
+        # A portal paused by pause() needs a moment to deliver its first
+        # buffer. Prefer waiting over silently capturing the desktop.
+        frame = self._portal_frame()
+        if (self.portalPinned and
+                (frame is None or (isinstance(frame, dict)
+                                   and frame.get("frame") is None)) and
+                attempt < 6):
+            QTimer.singleShot(70, lambda: self._resume_tick(attempt + 1))
+            return
+        self._dispatch(force=True)
 
     @Slot()
     def togglePause(self) -> None:
@@ -963,6 +1036,10 @@ class AppController(QObject):
 
     @Slot()
     def ocrOnce(self) -> None:
+        if self._region_stale_now():
+            self.toastRequested.emit(
+                "Region does not match the capture source — pick it again")
+            return
         if self._busy:
             self._pending_once = True
             return
@@ -978,6 +1055,8 @@ class AppController(QObject):
     def _store_region(self, rect, window_local: bool, toast_msg: str) -> None:
         self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = rect
         self.profile.region_window_local = bool(window_local)
+        self._region_stale_muted = False
+        self._desktop_hint_muted = False
         self.profile.save()
         self._profile_editor.reload(self.profile)
         self._configure_worker()
@@ -1016,6 +1095,36 @@ class AppController(QObject):
             return
         self._store_region(rect, False, "Region updated — capturing…")
 
+    def _live_portal_frame(self, timeout_ms: int = 1200):
+        """Portal envelope with a real frame, briefly waking a paused stream.
+
+        Pinning a window while paused pauses the PipeWire stream before the
+        first buffer arrives, which left "Pick window part" staring at an
+        empty frame forever. Resume for the picker action, wait for a buffer,
+        then restore the paused state.
+        """
+        if not self.portalPinned:
+            return self._portal_frame()
+        was_paused = not self._running
+        try:
+            if self.portal is not None:
+                self.portal.resume()
+        except Exception:
+            pass
+        try:
+            deadline = time.monotonic() + max(0.0, timeout_ms / 1000.0)
+            frame = self._portal_frame()
+            while (frame is None or
+                   (isinstance(frame, dict) and frame.get("frame") is None)):
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.03)
+                frame = self._portal_frame()
+            return frame
+        finally:
+            if was_paused:
+                self._pause_portal()
+
     @Slot()
     def pickWindowRegion(self) -> None:
         """Draw the OCR box on the pinned window's own frame (window-local)."""
@@ -1023,7 +1132,7 @@ class AppController(QObject):
             self.toastRequested.emit("Pin a window first, then pick its part")
             return
         try:
-            full = CaptureService(self._wayland).grab_full(self._portal_frame())
+            full = CaptureService(self._wayland).grab_full(self._live_portal_frame())
         except Exception as e:
             self.toastRequested.emit(f"Window capture failed: {e}")
             return
@@ -1043,7 +1152,7 @@ class AppController(QObject):
     @Slot()
     def autoDetectRegion(self) -> None:
         try:
-            portal_frame = self._portal_frame()
+            portal_frame = self._live_portal_frame() if self.portalPinned else None
             box = CaptureService(self._wayland).detect(self.profile, portal_frame)
         except Exception as e:
             self.toastRequested.emit(f"Auto-detect failed: {e}")
@@ -1072,13 +1181,33 @@ class AppController(QObject):
             if not self._running:
                 self._pause_portal()
             title = (getattr(stream, "title", "") or getattr(stream, "name", "") or "").strip()
+            if self._is_own_window_title(title):
+                # Pinning ourselves is a guaranteed OCR feedback loop (and a
+                # common mis-click in a window list).
+                try:
+                    self.portal.close()
+                except Exception:
+                    pass
+                self.toastRequested.emit(
+                    "That is Crescent's own window — pick the game window")
+                self._after_source_change()
+                return
             hint = f"Pinned window: {title}" if title else "Portal window pinned — OCR follows it anywhere"
             self.toastRequested.emit(hint + " — Pick region now draws on the window itself")
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
-        self._sync_poll_interval()
-        self.stateChanged.emit()
+            # select() closes the previous stream first, so a cancelled
+            # picker still means the source changed (usually to none).
+            self._after_source_change()
+            return
+        self._after_source_change()
+
+    @staticmethod
+    def _is_own_window_title(title: str) -> bool:
+        name = (title or "").strip().lower()
+        return name in ("crescent", "crescent —", "crescent -") or name.startswith(
+            ("crescent — ", "crescent - "))
 
     @Slot()
     def selectPortalMonitor(self) -> None:
@@ -1094,8 +1223,9 @@ class AppController(QObject):
         except Exception as e:
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
-        self._sync_poll_interval()
-        self.stateChanged.emit()
+            self._after_source_change()
+            return
+        self._after_source_change()
 
     @Slot()
     def clearPortalSource(self) -> None:
@@ -1104,9 +1234,28 @@ class AppController(QObject):
                 self.portal.close()
         except Exception:
             pass
+        stale = self._region_stale_now()
+        self._after_source_change()
+        if not stale:
+            self.toastRequested.emit("Portal source cleared — using desktop capture")
+
+    def _after_source_change(self) -> None:
+        """A new source invalidates the frame gate and maybe the region.
+
+        Window-local and screen-global regions are not interchangeable (a
+        Wayland client cannot map one onto the other), so stop rather than
+        silently OCR the wrong pixels.
+        """
+        self._region_stale_muted = False
+        self.resetStateRequested.emit()
+        if self._running and self._region_stale_now():
+            self.pause()
+            self.toastRequested.emit(
+                "Capture source changed — pick the region again")
         self._sync_poll_interval()
-        self.toastRequested.emit("Portal source cleared — using desktop capture")
         self.stateChanged.emit()
+        if self._running:
+            QTimer.singleShot(120, self._resume_tick)
 
     @Slot()
     def testCapture(self) -> None:
@@ -1134,6 +1283,11 @@ class AppController(QObject):
         self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
+        self._region_stale_muted = False
+        if self._running and self._region_stale_now():
+            self.pause()
+            self.toastRequested.emit(
+                "This profile's region belongs to a pinned window — pick it again")
         self._sync_poll_interval()
         self.stateChanged.emit()
 
@@ -1978,6 +2132,16 @@ class AppController(QObject):
         self._overlay_overlap = False
         self._app_overlap = False
         self._overlap_muted = True
+        self.stateChanged.emit()
+
+    @Slot()
+    def dismissRegionStale(self) -> None:
+        self._region_stale_muted = True
+        self.stateChanged.emit()
+
+    @Slot()
+    def dismissDesktopHint(self) -> None:
+        self._desktop_hint_muted = True
         self.stateChanged.emit()
 
     @Slot(int)

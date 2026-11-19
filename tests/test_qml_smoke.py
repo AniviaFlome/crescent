@@ -132,6 +132,10 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
 
             controller.setCurrentPage(0)
             QTest.qWait(20)
+            for name in ("regionStaleBanner", "desktopCaptureBanner"):
+                banner = item(name)
+                assert banner is not None, name
+                assert not banner.isVisible(), name
             for name in ("captureOnceButton", "startCaptureButton", "pickRegionButton"):
                 control = item(name)
                 position = control.mapToScene(QPointF(0, 0))

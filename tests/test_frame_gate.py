@@ -189,3 +189,43 @@ def test_worker_image_update_gates_by_similarity(qapp):
     tick()
     assert len(results) == 2 and w.pipeline.runs == 2
     assert skipped, "static ticks must report skipped, not capture+OCR"
+
+
+def test_reset_translation_state_clears_the_frame_gate(qapp):
+    """Pause/resume must not leave a static frame permanently deduped."""
+    from crescent.frame_gate import FrameGate
+    from crescent.ui.worker import PipelineWorker
+
+    class Pipeline:
+        _last = "old-line"
+
+    w = PipelineWorker(wayland=True)
+    w.gate = FrameGate()
+    w.gate._last = "frame"
+    w.gate._stable = 2
+    w.gate._ocr = "frame"
+    w.pipeline = Pipeline()
+    w.resetTranslationState()
+    assert w.gate._last is None
+    assert w.gate._stable == 0
+    assert w.gate._ocr is None
+    assert w.pipeline._last is None
+
+
+def test_worker_skips_pinned_source_without_a_frame(qapp):
+    """A missing PipeWire buffer must not fall back to a desktop crop."""
+    from crescent.config import Profile, Region
+    from crescent.ui.worker import PipelineWorker
+
+    class Pipeline:
+        def run(self, *args, **kwargs):
+            raise AssertionError("must not OCR a different source")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.pipeline = Pipeline()
+    skipped = []
+    w.skipped.connect(skipped.append)
+    w.process(3, {"frame": None, "source_type": "window",
+                  "position": None, "required": True}, [], False)
+    assert skipped == [3]

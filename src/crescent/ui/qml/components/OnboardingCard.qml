@@ -32,7 +32,9 @@ Rectangle {
                 Layout.fillWidth: true
                 text: !App.ocrAvailable
                     ? "OCR is unavailable. Open Diagnostics to check the installation."
-                    : "1  Pick a dialogue region    ·    2  Press F8 to test    ·    3  Start translating"
+                    : (App.wayland && App.portalAvailable
+                       ? "1  Pick a dialogue region    ·    2  Press F8 to test    ·    3  Start translating\nTip: use Pin window (⋯) so capture follows the game on Wayland."
+                       : "1  Pick a dialogue region    ·    2  Press F8 to test    ·    3  Start translating")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall

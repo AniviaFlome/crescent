@@ -130,6 +130,14 @@ class PipelineWorker(QObject):
                     request_id,
                     "Pick a region first — draw a box around the game text.")
                 return
+            # A pinned source with no buffer yet must not silently fall back
+            # to a desktop crop: window-local region coordinates would point
+            # at the wrong pixels (often Crescent's own window).
+            if (isinstance(portal_frame, dict)
+                    and portal_frame.get("frame") is None
+                    and portal_frame.get("required", False)):
+                self.skipped.emit(request_id)
+                return
             self.stageChanged.emit("capture")
             caps = self.capture.grab_all(self.profile, portal_frame)
             if not caps:
@@ -353,7 +361,16 @@ class PipelineWorker(QObject):
 
     @Slot()
     def resetTranslationState(self) -> None:
-        """Drop the similarity-gate memory so the next OCR retranslates."""
+        """Drop the dedup memory so the next OCR retranslates.
+
+        Also resets the frame gate: pause/resume must not leave a static
+        scene permanently "already OCR'd", and a new capture source makes
+        the previous pixels meaningless.
+        """
+        try:
+            self.gate.reset()
+        except Exception:
+            pass
         try:
             if self.pipeline is not None:
                 self.pipeline._last = None

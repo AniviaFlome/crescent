@@ -753,3 +753,111 @@ def test_close_to_tray_is_applied_after_save(controller):
     assert controller.closeToTray is False
     controller.saveSettings()
     assert controller.closeToTray is True
+
+
+def test_resume_resets_the_gate_and_forces_the_first_capture(controller):
+    from PySide6.QtTest import QTest
+
+    events = []
+    controller.resetStateRequested.connect(lambda: events.append("reset"))
+    controller.processRequested.connect(
+        lambda _rid, _frame, _context, force: events.append(force))
+    controller.resume()
+    QTest.qWait(40)
+    controller.pause()
+    assert events[:2] == ["reset", True], events
+
+
+def test_start_refuses_a_region_from_the_wrong_source(controller):
+    from PySide6.QtTest import QTest
+
+    controller.profile.region.x = 10
+    controller.profile.region.y = 10
+    controller.profile.region.w = 200
+    controller.profile.region.h = 100
+    controller.profile.region_window_local = True  # no pinned window
+    dispatched = []
+    controller.processRequested.connect(
+        lambda *args: dispatched.append(args))
+    controller.resume()
+    QTest.qWait(30)
+    assert controller.running is False
+    assert dispatched == []
+
+
+def test_region_staleness_tracks_the_coordinate_space(controller):
+    controller.profile.region.x = 10
+    controller.profile.region.y = 10
+    controller.profile.region.w = 200
+    controller.profile.region.h = 100
+
+    controller.profile.region_window_local = True
+    assert controller.regionStale is True
+    controller.profile.region_window_local = False
+    assert controller.regionStale is False
+
+    class Stream:
+        source_type = "window"
+        position = None
+
+    class Portal:
+        stream = Stream()
+
+        def frame(self):
+            return None
+
+    controller.portal = Portal()
+    assert controller.regionStale is True  # global region + window pin
+    controller.profile.region_window_local = True
+    assert controller.regionStale is False
+
+
+def test_pinned_window_without_a_frame_keeps_the_source_fail_closed(controller):
+    class Stream:
+        source_type = "window"
+        position = None
+
+    class Portal:
+        stream = Stream()
+
+        def frame(self):
+            return None
+
+    controller.portal = Portal()
+    frame = controller._portal_frame()
+    assert frame is not None
+    assert frame["frame"] is None
+    assert frame["required"] is True
+
+
+def test_source_change_resets_capture_state(controller):
+    resets = []
+    controller.resetStateRequested.connect(lambda: resets.append(True))
+    controller.clearPortalSource()
+    assert resets
+
+
+def test_own_window_title_detection(controller):
+    assert controller._is_own_window_title("Crescent — default")
+    assert controller._is_own_window_title("crescent")
+    assert controller._is_own_window_title("Crescent - test")
+    assert not controller._is_own_window_title("Ace Attorney")
+    assert not controller._is_own_window_title("Crescent Bay")
+
+
+def test_pinned_window_stream_error_stays_fail_closed(controller):
+    class Stream:
+        source_type = "window"
+        position = None
+
+    class Portal:
+        stream = Stream()
+
+        def frame(self):
+            raise RuntimeError("stream ended")
+
+    controller.portal = Portal()
+    frame = controller._portal_frame()
+    assert frame is not None
+    assert frame["frame"] is None
+    assert frame["required"] is True
