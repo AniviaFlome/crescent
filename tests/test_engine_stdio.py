@@ -231,6 +231,15 @@ def test_error_result_drains_the_pending_id(engine):
     assert "network down" in events[0]["message"]
 
 
+def test_ocr_once_without_id_drains_null_not_string_none(engine):
+    # A request with no client id must echo JSON null — not the string
+    # "None" — on its result event.
+    engine.handle_line(_req("ocr_once"))
+    engine._controller.translationReady.emit()
+    events = [m for m in engine.emitted if m["type"] == "result"]
+    assert events and events[0]["id"] is None
+
+
 def test_switch_profile_rejects_missing_name(engine):
     responses = engine.handle_line(_req("switch_profile", id="sp1"))
     assert responses[0]["type"] == "error"

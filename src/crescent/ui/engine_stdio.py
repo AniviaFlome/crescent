@@ -264,7 +264,9 @@ class EngineStdio(QObject):
             return [self._error(message.get("id"), "busy — one capture at a "
                                                       "time")]
         self._next_pending_key += 1
-        self._pending[self._next_pending_key] = str(message.get("id"))
+        # Preserve the client id verbatim: a request without one must echo
+        # JSON null, not the string "None".
+        self._pending[self._next_pending_key] = message.get("id")
         self._controller.ocrOnce()
         return [self._ack(message)]
 
