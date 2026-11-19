@@ -92,6 +92,15 @@ def test_textprocessor_pipeline():
     assert tp.process("<b>hello</b>\nworld") == "hello world"
 
 
+def test_textprocessor_embed_mode_keeps_markup():
+    # Embed mode mirrors Luna's restriction: in-game markup must survive
+    # so the engine can render it (stripping is for plain reads only).
+    tp = TextProcessor(embed_mode=True)
+    assert tp.process("<b>hello</b>") == "<b>hello</b>"
+    # Non-embed mode keeps stripping tags.
+    assert TextProcessor().process("<b>hello</b>") == "hello"
+
+
 def test_filetrans_txt_and_srt(tmp_path):
     p = tmp_path / "a.txt"
     p.write_text("line1\n\nline2\n", encoding="utf-8")

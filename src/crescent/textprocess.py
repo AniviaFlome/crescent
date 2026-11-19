@@ -109,7 +109,7 @@ class TextProcessor:
         if self.remove_controls:
             t = strip_controls(t)
         # Embed allows only a safe subset (Luna restriction).
-        if self.strip_html_tags and not (self.embed_mode and False):
+        if self.strip_html_tags and not self.embed_mode:
             t = strip_html(t)
         if self.strip_brace_furigana:
             t = strip_braces(t)
