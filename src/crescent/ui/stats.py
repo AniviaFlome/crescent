@@ -50,7 +50,7 @@ class _Ring:
         vals = sorted(self.values())
         if not vals:
             return 0
-        k = min(len(vals) - 1, max(0, int(round(p / 100.0 * (len(vals) - 1)))))
+        k = min(len(vals) - 1, max(0, round(p / 100.0 * (len(vals) - 1))))
         return vals[k]
 
     def last(self) -> int:

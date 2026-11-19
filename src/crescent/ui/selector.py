@@ -58,10 +58,10 @@ def image_rect_to_pixels(display_rect: tuple[int, int, int, int],
         return None
     if vw <= 0 or vh <= 0 or iw <= 0 or ih <= 0 or dw <= 0 or dh <= 0:
         return None
-    x = int(round(dx * iw / vw))
-    y = int(round(dy * ih / vh))
-    w = int(round(dw * iw / vw))
-    h = int(round(dh * ih / vh))
+    x = round(dx * iw / vw)
+    y = round(dy * ih / vh)
+    w = round(dw * iw / vw)
+    h = round(dh * ih / vh)
     x = max(0, min(x, iw - 1))
     y = max(0, min(y, ih - 1))
     w = max(0, min(w, iw - x))

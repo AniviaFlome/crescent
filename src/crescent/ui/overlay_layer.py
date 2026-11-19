@@ -651,8 +651,13 @@ def _run_child() -> int:
     gi.require_version("Gdk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
     gi.require_version("Pango", "1.0")
-    from gi.repository import Gdk  # noqa: F401 — pins/loads the typelib for the nested helpers
-    from gi.repository import GLib, Gtk, GtkLayerShell, Pango
+    from gi.repository import (
+        Gdk,  # noqa: F401 — pins/loads the typelib for the nested helpers
+        GLib,
+        Gtk,
+        GtkLayerShell,
+        Pango,
+    )
 
     initialized, _ = Gtk.init_check()
     if not initialized or not GtkLayerShell.is_supported():

@@ -483,7 +483,7 @@ class TranslationPipeline:
             res = self._maybe_retry_english(png, res)
         timings["ocr"] = _ms(t0)
         for stage, ms in (res.stage_ms or {}).items():
-            timings[f"ocr_{stage}"] = int(round(ms))
+            timings[f"ocr_{stage}"] = round(ms)
         base = PipelineResult(
             src=res.text, ocr_engine=res.engine, confidence=res.confidence,
             boxes=list(res.boxes), capture_backend=capture_backend,

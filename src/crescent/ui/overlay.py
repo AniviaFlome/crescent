@@ -155,13 +155,13 @@ class OverlayWindow:
 
     # -- styling -----------------------------------------------------------
     def _alpha(self) -> int:
-        return max(0, min(255, int(round(self._plate_opacity * 255))))
+        return max(0, min(255, round(self._plate_opacity * 255)))
 
     def _text_alpha(self) -> int:
-        return max(0, min(255, int(round(self._text_opacity * 255))))
+        return max(0, min(255, round(self._text_opacity * 255)))
 
     def _src_alpha(self) -> int:
-        return max(0, min(255, int(round(self._src_opacity * 255))))
+        return max(0, min(255, round(self._src_opacity * 255)))
 
     @staticmethod
     def _hex(value: str, fallback: str) -> str:
