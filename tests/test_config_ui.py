@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-import crescent.config as config
+from crescent import config
 from crescent.config import AppConfig, Profile, Region
 
 

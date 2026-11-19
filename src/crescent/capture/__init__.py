@@ -1,14 +1,23 @@
 """Capture backends. Import-safe: gi/portal only loaded on demand."""
 from __future__ import annotations
 
+from .fallback import grab_region_grim, grab_region_mss, list_mss_monitors
 from .portal import PortalCapture, PortalError, portal_available
+from .region import RegionSelector, detect_textbox, frames_equal, hash_frame
 from .screenshot import ScreenshotError, grab_screenshot, screenshot_available
-from .fallback import grab_region_mss, grab_region_grim, list_mss_monitors
-from .region import RegionSelector, hash_frame, frames_equal, detect_textbox
 
 __all__ = [
-    "PortalCapture", "PortalError", "portal_available",
-    "ScreenshotError", "grab_screenshot", "screenshot_available",
-    "grab_region_mss", "grab_region_grim", "list_mss_monitors",
-    "RegionSelector", "hash_frame", "frames_equal", "detect_textbox",
+    "PortalCapture",
+    "PortalError",
+    "RegionSelector",
+    "ScreenshotError",
+    "detect_textbox",
+    "frames_equal",
+    "grab_region_grim",
+    "grab_region_mss",
+    "grab_screenshot",
+    "hash_frame",
+    "list_mss_monitors",
+    "portal_available",
+    "screenshot_available",
 ]

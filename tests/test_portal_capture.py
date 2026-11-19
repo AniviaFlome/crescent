@@ -2,7 +2,8 @@
 import io
 import os
 import sys
-from types import ModuleType, SimpleNamespace as NS
+from types import ModuleType
+from types import SimpleNamespace as NS
 
 import pytest
 from PIL import Image

@@ -12,8 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
 
-from PySide6.QtCore import (Property, QObject, QThread, QTimer, QUrl, Signal,
-                            Slot)
+from PySide6.QtCore import Property, QObject, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from .. import __version__
@@ -25,8 +24,7 @@ from ..history import History
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
 from .editors import ProfileEditor, SettingsEditor
-from .models import (HistoryFilterModel, HistoryModel, ProfileListModel,
-                     ProviderModel)
+from .models import HistoryFilterModel, HistoryModel, ProfileListModel, ProviderModel
 from .stats import StatsTracker
 from .theme import Colors
 from .worker import InputCancellation, PipelineWorker

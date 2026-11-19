@@ -1,6 +1,6 @@
 from crescent.textio.filetrans import iter_file_texts, write_translated
-from crescent.translate.chain import TranslatorChain
 from crescent.translate.base import TranslateResult, Translator
+from crescent.translate.chain import TranslatorChain
 
 
 class Echo(Translator):
@@ -43,6 +43,7 @@ def test_srt_timestamp_format():
 
 def test_write_history_srt_txt(tmp_path, monkeypatch):
     import time
+
     from crescent.history import History
     # Build controller-less check of _write_history logic via History entries.
     h = History(limit=10)

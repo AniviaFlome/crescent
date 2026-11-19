@@ -40,7 +40,7 @@ class FridaBackend(HookBackend):
 
     def available(self) -> bool:
         try:
-            import frida  # noqa: F401
+            import frida
             return True
         except Exception:
             return self._frida is not None

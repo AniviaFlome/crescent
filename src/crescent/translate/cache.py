@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 def _key(provider: str, src: str, dst: str, text: str) -> str:
-    h = hashlib.md5(f"{provider}\x00{src}\x00{dst}\x00{text}".encode("utf-8")).hexdigest()
+    h = hashlib.md5(f"{provider}\x00{src}\x00{dst}\x00{text}".encode()).hexdigest()
     return h
 
 

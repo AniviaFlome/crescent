@@ -7,7 +7,6 @@ import pytest
 
 from crescent.capture.screenshot import grab_screenshot
 
-
 REQUEST = "/org/freedesktop/portal/desktop/request/test/screenshot"
 URI = "file:///tmp/screenshot.png"
 PNG = b"mock PNG bytes"

@@ -1,7 +1,7 @@
 """Catppuccin theme tokens: completeness, semantic mapping, contrast."""
 import pytest
 
-from crescent.ui.theme import ACCENTS, FLAVORS, Colors, _PALETTES, _mix
+from crescent.ui.theme import _PALETTES, ACCENTS, FLAVORS, Colors, _mix
 
 PALETTE_KEYS = {
     "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",

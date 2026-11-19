@@ -1,12 +1,13 @@
 """OCR fast path: preprocess sizing, array handoff, warmup safety."""
 import io
+import itertools
 
 import pytest
 
 from crescent.config import AppConfig, Profile, Region
 from crescent.ocr.pipeline import OcrPipeline, OcrResult
 from crescent.ocr.preprocess import preprocess_array, preprocess_for_ocr
-from crescent.ocr.rapid import (_plan_chunks, _stitch_text, RapidOcrEngine)
+from crescent.ocr.rapid import RapidOcrEngine, _plan_chunks, _stitch_text
 from crescent.translate.base import TranslateResult
 from crescent.translate.chain import ChainResult
 
@@ -307,7 +308,7 @@ def test_plan_chunks_covers_with_overlap():
     assert len(spans) >= 3
     assert spans[0][0] == 0
     assert spans[-1][1] == 620
-    for (a0, a1), (b0, _) in zip(spans, spans[1:]):
+    for (a0, a1), (b0, _) in itertools.pairwise(spans):
         assert b0 < a1  # overlap
     assert all(x1 - x0 <= 30 * 6.0 * 1.3 for x0, x1 in spans)
 

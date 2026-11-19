@@ -276,8 +276,8 @@ class Colors(QObject):
 
 def _system_is_light() -> bool:
     try:
-        from PySide6.QtGui import QGuiApplication
         from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
         app = QGuiApplication.instance()
         if app is None:
             return False

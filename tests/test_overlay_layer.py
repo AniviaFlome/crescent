@@ -156,6 +156,7 @@ def test_real_child_without_display_fails_startup_cleanly(monkeypatch):
 def test_pango_line_height_attributes():
     _gtk()
     from gi.repository import Pango
+
     from crescent.ui.overlay_layer import apply_line_height
     if not hasattr(Pango, "attr_line_height_new"):
         pytest.skip("Pango < 1.50")
@@ -260,6 +261,7 @@ def test_make_overlay_falls_back_on_startup_failure(monkeypatch):
 
 def test_gtk_capture_edges_are_monitor_local_and_always_click_through(monkeypatch):
     from types import SimpleNamespace as NS
+
     from crescent.ui import overlay_layer as layer
     windows = []
     shapes = []

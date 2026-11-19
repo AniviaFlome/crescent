@@ -13,8 +13,19 @@ def _qml_dir() -> Path:
 
 def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
     pytest.importorskip("PySide6.QtQml")
-    from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl, qInstallMessageHandler
-    from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterSingletonInstance
+    from PySide6.QtCore import (
+        QMetaObject,
+        QObject,
+        QPointF,
+        Qt,
+        QUrl,
+        qInstallMessageHandler,
+    )
+    from PySide6.QtQml import (
+        QQmlApplicationEngine,
+        QQmlExpression,
+        qmlRegisterSingletonInstance,
+    )
     from PySide6.QtQuick import QQuickItem, QQuickWindow
     from PySide6.QtQuickControls2 import QQuickStyle
     from PySide6.QtTest import QTest
@@ -296,6 +307,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
 
         # OCR boxes reach the capture preview and follow the toggle.
         import io as _io
+
         from PIL import Image as _PILImage
         _buf = _io.BytesIO()
         _PILImage.new("RGB", (200, 100), (10, 20, 30)).save(_buf, format="PNG")

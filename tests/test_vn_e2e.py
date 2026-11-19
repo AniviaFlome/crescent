@@ -37,10 +37,22 @@ from crescent.textutils import text_similarity
 from crescent.translate.base import TranslateResult
 from crescent.translate.chain import ChainResult, TranslationAttempt
 from crescent.ui.overlay_layer import LayerOverlay
-from tests.vn_frames import (EN_LINE, H, KO_LINE, LINE1, LINE2, NAME,
-                             NAMEPLATE, TEXTBOX, TR_LINE, W, _bgrx,
-                             _find_cjk_font, _vn_frame, _window_envelope)
-
+from tests.vn_frames import (
+    EN_LINE,
+    KO_LINE,
+    LINE1,
+    LINE2,
+    NAME,
+    NAMEPLATE,
+    TEXTBOX,
+    TR_LINE,
+    H,
+    W,
+    _bgrx,
+    _find_cjk_font,
+    _vn_frame,
+    _window_envelope,
+)
 
 # -- scripted OCR + stub chain ----------------------------------------------
 

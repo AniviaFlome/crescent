@@ -13,7 +13,6 @@ in Python, see frida_backend).
 """
 from __future__ import annotations
 
-
 IL2CPP_AGENT = """
 'use strict';
 const MAX = %d;

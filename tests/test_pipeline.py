@@ -5,9 +5,13 @@ import pytest
 
 from crescent.config import AppConfig, Profile, Region
 from crescent.ocr.pipeline import OcrResult
-from crescent.pipeline import (CaptureService, PipelineResult,
-                               TranslationPipeline, _image_size,
-                               _png_from_bgrx)
+from crescent.pipeline import (
+    CaptureService,
+    PipelineResult,
+    TranslationPipeline,
+    _image_size,
+    _png_from_bgrx,
+)
 from crescent.translate.base import TranslateResult
 from crescent.translate.chain import ChainResult, TranslationAttempt
 

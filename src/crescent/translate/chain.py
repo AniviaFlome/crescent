@@ -163,7 +163,7 @@ class TranslatorChain:
                    openai_model: str = "", libre_host: str = "",
                    use_cache: bool = True,
                    request_interval: float = 0.0,
-                   cache_dir: Path | None = None) -> "TranslatorChain":
+                   cache_dir: Path | None = None) -> TranslatorChain:
         from .bing import BingFreeTranslator
         from .deepl import DeepLTranslator
         from .google import GoogleFreeTranslator
@@ -196,7 +196,7 @@ class TranslatorChain:
                 items.append(LingvaTranslator())
             elif nl == "libre":
                 items.append(LibreTranslator(host=libre_host or "http://127.0.0.1:5000"))
-            elif nl.startswith("openai-compat") or nl.startswith("llm:"):
+            elif nl.startswith(("openai-compat", "llm:")):
                 # "llm:<model>" or "openai-compat" uses configured endpoint/key/model.
                 model = openai_model or "gpt-4o-mini"
                 if ":" in n:

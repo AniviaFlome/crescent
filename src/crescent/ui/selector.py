@@ -78,9 +78,9 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
     subtitle plate. Press inside and drag to move the whole rect, release to
     accept. Esc cancels. Coordinates are global screen pixels.
     """
-    from PySide6.QtCore import Qt, QRect, QEventLoop, QPoint
+    from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt
+    from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPen
     from PySide6.QtWidgets import QApplication, QWidget
-    from PySide6.QtGui import QMouseEvent, QPainter, QColor, QPen
 
     app = QApplication.instance()
     if app is None:
@@ -214,9 +214,15 @@ class RegionDialog:
         the user draws directly on the window's own pixels. Returns the box
         in original image pixels, or None if cancelled/tiny.
         """
-        from PySide6.QtCore import Qt, QRect
+        from PySide6.QtCore import QRect, Qt
         from PySide6.QtGui import QImage, QPixmap
-        from PySide6.QtWidgets import QApplication, QDialog, QLabel, QRubberBand, QVBoxLayout
+        from PySide6.QtWidgets import (
+            QApplication,
+            QDialog,
+            QLabel,
+            QRubberBand,
+            QVBoxLayout,
+        )
 
         image = QImage.fromData(bytes(png or b""))
         if image.isNull():
@@ -288,9 +294,9 @@ class RegionDialog:
         return dlg._picked
 
     def _pick_qt(self) -> tuple[int, int, int, int] | None:
-        from PySide6.QtCore import Qt, QRect, QEventLoop
-        from PySide6.QtWidgets import QApplication, QRubberBand, QWidget
+        from PySide6.QtCore import QEventLoop, QRect, Qt
         from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QApplication, QRubberBand, QWidget
 
         result: dict = {}
 

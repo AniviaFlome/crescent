@@ -33,6 +33,7 @@ def _image_size(png: bytes) -> tuple[int, int]:
 def _png_from_array(arr) -> bytes | None:
     try:
         import io as _io
+
         from PIL import Image
         buf = _io.BytesIO()
         Image.fromarray(arr[:, :, 0]).save(buf, format="PNG")

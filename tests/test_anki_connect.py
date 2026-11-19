@@ -28,7 +28,7 @@ class _FakeResp:
 def _patch_urlopen(monkeypatch, payload):
     import urllib.request
 
-    def fake(req, timeout=None):  # noqa: ARG001
+    def fake(req, timeout=None):
         return _FakeResp(json.dumps(payload).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", fake)

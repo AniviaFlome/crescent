@@ -113,8 +113,7 @@ def test_qt_overlay_provider_toggle(qapp):
 
 def test_qt_overlay_never_tiles_region_edges_on_wayland(qapp, monkeypatch):
     """Plain toplevels get tiled by niri: giant solid panels over the game."""
-    import crescent.session as session
-
+    from crescent import session
     from crescent.ui.overlay import OverlayWindow
 
     ov = OverlayWindow()

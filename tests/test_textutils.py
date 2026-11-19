@@ -1,6 +1,10 @@
-from crescent.textutils import (clean_ocr_text, guess_source_lang,
-                                 join_ocr_lines, strip_furigana,
-                                 text_similarity)
+from crescent.textutils import (
+    clean_ocr_text,
+    guess_source_lang,
+    join_ocr_lines,
+    strip_furigana,
+    text_similarity,
+)
 
 
 def test_strip_furigana():

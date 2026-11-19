@@ -1,9 +1,9 @@
 from crescent.config import Profile, Region
-from crescent.pipeline import CaptureService
-from crescent.tts.speak import available_engines
 from crescent.dict.jisho import lookup as dict_lookup
 from crescent.network.server import ApiServer
+from crescent.pipeline import CaptureService
 from crescent.translate.chain import TranslatorChain
+from crescent.tts.speak import available_engines
 
 
 def test_profile_extra_regions_roundtrip(tmp_path, monkeypatch):
@@ -24,14 +24,16 @@ def test_profile_extra_regions_roundtrip(tmp_path, monkeypatch):
 
 def test_capture_grab_all_single(tmp_path, monkeypatch):
     # No backends available in CI -> grab_all returns [] without crashing.
-    from crescent.config import Profile as P, Region as R
+    from crescent.config import Profile as P
+    from crescent.config import Region as R
     prof = P(name="x", region=R(0, 0, 20, 20))
     caps = CaptureService(wayland=False).grab_all(prof, None)
     assert isinstance(caps, list)
 
 
 def test_pipeline_run_all_empty():
-    from crescent.config import AppConfig, Profile as P
+    from crescent.config import AppConfig
+    from crescent.config import Profile as P
     from crescent.pipeline import TranslationPipeline
     cfg = AppConfig(translators=["google"])
     prof = P(name="d")

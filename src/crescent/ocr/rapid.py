@@ -93,7 +93,7 @@ class RapidOcrEngine:
 
     def available(self) -> bool:
         try:
-            import rapidocr_onnxruntime  # noqa: F401
+            import rapidocr_onnxruntime
             return True
         except Exception as e:
             self._error = str(e)
@@ -168,6 +168,7 @@ class RapidOcrEngine:
         """
         try:
             import time
+
             import numpy as np
         except Exception:
             return [], [], 0.0, {}

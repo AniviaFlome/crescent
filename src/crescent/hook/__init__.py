@@ -14,5 +14,12 @@ from .frida_backend import FridaBackend
 from .manager import HookManager
 from .proc_backend import ProcMemBackend, scan_process_memory
 
-__all__ = ["HookBackend", "HookEvent", "HookStatus", "HookManager",
-           "FridaBackend", "ProcMemBackend", "scan_process_memory"]
+__all__ = [
+           "FridaBackend",
+           "HookBackend",
+           "HookEvent",
+           "HookManager",
+           "HookStatus",
+           "ProcMemBackend",
+           "scan_process_memory",
+]

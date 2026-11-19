@@ -39,13 +39,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from crescent.config import AppConfig, Profile, Region                     # noqa: E402
-from crescent.ocr.pipeline import OcrPipeline                             # noqa: E402
-from crescent.ocr.rapid import RapidOcrEngine                             # noqa: E402
-from crescent.ocr.recmodels import (PRESETS, _valid, _valid_dict,        # noqa: E402
-                                    cache_dir, prepare_rec_model)
-from crescent.textutils import normalize, text_similarity                 # noqa: E402
-from tests.vn_frames import _find_cjk_font, _vn_frame, text_strip         # noqa: E402
+from crescent.config import AppConfig, Profile, Region
+from crescent.ocr.pipeline import OcrPipeline
+from crescent.ocr.rapid import RapidOcrEngine
+from crescent.ocr.recmodels import (
+    PRESETS,
+    _valid,
+    _valid_dict,
+    cache_dir,
+    prepare_rec_model,
+)
+from crescent.textutils import normalize, text_similarity
+from tests.vn_frames import _find_cjk_font, _vn_frame, text_strip
 
 # -- line sets ---------------------------------------------------------------
 
@@ -225,8 +230,8 @@ def run_ocr(args, font: str | None, report: dict) -> None:
             times, dets, recs = [], [], []
             for _ in range(args.runs):
                 res = pipe.run(strip)
-                times.append((res.stage_ms.get("det", 0)
-                              + res.stage_ms.get("rec", 0)))
+                times.append(res.stage_ms.get("det", 0)
+                              + res.stage_ms.get("rec", 0))
                 dets.append(res.stage_ms.get("det", 0))
                 recs.append(res.stage_ms.get("rec", 0))
             med = statistics.median
@@ -258,7 +263,7 @@ def run_full_pipeline(font: str | None, report: dict) -> None:
     from crescent.pipeline import CaptureService, TranslationPipeline
     from crescent.translate.base import TranslateResult
     from crescent.translate.chain import ChainResult
-    from tests.vn_frames import W, H, _window_envelope
+    from tests.vn_frames import H, W, _window_envelope
 
     class _StubChain:
         def translate(self, text, src="Japanese", dst="English", context=None):

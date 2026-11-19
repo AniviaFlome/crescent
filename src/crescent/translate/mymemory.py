@@ -31,7 +31,7 @@ class MyMemoryTranslator(Translator):
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
-            out = str(((data.get("responseData") or {}).get("translatedText") or "")).strip()
+            out = str((data.get("responseData") or {}).get("translatedText") or "").strip()
             if not out or out.upper() == "QUERY LENGTH LIMIT EXCEEDED":
                 raise TranslateError(f"mymemory quota/error: {out or data}")
             return TranslateResult(out, self.name)

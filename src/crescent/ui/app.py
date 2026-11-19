@@ -155,7 +155,7 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         os.environ.setdefault("QT_QUICK_BACKEND", "software")
         os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
 
-    from PySide6.QtCore import QTimer, QUrl, Qt
+    from PySide6.QtCore import Qt, QTimer, QUrl
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
     from PySide6.QtWidgets import QApplication

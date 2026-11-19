@@ -12,7 +12,7 @@ class ScreenshotError(RuntimeError):
 
 def screenshot_available() -> bool:
     try:
-        import gi  # noqa: F401
+        import gi
     except Exception:
         return False
     return True

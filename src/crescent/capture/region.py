@@ -18,7 +18,7 @@ class RegionSelector:
     def __init__(self, x: int = 0, y: int = 0, w: int = 800, h: int = 200):
         self.x, self.y, self.w, self.h = int(x), int(y), int(w), int(h)
 
-    def normalized(self, p0: tuple[int, int], p1: tuple[int, int]) -> "RegionSelector":
+    def normalized(self, p0: tuple[int, int], p1: tuple[int, int]) -> RegionSelector:
         x0, y0 = p0
         x1, y1 = p1
         self.x, self.y = min(x0, x1), min(y0, y1)
@@ -31,8 +31,9 @@ class RegionSelector:
     def crop_png(self, png_bytes: bytes) -> bytes:
         """Crop PNG bytes to region without hard dep: Pillow if present else raw."""
         try:
-            from PIL import Image
             import io
+
+            from PIL import Image
         except Exception:
             return png_bytes
         try:
@@ -54,8 +55,9 @@ def detect_textbox(png_bytes: bytes) -> tuple[int, int, int, int] | None:
     """Heuristic: largest dark horizontal band in lower half. Needs Pillow+cv2; None if unavailable."""
     try:
         import io
-        from PIL import Image
+
         import numpy as np
+        from PIL import Image
     except Exception:
         return None
     try:
@@ -63,8 +65,9 @@ def detect_textbox(png_bytes: bytes) -> tuple[int, int, int, int] | None:
     except Exception:
         cv2 = None
     try:
-        from PIL import Image as _I
         import io as _io
+
+        from PIL import Image as _I
         img = _I.open(_io.BytesIO(png_bytes)).convert("L")
         import numpy as _np
         a = _np.array(img)

@@ -1,11 +1,15 @@
-from crescent.textprocess import (
-    TextProcessor, _dedup_progressive, _dedup_repeat_chars, _dedup_repeat_lines,
-    strip_braces, strip_html,
-)
 from crescent.textio.filetrans import iter_file_texts
+from crescent.textprocess import (
+    TextProcessor,
+    _dedup_progressive,
+    _dedup_repeat_chars,
+    _dedup_repeat_lines,
+    strip_braces,
+    strip_html,
+)
+from crescent.translate.base import TranslateResult, Translator
 from crescent.translate.cache import TranslationCache
 from crescent.translate.chain import TranslatorChain
-from crescent.translate.base import TranslateResult, Translator
 
 
 class Ok(Translator):

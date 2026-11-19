@@ -158,7 +158,7 @@ class AppConfig:
 
     # -- persistence -------------------------------------------------------
     @classmethod
-    def load(cls) -> "AppConfig":
+    def load(cls) -> AppConfig:
         p = config_dir() / "config.json"
         if not p.exists():
             return cls()
@@ -183,12 +183,11 @@ class AppConfig:
                 elif isinstance(default, list):
                     if isinstance(v, str):
                         v = [s.strip() for s in v.split(",") if s.strip()]
-                    if not isinstance(v, list):
+                    elif not isinstance(v, list):
                         continue
                     v = [str(x) for x in v]
-                elif isinstance(default, str):
-                    if not isinstance(v, str):
-                        continue
+                elif isinstance(default, str) and not isinstance(v, str):
+                    continue
                 setattr(cfg, k, v)
             except (TypeError, ValueError):
                 continue
@@ -208,10 +207,10 @@ class AppConfig:
         atomic_write_json(config_dir() / "config.json", asdict(self))
 
     # -- effective per-profile values -------------------------------------
-    def src_for(self, profile: "Profile") -> str:
+    def src_for(self, profile: Profile) -> str:
         return profile.src_lang or self.src_lang
 
-    def resolve_src_lang(self, profile: "Profile", text: str) -> tuple[str, str]:
+    def resolve_src_lang(self, profile: Profile, text: str) -> tuple[str, str]:
         """Return (src_lang, detected_label). Guesses when the setting is
         Auto/empty or global auto-detect is on; detected_label is the guess
         ("" when a fixed language is used). Never raises."""
@@ -226,35 +225,35 @@ class AppConfig:
                 return g, g
         return setting or "Japanese", ""
 
-    def dst_for(self, profile: "Profile") -> str:
+    def dst_for(self, profile: Profile) -> str:
         return profile.dst_lang or self.dst_lang
 
-    def interval_for(self, profile: "Profile") -> int:
+    def interval_for(self, profile: Profile) -> int:
         return int(profile.interval_ms or self.interval_ms)
 
-    def auto_mode_for(self, profile: "Profile") -> str:
+    def auto_mode_for(self, profile: Profile) -> str:
         mode = (profile.ocr_auto_mode or self.ocr_auto_mode or "periodic").strip().lower()
         return mode if mode in ("periodic", "image_update") else "periodic"
 
-    def fast_tick_for(self, profile: "Profile") -> int:
+    def fast_tick_for(self, profile: Profile) -> int:
         try:
             ms = int(profile.fast_tick_ms or self.fast_tick_ms)
         except (TypeError, ValueError):
             ms = 200
         return max(100, min(2000, ms))
 
-    def stability_for(self, profile: "Profile") -> float:
+    def stability_for(self, profile: Profile) -> float:
         return _clamp01(profile.image_stability_threshold
                         if profile.image_stability_threshold is not None
                         else self.image_stability_threshold, 0.98)
 
-    def consistency_for(self, profile: "Profile") -> float:
+    def consistency_for(self, profile: Profile) -> float:
         return _clamp01(profile.image_consistency_threshold
                         if profile.image_consistency_threshold is not None
                         else self.image_consistency_threshold, 0.97)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "AppConfig":
+    def from_dict(cls, data: dict) -> AppConfig:
         cfg = cls()
         for k, v in (data or {}).items():
             if hasattr(cfg, k):
@@ -322,7 +321,7 @@ class Profile:
     def valid(self) -> bool:
         return self.region.valid()
 
-    def all_regions(self) -> list["Region"]:
+    def all_regions(self) -> list[Region]:
         regs = [self.region]
         for r in self.extra_regions or []:
             try:
@@ -404,7 +403,7 @@ class Profile:
         return [str(h) for h in hooks if str(h).strip()][:32]
 
     @classmethod
-    def load(cls, name: str) -> "Profile":
+    def load(cls, name: str) -> Profile:
         p = profiles_dir() / f"{name}.json"
         if not p.exists():
             return cls(name=name)
@@ -482,7 +481,7 @@ class Profile:
         )
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Profile":
+    def from_dict(cls, data: dict) -> Profile:
         r = (data or {}).get("region", {}) or {}
         return cls(
             name=str(data.get("name", "default") or "default"),

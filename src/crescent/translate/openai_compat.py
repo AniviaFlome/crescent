@@ -92,8 +92,8 @@ class OpenAICompatTranslator(Translator):
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = json.loads(r.read().decode("utf-8"))
                 choices = data.get("choices") or []
-                content = str((((choices[0].get("message") or {}) if choices else {}).get(
-                    "content") or "")).strip()
+                content = str(((choices[0].get("message") or {}) if choices else {}).get(
+                    "content") or "").strip()
                 if not content:
                     raise TranslateError("openai-compat: empty response")
                 return TranslateResult(content, f"{self.name}:{self.model}")

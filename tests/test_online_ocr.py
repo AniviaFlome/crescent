@@ -159,8 +159,8 @@ def test_build_ocr_wires_online_engines_from_config():
 
     class _Chain:
         def translate(self, text, src="Japanese", dst="English", context=None):
-            from crescent.translate.chain import ChainResult
             from crescent.translate.base import TranslateResult
+            from crescent.translate.chain import ChainResult
             return ChainResult(TranslateResult("x", "stub"), [], [], total_ms=1)
 
     cfg = AppConfig(ocr_engine="ocrspace", ocrspace_api_key="K",

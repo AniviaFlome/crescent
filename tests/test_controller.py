@@ -569,6 +569,7 @@ def test_pick_region_while_paused_stores_without_translating(controller, monkeyp
 
 def test_portal_available_without_gst(monkeypatch):
     import sys
+
     import crescent.capture.portal as portal_module
     monkeypatch.setitem(sys.modules, "gi", None)
     assert portal_module.portal_available() is False
@@ -576,6 +577,7 @@ def test_portal_available_without_gst(monkeypatch):
 
 def test_portal_diagnose_reports_first_failure(monkeypatch):
     import sys
+
     import crescent.capture.portal as portal_module
     monkeypatch.setitem(sys.modules, "gi", None)
     info = portal_module.diagnose()

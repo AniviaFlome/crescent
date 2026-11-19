@@ -19,8 +19,8 @@ def test_history_empty_ignored():
 
 
 def test_history_save_load(tmp_path, monkeypatch):
-    import crescent.history as H
     import crescent.config as C
+    import crescent.history as H
     monkeypatch.setattr(C, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(H, "config_dir", lambda: tmp_path)
     h = History()

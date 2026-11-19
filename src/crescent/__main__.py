@@ -145,7 +145,8 @@ def _engines() -> int:
     from .ocr.manga import MangaOcrEngine
     from .ocr.rapid import RapidOcrEngine
     try:
-        from .ocr.tesseract import available as tess_available, langs_available
+        from .ocr.tesseract import available as tess_available
+        from .ocr.tesseract import langs_available
         tess_ok, tess_langs = bool(tess_available()), langs_available()
     except Exception:
         tess_ok, tess_langs = False, []

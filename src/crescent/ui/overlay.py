@@ -13,7 +13,12 @@ from __future__ import annotations
 
 from html import escape
 
-from .overlay_layer import _capture_edge_rects, _css_string, _normalize_regions, _safe_color
+from .overlay_layer import (
+    _capture_edge_rects,
+    _css_string,
+    _normalize_regions,
+    _safe_color,
+)
 
 
 def make_overlay(opacity: float = 0.72, font_pt: int = 20):

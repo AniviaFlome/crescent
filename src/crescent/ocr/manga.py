@@ -10,7 +10,7 @@ class MangaOcrEngine:
 
     def available(self) -> bool:
         try:
-            import manga_ocr  # noqa: F401
+            import manga_ocr
             return True
         except Exception:
             return False
@@ -31,6 +31,7 @@ class MangaOcrEngine:
             return [], [], 0.0
         try:
             import io
+
             from PIL import Image
             engine = self._ensure()
             img = Image.open(io.BytesIO(png_bytes))

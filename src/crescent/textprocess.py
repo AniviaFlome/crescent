@@ -133,9 +133,9 @@ class TextProcessor:
 
 def _run_mypost(text: str) -> str:
     try:
-        from pathlib import Path
         import importlib.util
         import os
+        from pathlib import Path
         base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
         p = Path(base) / "crescent" / "mypost.py"
         if not p.exists():

@@ -27,7 +27,7 @@ def available() -> bool:
         import gi
         gi.require_version("Gtk", "3.0")
         gi.require_version("GtkLayerShell", "0.1")
-        from gi.repository import Gtk, GtkLayerShell  # noqa: F401
+        from gi.repository import Gtk, GtkLayerShell
         return True
     except Exception:
         return False
@@ -651,7 +651,7 @@ def _run_child() -> int:
     gi.require_version("Gdk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
     gi.require_version("Pango", "1.0")
-    from gi.repository import Gdk, Gtk, GtkLayerShell, GLib, Pango
+    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango
 
     initialized, _ = Gtk.init_check()
     if not initialized or not GtkLayerShell.is_supported():

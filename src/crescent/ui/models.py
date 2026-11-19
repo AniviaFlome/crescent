@@ -3,8 +3,16 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import (Property, QAbstractListModel, QModelIndex, QObject,
-                            QSortFilterProxyModel, Qt, Signal, Slot)
+from PySide6.QtCore import (
+    Property,
+    QAbstractListModel,
+    QModelIndex,
+    QObject,
+    QSortFilterProxyModel,
+    Qt,
+    Signal,
+    Slot,
+)
 
 from ..config import Profile
 from ..history import History
@@ -473,7 +481,7 @@ class ProviderModel(QAbstractListModel):
     @staticmethod
     def _kind(name: str) -> str:
         nl = name.lower()
-        if nl == "ollama" or nl.startswith("ollama:") or nl.startswith("llm:") or nl == "openai-compat":
+        if nl == "ollama" or nl.startswith(("ollama:", "llm:")) or nl == "openai-compat":
             return "ollama"
         if nl in ("deepl", "bing", "mymemory", "lingva", "libre"):
             return nl

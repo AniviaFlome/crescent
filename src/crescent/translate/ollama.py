@@ -16,7 +16,7 @@ def build_milmmt_prompt(text: str, src: str = "Japanese", dst: str = "English",
     """MiLMMT prompt. Previous lines are prepended as context only when given."""
     body = f"Translate this from {src} to {dst}:\n"
     if context:
-        body += f"Previous lines:\n" + "\n".join(context[-5:]) + "\n"
+        body += "Previous lines:\n" + "\n".join(context[-5:]) + "\n"
     return body + f"{src}: {text}\n{dst}:"
 
 

@@ -18,7 +18,7 @@ def controller(qapp, tmp_path, monkeypatch):
 
 
 def test_pause_hides_overlay_and_drops_inflight(controller):
-    from crescent.ui.controller import AppController  # noqa: F401
+    from crescent.ui.controller import AppController
 
     hidden = []
     controller.overlay = type("Ov", (), {"hide": lambda self: hidden.append(True),

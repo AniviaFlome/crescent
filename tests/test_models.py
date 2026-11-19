@@ -5,8 +5,12 @@ import pytest
 
 from crescent.config import Profile, Region
 from crescent.history import History, HistoryEntry
-from crescent.ui.models import (HistoryFilterModel, HistoryModel,
-                               ProfileListModel, ProviderModel)
+from crescent.ui.models import (
+    HistoryFilterModel,
+    HistoryModel,
+    ProfileListModel,
+    ProviderModel,
+)
 
 
 @pytest.fixture
@@ -150,7 +154,7 @@ def test_reset_session_hides_existing_rows_with_equal_timestamps(qapp, monkeypat
 
 
 def test_profile_list_model(qapp, tmp_path, monkeypatch):
-    import crescent.config as config
+    from crescent import config
 
     monkeypatch.setattr(config, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(config, "profiles_dir", lambda: tmp_path / "profiles")

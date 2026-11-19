@@ -17,7 +17,6 @@ import re
 from .base import HookBackend, HookEvent, HookStatus
 from .frida_backend import _looks_like_game_text
 
-
 _MAP_LINE = re.compile(r"^([0-9a-f]+)-([0-9a-f]+)\s+([rwxps-]{4})\s+\S+\s+\S+\s+\S+\s*(.*)$")
 
 

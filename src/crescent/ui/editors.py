@@ -167,7 +167,7 @@ class ProfileEditor(QObject):
         self._dirty = False
         self._rebuild()
 
-    def _eff(self, name: str, empty: str | int | float | None = ""):
+    def _eff(self, name: str, empty: str | float | None = ""):
         return getattr(self._profile, name, empty)
 
     def _rebuild(self) -> None:
