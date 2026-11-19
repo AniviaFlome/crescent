@@ -115,7 +115,7 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 8
                     clip: true
-                    spacing: 2
+                    spacing: 0
                     model: App.historyFilter
                     ScrollBar.vertical: AppScrollBar {}
                     delegate: HistoryDelegate {
@@ -165,6 +165,7 @@ Item {
                         title: "Line"
                         subtitle: page.hasSelection
                             ? page.selected.time + " · " + page.selected.provider + " · " + (page.selected.engine || "ocr")
+                              + (page.selected.latency > 0 ? " · " + page.selected.latency + " ms" : "")
                             : "Select a line from the transcript"
                         TextArea {
                             Layout.fillWidth: true

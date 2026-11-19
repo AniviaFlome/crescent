@@ -6,7 +6,7 @@ import Crescent 1.0
 ItemDelegate {
     id: root
     width: ListView.view ? ListView.view.width : 0
-    height: 64
+    height: 56
     hoverEnabled: true
 
     readonly property bool selected: ListView.view ? ListView.view.currentIndex === index : false
@@ -17,8 +17,29 @@ ItemDelegate {
     }
 
     background: Rectangle {
-        radius: Colors.metrics.radiusSm
         color: root.selected || root.hovered ? Colors.colors.cardHover : "transparent"
+        Behavior on color {
+            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+        }
+
+        // Selection is a left rule + lighter fill, not a full-accent wash.
+        Rectangle {
+            visible: root.selected
+            width: 2
+            height: parent.height - 12
+            radius: 1
+            color: Colors.colors.accent
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            visible: !ListView.view || index < ListView.view.count - 1
+            color: Colors.colors.divider
+        }
     }
 
     contentItem: ColumnLayout {
@@ -33,8 +54,19 @@ ItemDelegate {
                 color: Colors.colors.textMuted
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontCaption
+                renderType: Text.NativeRendering
             }
-            Item { Layout.fillWidth: true }
+            Text {
+                visible: model.latency > 0
+                Layout.fillWidth: true
+                text: model.latency + " ms"
+                color: Colors.colors.textMuted
+                font.family: Colors.monoFamily
+                font.pixelSize: Colors.metrics.fontMicro
+                renderType: Text.NativeRendering
+                horizontalAlignment: Text.AlignRight
+            }
+            Item { Layout.fillWidth: model.latency <= 0; visible: model.latency <= 0 }
             Badge { text: model.provider; tone: "muted" }
         }
 

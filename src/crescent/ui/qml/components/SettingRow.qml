@@ -43,6 +43,7 @@ RowLayout {
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontBody
             font.weight: Font.Medium
+            renderType: Text.NativeRendering
             Layout.fillWidth: true
         }
         Text {
@@ -51,6 +52,7 @@ RowLayout {
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
+            renderType: Text.NativeRendering
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }

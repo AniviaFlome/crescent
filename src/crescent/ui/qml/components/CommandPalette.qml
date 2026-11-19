@@ -101,12 +101,12 @@ Popup {
             clip: true
             model: root.filtered
             currentIndex: 0
-            spacing: 2
+            spacing: 0
 
             delegate: ItemDelegate {
                 id: paletteDelegate
                 width: ListView.view.width
-                height: 36
+                height: 34
                 hoverEnabled: true
 
                 contentItem: Text {
@@ -123,6 +123,16 @@ Popup {
                     color: paletteDelegate.hovered
                            || (ListView.view ? ListView.view.currentIndex === index : false)
                            ? Colors.colors.cardHover : "transparent"
+                    Behavior on color {
+                        ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        visible: !ListView.view || index < ListView.view.count - 1
+                        color: Colors.colors.divider
+                    }
                 }
                 onClicked: {
                     modelData.run()

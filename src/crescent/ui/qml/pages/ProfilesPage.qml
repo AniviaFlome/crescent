@@ -92,7 +92,7 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 8
                     clip: true
-                    spacing: 2
+                    spacing: 0
                     model: App.profiles
                     ScrollBar.vertical: AppScrollBar {}
                     property int dragFrom: -1
@@ -101,7 +101,7 @@ Item {
                     delegate: ItemDelegate {
                         id: profileDelegate
                         width: ListView.view.width
-                        height: 66
+                        height: 56
                         hoverEnabled: true
                         onClicked: {
                             if (profilesList.suppressClick) {
@@ -118,6 +118,27 @@ Item {
                                 : (profileDelegate.hovered ? Colors.colors.cardHover : "transparent")
                             border.width: profileDelegate.activeFocus ? 1 : 0
                             border.color: Colors.colors.accent
+                            Behavior on color {
+                                ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                            }
+
+                            Rectangle {
+                                visible: model.active
+                                width: 2
+                                height: parent.height - 12
+                                radius: 1
+                                color: Colors.colors.accent
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 1
+                                visible: !ListView.view || index < ListView.view.count - 1
+                                color: Colors.colors.divider
+                            }
                         }
                         contentItem: RowLayout {
                             spacing: 6
