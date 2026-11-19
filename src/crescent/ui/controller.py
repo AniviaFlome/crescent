@@ -76,6 +76,9 @@ class AppController(QObject):
     settingsSaved = Signal()
     shortcutsChanged = Signal()
     minimizeRequested = Signal()
+    toggleWindowRequested = Signal()
+    quitRequested = Signal()
+    trayChanged = Signal()
 
     # worker requests
     configureRequested = Signal(object, object)
@@ -148,6 +151,7 @@ class AppController(QObject):
         self._context: list[str] = []
         self._current_page = 0
         self._settings_page = 0
+        self._tray_available = False
         self._onboarding_done = bool(self.cfg.onboarding_done)
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
@@ -499,6 +503,23 @@ class AppController(QObject):
     @Property(bool, constant=True)
     def startMinimized(self) -> bool:
         return bool(self.cfg.start_minimized)
+
+    @Property(bool, notify=trayChanged)
+    def trayAvailable(self) -> bool:
+        """True when a StatusNotifierItem tray host accepted our icon."""
+        return self._tray_available
+
+    @Slot(bool)
+    def setTrayAvailable(self, available: bool) -> None:
+        available = bool(available)
+        if self._tray_available != available:
+            self._tray_available = available
+            self.trayChanged.emit()
+
+    @Property(bool, notify=stateChanged)
+    def closeToTray(self) -> bool:
+        """Applied (saved) close-to-tray preference."""
+        return bool(getattr(self.cfg, "close_to_tray", False))
 
     # ==================================================================
     # Properties: child objects
@@ -1895,8 +1916,18 @@ class AppController(QObject):
 
     @Slot()
     def minimizeWindow(self) -> None:
-        """Ask the QML shell to minimize (also bound to Ctrl+M)."""
+        """Ask the QML shell to minimize (hide to tray when available)."""
         self.minimizeRequested.emit()
+
+    @Slot()
+    def toggleWindow(self) -> None:
+        """Show or hide the main window (tray icon click)."""
+        self.toggleWindowRequested.emit()
+
+    @Slot()
+    def quitApp(self) -> None:
+        """Quit through the app bootstrap so teardown stays in one place."""
+        self.quitRequested.emit()
 
     @Slot()
     def runSelfTest(self) -> None:

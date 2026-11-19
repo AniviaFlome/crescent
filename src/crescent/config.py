@@ -229,6 +229,7 @@ class AppConfig:
     live_show_pipeline: bool = True
     history_limit: int = 200
     start_minimized: bool = False
+    close_to_tray: bool = False  # opt-in: closing hides instead of quitting
     onboarding_done: bool = False
     theme: str = "graphite"  # graphite | mocha | macchiato | frappe | latte | system
     accent: str = "amber"

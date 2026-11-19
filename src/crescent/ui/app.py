@@ -150,7 +150,8 @@ def _install_quit_signals(app) -> None:
 def run_app(headless: bool = False, screenshot_path: str | None = None,
             dump: bool = False, page: int | None = None,
             settings_page: int | None = None) -> int:
-    if headless or screenshot_path or dump:
+    gui_mode = not (headless or screenshot_path or dump)
+    if not gui_mode:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         os.environ.setdefault("QT_QUICK_BACKEND", "software")
         os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
@@ -190,6 +191,26 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
             controller.colors.setFontFamily(families[0])
         except Exception:
             pass
+
+    # The tray must exist before QML loads so App.trayAvailable is already
+    # correct for start-minimized and close-to-tray.
+    tray = None
+    if gui_mode:
+        try:
+            from .tray import TrayIcon
+
+            tray = TrayIcon(controller,
+                            Path(__file__).parent / "assets" / "crescent.svg")
+            app._crescent_tray = tray
+            controller.quitRequested.connect(app.quit)
+            app.aboutToQuit.connect(tray.hide)
+            if tray.available:
+                # Closing is handled explicitly in QML; Qt must not quit while
+                # the window is hidden in the tray.
+                app.setQuitOnLastWindowClosed(False)
+        except Exception:
+            controller.setTrayAvailable(False)
+            tray = None
 
     qmlRegisterSingletonInstance(AppController, "Crescent", 1, 0, "App", controller)
     qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
@@ -278,6 +299,13 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         for w in warnings:
             print(f"crescent: QML warning: {w}", file=sys.stderr)
         return 0 if rc == 0 and not warnings else 1
+
+    if controller.startMinimized:
+        window = engine.rootObjects()[0]
+        if controller.trayAvailable:
+            window.hide()
+        else:
+            window.showMinimized()
 
     controller.start()
     rc = app.exec()

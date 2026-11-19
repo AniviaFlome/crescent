@@ -275,3 +275,9 @@ def test_in_app_hotkeys_roundtrip(cfg_dir):
     assert loaded.hotkey_palette == ""
     assert loaded.hotkey_minimize == "Ctrl+M"
     assert AppConfig().hotkey_pause == "F9"
+
+
+def test_close_to_tray_defaults_off_and_roundtrips(cfg_dir):
+    assert AppConfig().close_to_tray is False
+    AppConfig(close_to_tray=True).save()
+    assert AppConfig.load().close_to_tray is True

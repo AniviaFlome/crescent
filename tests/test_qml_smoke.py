@@ -380,6 +380,20 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         QTest.qWait(20)
         assert item("commandResults").property("count") == 1
         assert QMetaObject.invokeMethod(palette, "close")
+
+        # Close-to-tray and minimize hide the window when a tray host is
+        # reported; the compositor's minimize support is not involved.
+        controller.cfg.close_to_tray = True
+        controller.setTrayAvailable(True)
+        QTest.qWait(30)
+        window.close()
+        QTest.qWait(50)
+        assert not window.isVisible()
+        window.show()
+        QTest.qWait(30)
+        controller.minimizeWindow()
+        QTest.qWait(50)
+        assert not window.isVisible()
     finally:
         qInstallMessageHandler(previous_handler)
         controller.shutdown()

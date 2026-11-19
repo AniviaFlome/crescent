@@ -71,7 +71,23 @@ ApplicationWindow {
     Connections {
         target: App
         function onToastRequested(message) { toastHost.show(message) }
-        function onMinimizeRequested() { window.showMinimized() }
+        function onMinimizeRequested() {
+            // Tray hide is compositor-independent. showMinimized() is only
+            // the fallback when no StatusNotifierWatcher is running.
+            if (App.trayAvailable)
+                window.hide()
+            else
+                window.showMinimized()
+        }
+        function onToggleWindowRequested() {
+            if (window.visible && window.visibility !== Window.Minimized) {
+                window.hide()
+            } else {
+                window.show()
+                window.raise()
+                window.requestActivate()
+            }
+        }
     }
 
     Shortcut { sequence: App.shortcuts.capture; onActivated: App.ocrOnce() }
@@ -81,8 +97,12 @@ ApplicationWindow {
     Shortcut { sequence: App.shortcuts.palette; onActivated: commandPalette.open() }
     Shortcut { sequence: App.shortcuts.minimize; onActivated: App.minimizeWindow() }
 
-    Component.onCompleted: {
-        if (App.startMinimized)
-            window.showMinimized()
+    onClosing: function(close) {
+        if (App.closeToTray && App.trayAvailable) {
+            close.accepted = false
+            window.hide()
+        } else {
+            App.quitApp()
+        }
     }
 }

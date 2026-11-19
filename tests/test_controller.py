@@ -725,3 +725,31 @@ def test_minimize_requests_reach_the_shell(controller):
     controller.minimizeRequested.connect(lambda: seen.append(True))
     controller.minimizeWindow()
     assert seen == [True]
+
+
+def test_tray_state_and_window_requests(controller):
+    seen = []
+    changed = []
+    controller.toggleWindowRequested.connect(lambda: seen.append("toggle"))
+    controller.quitRequested.connect(lambda: seen.append("quit"))
+    controller.trayChanged.connect(lambda: changed.append(True))
+
+    assert controller.trayAvailable is False
+    controller.setTrayAvailable(True)
+    assert controller.trayAvailable is True
+    assert changed == [True]
+    controller.setTrayAvailable(True)  # no duplicate notification
+    assert changed == [True]
+
+    controller.toggleWindow()
+    controller.quitApp()
+    assert seen == ["toggle", "quit"]
+
+
+def test_close_to_tray_is_applied_after_save(controller):
+    assert controller.closeToTray is False
+    controller.settings.setValue("close_to_tray", True)
+    # Drafts do not change close behaviour until Save.
+    assert controller.closeToTray is False
+    controller.saveSettings()
+    assert controller.closeToTray is True

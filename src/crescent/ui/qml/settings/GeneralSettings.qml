@@ -140,6 +140,16 @@ ScrollView {
             }
 
             SettingRow {
+                resetKey: "close_to_tray"
+                label: "Close to tray"
+                description: "Closing the window keeps Crescent running in the tray"
+                AppSwitch {
+                    checked: App.settings.values.close_to_tray
+                    onToggled: App.settings.setValue("close_to_tray", checked)
+                }
+            }
+
+            SettingRow {
                 label: "Minimize now"
                 description: "Send the window to the background without restarting"
                 AppButton {

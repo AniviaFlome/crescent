@@ -54,6 +54,7 @@ crescent = [
   "ui/qml/**/*.qml",
   "ui/qml/**/*.js",
   "ui/assets/icons/*.svg",
+  "ui/assets/*.svg",
   "ui/assets/fonts/*",
 ]
 
