@@ -15,10 +15,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class _Handler(BaseHTTPRequestHandler):
-    chain_factory = None  # set by serve(): () -> TranslatorChain
-
     def log_message(self, *args):  # quiet
         pass
+
+    def _factory(self):
+        # The chain factory lives on the server *instance*, never on this
+        # shared handler class: a class-level function binds as a method
+        # on handler instances (so calling it raises TypeError and the
+        # routes degrade), and a second ApiServer would clobber it.
+        return getattr(self.server, "chain_factory", None)
 
     def _send(self, obj: dict, code: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -37,7 +42,8 @@ class _Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/list/translator":
                 try:
                     from ..translate.chain import TranslatorChain
-                    c = (self.chain_factory() if self.chain_factory else
+                    factory = self._factory()
+                    c = (factory() if factory else
                          TranslatorChain.from_names(["google"], use_cache=False))
                     names = [getattr(t, "name", "?") for t in c.translators]
                 except Exception:
@@ -49,7 +55,8 @@ class _Handler(BaseHTTPRequestHandler):
                 dst = (qs.get("dst") or ["English"])[0]
                 if not text.strip():
                     return self._send({"error": "empty text"}, 400)
-                chain = self.chain_factory() if self.chain_factory else None
+                factory = self._factory()
+                chain = factory() if factory else None
                 if chain is None:
                     from ..translate.chain import TranslatorChain
                     chain = TranslatorChain.from_names(["google"], use_cache=False)
@@ -70,6 +77,11 @@ class _Handler(BaseHTTPRequestHandler):
                 pass
 
 
+class _ApiHTTPServer(ThreadingHTTPServer):
+    """HTTP server carrying the per-instance chain factory for _Handler."""
+    chain_factory = None
+
+
 class ApiServer:
     def __init__(self, host: str = "127.0.0.1", port: int = 45727, chain_factory=None):
         self.host = host
@@ -82,8 +94,8 @@ class ApiServer:
         if self._thread is not None:
             return True
         try:
-            _Handler.chain_factory = self.chain_factory
-            self._srv = ThreadingHTTPServer((self.host, self.port), _Handler)
+            self._srv = _ApiHTTPServer((self.host, self.port), _Handler)
+            self._srv.chain_factory = self.chain_factory
             # OS may reassign port when port=0.
             self.port = self._srv.server_address[1]
             self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)

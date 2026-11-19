@@ -64,5 +64,47 @@ def test_api_server_health():
     assert not srv.running
 
 
+def test_api_server_factory_is_per_instance():
+    # Regression: the chain factory used to live on the shared handler
+    # *class*, so a second ApiServer clobbered the first one's factory.
+    from crescent.translate.base import TranslateResult, Translator
+
+    class Marker(Translator):
+        def __init__(self, name):
+            self.name = name
+
+        def translate(self, text, src="Japanese", dst="English", context=None):
+            return TranslateResult(text, self.name)
+
+    def factory_for(name):
+        return lambda: TranslatorChain([Marker(name)], use_cache=False)
+
+    import json
+    import urllib.request
+
+    a = ApiServer(host="127.0.0.1", port=0, chain_factory=factory_for("alpha"))
+    b = ApiServer(host="127.0.0.1", port=0, chain_factory=factory_for("beta"))
+    assert a.start() and b.start()
+    try:
+        names = []
+        for srv in (a, b):
+            url = f"http://127.0.0.1:{srv.port}/api/list/translator"
+            with urllib.request.urlopen(url, timeout=5) as r:
+                data = json.loads(r.read().decode())
+            names.append(data["translators"])
+        assert names == [["alpha"], ["beta"]]
+
+        # The binding half of the regression: /api/translate must run the
+        # per-instance factory (pre-fix it raised TypeError -> HTTP 500).
+        url = (f"http://127.0.0.1:{a.port}/api/translate"
+               "?text=hi&src=English&dst=Japanese")
+        with urllib.request.urlopen(url, timeout=5) as r:
+            data = json.loads(r.read().decode())
+        assert data["provider"] == "alpha" and data["dst"] == "hi"
+    finally:
+        a.stop()
+        b.stop()
+
+
 def test_dict_lookup_empty():
     assert dict_lookup("") == []
