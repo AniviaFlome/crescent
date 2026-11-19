@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 ScrollView {
     id: root
@@ -28,6 +29,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 160
                     model: ["auto", "rapid", "manga", "tesseract", "ocrspace", "gvision"]
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_engine))
                     onActivated: App.settings.setValue("ocr_engine", model[currentIndex])
                 }
@@ -36,24 +38,24 @@ ScrollView {
                 visible: App.settings.values.ocr_engine === "ocrspace"
                 resetKey: "ocrspace_api_key"
                 label: "OCR.space API key"
-                description: "Free key at ocr.space; engine 2, language follows the source setting"
-                AppTextField {
-                    Layout.preferredWidth: 260
-                    text: App.settings.values.ocrspace_api_key
-                    placeholderText: "API key"
-                    onEditingFinished: App.settings.setValue("ocrspace_api_key", text)
+                description: App.secretsEncrypted
+                             ? "Free key at ocr.space; encrypted at rest"
+                             : "Free key at ocr.space; stored in config.json"
+                SecretField {
+                    fieldWidth: 240
+                    configKey: "ocrspace_api_key"
                 }
             }
             SettingRow {
                 visible: App.settings.values.ocr_engine === "gvision"
                 resetKey: "gvision_api_key"
                 label: "Google Cloud Vision key"
-                description: "API key with Cloud Vision enabled; returns per-block text boxes"
-                AppTextField {
-                    Layout.preferredWidth: 260
-                    text: App.settings.values.gvision_api_key
-                    placeholderText: "API key"
-                    onEditingFinished: App.settings.setValue("gvision_api_key", text)
+                description: App.secretsEncrypted
+                             ? "Cloud Vision enabled; encrypted at rest"
+                             : "Cloud Vision enabled; stored in config.json"
+                SecretField {
+                    fieldWidth: 240
+                    configKey: "gvision_api_key"
                 }
             }
         }
@@ -150,14 +152,13 @@ ScrollView {
                         App.settings.setValue("ocr_rec_model", keys[index])
                     }
                 }
-                AppTextField {
+                SettingTextField {
                     id: recModelCustom
                     visible: recModelCombo.currentIndex === recModelCombo.keys.length - 1
                     Layout.fillWidth: true
                     Layout.minimumWidth: 120
-                    text: App.settings.values.ocr_rec_model
+                    configKey: "ocr_rec_model"
                     placeholderText: "Full path to a custom .onnx rec model"
-                    onEditingFinished: App.settings.setValue("ocr_rec_model", text)
                 }
             }
             SettingRow {
@@ -166,6 +167,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 160
                     model: ["off", "lenient", "balanced", "strict"]
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: {
                         var v = Number(App.settings.values.ocr_reuse_threshold)
                         if (!(v > 0)) return 0

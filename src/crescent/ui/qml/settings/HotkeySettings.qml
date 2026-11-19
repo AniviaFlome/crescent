@@ -27,6 +27,32 @@ ScrollView {
         return "binds {\n    Mod+Shift+T { spawn \"crescent\" \"--ocr-once\"; }\n}"
     }
 
+    readonly property var inAppBindings: [
+        { key: "hotkey_capture", label: "Capture once", hint: "OCR the selected region" },
+        { key: "hotkey_pause", label: "Pause / resume", hint: "Start or stop automatic translation" },
+        { key: "hotkey_overlay", label: "Show / hide overlay", hint: "Toggle the subtitle plate" },
+        { key: "hotkey_region", label: "Pick region", hint: "Select the capture area" },
+        { key: "hotkey_palette", label: "Command palette", hint: "Search pages and actions" },
+        { key: "hotkey_minimize", label: "Minimize window", hint: "Send Crescent to the background" }
+    ]
+
+    readonly property string duplicateText: {
+        var seen = {}
+        var dup = []
+        for (var i = 0; i < inAppBindings.length; i++) {
+            var v = String(App.settings.values[inAppBindings[i].key] || "")
+                    .trim().toUpperCase()
+            if (v === "") continue
+            if (seen[v]) {
+                if (dup.indexOf(v) < 0) dup.push(v)
+            } else {
+                seen[v] = true
+            }
+        }
+        return dup.length > 0 ? "Duplicate binding: " + dup.join(", ")
+                              : ""
+    }
+
     ColumnLayout {
         width: root.availableWidth
         spacing: Colors.metrics.spacing16
@@ -115,12 +141,47 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "In-app shortcuts"
+            subtitle: "Rebind any action; Escape clears a binding. Changes apply after Save settings."
+
+            component ShortcutField: HotkeyField {
+                id: field
+                required property string fieldKey
+
+                Layout.preferredWidth: 200
+                sequence: App.settings.values[fieldKey] || ""
+                Connections {
+                    target: App.settings
+                    function onValuesChanged() {
+                        var v = App.settings.values[field.fieldKey] || ""
+                        if (field.sequence !== v)
+                            field.sequence = v
+                    }
+                }
+                onCaptured: function(sequence) {
+                    if ((App.settings.values[field.fieldKey] || "") !== sequence)
+                        App.settings.setValue(field.fieldKey, sequence)
+                }
+            }
+
+            Repeater {
+                model: root.inAppBindings
+
+                SettingRow {
+                    resetKey: modelData.key
+                    label: modelData.label
+                    description: modelData.hint
+                    ShortcutField {
+                        fieldKey: modelData.key
+                    }
+                }
+            }
 
             Text {
-                text: "F7 pick region · F8 OCR once · F9 pause/resume · Ctrl+K command palette"
-                color: Colors.colors.textSecondary
+                visible: root.duplicateText !== ""
+                text: root.duplicateText
+                color: Colors.colors.warning
                 font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontSmall
+                font.pixelSize: Colors.metrics.fontCaption
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }

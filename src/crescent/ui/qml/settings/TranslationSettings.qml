@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 ScrollView {
     id: root
@@ -72,6 +73,7 @@ ScrollView {
                     id: addProviderCombo
                     width: Math.min(220, parent.width)
                     model: ["google", "bing", "mymemory", "lingva", "libre", "deepl", "ollama", "openai-compat"]
+                    displayFor: function(name) { return Labels.option(name) }
                 }
                 AppButton {
                     text: "Add provider"
@@ -94,23 +96,29 @@ ScrollView {
                 description: "Auto guesses from the OCR text"
                 AppComboBox {
                     Layout.preferredWidth: 200
-                    model: ["Auto", "Japanese", "English", "Chinese (Simplified)", "Chinese (Traditional)", "Korean", "French", "German", "Spanish", "Portuguese", "Russian"]
+                    model: ["Auto"].concat(App.languages)
                     currentIndex: {
                         var v = App.settings.values.src_lang
                         if (!v || v.toLowerCase() === "auto") return 0
                         return Math.max(0, model.indexOf(v))
                     }
-                    displayText: App.settings.values.src_lang || "Auto"
                     onActivated: App.settings.setValue("src_lang", currentIndex === 0 ? "auto" : model[currentIndex])
                 }
             }
             SettingRow {
                 resetKey: "dst_lang"
                 label: "Target language"
-                AppTextField {
+                AppComboBox {
                     Layout.preferredWidth: 200
-                    text: App.settings.values.dst_lang
-                    onEditingFinished: App.settings.setValue("dst_lang", text)
+                    model: {
+                        var list = App.languages.slice()
+                        var v = App.settings.values.dst_lang
+                        if (v && list.indexOf(v) < 0)
+                            list.push(v)
+                        return list
+                    }
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.dst_lang || "English"))
+                    onActivated: App.settings.setValue("dst_lang", model[currentIndex])
                 }
             }
             SettingRow {
@@ -159,12 +167,12 @@ ScrollView {
             SettingRow {
                 resetKey: "deepl_api_key"
                 label: "API key"
-                description: "Stored in ~/.config/crescent/config.json"
-                AppTextField {
-                    Layout.preferredWidth: 260
-                    echoMode: TextInput.Password
-                    text: App.settings.values.deepl_api_key
-                    onEditingFinished: App.settings.setValue("deepl_api_key", text)
+                description: App.secretsEncrypted
+                             ? "Encrypted at rest in ~/.config/crescent/config.json"
+                             : "Stored in config.json (install 'cryptography' to encrypt)"
+                SecretField {
+                    fieldWidth: 240
+                    configKey: "deepl_api_key"
                 }
             }
             RowLayout {
@@ -214,29 +222,28 @@ ScrollView {
             SettingRow {
                 resetKey: "openai_endpoint"
                 label: "Endpoint"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 260
-                    text: App.settings.values.openai_endpoint
-                    onEditingFinished: App.settings.setValue("openai_endpoint", text)
+                    configKey: "openai_endpoint"
                 }
             }
             SettingRow {
                 resetKey: "openai_api_key"
                 label: "API key"
-                AppTextField {
-                    Layout.preferredWidth: 260
-                    echoMode: TextInput.Password
-                    text: App.settings.values.openai_api_key
-                    onEditingFinished: App.settings.setValue("openai_api_key", text)
+                description: App.secretsEncrypted
+                             ? "Encrypted at rest in config.json"
+                             : "Stored in config.json (encryption unavailable)"
+                SecretField {
+                    fieldWidth: 240
+                    configKey: "openai_api_key"
                 }
             }
             SettingRow {
                 resetKey: "openai_model"
                 label: "Model"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 200
-                    text: App.settings.values.openai_model
-                    onEditingFinished: App.settings.setValue("openai_model", text)
+                    configKey: "openai_model"
                 }
             }
         }
@@ -249,10 +256,9 @@ ScrollView {
             SettingRow {
                 resetKey: "libre_host"
                 label: "Host"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 260
-                    text: App.settings.values.libre_host
-                    onEditingFinished: App.settings.setValue("libre_host", text)
+                    configKey: "libre_host"
                 }
             }
         }
@@ -265,30 +271,24 @@ ScrollView {
             SettingRow {
                 resetKey: "ollama_host"
                 label: "Host"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 260
-                    text: App.settings.values.ollama_host
-                    onEditingFinished: App.settings.setValue("ollama_host", text)
+                    configKey: "ollama_host"
                 }
             }
             SettingRow {
                 resetKey: "ollama_model"
                 label: "Model"
-                description: "Pick from /api/tags or type a tag"
-                ColumnLayout {
-                    spacing: 6
-                    AppComboBox {
-                        Layout.preferredWidth: 240
-                        model: App.ollamaModels
-                        currentIndex: model.indexOf(App.settings.values.ollama_model)
-                        displayText: currentIndex >= 0 ? currentText : (App.settings.values.ollama_model || "Refresh to discover models")
-                        onActivated: App.settings.setValue("ollama_model", model[currentIndex])
+                description: "Pick a discovered tag or type your own. Refresh re-scans /api/tags."
+                EditableComboBox {
+                    Layout.preferredWidth: 260
+                    model: App.ollamaModels
+                    value: App.settings.values.ollama_model
+                    onValueEdited: function(text) {
+                        App.settings.setValue("ollama_model", text.trim())
                     }
-                    AppTextField {
-                        Layout.preferredWidth: 240
-                        text: App.settings.values.ollama_model
-                        onEditingFinished: App.settings.setValue("ollama_model", text)
-                    }
+                    onActivated: App.settings.setValue("ollama_model", model[currentIndex])
+                    onAccepted: App.settings.setValue("ollama_model", editText.trim())
                 }
             }
             RowLayout {

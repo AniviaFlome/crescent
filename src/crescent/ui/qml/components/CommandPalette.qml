@@ -28,6 +28,7 @@ Popup {
             { label: "Pause / resume", run: function() { App.togglePause() } },
             { label: "Show / hide overlay", run: function() { App.toggleOverlay() } },
             { label: "Pick region", run: function() { App.pickRegion() } },
+            { label: "Minimize window", run: function() { App.minimizeWindow() } },
             { label: "Auto-detect textbox", run: function() { App.autoDetectRegion() } },
             { label: "Clear context", run: function() { App.clearContext() } },
             { label: "Run diagnostics self-test", run: function() { App.runSelfTest() } }

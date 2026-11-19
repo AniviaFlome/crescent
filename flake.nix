@@ -84,6 +84,7 @@
               pillow
               numpy
               mss
+              cryptography
               # OCR + portal backends (optional extras upstream, bundled here)
               rapidocr-onnxruntime
               onnxruntime
@@ -240,7 +241,7 @@
             # portal capture): the venv python must see the same gi build the
             # nix package installs as a dependency, or every run falls back
             # to grim/mss + the Qt overlay (which cannot draw on Wayland).
-            export PYTHONPATH=${pkgs.python312Packages.pygobject3}/lib/python3.12/site-packages:$PYTHONPATH
+            export PYTHONPATH=${pyPkgs.cryptography}/lib/python3.12/site-packages:${pyPkgs.cffi}/lib/python3.12/site-packages:${pkgs.python312Packages.pygobject3}/lib/python3.12/site-packages:$PYTHONPATH
             export QML2_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML2_IMPORT_PATH
             export QML_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML_IMPORT_PATH
             export QT_PLUGIN_PATH=${pkgs.qt6.qtbase}/lib/qt-6/plugins:${pkgs.qt6.qtdeclarative}/lib/qt-6/plugins:${pkgs.qt6.qtsvg}/lib/qt-6/plugins:$QT_PLUGIN_PATH

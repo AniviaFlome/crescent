@@ -7,12 +7,27 @@ TextField {
     property string sequence: ""
     signal captured(string sequence)
 
+    implicitHeight: 36
     readOnly: true
     activeFocusOnPress: true
     placeholderText: "Press a key combination"
     text: root.sequence
     horizontalAlignment: Text.AlignHCenter
+    color: Colors.colors.textPrimary
+    placeholderTextColor: Colors.colors.textMuted
+    selectionColor: Colors.colors.accent
+    selectedTextColor: Colors.colors.onAccent
+    font.family: Colors.fontFamily
+    font.pixelSize: Colors.metrics.fontBody
+    selectByMouse: true
     onSequenceChanged: root.captured(root.sequence)
+
+    background: Rectangle {
+        radius: Colors.metrics.radiusSm
+        color: Colors.colors.inputBg
+        border.width: 1
+        border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+    }
 
     function keyName(key) {
         if (key === Qt.Key_Space) return "Space"

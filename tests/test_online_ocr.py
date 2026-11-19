@@ -71,7 +71,7 @@ def test_ocrspace_lang_mapping():
     eng = OcrSpaceEngine(api_key="K", src_lang="Korean")
     assert eng.lang_code == "kor"
     eng = OcrSpaceEngine(api_key="K", src_lang="Turkish")
-    assert eng.lang_code == "auto"
+    assert eng.lang_code == "tur"
 
 
 def test_ocrspace_error_payload_returns_empty(monkeypatch):

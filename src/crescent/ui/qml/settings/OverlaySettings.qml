@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 ScrollView {
     id: root
@@ -39,6 +40,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 170
                     model: root.overlayModes
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_mode))
                     onActivated: App.settings.setValue("overlay_mode", model[currentIndex])
                 }
@@ -89,6 +91,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 170
                     model: root.overlayAnchors
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_anchor))
                     onActivated: App.settings.setValue("overlay_anchor", model[currentIndex])
                 }
@@ -197,6 +200,11 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 200
                     model: ["UI font (default)", "Inter", "Noto Sans", "DejaVu Sans", "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
+                    displayFor: function(name) {
+                        if (name === "monospace") return "Monospace"
+                        if (name === "serif") return "Serif"
+                        return name
+                    }
                     currentIndex: {
                         var v = App.settings.values.overlay_font_family || ""
                         if (!v) return 0
@@ -213,6 +221,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 150
                     model: root.fontWeights
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_font_weight))
                     onActivated: App.settings.setValue("overlay_font_weight", model[currentIndex])
                 }
@@ -224,6 +233,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 150
                     model: root.textAligns
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_text_align))
                     onActivated: App.settings.setValue("overlay_text_align", model[currentIndex])
                 }
@@ -303,11 +313,11 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_text_color"
                 label: "Text"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 160
-                    text: App.settings.values.overlay_text_color
+                    configKey: "overlay_text_color"
+                    trimmed: true
                     placeholderText: "#cdd6f4"
-                    onEditingFinished: App.settings.setValue("overlay_text_color", text.trim())
                 }
             }
 
@@ -315,11 +325,11 @@ ScrollView {
                 resetKey: "overlay_src_color"
                 label: "Source"
                 description: "Original line; falls back to Text"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 160
-                    text: App.settings.values.overlay_src_color
+                    configKey: "overlay_src_color"
+                    trimmed: true
                     placeholderText: "#a6adc8"
-                    onEditingFinished: App.settings.setValue("overlay_src_color", text.trim())
                 }
             }
 
@@ -327,11 +337,11 @@ ScrollView {
                 resetKey: "overlay_plate_color"
                 label: "Plate"
                 description: "Background behind the subtitle"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 160
-                    text: App.settings.values.overlay_plate_color
+                    configKey: "overlay_plate_color"
+                    trimmed: true
                     placeholderText: "#11111b"
-                    onEditingFinished: App.settings.setValue("overlay_plate_color", text.trim())
                 }
             }
 
@@ -339,11 +349,11 @@ ScrollView {
                 resetKey: "overlay_edge_color"
                 label: "Edge"
                 description: "Outline color when edges are on"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 160
-                    text: App.settings.values.overlay_edge_color
+                    configKey: "overlay_edge_color"
+                    trimmed: true
                     placeholderText: "#cdd6f4"
-                    onEditingFinished: App.settings.setValue("overlay_edge_color", text.trim())
                 }
             }
 
@@ -435,11 +445,11 @@ ScrollView {
                 resetKey: "overlay_region_edge_color"
                 label: "Edge color"
                 description: "Empty means #cba6f7"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 160
-                    text: App.settings.values.overlay_region_edge_color
+                    configKey: "overlay_region_edge_color"
+                    trimmed: true
                     placeholderText: "#cba6f7"
-                    onEditingFinished: App.settings.setValue("overlay_region_edge_color", text.trim())
                 }
             }
 

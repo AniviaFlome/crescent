@@ -43,3 +43,9 @@ def test_similarity_different_low():
 def test_similarity_empty():
     assert text_similarity("", "abc") == 0.0
     assert text_similarity("", "") == 1.0
+
+
+def test_guess_lang_turkish():
+    # Dotless i / s-cedilla are the distinguishing letters.
+    assert guess_source_lang("Kılıcı al ve kapıyı aç") == "Turkish"
+    assert guess_source_lang("Şimdi oyunu başlat") == "Turkish"

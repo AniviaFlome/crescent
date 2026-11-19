@@ -96,6 +96,11 @@ def looks_japanese(text: str) -> bool:
     return any(0x3040 <= ord(c) <= 0x30FF or 0x4E00 <= ord(c) <= 0x9FFF for c in text)
 
 
+# Dotless i and the Turkish g/s cedillas are the low-false-positive signal;
+# ç/ö/ü alone are shared with French and German.
+_TURKISH = re.compile(r"[ıİşŞğĞ]")
+
+
 def guess_source_lang(text: str) -> str:
     if looks_japanese(text):
         return "Japanese"
@@ -103,6 +108,8 @@ def guess_source_lang(text: str) -> str:
         return "Korean"
     if re.search(r"[\u4e00-\u9fff]", text):
         return "Chinese (Simplified)"
+    if _TURKISH.search(text):
+        return "Turkish"
     return "English"
 
 

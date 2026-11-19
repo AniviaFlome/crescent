@@ -7,7 +7,79 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .atomicio import atomic_write_json
+from .atomicio import atomic_write_bytes, atomic_write_json
+
+# API keys are encrypted at rest in config.json. The Fernet key lives in a
+# separate 0600 file in the same directory; config.json can be copied,
+# backed up or pasted into a bug report without leaking the keys.
+_SECRET_FIELDS = ("ocrspace_api_key", "gvision_api_key",
+                  "deepl_api_key", "openai_api_key")
+_SECRET_PREFIX = "enc:v1:"
+_SECRET_KEY_FILE = "secret.key"
+
+
+def secrets_available() -> bool:
+    """True when the optional ``cryptography`` dependency is importable."""
+    try:
+        from cryptography.fernet import Fernet  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+def _secret_key(create: bool = False) -> bytes | None:
+    try:
+        from cryptography.fernet import Fernet
+    except Exception:
+        return None
+    path = config_dir() / _SECRET_KEY_FILE
+    try:
+        if path.exists():
+            key = path.read_bytes().strip()
+            return key or None
+    except OSError:
+        return None
+    if not create:
+        return None
+    key = Fernet.generate_key()
+    try:
+        atomic_write_bytes(path, key, mode=0o600)
+    except OSError:
+        return None
+    return key
+
+
+def _encrypt_secret(value) -> str:
+    text = str(value or "")
+    if not text or text.startswith(_SECRET_PREFIX):
+        return text
+    key = _secret_key(create=True)
+    if key is None:
+        return text
+    try:
+        from cryptography.fernet import Fernet
+
+        token = Fernet(key).encrypt(text.encode("utf-8")).decode("ascii")
+        return _SECRET_PREFIX + token
+    except Exception:
+        return text
+
+
+def _decrypt_secret(value) -> str:
+    text = str(value or "")
+    if not text.startswith(_SECRET_PREFIX):
+        return text
+    key = _secret_key(create=False)
+    if key is None:
+        return ""
+    try:
+        from cryptography.fernet import Fernet
+
+        raw = Fernet(key).decrypt(text[len(_SECRET_PREFIX):].encode("ascii"))
+        return raw.decode("utf-8")
+    except Exception:
+        # A missing/replaced key must not crash startup or leak the blob.
+        return ""
 
 
 def config_dir() -> Path:
@@ -96,6 +168,13 @@ class AppConfig:
     # Hotkeys
     global_hotkey: bool = False  # opt-in: portal GlobalShortcuts (shows a dialog once)
     hotkey_trigger: str = "F8"
+    # In-app shortcuts (QML Shortcut). Empty disables the binding.
+    hotkey_capture: str = "F8"
+    hotkey_pause: str = "F9"
+    hotkey_overlay: str = "F10"
+    hotkey_region: str = "F7"
+    hotkey_palette: str = "Ctrl+K"
+    hotkey_minimize: str = "Ctrl+M"
 
     # Overlay (legacy keys kept for migration)
     overlay_opacity: float = 0.92
@@ -199,12 +278,19 @@ class AppConfig:
                 pass
         # Legacy provider names -> single "ollama".
         cfg.translators = _migrate_providers(cfg.translators)
+        # Decrypt API keys (plaintext values from older configs pass through).
+        for name in _SECRET_FIELDS:
+            setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
         return cfg
 
     def save(self) -> None:
         # Atomic + 0600: a crash mid-write can never corrupt the config,
-        # and the API keys inside stay private to this user.
-        atomic_write_json(config_dir() / "config.json", asdict(self))
+        # and the API keys inside stay private to this user. Secret values
+        # are encrypted before they reach the JSON file.
+        data = asdict(self)
+        for name in _SECRET_FIELDS:
+            data[name] = _encrypt_secret(data.get(name, ""))
+        atomic_write_json(config_dir() / "config.json", data)
 
     # -- effective per-profile values -------------------------------------
     def src_for(self, profile: Profile) -> str:
@@ -258,6 +344,8 @@ class AppConfig:
         for k, v in (data or {}).items():
             if hasattr(cfg, k):
                 setattr(cfg, k, v)
+        for name in _SECRET_FIELDS:
+            setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
         return cfg
 
 

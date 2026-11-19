@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 Item {
     id: page
@@ -76,7 +77,9 @@ Item {
                     return names
                 }
                 currentIndex: Math.max(0, model.indexOf(App.historyFilter.providerFilter))
-                displayText: currentIndex === 0 ? "All providers" : currentText
+                displayFor: function(name) {
+                    return name === "all" ? "All providers" : Labels.option(name)
+                }
                 Accessible.name: "Filter by provider"
                 onActivated: App.historyFilter.setProviderFilter(model[currentIndex])
             }

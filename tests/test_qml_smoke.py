@@ -103,6 +103,33 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
                 controller.setCurrentPage(3)
                 controller.setSettingsPage(settings_page)
                 QTest.qWait(20)
+
+            # Settings nav: ItemDelegate's default 12px vertical padding left
+            # only 8px for a 14px icon/label, pushing both 3px below centre.
+            navs = []
+            pending = [window.contentItem()]
+            while pending:
+                candidate = pending.pop()
+                if str(candidate.metaObject().className()).startswith("NavItem"):
+                    navs.append(candidate)
+                pending.extend(candidate.childItems())
+            assert len(navs) == 8
+            for nav in navs:
+                nav_icon = nav_label = None
+                for child in nav.property("contentItem").childItems():
+                    child_class = str(child.metaObject().className())
+                    if child_class.startswith("IconImage"):
+                        nav_icon = child
+                    elif child_class.startswith("QQuickText"):
+                        nav_label = child
+                assert nav_icon is not None and nav_label is not None
+                nav_center = nav.mapToScene(QPointF(0, nav.height() / 2)).y()
+                for child in (nav_icon, nav_label):
+                    child_center = child.mapToScene(
+                        QPointF(0, child.height() / 2)).y()
+                    assert abs(child_center - nav_center) <= 1, (
+                        nav.property("label"), child_center, nav_center)
+
             controller.setCurrentPage(0)
             QTest.qWait(20)
             for name in ("captureOnceButton", "startCaptureButton", "pickRegionButton"):

@@ -1,0 +1,99 @@
+import QtQuick
+import QtQuick.Controls
+import Crescent 1.0
+
+// ComboBox that also accepts a free-form tag (Ollama model names). The
+// non-editable AppComboBox is the default elsewhere; this variant exposes a
+// real editor so a discoverable list and a custom value are one control.
+ComboBox {
+    id: root
+
+    property string value: ""
+    signal valueEdited(string text)
+
+    editable: true
+    implicitHeight: 36
+    font.family: Colors.fontFamily
+    font.pixelSize: Colors.metrics.fontBody
+    hoverEnabled: true
+    selectTextByMouse: true
+
+    function syncFromValue() {
+        var v = (root.value === undefined || root.value === null) ? "" : String(root.value)
+        if (root.editText !== v)
+            root.editText = v
+        if (root.contentItem && root.contentItem.text !== v)
+            root.contentItem.text = v
+    }
+
+    onValueChanged: root.syncFromValue()
+    Component.onCompleted: root.syncFromValue()
+
+    contentItem: AppTextField {
+        id: editor
+
+        leftPadding: 12
+        rightPadding: 30
+        text: root.editable ? root.editText : root.displayText
+        enabled: root.editable
+        autoScroll: root.editable
+        readOnly: root.down
+        selectByMouse: root.selectTextByMouse
+        verticalAlignment: Text.AlignVCenter
+        onTextEdited: root.valueEdited(text)
+    }
+
+    background: Rectangle {
+        radius: Colors.metrics.radiusSm
+        color: Colors.colors.inputBg
+        border.width: 1
+        border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+    }
+
+    indicator: IconImage {
+        x: root.width - width - 10
+        y: (root.height - height) / 2
+        name: "chevron-down"
+        color: Colors.colors.textSecondary
+        size: 16
+    }
+
+    delegate: ItemDelegate {
+        id: itemDelegate
+        width: root.width
+        height: 28
+
+        contentItem: Text {
+            text: modelData
+            color: Colors.colors.textPrimary
+            font: root.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: 4
+            color: itemDelegate.hovered ? Colors.colors.cardHover : "transparent"
+        }
+    }
+
+    popup: Popup {
+        y: root.height + 4
+        width: root.width
+        padding: 4
+
+        background: Rectangle {
+            color: Colors.colors.mantle
+            radius: Colors.metrics.radiusSm
+            border.width: 1
+            border.color: Colors.colors.border
+        }
+
+        contentItem: ListView {
+            clip: true
+            implicitHeight: Math.min(contentHeight, 280)
+            model: root.popup.visible ? root.delegateModel : null
+            currentIndex: root.highlightedIndex
+            ScrollIndicator.vertical: ScrollIndicator {}
+        }
+    }
+}

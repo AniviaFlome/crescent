@@ -9,7 +9,8 @@ from .base import TranslateError, TranslateResult, Translator
 
 _LANG = {"Japanese": "ja", "English": "en", "Korean": "ko",
          "Chinese (Simplified)": "zh-Hans", "Chinese (Traditional)": "zh-Hant",
-         "French": "fr", "German": "de", "Spanish": "es", "Russian": "ru"}
+         "French": "fr", "German": "de", "Spanish": "es", "Russian": "ru",
+         "Turkish": "tr"}
 
 
 def _lang(name: str, default: str) -> str:

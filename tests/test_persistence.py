@@ -64,7 +64,13 @@ def test_appconfig_save_is_private_and_roundtrips(tmp_path, monkeypatch):
     cfg.save()
     p = tmp_path / "config.json"
     assert _mode(p) == 0o600
-    assert json.loads(p.read_text(encoding="utf-8"))["deepl_api_key"] == "sekrit"
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    if C.secrets_available():
+        assert raw["deepl_api_key"].startswith("enc:v1:")
+        assert "sekrit" not in raw["deepl_api_key"]
+    else:
+        # Best-effort fallback when the optional crypto dep is missing.
+        assert raw["deepl_api_key"] == "sekrit"
     assert AppConfig.load().deepl_api_key == "sekrit"
 
 

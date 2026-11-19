@@ -149,7 +149,7 @@ class Colors(QObject):
             "headerHeight": 56, "statusBarHeight": 26,
             # Dense operator-console tokens.
             "fontValue": 20,
-            "appHeaderHeight": 42, "tabBarHeight": 36, "sessionBarHeight": 50,
+            "appHeaderHeight": 42, "tabBarHeight": 36, "sessionBarHeight": 44,
             "chipHeight": 22, "tabUnderlineHeight": 3,
             "denseSpacing": 12, "denseCardPadding": 12,
         }

@@ -8,6 +8,7 @@ Button {
     property string variant: "secondary"
     property string iconName: ""
     property bool loading: false
+    property int iconSize: 16
 
     // Reference spec: chunky rectangular key-like buttons, uppercase
     // letterspaced labels, 1px border, 4px radius.
@@ -62,7 +63,7 @@ Button {
             visible: root.iconName !== ""
             name: root.iconName
             color: root.tint
-            size: 16
+            size: root.iconSize
             Layout.alignment: Qt.AlignVCenter
         }
         Text {

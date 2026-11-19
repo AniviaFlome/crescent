@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 ScrollView {
     id: root
@@ -24,10 +25,11 @@ ScrollView {
             SettingRow {
                 resetKey: "capture_backend"
                 label: "Backend"
-                description: "Auto tries portal, then grim, then mss"
+                description: "Auto tries portal, then grim, then mss (X11 only)"
                 AppComboBox {
                     Layout.preferredWidth: 160
                     model: ["auto", "portal", "grim", "mss"]
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.capture_backend))
                     onActivated: App.settings.setValue("capture_backend", model[currentIndex])
                 }
@@ -53,6 +55,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 180
                     model: ["periodic", "image_update"]
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_auto_mode))
                     onActivated: App.settings.setValue("ocr_auto_mode", model[currentIndex])
                 }
@@ -200,7 +203,7 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 8
                     visible: ["ScreenCast portal", "Screenshot portal", "grim", "slurp",
-                              "GTK layer-shell", "mss monitors"].indexOf(modelData.name) >= 0
+                              "GTK layer-shell", "X11 monitors (mss)"].indexOf(modelData.name) >= 0
 
                     StatusDot { state: modelData.ok ? "ok" : "down" }
                     Text {

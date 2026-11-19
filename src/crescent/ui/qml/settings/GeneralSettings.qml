@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 ScrollView {
     id: root
@@ -139,12 +140,24 @@ ScrollView {
             }
 
             SettingRow {
+                label: "Minimize now"
+                description: "Send the window to the background without restarting"
+                AppButton {
+                    text: "Minimize"
+                    iconName: "chevron-down"
+                    variant: "secondary"
+                    onClicked: App.minimizeWindow()
+                }
+            }
+
+            SettingRow {
                 resetKey: "clipboard_auto_output"
                 label: "Auto-output to clipboard"
                 description: "Luna-style: copy results as you translate"
                 AppComboBox {
                     Layout.preferredWidth: 160
                     model: ["off", "translation", "original", "both"]
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.clipboard_auto_output))
                     onActivated: App.settings.setValue("clipboard_auto_output", model[currentIndex])
                 }
@@ -211,6 +224,7 @@ ScrollView {
                 AppComboBox {
                     Layout.preferredWidth: 160
                     model: ["auto", "espeak-ng", "espeak", "spd-say", "piper"]
+                    displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.tts_engine))
                     onActivated: App.settings.setValue("tts_engine", model[currentIndex])
                 }
@@ -219,10 +233,9 @@ ScrollView {
                 resetKey: "tts_voice"
                 label: "Voice"
                 description: "espeak voice or piper .onnx path"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 220
-                    text: App.settings.values.tts_voice
-                    onEditingFinished: App.settings.setValue("tts_voice", text)
+                    configKey: "tts_voice"
                 }
             }
             RowLayout {
@@ -250,19 +263,17 @@ ScrollView {
             SettingRow {
                 resetKey: "anki_host"
                 label: "Host"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 220
-                    text: App.settings.values.anki_host
-                    onEditingFinished: App.settings.setValue("anki_host", text)
+                    configKey: "anki_host"
                 }
             }
             SettingRow {
                 resetKey: "anki_deck"
                 label: "Deck"
-                AppTextField {
+                SettingTextField {
                     Layout.preferredWidth: 200
-                    text: App.settings.values.anki_deck
-                    onEditingFinished: App.settings.setValue("anki_deck", text)
+                    configKey: "anki_deck"
                 }
             }
         }

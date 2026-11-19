@@ -8,7 +8,8 @@ import urllib.request
 from .base import TranslateError, TranslateResult, Translator
 
 _LANG = {"Japanese": "JA", "English": "EN", "Korean": "KO",
-         "Chinese (Simplified)": "ZH", "Chinese (Traditional)": "ZH"}
+         "Chinese (Simplified)": "ZH", "Chinese (Traditional)": "ZH",
+         "Turkish": "TR"}
 
 
 class DeepLTranslator(Translator):

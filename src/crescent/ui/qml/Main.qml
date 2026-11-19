@@ -71,13 +71,15 @@ ApplicationWindow {
     Connections {
         target: App
         function onToastRequested(message) { toastHost.show(message) }
+        function onMinimizeRequested() { window.showMinimized() }
     }
 
-    Shortcut { sequence: "F8"; onActivated: App.ocrOnce() }
-    Shortcut { sequence: "F9"; onActivated: App.togglePause() }
-    Shortcut { sequence: "F10"; onActivated: App.toggleOverlay() }
-    Shortcut { sequence: "F7"; onActivated: App.pickRegion() }
-    Shortcut { sequence: "Ctrl+K"; onActivated: commandPalette.open() }
+    Shortcut { sequence: App.shortcuts.capture; onActivated: App.ocrOnce() }
+    Shortcut { sequence: App.shortcuts.pause; onActivated: App.togglePause() }
+    Shortcut { sequence: App.shortcuts.overlay; onActivated: App.toggleOverlay() }
+    Shortcut { sequence: App.shortcuts.region; onActivated: App.pickRegion() }
+    Shortcut { sequence: App.shortcuts.palette; onActivated: commandPalette.open() }
+    Shortcut { sequence: App.shortcuts.minimize; onActivated: App.minimizeWindow() }
 
     Component.onCompleted: {
         if (App.startMinimized)

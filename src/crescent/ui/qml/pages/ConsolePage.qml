@@ -43,6 +43,10 @@ Item {
 
                 AppButton {
                     objectName: "captureOnceButton"
+                    implicitHeight: 32
+                    leftPadding: 12
+                    rightPadding: 12
+                    iconSize: 14
                     text: App.busy ? "Reading…" : "Capture once"
                     iconName: "scan"
                     enabled: !App.busy
@@ -50,6 +54,10 @@ Item {
                 }
                 AppButton {
                     objectName: "startCaptureButton"
+                    implicitHeight: 32
+                    leftPadding: 12
+                    rightPadding: 12
+                    iconSize: 14
                     text: App.running ? "Pause" : "Start translating"
                     iconName: App.running ? "pause" : "play"
                     variant: App.running ? "danger" : "primary"
@@ -57,6 +65,10 @@ Item {
                 }
                 AppButton {
                     objectName: "pickRegionButton"
+                    implicitHeight: 32
+                    leftPadding: 12
+                    rightPadding: 12
+                    iconSize: 14
                     text: App.portalPinned && App.portalSourceType === "window"
                           ? "Pick window part" : "Pick region"
                     iconName: "crop"
@@ -68,8 +80,8 @@ Item {
                     objectName: "moreActionsButton"
                     iconName: "ellipsis"
                     tooltip: "More translation actions"
-                    implicitHeight: 38
-                    iconSize: 18
+                    implicitHeight: 32
+                    iconSize: 16
                     onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
                 }
 
@@ -93,6 +105,7 @@ Item {
                         enabled: App.extraRegionCount > 0
                         onTriggered: App.clearExtraRegions()
                     }
+                    AppMenuItem { text: "Minimize window"; onTriggered: App.minimizeWindow() }
                 }
 
                 Item { Layout.fillWidth: true }
@@ -101,6 +114,10 @@ Item {
                     text: App.overlayVisible ? "Hide overlay" : "Show overlay"
                     iconName: App.overlayVisible ? "eye-off" : "eye"
                     variant: "ghost"
+                    implicitHeight: 32
+                    leftPadding: 12
+                    rightPadding: 12
+                    iconSize: 14
                     onClicked: App.toggleOverlay()
                 }
             }

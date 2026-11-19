@@ -20,7 +20,7 @@ from .. import __version__
 from ..capture.fallback import list_mss_monitors
 from ..capture.portal import PortalCapture, portal_available
 from ..capture.screenshot import screenshot_available
-from ..config import AppConfig, Profile, config_dir
+from ..config import AppConfig, Profile, config_dir, secrets_available
 from ..history import History
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
@@ -74,6 +74,8 @@ class AppController(QObject):
     navigateTo = Signal(int)
     captureImageChanged = Signal()
     settingsSaved = Signal()
+    shortcutsChanged = Signal()
+    minimizeRequested = Signal()
 
     # worker requests
     configureRequested = Signal(object, object)
@@ -472,7 +474,27 @@ class AppController(QObject):
         # by the source pickers themselves).
         return ["Japanese", "English", "Chinese (Simplified)",
                 "Chinese (Traditional)", "Korean", "French", "German",
-                "Spanish", "Portuguese", "Russian"]
+                "Spanish", "Portuguese", "Russian", "Turkish"]
+
+    @Property(bool, constant=True)
+    def secretsEncrypted(self) -> bool:
+        """Whether API keys are encrypted at rest (cryptography installed)."""
+        return secrets_available()
+
+    @Property("QVariantMap", notify=shortcutsChanged)
+    def shortcuts(self) -> dict:
+        """Applied in-app shortcuts; Main.qml binds one Shortcut per entry."""
+        def pick(name: str, default: str) -> str:
+            return (getattr(self.cfg, name, "") or default).strip()
+
+        return {
+            "capture": pick("hotkey_capture", "F8"),
+            "pause": pick("hotkey_pause", "F9"),
+            "overlay": pick("hotkey_overlay", "F10"),
+            "region": pick("hotkey_region", "F7"),
+            "palette": pick("hotkey_palette", "Ctrl+K"),
+            "minimize": pick("hotkey_minimize", "Ctrl+M"),
+        }
 
     @Property(bool, constant=True)
     def startMinimized(self) -> bool:
@@ -1301,6 +1323,7 @@ class AppController(QObject):
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
         self._profile_editor.refreshGlobals()
+        self.shortcutsChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
         self._sync_poll_interval()
         self._apply_overlay()
@@ -1319,6 +1342,7 @@ class AppController(QObject):
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
         self._profile_editor.refreshGlobals()
+        self.shortcutsChanged.emit()
         self._providers.setProviders(self.cfg.translators)
         self.providersChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
@@ -1868,6 +1892,11 @@ class AppController(QObject):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir())))
         except Exception:
             pass
+
+    @Slot()
+    def minimizeWindow(self) -> None:
+        """Ask the QML shell to minimize (also bound to Ctrl+M)."""
+        self.minimizeRequested.emit()
 
     @Slot()
     def runSelfTest(self) -> None:
@@ -2429,6 +2458,20 @@ class AppController(QObject):
         self._ocr_available = bool(rapid_ok or manga_ok or tess_ok)
         monitors = list_mss_monitors()
         try:
+            import importlib.util
+
+            mss_installed = importlib.util.find_spec("mss") is not None
+        except Exception:
+            mss_installed = False
+        if monitors:
+            mss_detail = f"{max(0, len(monitors) - 1)} monitor(s)"
+        elif mss_installed and self._wayland:
+            mss_detail = "mss installed; Wayland exposes no X11 monitor list"
+        elif mss_installed:
+            mss_detail = "mss installed; no X11 display"
+        else:
+            mss_detail = "mss not installed"
+        try:
             from ..capture.portal import diagnose as portal_diagnose
             portal_info = portal_diagnose()
         except Exception as e:  # pragma: no cover - defensive
@@ -2460,8 +2503,8 @@ class AppController(QObject):
             {"name": "Google Vision", "ok": bool(getattr(self.cfg, "gvision_api_key", "")),
              "detail": "online engine (key set)" if getattr(self.cfg, "gvision_api_key", "")
              else "online engine (no API key)"},
-            {"name": "mss monitors", "ok": bool(monitors),
-             "detail": f"{max(0, len(monitors) - 1)} monitor(s)" if monitors else "unavailable"},
+            {"name": "X11 monitors (mss)", "ok": bool(monitors),
+             "detail": mss_detail},
         ]
         self._diagnostics_report = self._build_report()
 

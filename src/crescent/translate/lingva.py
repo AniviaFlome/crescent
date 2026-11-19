@@ -8,7 +8,8 @@ import urllib.request
 from .base import TranslateError, TranslateResult, Translator
 
 _LANG = {"Japanese": "ja", "English": "en", "Korean": "ko",
-         "Chinese (Simplified)": "zh", "Chinese (Traditional)": "zh"}
+         "Chinese (Simplified)": "zh", "Chinese (Traditional)": "zh",
+         "Turkish": "tr"}
 
 
 class LingvaTranslator(Translator):

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 Item {
     id: page
@@ -382,6 +383,7 @@ Item {
                             AppComboBox {
                                 Layout.preferredWidth: 180
                                 model: ["periodic", "image_update"]
+                                displayFor: function(name) { return Labels.option(name) }
                                 currentIndex: Math.max(0,
                                     model.indexOf(App.profileEditor.effectiveValues.ocr_auto_mode || "periodic"))
                                 onActivated: App.profileEditor.setValue("ocr_auto_mode", model[currentIndex])
@@ -438,6 +440,7 @@ Item {
                                 AppComboBox {
                                     Layout.preferredWidth: 200
                                     model: modelData.options
+                                    displayFor: function(name) { return Labels.option(name) }
                                     currentIndex: Math.max(0,
                                         model.indexOf(App.profileEditor.effectiveValues[modelData.key]))
                                     onActivated: App.profileEditor.setValue(modelData.key, model[currentIndex])
@@ -483,11 +486,11 @@ Item {
                                 resetKey: modelData.key
                                 resetTarget: "profile"
                                 label: modelData.label
-                                AppTextField {
+                                ProfileSettingField {
                                     Layout.preferredWidth: 200
-                                    text: App.profileEditor.values[modelData.key]
+                                    fieldKey: modelData.key
+                                    trimmed: true
                                     placeholderText: App.profileEditor.effectiveValues[modelData.key] || "Theme default"
-                                    onEditingFinished: App.profileEditor.setValue(modelData.key, text.trim())
                                 }
                             }
                         }

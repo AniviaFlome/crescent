@@ -697,3 +697,31 @@ def test_apply_overlay_batches_child_updates(controller):
     controller._apply_overlay()
     assert probe.batches == 1
     assert probe.calls == 1
+
+
+def test_turkish_is_selectable_and_persists(controller):
+    assert "Turkish" in controller.languages
+    controller.setActiveLanguage("src_lang", "Turkish")
+    assert controller.profile.src_lang == "Turkish"
+    assert controller.profileEditor.effectiveValues["src_lang"] == "Turkish"
+
+
+def test_in_app_shortcuts_apply_after_save(controller):
+    assert controller.shortcuts["capture"] == "F8"
+    controller.settings.setValue("hotkey_capture", "Ctrl+Shift+O")
+    # Draft values do not rebind the running window before Save.
+    assert controller.shortcuts["capture"] == "F8"
+
+    controller.saveSettings()
+    assert controller.shortcuts["capture"] == "Ctrl+Shift+O"
+
+    controller.settings.setValue("hotkey_capture", "Ctrl+Shift+P")
+    controller.revertSettings()
+    assert controller.shortcuts["capture"] == "Ctrl+Shift+O"
+
+
+def test_minimize_requests_reach_the_shell(controller):
+    seen = []
+    controller.minimizeRequested.connect(lambda: seen.append(True))
+    controller.minimizeWindow()
+    assert seen == [True]

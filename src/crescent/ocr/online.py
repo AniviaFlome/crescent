@@ -18,7 +18,8 @@ import urllib.parse
 import urllib.request
 
 _LANG = {"Japanese": "jpn", "English": "eng", "Korean": "kor",
-         "Chinese (Simplified)": "chs", "Chinese (Traditional)": "cht"}
+         "Chinese (Simplified)": "chs", "Chinese (Traditional)": "cht",
+         "Turkish": "tur"}
 
 
 def _multipart(fields: dict[str, str], boundary: str) -> bytes:

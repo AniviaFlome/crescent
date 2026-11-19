@@ -17,6 +17,11 @@ ItemDelegate {
     ToolTip.delay: 400
     leftPadding: 12
     rightPadding: 10
+    // ItemDelegate's 12px vertical padding leaves only 8px for a 14px
+    // icon/label, which pushed both 3px below the row centre. Zero the
+    // vertical padding so the content row can centre properly.
+    topPadding: 0
+    bottomPadding: 0
     hoverEnabled: true
 
     contentItem: RowLayout {
@@ -26,6 +31,8 @@ ItemDelegate {
             name: root.iconName
             color: root.active ? Colors.colors.accent : Colors.colors.textMuted
             size: 14
+            Layout.preferredWidth: 14
+            Layout.preferredHeight: 14
             Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
         }
         Text {

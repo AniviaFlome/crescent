@@ -230,3 +230,48 @@ def test_profile_editor_shows_defaults_and_only_overrides(qapp):
     assert editor.effectiveValues["overlay_show_edges"] is False
     assert not editor.overrides["src_lang"]
     assert not editor.overrides["interval_ms"]
+
+
+def test_api_keys_are_encrypted_at_rest_and_roundtrip(cfg_dir):
+    pytest.importorskip("cryptography")
+    cfg = AppConfig(deepl_api_key="dk-secret-value",
+                    openai_api_key="sk-secret-value",
+                    ollama_host="http://127.0.0.1:11434")
+    cfg.save()
+
+    raw = json.loads((cfg_dir / "config.json").read_text(encoding="utf-8"))
+    for field in ("deepl_api_key", "openai_api_key"):
+        assert raw[field].startswith("enc:v1:"), field
+        assert "secret-value" not in raw[field], field
+    # Non-secret settings stay readable.
+    assert raw["ollama_host"] == "http://127.0.0.1:11434"
+    assert (cfg_dir / "secret.key").exists()
+    assert (cfg_dir / "secret.key").stat().st_mode & 0o077 == 0
+
+    loaded = AppConfig.load()
+    assert loaded.deepl_api_key == "dk-secret-value"
+    assert loaded.openai_api_key == "sk-secret-value"
+
+
+def test_plaintext_api_keys_from_older_configs_still_load(cfg_dir):
+    (cfg_dir / "config.json").write_text(
+        json.dumps({"deepl_api_key": "legacy-plain-key"}), encoding="utf-8")
+    assert AppConfig.load().deepl_api_key == "legacy-plain-key"
+
+
+def test_encrypted_key_without_key_file_fails_soft(cfg_dir):
+    pytest.importorskip("cryptography")
+    AppConfig(deepl_api_key="gone").save()
+    (cfg_dir / "secret.key").unlink()
+    # Losing the key must not crash startup or expose the ciphertext.
+    assert AppConfig.load().deepl_api_key == ""
+
+
+def test_in_app_hotkeys_roundtrip(cfg_dir):
+    cfg = AppConfig(hotkey_capture="Ctrl+Shift+O", hotkey_palette="")
+    cfg.save()
+    loaded = AppConfig.load()
+    assert loaded.hotkey_capture == "Ctrl+Shift+O"
+    assert loaded.hotkey_palette == ""
+    assert loaded.hotkey_minimize == "Ctrl+M"
+    assert AppConfig().hotkey_pause == "F9"

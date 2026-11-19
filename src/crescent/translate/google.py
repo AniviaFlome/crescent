@@ -8,7 +8,8 @@ import urllib.request
 from .base import TranslateError, TranslateResult, Translator
 
 _LANG = {"Japanese": "ja", "English": "en", "Korean": "ko",
-         "Chinese (Simplified)": "zh-CN", "Chinese (Traditional)": "zh-TW"}
+         "Chinese (Simplified)": "zh-CN", "Chinese (Traditional)": "zh-TW",
+         "Turkish": "tr"}
 
 
 class GoogleFreeTranslator(Translator):

@@ -1,0 +1,67 @@
+.pragma library
+
+// User-facing labels for enum-ish config values. Stored ids stay lowercase
+// (and profile-compatible); only what the combo shows changes.
+var OPTIONS = {
+    "auto": "Auto",
+    "portal": "Portal",
+    "grim": "Grim",
+    "mss": "MSS",
+    "periodic": "Periodic",
+    "image_update": "Image update",
+    "above": "Above",
+    "below": "Below",
+    "top": "Top",
+    "bottom": "Bottom",
+    "manual": "Manual",
+    "translation": "Translation",
+    "bilingual": "Bilingual",
+    "source": "Source only",
+    "regular": "Regular",
+    "medium": "Medium",
+    "bold": "Bold",
+    "left": "Left",
+    "center": "Center",
+    "right": "Right",
+    "off": "Off",
+    "on": "On",
+    "lenient": "Lenient",
+    "balanced": "Balanced",
+    "strict": "Strict",
+    "original": "Original",
+    "both": "Both",
+    "google": "Google",
+    "bing": "Bing",
+    "mymemory": "MyMemory",
+    "lingva": "Lingva",
+    "libre": "LibreTranslate",
+    "deepl": "DeepL",
+    "ollama": "Ollama",
+    "openai-compat": "OpenAI-compatible",
+    "rapid": "RapidOCR",
+    "manga": "MangaOCR",
+    "tesseract": "Tesseract",
+    "ocrspace": "OCR.space",
+    "gvision": "Google Vision",
+    "espeak-ng": "eSpeak NG",
+    "espeak": "eSpeak",
+    "spd-say": "spd-say",
+    "piper": "Piper",
+    "system": "System"
+}
+
+function title(value) {
+    var s = String(value === undefined || value === null ? "" : value)
+            .replace(/[_-]+/g, " ")
+            .trim()
+    if (s === "")
+        return ""
+    return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+function option(value) {
+    var key = String(value === undefined || value === null ? "" : value)
+    if (OPTIONS.hasOwnProperty(key))
+        return OPTIONS[key]
+    return title(key)
+}

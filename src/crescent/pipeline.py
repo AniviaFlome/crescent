@@ -359,7 +359,8 @@ class TranslationPipeline:
                 from .ocr.tesseract import TesseractEngine
                 lang_map = {"Japanese": "jpn+eng", "English": "eng",
                             "Korean": "kor+eng", "Chinese (Simplified)": "chi_sim+eng",
-                            "Chinese (Traditional)": "chi_tra+eng"}
+                            "Chinese (Traditional)": "chi_tra+eng",
+                            "Turkish": "tur+eng"}
                 tesseract = TesseractEngine(lang=lang_map.get(src_lang, "jpn+eng"))
             except Exception:
                 tesseract = None
