@@ -7,7 +7,6 @@ from PySide6.QtCore import (
     Property,
     QAbstractListModel,
     QModelIndex,
-    QObject,
     QSortFilterProxyModel,
     Qt,
     Signal,
@@ -16,6 +15,11 @@ from PySide6.QtCore import (
 
 from ..config import Profile
 from ..history import History
+
+# Shared invalid index for Qt override defaults (B008: a function call in
+# a default argument is evaluated at import time — an invalid QModelIndex
+# is a stateless value, so sharing the singleton is safe).
+_ROOT = QModelIndex()
 
 
 def format_history_time(t: float) -> str:
@@ -52,7 +56,7 @@ class HistoryModel(QAbstractListModel):
         self.history = history or History()
         self._entries = list(self.history.entries)
 
-    def rowCount(self, parent=QModelIndex()) -> int:
+    def rowCount(self, parent=_ROOT) -> int:
         return 0 if parent.isValid() else len(self._entries)
 
     def data(self, index, role=Qt.DisplayRole):
@@ -329,7 +333,7 @@ class ProfileListModel(QAbstractListModel):
         self._active = active
         self.reload()
 
-    def rowCount(self, parent=QModelIndex()) -> int:
+    def rowCount(self, parent=_ROOT) -> int:
         return 0 if parent.isValid() else len(self._profiles)
 
     def data(self, index, role=Qt.DisplayRole):
@@ -444,7 +448,7 @@ class ProviderModel(QAbstractListModel):
         self.setProviders(["google"] if names is None else names)
 
     # -- model -------------------------------------------------------------
-    def rowCount(self, parent=QModelIndex()) -> int:
+    def rowCount(self, parent=_ROOT) -> int:
         return 0 if parent.isValid() else len(self._rows)
 
     def data(self, index, role=Qt.DisplayRole):

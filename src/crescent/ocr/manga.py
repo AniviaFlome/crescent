@@ -10,7 +10,7 @@ class MangaOcrEngine:
 
     def available(self) -> bool:
         try:
-            import manga_ocr
+            import manga_ocr  # noqa: F401 — the import IS the probe
             return True
         except Exception:
             return False

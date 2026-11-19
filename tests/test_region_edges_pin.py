@@ -1,6 +1,6 @@
 """Region edges + pinned portal source: config, envelope, overlay wiring."""
 from crescent.config import AppConfig, Profile, Region
-from crescent.ui.overlay_layer import LayerOverlay, _gtk_css
+from crescent.ui.overlay_layer import _gtk_css
 
 
 def test_gtk_css_has_no_line_height():
@@ -170,7 +170,6 @@ def _pinned_window_controller(ctrl, title="Ace Attorney"):
 
 def test_pick_region_routes_to_window_when_pinned(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    from crescent.ui import controller as ctrl_mod
     from crescent.ui.controller import AppController
     ctrl = AppController(headless=True)
     ctrl.processRequested.disconnect()

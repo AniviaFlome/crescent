@@ -904,7 +904,6 @@ class AppController(QObject):
             return ""
 
     def _store_region(self, rect, window_local: bool, toast_msg: str) -> None:
-        x, y, w, h = rect
         self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = rect
         self.profile.region_window_local = bool(window_local)
         self.profile.save()

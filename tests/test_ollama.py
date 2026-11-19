@@ -1,4 +1,3 @@
-import io
 import json
 
 from crescent.translate.ollama import _post_generate

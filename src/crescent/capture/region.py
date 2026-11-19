@@ -54,10 +54,9 @@ class RegionSelector:
 def detect_textbox(png_bytes: bytes) -> tuple[int, int, int, int] | None:
     """Heuristic: largest dark horizontal band in lower half. Needs Pillow+cv2; None if unavailable."""
     try:
-        import io
-
-        import numpy as np
-        from PIL import Image
+        import io  # noqa: F401 — availability probes; the body re-imports
+        import numpy as np  # noqa: F401 — under private aliases below
+        from PIL import Image  # noqa: F401
     except Exception:
         return None
     try:

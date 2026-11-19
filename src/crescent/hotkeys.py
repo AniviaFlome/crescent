@@ -28,7 +28,7 @@ class Shortcut:
 
 def portal_available() -> bool:
     try:
-        import gi
+        import gi  # noqa: F401 — the import IS the probe
     except Exception:
         return False
     return True

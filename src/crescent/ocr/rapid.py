@@ -93,7 +93,7 @@ class RapidOcrEngine:
 
     def available(self) -> bool:
         try:
-            import rapidocr_onnxruntime
+            import rapidocr_onnxruntime  # noqa: F401 — the import IS the probe
             return True
         except Exception as e:
             self._error = str(e)
@@ -209,7 +209,6 @@ class RapidOcrEngine:
         back by word overlap and the reported boxes stay whole lines.
         Falls back to the plain path on any surprise (caller-safe).
         """
-        import time
         engine = _engine if _engine is not None else self._ensure()
         raw_h, raw_w = arr.shape[0], arr.shape[1]
         img, ratio_h, ratio_w = engine.preprocess(arr)

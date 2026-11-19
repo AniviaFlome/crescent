@@ -75,7 +75,7 @@ def test_top_anchor_left_region_does_not_warn(controller, monkeypatch):
     # (0..400) never touches it, but the old x = region.x math claimed it did.
     _setup(controller, monkeypatch, region=(0, 0, 400, 120),
            anchor="top", ox=0, oy=0, visible=True)
-    x, y, w, h = controller._overlay_rect_estimate()
+    x, _y, w, _h = controller._overlay_rect_estimate()
     assert (x, w) == (512, 1536)
     assert controller._compute_overlap() is False
 

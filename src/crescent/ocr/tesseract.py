@@ -6,11 +6,9 @@ Returns boxes in image coords when TSV output is parseable.
 """
 from __future__ import annotations
 
-import io
 import shutil
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 
 

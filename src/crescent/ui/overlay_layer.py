@@ -27,7 +27,7 @@ def available() -> bool:
         import gi
         gi.require_version("Gtk", "3.0")
         gi.require_version("GtkLayerShell", "0.1")
-        from gi.repository import Gtk, GtkLayerShell
+        from gi.repository import Gtk, GtkLayerShell  # noqa: F401 — the import IS the probe
         return True
     except Exception:
         return False
@@ -471,7 +471,7 @@ def _safe_color(value: str, fallback: str) -> str:
 
 
 def _hex_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
-    color = _safe_color(value, "#%02x%02x%02x" % fallback)
+    color = _safe_color(value, f"#{fallback[0]:02x}{fallback[1]:02x}{fallback[2]:02x}")
     return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
 
 
@@ -651,7 +651,8 @@ def _run_child() -> int:
     gi.require_version("Gdk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
     gi.require_version("Pango", "1.0")
-    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango
+    from gi.repository import Gdk  # noqa: F401 — pins/loads the typelib for the nested helpers
+    from gi.repository import GLib, Gtk, GtkLayerShell, Pango
 
     initialized, _ = Gtk.init_check()
     if not initialized or not GtkLayerShell.is_supported():

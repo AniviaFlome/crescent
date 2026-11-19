@@ -14,7 +14,6 @@ from threading import Event, Lock
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from ..capture.region import hash_frame
 from ..config import AppConfig, Profile
 from ..frame_gate import FrameGate, frame_signature
 from ..pipeline import CaptureService, TranslationPipeline

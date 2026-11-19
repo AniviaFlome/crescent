@@ -66,7 +66,7 @@ def test_ocr_pipeline_uses_array_and_scales_boxes_to_original():
     assert res.engine == "rapid"
     # arr is capped at 1280 wide; boxes must map back to capture coords.
     assert pipeline.rapid.shapes[0] == (64, 1280, 3)
-    x, y, w, h = res.boxes[0]
+    x, _y, w, _h = res.boxes[0]
     assert x == pytest.approx(10.0 * 2000 / 1280)
     assert w == pytest.approx(640.0 * 2000 / 1280)
     assert res.stage_ms["det"] == 1.0
@@ -393,7 +393,7 @@ def test_split_path_keeps_narrow_boxes_whole():
     )
     eng = RapidOcrEngine(split_wide_lines=True)
     arr = np.zeros((150, 641, 3), dtype=np.uint8)
-    lines, boxes, conf, stages = eng._recognize_split(arr, _engine=fake)
+    lines, _boxes, _conf, _stages = eng._recognize_split(arr, _engine=fake)
     assert lines == ["short line"]
     assert len(fake.rec_calls[0]) == 1
 

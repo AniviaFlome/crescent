@@ -1,6 +1,5 @@
 import io
 
-import numpy as np
 from PIL import Image, ImageDraw
 
 from crescent.capture.region import detect_textbox
@@ -21,7 +20,7 @@ def _textbox_frame(w=800, h=400, band=(40, 260, 760, 340), bg=235, fg=20):
 def test_detect_finds_dark_band():
     box = detect_textbox(_textbox_frame())
     assert box is not None, "dark textbox band should be detected"
-    x, y, w, h = box
+    _x, y, w, h = box
     # must overlap the drawn band (y 260..340) and be wide
     assert y < 340 and y + h > 260
     assert w >= 320, f"band is 720px wide, got {w}"
@@ -46,7 +45,7 @@ def test_detect_numpy_fallback(monkeypatch):
     monkeypatch.setattr("builtins.__import__", fake_import)
     box = R.detect_textbox(_textbox_frame())
     assert box is not None
-    x, y, w, h = box
+    _x, y, _w, h = box
     assert y < 340 and y + h > 260
 
 

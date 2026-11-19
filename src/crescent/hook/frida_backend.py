@@ -40,7 +40,7 @@ class FridaBackend(HookBackend):
 
     def available(self) -> bool:
         try:
-            import frida
+            import frida  # noqa: F401 — the import IS the probe
             return True
         except Exception:
             return self._frida is not None

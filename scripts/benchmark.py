@@ -178,7 +178,7 @@ def _resolve_model(name: str, download: bool):
             and _valid_dict(dct, spec["min_dict_lines"])):
         return str(onnx), str(dct)
     if download:
-        kind, mp, kp = prepare_rec_model(name)
+        _kind, mp, kp = prepare_rec_model(name)
         if mp:
             return mp, kp
     return None
@@ -206,7 +206,7 @@ def run_ocr(args, font: str | None, report: dict) -> None:
         pipe.run(text_strip(first_line, font_path=font))
         cold = (time.perf_counter() - t0) * 1000.0
         for key in args.sets:
-            src_lang, lines = LINE_SETS[key]
+            _src_lang, lines = LINE_SETS[key]
             for style in STYLES:
                 sims, cers, confs, exact, reads = [], [], [], 0, []
                 for line in lines:

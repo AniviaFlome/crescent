@@ -23,7 +23,7 @@ def portal_available() -> bool:
     try:
         import gi
         gi.require_version("Gst", "1.0")
-        from gi.repository import Gst
+        from gi.repository import Gst  # noqa: F401 — the import IS the probe
     except Exception:
         return False
     return True

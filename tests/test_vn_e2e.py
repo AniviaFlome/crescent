@@ -48,7 +48,6 @@ from tests.vn_frames import (
     TR_LINE,
     H,
     W,
-    _bgrx,
     _find_cjk_font,
     _vn_frame,
     _window_envelope,

@@ -88,7 +88,8 @@ def _hex_to_rgb(value: str) -> tuple[int, int, int]:
 
 
 def _rgb_to_hex(rgb: tuple[int, int, int]) -> str:
-    return "#%02x%02x%02x" % tuple(max(0, min(255, int(c))) for c in rgb)
+    r, g, b = (max(0, min(255, int(c))) for c in rgb)
+    return f"#{r:02x}{g:02x}{b:02x}"
 
 
 def _mix(a: str, b: str, amount: float) -> str:
@@ -103,7 +104,7 @@ def _mix(a: str, b: str, amount: float) -> str:
 
 def _alpha(hex_color: str, alpha: int) -> str:
     """#RRGGBB -> #AARRGGBB for QML."""
-    return "#%02x%s" % (max(0, min(255, alpha)), hex_color.lstrip("#"))
+    return f"#{max(0, min(255, alpha)):02x}{hex_color.lstrip('#')}"
 
 
 class Colors(QObject):
