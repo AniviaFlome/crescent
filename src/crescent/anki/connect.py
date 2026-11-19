@@ -12,7 +12,12 @@ def invoke(action: str, params: dict | None = None,
     body = json.dumps(payload).encode()
     req = urllib.request.Request(host, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+        out = json.loads(r.read().decode("utf-8"))
+    # AnkiConnect reports failures as HTTP 200 + {"error": "..."}: surface
+    # them instead of letting callers treat a dropped note as success.
+    if isinstance(out, dict) and out.get("error"):
+        raise RuntimeError(f"AnkiConnect error: {out['error']}")
+    return out
 
 
 def add_note(deck: str = "Default", model: str = "Basic",
