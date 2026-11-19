@@ -210,7 +210,6 @@ class RapidOcrEngine:
         """
         import time
         engine = _engine if _engine is not None else self._ensure()
-        t0 = time.perf_counter()
         raw_h, raw_w = arr.shape[0], arr.shape[1]
         img, ratio_h, ratio_w = engine.preprocess(arr)
         op_record = {"preprocess": {"ratio_h": ratio_h, "ratio_w": ratio_w}}

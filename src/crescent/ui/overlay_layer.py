@@ -771,7 +771,6 @@ def _run_child() -> int:
         region = state.get("region") or {}
         rx = int(region.get("x", 0))
         ry = int(region.get("y", 0))
-        rw = int(region.get("w", 0))
         rh = int(region.get("h", 0))
         ox = int(state.get("offset_x", 0))
         oy = int(state.get("offset_y", 0))

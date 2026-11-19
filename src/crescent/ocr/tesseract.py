@@ -54,7 +54,7 @@ class TesseractEngine:
                 f.write(png)
                 tmp = f.name
             tsv = tmp + ".tsv"
-            p = subprocess.run(
+            subprocess.run(
                 ["tesseract", tmp, tmp, "-l", self.lang, "--psm", str(self.psm), "tsv"],
                 capture_output=True, text=True, timeout=self.timeout)
             txt_path = Path(tmp + ".txt")
