@@ -7,12 +7,6 @@ import "../components"
 Item {
     id: page
 
-    property var languages: [
-        "Inherit global", "Auto", "Japanese", "English", "Chinese (Simplified)",
-        "Chinese (Traditional)", "Korean", "French", "German", "Spanish",
-        "Portuguese", "Russian"
-    ]
-
     component NumericOverride: SettingRow {
         id: overrideRow
         required property string fieldKey
@@ -21,33 +15,26 @@ Item {
         property int increment: 1
         property int scaleFactor: 1
         property string unit: ""
-        readonly property bool inherited: App.profileEditor.values[fieldKey] === ""
-        description: (inherited ? "Using global setting" : "Profile override") + (unit ? " · " + unit : "")
 
-        RowLayout {
-            spacing: Colors.metrics.spacing8
-            AppSpinBox {
-                editable: true
-                from: overrideRow.minimum
-                to: overrideRow.maximum
-                stepSize: overrideRow.increment
-                value: Math.round(Number(overrideRow.inherited
-                    ? App.settings.values[overrideRow.fieldKey]
-                    : App.profileEditor.values[overrideRow.fieldKey]) * overrideRow.scaleFactor)
-                textFromValue: function(value, locale) {
-                    return overrideRow.scaleFactor === 1 ? String(value)
-                        : (value / overrideRow.scaleFactor).toFixed(overrideRow.scaleFactor === 100 ? 2 : 1)
-                }
-                valueFromText: function(text, locale) {
-                    return Math.round(Number(text) * overrideRow.scaleFactor)
-                }
-                onValueModified: App.profileEditor.setValue(overrideRow.fieldKey, value / overrideRow.scaleFactor)
+        resetKey: fieldKey
+        resetTarget: "profile"
+        description: unit
+
+        AppSpinBox {
+            editable: true
+            from: overrideRow.minimum
+            to: overrideRow.maximum
+            stepSize: overrideRow.increment
+            value: Math.round(Number(App.profileEditor.effectiveValues[overrideRow.fieldKey])
+                              * overrideRow.scaleFactor)
+            textFromValue: function(value, locale) {
+                return overrideRow.scaleFactor === 1 ? String(value)
+                    : (value / overrideRow.scaleFactor).toFixed(overrideRow.scaleFactor === 100 ? 2 : 1)
             }
-            ResetButton {
-                tooltip: "Inherit global setting"
-                visible: !overrideRow.inherited
-                onClicked: App.profileEditor.setValue(overrideRow.fieldKey, "")
+            valueFromText: function(text, locale) {
+                return Math.round(Number(text) * overrideRow.scaleFactor)
             }
+            onValueModified: App.profileEditor.setValue(overrideRow.fieldKey, value / overrideRow.scaleFactor)
         }
     }
 
@@ -102,6 +89,9 @@ Item {
                         id: profileDelegate
                         width: ListView.view.width
                         height: 56
+                        // Clear the overlay scrollbar thumb on the right.
+                        leftPadding: 6
+                        rightPadding: 12
                         hoverEnabled: true
                         onClicked: {
                             if (profilesList.suppressClick) {
@@ -329,44 +319,58 @@ Item {
                             }
                         }
                         SettingRow {
-                resetKey: "src_lang"
-                resetTarget: "profile"
+                            resetKey: "src_lang"
+                            resetTarget: "profile"
                             label: "Source language"
-                            description: "Inherit uses the global language"
+                            description: "Auto guesses the language from the OCR text"
                             AppComboBox {
                                 Layout.preferredWidth: 200
-                                model: page.languages
-                                displayText: App.profileEditor.values.src_lang === "auto" ? "Auto" : (App.profileEditor.values.src_lang || "Inherit global")
+                                model: {
+                                    var list = ["Auto"].concat(App.languages)
+                                    var v = App.profileEditor.effectiveValues.src_lang
+                                    if (v && v !== "auto" && list.indexOf(v) < 0)
+                                        list.push(v)
+                                    return list
+                                }
                                 currentIndex: {
-                                    var v = App.profileEditor.values.src_lang
-                                    return v === "auto" ? 1 : Math.max(0, model.indexOf(v || "Inherit global"))
+                                    var v = App.profileEditor.effectiveValues.src_lang || "auto"
+                                    if (v === "auto") return 0
+                                    var i = model.indexOf(v)
+                                    return i >= 0 ? i : 0
                                 }
                                 onActivated: App.profileEditor.setValue("src_lang",
-                                    currentIndex === 0 ? "" : (currentIndex === 1 ? "auto" : model[currentIndex]))
+                                    currentIndex === 0 ? "auto" : model[currentIndex])
                             }
                         }
                         SettingRow {
-                resetKey: "dst_lang"
-                resetTarget: "profile"
+                            resetKey: "dst_lang"
+                            resetTarget: "profile"
                             label: "Target language"
-                            description: "Inherit uses the global language"
+                            description: "Language shown on the overlay"
                             AppComboBox {
                                 Layout.preferredWidth: 200
-                                model: page.languages.filter(function(l) { return l !== "Auto" })
-                                displayText: App.profileEditor.values.dst_lang || "Inherit global"
-                                currentIndex: Math.max(0, model.indexOf(App.profileEditor.values.dst_lang || "Inherit global"))
-                                onActivated: App.profileEditor.setValue("dst_lang", currentIndex === 0 ? "" : model[currentIndex])
+                                model: {
+                                    var list = App.languages.slice()
+                                    var v = App.profileEditor.effectiveValues.dst_lang
+                                    if (v && list.indexOf(v) < 0)
+                                        list.push(v)
+                                    return list
+                                }
+                                currentIndex: Math.max(0,
+                                    model.indexOf(App.profileEditor.effectiveValues.dst_lang || "English"))
+                                onActivated: App.profileEditor.setValue("dst_lang", model[currentIndex])
                             }
                         }
                         SettingRow {
-                resetKey: "interval_ms"
-                resetTarget: "profile"
+                            resetKey: "interval_ms"
+                            resetTarget: "profile"
                             label: "Poll interval"
-                            description: "Milliseconds · 0 inherits global"
+                            description: "Milliseconds between capture attempts"
                             AppSpinBox {
                                 editable: true
-                                from: 0; to: 5000; stepSize: 100
-                                value: App.profileEditor.values.interval_ms
+                                from: 200; to: 5000; stepSize: 100
+                                suffix: " ms"
+                                value: App.profileEditor.effectiveValues.interval_ms
                                 onValueModified: App.profileEditor.setValue("interval_ms", value)
                             }
                         }
@@ -374,15 +378,12 @@ Item {
                             resetKey: "ocr_auto_mode"
                             resetTarget: "profile"
                             label: "OCR trigger"
-                            description: "Inherit uses the global trigger mode"
+                            description: "Periodic polls the interval; image update polls faster on change"
                             AppComboBox {
                                 Layout.preferredWidth: 180
-                                model: ["__inherit__", "periodic", "image_update"]
-                                displayText: {
-                                    var v = App.profileEditor.values.ocr_auto_mode
-                                    return (!v || v === "__inherit__") ? "Inherit global" : v
-                                }
-                                currentIndex: Math.max(0, model.indexOf(App.profileEditor.values.ocr_auto_mode || "__inherit__"))
+                                model: ["periodic", "image_update"]
+                                currentIndex: Math.max(0,
+                                    model.indexOf(App.profileEditor.effectiveValues.ocr_auto_mode || "periodic"))
                                 onActivated: App.profileEditor.setValue("ocr_auto_mode", model[currentIndex])
                             }
                         }
@@ -390,11 +391,12 @@ Item {
                             resetKey: "fast_tick_ms"
                             resetTarget: "profile"
                             label: "Update poll"
-                            description: "Milliseconds · 0 inherits global"
+                            description: "Milliseconds between frame checks in image update mode"
                             AppSpinBox {
                                 editable: true
-                                from: 0; to: 1000; stepSize: 50
-                                value: App.profileEditor.values.fast_tick_ms
+                                from: 100; to: 1000; stepSize: 50
+                                suffix: " ms"
+                                value: App.profileEditor.effectiveValues.fast_tick_ms
                                 onValueModified: App.profileEditor.setValue("fast_tick_ms", value)
                             }
                         }
@@ -420,7 +422,7 @@ Item {
                     Card {
                         Layout.fillWidth: true
                         title: "Overlay overrides"
-                        subtitle: "Inherit uses the global Overlay settings. Each control changes only this profile."
+                        subtitle: "Each control changes only this profile; the ↻ icon reverts it to the default."
 
                         Repeater {
                             model: [
@@ -430,12 +432,15 @@ Item {
                                 { key: "overlay_text_align", label: "Alignment", options: ["left", "center"] }
                             ]
                             SettingRow {
+                                resetKey: modelData.key
+                                resetTarget: "profile"
                                 label: modelData.label
                                 AppComboBox {
                                     Layout.preferredWidth: 200
-                                    model: ["Inherit global"].concat(modelData.options)
-                                    currentIndex: Math.max(0, model.indexOf(App.profileEditor.values[modelData.key]))
-                                    onActivated: App.profileEditor.setValue(modelData.key, currentIndex === 0 ? "" : model[currentIndex])
+                                    model: modelData.options
+                                    currentIndex: Math.max(0,
+                                        model.indexOf(App.profileEditor.effectiveValues[modelData.key]))
+                                    onActivated: App.profileEditor.setValue(modelData.key, model[currentIndex])
                                 }
                             }
                         }
@@ -475,12 +480,13 @@ Item {
                                 { key: "overlay_font_family", label: "Font family" }
                             ]
                             SettingRow {
+                                resetKey: modelData.key
+                                resetTarget: "profile"
                                 label: modelData.label
-                                description: "Empty inherits global"
                                 AppTextField {
                                     Layout.preferredWidth: 200
                                     text: App.profileEditor.values[modelData.key]
-                                    placeholderText: App.settings.values[modelData.key] || "Theme default"
+                                    placeholderText: App.profileEditor.effectiveValues[modelData.key] || "Theme default"
                                     onEditingFinished: App.profileEditor.setValue(modelData.key, text.trim())
                                 }
                             }
@@ -491,12 +497,12 @@ Item {
                                 { key: "overlay_show_edges", label: "Plate edges" }
                             ]
                             SettingRow {
+                                resetKey: modelData.key
+                                resetTarget: "profile"
                                 label: modelData.label
-                                AppComboBox {
-                                    Layout.preferredWidth: 200
-                                    model: ["Inherit global", "Show", "Hide"]
-                                    currentIndex: App.profileEditor.values[modelData.key] === "" ? 0 : (App.profileEditor.values[modelData.key] ? 1 : 2)
-                                    onActivated: App.profileEditor.setValue(modelData.key, currentIndex === 0 ? "" : currentIndex === 1)
+                                AppSwitch {
+                                    checked: !!App.profileEditor.effectiveValues[modelData.key]
+                                    onToggled: App.profileEditor.setValue(modelData.key, checked)
                                 }
                             }
                         }

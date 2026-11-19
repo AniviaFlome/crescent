@@ -176,10 +176,6 @@ ScrollView {
                     iconName: "zap"
                     onClicked: App.testCapture()
                 }
-                Badge {
-                    text: App.portalAvailable ? (App.portalPinned ? "portal pinned" : "portal ready") : "portal unavailable"
-                    tone: App.portalAvailable ? "success" : "warning"
-                }
             }
 
             SettingRow {

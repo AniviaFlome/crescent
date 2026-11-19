@@ -10,16 +10,16 @@ Rectangle {
     color: Colors.colors.base
     Layout.fillWidth: true
 
-    readonly property string srcLang: {
-        var v = App.profileEditor.values.src_lang
-        if (!v) v = App.settings.values.src_lang
-        return (v || "auto").toUpperCase()
+    readonly property string srcLangValue: {
+        var v = App.profileEditor.effectiveValues.src_lang
+        return (v || "auto")
     }
-    readonly property string dstLang: {
-        var v = App.profileEditor.values.dst_lang
-        if (!v) v = App.settings.values.dst_lang
-        return (v || "auto").toUpperCase()
+    readonly property string dstLangValue: {
+        var v = App.profileEditor.effectiveValues.dst_lang
+        return (v || "auto")
     }
+    readonly property string srcLang: srcLangValue.toUpperCase()
+    readonly property string dstLang: dstLangValue.toUpperCase()
 
     component StatBlock: ColumnLayout {
         id: block
@@ -103,9 +103,92 @@ Rectangle {
             Accessible.name: "Active profile"
         }
 
-        ChipLabel {
-            iconName: "languages"
+        LanguageChip {
+            id: languageChip
+            objectName: "languageChip"
             text: root.srcLang + " → " + root.dstLang
+            onClicked: languagePopup.open()
+        }
+
+        Popup {
+            id: languagePopup
+            objectName: "languagePopup"
+            parent: languageChip
+            x: 0
+            y: languageChip.height + 6
+            width: 280
+            padding: 12
+            modal: false
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+            background: Rectangle {
+                color: Colors.colors.mantle
+                radius: Colors.metrics.radiusMd
+                border.width: 1
+                border.color: Colors.colors.border
+            }
+
+            contentItem: ColumnLayout {
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Languages"
+                    color: Colors.colors.textPrimary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontBody
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Source"
+                    color: Colors.colors.textMuted
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                }
+                AppComboBox {
+                    Layout.fillWidth: true
+                    model: {
+                        var list = ["Auto"].concat(App.languages)
+                        var v = root.srcLangValue
+                        if (v && v !== "auto" && list.indexOf(v) < 0)
+                            list.push(v)
+                        return list
+                    }
+                    currentIndex: {
+                        if (root.srcLangValue === "auto") return 0
+                        return Math.max(0, model.indexOf(root.srcLangValue))
+                    }
+                    onActivated: App.setActiveLanguage("src_lang",
+                        currentIndex === 0 ? "auto" : model[currentIndex])
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Target"
+                    color: Colors.colors.textMuted
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                }
+                AppComboBox {
+                    Layout.fillWidth: true
+                    model: {
+                        var list = App.languages.slice()
+                        var v = root.dstLangValue
+                        if (v && list.indexOf(v) < 0)
+                            list.push(v)
+                        return list
+                    }
+                    currentIndex: Math.max(0, model.indexOf(root.dstLangValue))
+                    onActivated: App.setActiveLanguage("dst_lang", model[currentIndex])
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Applies to " + App.activeProfile
+                    color: Colors.colors.textMuted
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontMicro
+                }
+            }
         }
 
         Item { Layout.fillWidth: true }

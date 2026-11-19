@@ -656,3 +656,44 @@ def test_profile_override_wins_for_poll_interval(controller):
     controller.profile.fast_tick_ms = 120
     controller.portal = SimpleNamespace(stream=object())
     assert controller._poll_interval() == 120
+
+
+def test_header_language_picker_persists_to_the_active_profile(controller):
+    from crescent.config import Profile
+
+    controller.setActiveLanguage("src_lang", "English")
+    assert controller.profile.src_lang == "English"
+    assert Profile.load(controller.profile.name).src_lang == "English"
+    assert controller.profileEditor.effectiveValues["src_lang"] == "English"
+
+    controller.setActiveLanguage("dst_lang", "French")
+    assert Profile.load(controller.profile.name).dst_lang == "French"
+    assert controller.profileEditor.effectiveValues["dst_lang"] == "French"
+
+    # Unknown fields are ignored rather than stored.
+    controller.setActiveLanguage("nope", "Japanese")
+    assert not hasattr(controller.profile, "nope")
+
+
+def test_apply_overlay_batches_child_updates(controller):
+    """One profile switch must not become one overlay round-trip per field."""
+    from contextlib import contextmanager
+
+    class Probe:
+        def __init__(self):
+            self.batches = 0
+            self.calls = 0
+
+        @contextmanager
+        def batch(self):
+            self.batches += 1
+            yield
+
+        def set_font(self, *_args):
+            self.calls += 1
+
+    probe = Probe()
+    controller.overlay = probe
+    controller._apply_overlay()
+    assert probe.batches == 1
+    assert probe.calls == 1

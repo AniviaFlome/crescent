@@ -12,6 +12,9 @@ ItemDelegate {
     height: Math.max(64, contentColumn.implicitHeight + topPadding + bottomPadding)
     topPadding: 6
     bottomPadding: 6
+    // Keep the last glyph clear of the overlay scrollbar thumb.
+    leftPadding: 6
+    rightPadding: 12
     clip: true
     hoverEnabled: true
 

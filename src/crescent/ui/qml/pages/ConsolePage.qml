@@ -257,7 +257,6 @@ Item {
                             stage: "CAPTURE"
                             value: page.chainStats.capture.last
                             note: "p50 " + page.chainStats.capture.p50 + " · max " + page.chainStats.capture.max
-                            meter: page.chainStats.capture.last / page.chainTotal
                             active: App.stage === "capture"
                         }
                         SignalChainCard {
@@ -265,7 +264,6 @@ Item {
                             stage: "OCR"
                             value: page.chainStats.ocr.last
                             note: "p50 " + page.chainStats.ocr.p50 + " · max " + page.chainStats.ocr.max
-                            meter: page.chainStats.ocr.last / page.chainTotal
                             active: App.stage === "ocr"
                         }
                         SignalChainCard {
@@ -273,7 +271,6 @@ Item {
                             stage: "TRANSLATE"
                             value: page.chainStats.translate.last
                             note: "p50 " + page.chainStats.translate.p50 + " · max " + page.chainStats.translate.max
-                            meter: page.chainStats.translate.last / page.chainTotal
                             active: App.stage === "translate"
                         }
                         SignalChainCard {
@@ -281,7 +278,6 @@ Item {
                             stage: "OVERLAY"
                             hasValue: false
                             note: "vsync gated"
-                            meter: -1
                         }
                     }
 
@@ -304,13 +300,6 @@ Item {
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontBodyLarge
                             font.weight: Font.Bold
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: "subtitle on screen → translation drawn"
-                            color: Colors.colors.textMuted
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontMicro
                         }
                     }
 

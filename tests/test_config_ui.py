@@ -193,3 +193,40 @@ def test_ocr_trigger_roundtrips_through_disk(cfg_dir):
     assert again.fast_tick_ms == 250
     assert again.image_stability_threshold == 0.93
     assert again.image_consistency_threshold == 0.87
+
+
+def test_profile_editor_shows_defaults_and_only_overrides(qapp):
+    """The profile UI shows applied values; only explicit edits are overrides."""
+    from crescent.ui.editors import ProfileEditor
+
+    cfg = AppConfig(src_lang="Japanese", dst_lang="English", interval_ms=600,
+                    overlay_max_lines=4, overlay_show_edges=False)
+    editor = ProfileEditor(Profile(name="p"), cfg)
+
+    assert editor.effectiveValues["src_lang"] == "Japanese"
+    assert editor.effectiveValues["interval_ms"] == 600
+    assert editor.effectiveValues["overlay_max_lines"] == 4
+    assert editor.effectiveValues["overlay_show_edges"] is False
+    assert not editor.overrides["src_lang"]
+    assert not editor.overrides["interval_ms"]
+
+    editor.setValue("src_lang", "English")
+    editor.setValue("interval_ms", 900)
+    editor.setValue("overlay_show_edges", True)
+
+    assert editor.effectiveValues["src_lang"] == "English"
+    assert editor.effectiveValues["interval_ms"] == 900
+    assert editor.effectiveValues["overlay_show_edges"] is True
+    assert editor.overrides["src_lang"]
+    assert editor.overrides["interval_ms"]
+    assert editor.overrides["overlay_show_edges"]
+
+    editor.resetValue("src_lang")
+    editor.resetValue("interval_ms")
+    editor.resetValue("overlay_show_edges")
+
+    assert editor.effectiveValues["src_lang"] == "Japanese"
+    assert editor.effectiveValues["interval_ms"] == 600
+    assert editor.effectiveValues["overlay_show_edges"] is False
+    assert not editor.overrides["src_lang"]
+    assert not editor.overrides["interval_ms"]

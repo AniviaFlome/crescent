@@ -339,3 +339,42 @@ def test_gtk_capture_edges_are_monitor_local_and_always_click_through(monkeypatc
     edges.update(state)
     assert all(w.destroyed for w in windows)
     assert not edges.windows
+
+
+def test_layer_overlay_batch_sends_once(monkeypatch):
+    """A profile/settings change must not cost one round-trip per field."""
+    sent = []
+    ov = LayerOverlay(opacity=0.9, font_pt=14)
+    monkeypatch.setattr(ov, "_send", sent.append)
+    ov.show_text("a", "b", "p")
+    sent.clear()
+
+    with ov.batch():
+        ov.set_opacity(0.5)
+        ov.set_font(22)
+        ov.set_mode("bilingual")
+        ov.set_offsets(10, -4)
+
+    assert len(sent) == 1, sent
+    msg = sent[0]
+    assert msg["opacity"] == 0.5
+    assert msg["font_pt"] == 22
+    assert msg["mode"] == "bilingual"
+    assert (msg["offset_x"], msg["offset_y"]) == (10, -4)
+    # The visible line is preserved; only settings changed.
+    assert (msg["src"], msg["dst"]) == ("a", "b")
+    assert msg["hide"] is False
+
+
+def test_layer_overlay_batch_skips_unchanged(monkeypatch):
+    sent = []
+    ov = LayerOverlay()
+    monkeypatch.setattr(ov, "_send", sent.append)
+    ov.show_text("a", "b", "p")
+    sent.clear()
+
+    with ov.batch():
+        ov.set_opacity(ov._plate_opacity)
+        ov.set_font(ov._font_pt)
+
+    assert sent == []

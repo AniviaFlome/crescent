@@ -8,6 +8,7 @@ import platform
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
@@ -28,6 +29,26 @@ from .models import HistoryFilterModel, HistoryModel, ProfileListModel, Provider
 from .stats import StatsTracker
 from .theme import Colors
 from .worker import InputCancellation, PipelineWorker
+
+
+@contextmanager
+def _overlay_batch(ov):
+    """Collapse a multi-field overlay update into one child round-trip.
+
+    The GTK layer-shell child acknowledges every JSON line, so applying ~27
+    fields one by one costs ~27 synchronous round-trips on the GUI thread.
+    Backends without batching (the in-process Qt fallback) just run inline.
+    A dead overlay child must never abort a profile/settings switch.
+    """
+    batch = getattr(ov, "batch", None)
+    try:
+        if callable(batch):
+            with batch():
+                yield
+        else:
+            yield
+    except Exception:
+        pass
 
 
 def _await_worker_exit(thread: QThread, worker: PipelineWorker) -> None:
@@ -85,7 +106,7 @@ class AppController(QObject):
         self._ensure_profile_order()
         self._providers = ProviderModel(self.cfg.translators, self)
         self._settings = SettingsEditor(self.cfg, self)
-        self._profile_editor = ProfileEditor(self.profile, self)
+        self._profile_editor = ProfileEditor(self.profile, self.cfg, self)
         self._colors = Colors(self)
         self._stats = StatsTracker(self)
         self._colors.setFlavor(self.cfg.theme)
@@ -444,6 +465,14 @@ class AppController(QObject):
     @Property(str, constant=True)
     def version(self) -> str:
         return __version__
+
+    @Property("QStringList", constant=True)
+    def languages(self) -> list[str]:
+        # Selectable translation languages (Auto is source-only and is added
+        # by the source pickers themselves).
+        return ["Japanese", "English", "Chinese (Simplified)",
+                "Chinese (Traditional)", "Korean", "French", "German",
+                "Spanish", "Portuguese", "Russian"]
 
     @Property(bool, constant=True)
     def startMinimized(self) -> bool:
@@ -1065,6 +1094,27 @@ class AppController(QObject):
         self._sync_poll_interval()
         self.stateChanged.emit()
 
+    @Slot(str, str)
+    def setActiveLanguage(self, field: str, value: str) -> None:
+        """Apply a language change from the header picker to this profile."""
+        if field not in ("src_lang", "dst_lang"):
+            return
+        v = (value or "").strip()
+        if not v:
+            v = "auto" if field == "src_lang" else self.cfg.dst_lang
+        setattr(self.profile, field, v)
+        self.profile.last_used = time.time()
+        try:
+            self.profile.save()
+        except Exception:
+            pass
+        self._profile_editor.reload(self.profile)
+        self.profiles_model.setActive(self.profile.name)
+        self._configure_worker()
+        self._apply_overlay()
+        self._sync_poll_interval()
+        self.stateChanged.emit()
+
     def _ensure_profile_order(self) -> None:
         try:
             names = list(self.profiles_model.names)
@@ -1250,6 +1300,7 @@ class AppController(QObject):
         self._settings.save()
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
+        self._profile_editor.refreshGlobals()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
         self._sync_poll_interval()
         self._apply_overlay()
@@ -1267,6 +1318,7 @@ class AppController(QObject):
         self._settings.revert()
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
+        self._profile_editor.refreshGlobals()
         self._providers.setProviders(self.cfg.translators)
         self.providersChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
@@ -1291,10 +1343,11 @@ class AppController(QObject):
             pass
         self._sync_providers()
         try:
-            self._colors.setFlavor(str(self._settings.values.get("theme", "mocha")))
-            self._colors.setAccent(str(self._settings.values.get("accent", "mauve")))
+            self._colors.setFlavor(str(self._settings.values.get("theme", "graphite")))
+            self._colors.setAccent(str(self._settings.values.get("accent", "amber")))
         except Exception:
             pass
+        self._profile_editor.refreshGlobals()
         self.providersChanged.emit()
         self.settingsSaved.emit()
         self.toastRequested.emit("Settings reset to defaults — Save to apply")
@@ -2016,59 +2069,60 @@ class AppController(QObject):
             pad_y = int(pad_y if pad_y is not None else 10)
         except (TypeError, ValueError):
             pad_y = 10
-        for name, args in calls:
-            fn = getattr(ov, name, None)
-            if fn is None:
-                continue
+        with _overlay_batch(ov):
+            for name, args in calls:
+                fn = getattr(ov, name, None)
+                if fn is None:
+                    continue
+                try:
+                    fn(*args)
+                except Exception:
+                    pass
             try:
-                fn(*args)
+                set_pad = getattr(ov, "set_padding", None)
+                if set_pad is not None:
+                    set_pad(pad_x, pad_y)
             except Exception:
                 pass
-        try:
-            set_pad = getattr(ov, "set_padding", None)
-            if set_pad is not None:
-                set_pad(pad_x, pad_y)
-        except Exception:
-            pass
-        try:
-            set_lh = getattr(ov, "set_line_height", None)
-            if set_lh is not None:
-                lh = self._ov("overlay_line_height", 1.25)
-                set_lh(float(lh if lh is not None else 1.25))
-        except Exception:
-            pass
-        # Picked-area edges: main region + extra regions, independent of the
-        # subtitle plate. Both backends expose set_capture_regions().
-        try:
-            set_edges = getattr(ov, "set_capture_regions", None)
-            if set_edges is not None:
-                regs = []
-                try:
-                    for r in self.profile.all_regions():
-                        regs.append({"x": int(r.x), "y": int(r.y),
-                                     "w": int(r.w), "h": int(r.h)})
-                except Exception:
-                    regs = [dict(zip(("x", "y", "w", "h"),
-                                     self.profile.region.as_tuple()))]
-                visible = bool(self._ov("overlay_show_region_edges", False)) and bool(self._running)
-                color = self._ov_str("overlay_region_edge_color", "") or "#cba6f7"
-                try:
-                    width = self._ov("overlay_region_edge_width", 2)
-                    width = int(width if width is not None else 2)
-                except (TypeError, ValueError):
-                    width = 2
-                set_edges(regs, visible, color, width)
-        except Exception:
-            pass
+            try:
+                set_lh = getattr(ov, "set_line_height", None)
+                if set_lh is not None:
+                    lh = self._ov("overlay_line_height", 1.25)
+                    set_lh(float(lh if lh is not None else 1.25))
+            except Exception:
+                pass
+            # Picked-area edges: main region + extra regions, independent of
+            # the subtitle plate. Both backends expose set_capture_regions().
+            try:
+                set_edges = getattr(ov, "set_capture_regions", None)
+                if set_edges is not None:
+                    regs = []
+                    try:
+                        for r in self.profile.all_regions():
+                            regs.append({"x": int(r.x), "y": int(r.y),
+                                         "w": int(r.w), "h": int(r.h)})
+                    except Exception:
+                        regs = [dict(zip(("x", "y", "w", "h"),
+                                         self.profile.region.as_tuple()))]
+                    visible = bool(self._ov("overlay_show_region_edges", False)) and bool(self._running)
+                    color = self._ov_str("overlay_region_edge_color", "") or "#cba6f7"
+                    try:
+                        width = self._ov("overlay_region_edge_width", 2)
+                        width = int(width if width is not None else 2)
+                    except (TypeError, ValueError):
+                        width = 2
+                    set_edges(regs, visible, color, width)
+            except Exception:
+                pass
 
     def _overlay_text(self, src: str, dst: str, provider: str) -> None:
         if self.overlay is None:
             return
         try:
+            # Style/region geometry is batched inside _apply_overlay and only
+            # sends when something actually changed; show_text carries the
+            # line in a single update.
             self._apply_overlay()
-            set_region = getattr(self.overlay, "set_region", None)
-            if set_region is not None:
-                set_region(*self.profile.region.as_tuple())
             self.overlay.show_text(src, dst, provider)
             self._overlay_visible = True
             self._shown = (src, dst, provider)

@@ -9,7 +9,7 @@ ComboBox {
     // user-facing (e.g. "graphite" -> "Graphite").
     property var displayFor: null
 
-    implicitHeight: 32
+    implicitHeight: 36
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true

@@ -19,6 +19,7 @@ import os
 import select
 import subprocess
 import sys
+from contextlib import contextmanager
 
 
 def available() -> bool:
@@ -73,6 +74,7 @@ class LayerOverlay:
         self._capture_visible = False
         self._capture_color = "#cba6f7"
         self._capture_width = 2
+        self._batch_depth = 0
 
     def start(self) -> bool:
         if self.is_alive:
@@ -167,8 +169,29 @@ class LayerOverlay:
     def _emit(self, hide: bool | None = None) -> None:
         if hide is not None:
             self._hidden = hide
+        if self._batch_depth:
+            return
         self._last = self._payload(self._hidden)
         self._send(self._last)
+
+    @contextmanager
+    def batch(self):
+        """Apply many setters as one child update.
+
+        The GTK child acknowledges every JSON line, so a per-field update is a
+        synchronous round-trip on the GUI thread. Batching is used by the
+        controller when a profile/settings change touches many fields.
+        """
+        self._batch_depth += 1
+        try:
+            yield
+        finally:
+            self._batch_depth -= 1
+            if self._batch_depth == 0 and self._last:
+                payload = self._payload(self._hidden)
+                if payload != self._last:
+                    self._last = payload
+                    self._send(payload)
 
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
         self._last["src"] = src

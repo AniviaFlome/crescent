@@ -52,11 +52,11 @@ ItemDelegate {
         Rectangle {
             visible: root.active && !root.collapsed
             width: 3
-            height: parent.height - 12
+            height: parent.height - 16
             radius: 1.5
             color: Colors.colors.accent
             anchors.left: parent.left
-            anchors.leftMargin: -1
+            anchors.leftMargin: 2
             anchors.verticalCenter: parent.verticalCenter
         }
     }

@@ -17,12 +17,7 @@ RowLayout {
         if (resetTarget === "profile") {
             if (resetKey.indexOf("region_") === 0)
                 return false
-            var pv = App.profileEditor.values[resetKey]
-            if (resetKey === "interval_ms" || resetKey === "fast_tick_ms"
-                    || resetKey === "image_stability_threshold"
-                    || resetKey === "image_consistency_threshold")
-                return Number(pv) !== 0 && pv !== "" && pv !== null
-            return pv !== "" && pv !== "__inherit__"
+            return !!(App.profileEditor.overrides[resetKey])
         }
         var cur = App.settings.values[resetKey]
         var def = App.settings.defaults[resetKey]
@@ -64,15 +59,36 @@ RowLayout {
         Layout.alignment: Qt.AlignVCenter
     }
 
-    ResetButton {
-        visible: root.canReset
-        tooltip: root.resetTarget === "profile" ? "Inherit global setting" : "Reset to default"
+    // Profile rows reserve the action slot so the fields stay column-aligned
+    // whether or not a value is overridden. Global settings keep the old
+    // compact behaviour: the reset button only appears when applicable.
+    function doReset() {
+        if (root.resetTarget === "profile")
+            App.profileEditor.resetValue(root.resetKey)
+        else
+            App.settings.resetValue(root.resetKey)
+    }
+
+    Item {
+        readonly property bool reserved: root.resetKey !== ""
+                                        && root.resetTarget === "profile"
+        visible: reserved
+        Layout.preferredWidth: reserved ? 28 : 0
+        Layout.preferredHeight: 28
         Layout.alignment: Qt.AlignVCenter
-        onClicked: {
-            if (root.resetTarget === "profile")
-                App.profileEditor.resetValue(root.resetKey)
-            else
-                App.settings.resetValue(root.resetKey)
+
+        ResetButton {
+            anchors.centerIn: parent
+            visible: root.canReset
+            tooltip: "Revert to default"
+            onClicked: root.doReset()
         }
+    }
+
+    ResetButton {
+        visible: root.canReset && root.resetTarget !== "profile"
+        tooltip: "Revert to default"
+        Layout.alignment: Qt.AlignVCenter
+        onClicked: root.doReset()
     }
 }

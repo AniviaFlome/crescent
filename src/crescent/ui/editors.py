@@ -159,10 +159,13 @@ class ProfileEditor(QObject):
     )
 
     _INHERIT_SENTINEL = "__inherit__"
+    # These store 0 instead of ""/None when they follow the global value.
+    _ZERO_INHERIT_KEYS = ("interval_ms", "fast_tick_ms")
 
-    def __init__(self, profile: Profile, parent=None):
+    def __init__(self, profile: Profile, cfg: AppConfig | None = None, parent=None):
         super().__init__(parent)
         self._profile = profile
+        self._cfg = cfg or AppConfig()
         self._values: dict = {}
         self._dirty = False
         self._rebuild()
@@ -217,6 +220,43 @@ class ProfileEditor(QObject):
     @Property("QVariantMap", notify=valuesChanged)
     def values(self):
         return self._values
+
+    def _inherited(self, key: str) -> bool:
+        """True when this profile field follows the global/default value."""
+        v = self._values.get(key, "")
+        if key in self._ZERO_INHERIT_KEYS:
+            try:
+                return int(v or 0) == 0
+            except (TypeError, ValueError):
+                return True
+        if isinstance(v, str):
+            return v in ("", self._INHERIT_SENTINEL)
+        return v is None
+
+    @Property("QVariantMap", notify=valuesChanged)
+    def effectiveValues(self):
+        """Applied value per field: the override, else the current global."""
+        cfg = self._cfg
+        out = {}
+        for key in self._KEYS:
+            if key == "name" or key.startswith("region_"):
+                continue
+            out[key] = (getattr(cfg, key, self._values.get(key, ""))
+                        if self._inherited(key) else self._values.get(key))
+        return out
+
+    @Property("QVariantMap", notify=valuesChanged)
+    def overrides(self):
+        """Field -> True when the profile stores an override."""
+        return {key: not self._inherited(key)
+                for key in self._KEYS
+                if key != "name" and not key.startswith("region_")}
+
+    @Slot()
+    def refreshGlobals(self) -> None:
+        # The global Settings were saved/reverted: effectiveValues changed
+        # even though the profile itself did not.
+        self.valuesChanged.emit()
 
     @Property(bool, notify=dirtyChanged)
     def dirty(self) -> bool:
