@@ -13,7 +13,7 @@ def list_mss_monitors() -> list[dict]:
     except Exception:
         return []
     try:
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             return list(sct.monitors)
     except Exception:
         return []
@@ -26,7 +26,7 @@ def grab_region_mss(x: int, y: int, w: int, h: int) -> bytes | None:
     except Exception:
         return None
     try:
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             shot = sct.grab({"left": int(x), "top": int(y), "width": int(w), "height": int(h)})
             return mss.tools.to_png(shot.rgb, shot.size)
     except Exception:
