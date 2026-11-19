@@ -7,6 +7,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .atomicio import atomic_write_json
+
 
 def config_dir() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
@@ -201,10 +203,9 @@ class AppConfig:
         return cfg
 
     def save(self) -> None:
-        d = config_dir()
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "config.json").write_text(
-            json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8")
+        # Atomic + 0600: a crash mid-write can never corrupt the config,
+        # and the API keys inside stay private to this user.
+        atomic_write_json(config_dir() / "config.json", asdict(self))
 
     # -- effective per-profile values -------------------------------------
     def src_for(self, profile: "Profile") -> str:
@@ -381,7 +382,9 @@ class Profile:
             "hook_codes": list(self.hook_codes or []),
             "extra_regions": [dict(r) for r in (self.extra_regions or [])],
         }
-        self.path().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Atomic + 0600 write: a crash mid-save can never truncate a
+        # profile, which would silently reset its region on next load.
+        atomic_write_json(self.path(), data)
 
     @classmethod
     def _parse_extra(cls, data: dict) -> list:

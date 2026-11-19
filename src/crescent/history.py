@@ -6,6 +6,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .atomicio import atomic_write_text
 from .config import config_dir
 
 
@@ -51,11 +52,11 @@ class History:
 
     def save(self) -> None:
         try:
-            d = self.path().parent
-            d.mkdir(parents=True, exist_ok=True)
-            with self.path().open("w", encoding="utf-8") as f:
-                for e in self.entries[-self.limit:]:
-                    f.write(json.dumps(asdict(e), ensure_ascii=False) + "\n")
+            # Atomic + 0600: a crash mid-save can never truncate the
+            # history file, which load() would then silently drop.
+            atomic_write_text(self.path(), "".join(
+                json.dumps(asdict(e), ensure_ascii=False) + "\n"
+                for e in self.entries[-self.limit:]))
         except Exception:
             pass
 
