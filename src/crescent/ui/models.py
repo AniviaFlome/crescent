@@ -226,7 +226,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
             from PySide6.QtCore import Qt as _Qt
             self.sort(0, _Qt.DescendingOrder if newest else _Qt.AscendingOrder)
         except Exception:
-            self.invalidateFilter()
+            self.invalidateRowsFilter()
         self.changed.emit()
 
     def data(self, index, role=Qt.DisplayRole):
@@ -243,7 +243,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
     @Slot(str)
     def setSearchText(self, text: str) -> None:
         self._search = text or ""
-        self.invalidateFilter()
+        self.invalidateRowsFilter()
         self.changed.emit()
 
     @Property(str, notify=changed)
@@ -253,7 +253,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
     @Slot(str)
     def setProviderFilter(self, provider: str) -> None:
         self._provider = provider or "all"
-        self.invalidateFilter()
+        self.invalidateRowsFilter()
         self.changed.emit()
 
     @Property(bool, notify=changed)
@@ -263,7 +263,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
     @Slot(bool)
     def setSessionOnly(self, value: bool) -> None:
         self._session_only = bool(value)
-        self.invalidateFilter()
+        self.invalidateRowsFilter()
         self.changed.emit()
 
     @Slot()
@@ -280,7 +280,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
 
     @Slot()
     def refresh(self) -> None:
-        self.invalidateFilter()
+        self.invalidateRowsFilter()
         self.changed.emit()
 
     @Slot(int, result="QVariantMap")
