@@ -42,7 +42,7 @@ def test_sigint_quits_idle_event_loop(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
                QT_QUICK_BACKEND="software", QML_DISABLE_DISK_CACHE="1")
     proc = subprocess.run([sys.executable, str(path)], capture_output=True,
-                          text=True, timeout=60, env=env)
+                          text=True, timeout=60, env=env, check=False)
     assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
     assert "EXITED 0" in proc.stdout
     # No crash traceback leaks from the signal path.

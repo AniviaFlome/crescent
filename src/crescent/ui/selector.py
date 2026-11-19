@@ -34,7 +34,7 @@ def pick_with_slurp(timeout_s: int = 180) -> tuple[int, int, int, int] | None:
         return None
     try:
         res = subprocess.run(["slurp"], capture_output=True, text=True,
-                             timeout=timeout_s)
+                             timeout=timeout_s, check=False)
     except Exception:
         return None
     if res.returncode != 0:

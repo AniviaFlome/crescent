@@ -7,7 +7,8 @@ import subprocess
 
 def _run(cmd: list[str], timeout: float = 5.0) -> str | None:
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          check=False)
         if p.returncode != 0:
             return None
         out = (p.stdout or "").strip()
@@ -39,15 +40,16 @@ def write_clipboard(text: str) -> bool:
         return False
     try:
         if shutil.which("wl-copy"):
-            p = subprocess.run(["wl-copy"], input=text, text=True, timeout=5)
+            p = subprocess.run(["wl-copy"], input=text, text=True, timeout=5,
+                               check=False)
             return p.returncode == 0
         if shutil.which("xclip"):
             p = subprocess.run(["xclip", "-selection", "clipboard"],
-                               input=text, text=True, timeout=5)
+                               input=text, text=True, timeout=5, check=False)
             return p.returncode == 0
         if shutil.which("xsel"):
             p = subprocess.run(["xsel", "--clipboard", "--input"],
-                               input=text, text=True, timeout=5)
+                               input=text, text=True, timeout=5, check=False)
             return p.returncode == 0
     except Exception:
         return False

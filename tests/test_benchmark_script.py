@@ -18,7 +18,8 @@ def test_benchmark_script_offline_smoke(tmp_path):
         [sys.executable, str(SCRIPT),
          "--models", "bundled", "--sets", "jp", "--runs", "1",
          "--json", str(out)],
-        capture_output=True, text=True, timeout=300, cwd=str(ROOT))
+        capture_output=True, text=True, timeout=300, cwd=str(ROOT),
+        check=False)
     assert proc.returncode == 0, proc.stderr[-800:]
     report = json.loads(out.read_text(encoding="utf-8"))
     quality = report["ocr_quality"]

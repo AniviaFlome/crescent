@@ -21,7 +21,7 @@ def langs_available() -> list[str]:
         return []
     try:
         p = subprocess.run(["tesseract", "--list-langs"], capture_output=True,
-                           text=True, timeout=10)
+                           text=True, timeout=10, check=False)
         out = (p.stdout or "") + "\n" + (p.stderr or "")
         langs = []
         for line in out.splitlines():
@@ -54,7 +54,7 @@ class TesseractEngine:
             tsv = tmp + ".tsv"
             subprocess.run(
                 ["tesseract", tmp, tmp, "-l", self.lang, "--psm", str(self.psm), "tsv"],
-                capture_output=True, text=True, timeout=self.timeout)
+                capture_output=True, text=True, timeout=self.timeout, check=False)
             txt_path = Path(tmp + ".txt")
             lines: list[str] = []
             if txt_path.exists():

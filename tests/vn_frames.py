@@ -136,7 +136,7 @@ def _candidate_fonts() -> list[Path]:
     try:
         hit = subprocess.run(
             ["fc-match", "-f", "%{file}", "Noto Sans CJK JP"],
-            capture_output=True, text=True, timeout=10).stdout.strip()
+            capture_output=True, text=True, timeout=10, check=False).stdout.strip()
         if hit:
             out.append(Path(hit))
     except Exception:
@@ -144,7 +144,7 @@ def _candidate_fonts() -> list[Path]:
     try:
         listing = subprocess.run(["fc-list", ":lang=ja", "file"],
                                  capture_output=True, text=True,
-                                 timeout=10).stdout
+                                 timeout=10, check=False).stdout
         for line in listing.splitlines()[:12]:
             p = line.strip().rstrip(":")
             if p:
