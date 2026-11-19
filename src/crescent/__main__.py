@@ -12,6 +12,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hook-scan", metavar="PID", help="one-shot procmem UTF-16LE scan of a process (no injection)")
     ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR+translate of the active profile region (for compositor keybinds)")
     ap.add_argument("--ui-smoke", action="store_true", help="load the QML UI offscreen and exit (CI)")
+    ap.add_argument("--engine-stdio", action="store_true",
+                    help="run the translation engine as a JSON-lines protocol on stdin/stdout (frontend hedge)")
     ap.add_argument("--ui-shot", metavar="PATH", help=argparse.SUPPRESS)
     ap.add_argument("--ui-dump", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--ui-page", type=int, default=None, help=argparse.SUPPRESS)
@@ -34,6 +36,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.ui_smoke:
         from .ui.app import run_app
         return run_app(headless=True)
+    if args.engine_stdio:
+        from .ui.engine_stdio import run_engine
+        return run_engine()
     if args.ui_shot:
         from .ui.app import run_app
         return run_app(headless=True, screenshot_path=args.ui_shot,
