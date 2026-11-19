@@ -155,6 +155,9 @@ class ProcMemBackend(HookBackend):
 
     def detach(self) -> None:
         self._status = HookStatus()
+        # A detached backend must not keep scanning the old process:
+        # poll() raises "not attached" until attach() runs again.
+        self._poll_pid = None
 
     @property
     def status(self) -> HookStatus:

@@ -33,6 +33,19 @@ def test_procmem_attach_poll_dedupe():
     assert not be.status.attached
 
 
+def test_procmem_poll_after_detach_raises():
+    # detach() used to leave _poll_pid set, so poll() kept scanning (and
+    # emitting) the supposedly detached process.
+    import pytest
+
+    be = ProcMemBackend()
+    be.attach(os.getpid(), lambda e: None)
+    be.detach()
+    assert not be.status.attached
+    with pytest.raises(RuntimeError):
+        be.poll(max_hits=1)
+
+
 def test_procmem_resolve_by_name():
     child = subprocess.Popen(["sleep", "60"])
     try:
