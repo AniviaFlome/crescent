@@ -1,33 +1,100 @@
 """Engine protocol contracts: envelope, handshake, wire rules, events.
 
-Drives EngineStdio synchronously (no process spawn) so the JSON-lines
-protocol that would back any future frontend is pinned by tests, the
-same way the overlay's payload is.
+Driven against a stub controller so the tests stay pure protocol checks:
+no AppController churn (12 real controllers per run corrupt Qt timer
+state on some PySide6 builds and segfault the next QML test in the
+sandbox), no OCR imports, no worker threads. The real-controller path
+is verified standalone: `crescent --engine-stdio` (ready -> pong ->
+bye on EOF).
 """
 import json
+import types
 
 import pytest
 
 pytest.importorskip("PySide6.QtCore")
 
+from PySide6.QtCore import QObject, Signal
+
 from crescent import __version__
 from crescent.ui.engine_stdio import PROTOCOL_VERSION, EngineStdio, _find_forbidden
 
+_CHAIN = {
+    "capture": {"last": 12, "p50": 20, "p95": 40, "p99": 44, "max": 60, "count": 5},
+    "ocr": {"last": 33, "p50": 40, "p95": 58, "p99": 58, "max": 58, "count": 5},
+    "translate": {"last": 189, "p50": 227, "p95": 500, "p99": 500, "max": 502, "count": 5},
+    "overlay": {"last": 0, "p50": 0, "p95": 0, "p99": 0, "max": 0, "count": 0},
+    "total": {"last": 234, "p50": 351, "p95": 500, "p99": 500, "max": 502, "count": 5},
+}
+
+
+class StubController(QObject):
+    """The AppController surface the engine touches — nothing else."""
+
+    translationReady = Signal()
+    errorRaised = Signal(str, str)
+    stateChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.running = False
+        self.busy = False
+        self.stage = "idle"
+        self.activeProfile = "default"
+        self.regionValid = True
+        self.regionText = "800x200 @ 36,782"
+        self.lastSrc = ""
+        self.lastDst = ""
+        self.lastProvider = ""
+        self.lastLatencyMs = 0
+        self.lastConfidence = 0.0
+        self.lastSrcLang = ""
+        self.ocrEngine = ""
+        self.historyModel = types.SimpleNamespace(count=0)
+        self.profileEditor = types.SimpleNamespace(values={})
+        self.settings = types.SimpleNamespace(values={})
+        self.providers = types.SimpleNamespace(enabledNames=["google"])
+        self.portalAvailable = False
+        self.portalPinned = False
+        self.portalSourceTitle = ""
+        self._fake_busy_on_ocr = True
+        self.stats = types.SimpleNamespace(
+            reads=5, dropped=1, errors=1, uptimeSeconds=63, readability=0.833,
+            stageStats=_CHAIN)
+
+    def ocrOnce(self):
+        if self._fake_busy_on_ocr:
+            self.busy = True
+        self.stateChanged.emit()
+
+    def pause(self):
+        self.running = False
+        self.stateChanged.emit()
+
+    def resume(self):
+        self.running = True
+        self.stateChanged.emit()
+
+    def togglePause(self):
+        self.running = not self.running
+        self.stateChanged.emit()
+
+    def switchProfile(self, name):
+        self.activeProfile = str(name)
+
+    def shutdown(self):
+        pass
+
 
 @pytest.fixture()
-def engine(qapp, tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    from crescent.ui.controller import AppController
-
-    controller = AppController(headless=True)
-    controller.processRequested.disconnect()
-    # wire_io=False: the protocol core stays inert (no notifier on the test
-    # runner's stdin); emissions are captured instead of hitting stdout.
+def engine(qapp):
+    controller = StubController()
     eng = EngineStdio(controller, wire_io=False)
     eng.emitted = []
-    monkeypatch.setattr(eng, "_emit", lambda msg: eng.emitted.append(msg))
+    eng._emit_real = eng._emit
+    eng._emit = lambda msg: eng.emitted.append(msg)
     yield eng
-    controller.shutdown()
+    eng.stop()
 
 
 def _req(kind, **fields):
@@ -96,11 +163,12 @@ def test_status_snapshot_shape(engine):
     assert snap["running"] is False
     assert isinstance(snap["region"], dict) and "valid" in snap["region"]
     assert isinstance(snap["languages"], dict)
-    assert isinstance(snap["providers"], list)
-    assert "chain" in snap["stats"]
+    assert snap["providers"] == ["google"]
+    assert snap["stats"]["reads"] == 5
     for stage in ("capture", "ocr", "translate", "total"):
         assert stage in snap["stats"]["chain"]
-    assert snap["stats"]["uptime_s"] == 0
+    assert snap["stats"]["uptime_s"] == 63
+    assert snap["history_lines"] == 0
     # No pixel data ever leaves the engine either.
     assert "png" not in json.dumps(snap)
 
@@ -118,22 +186,32 @@ def test_pause_resume_ack_and_state_event(engine):
     assert responses[0]["type"] == "ack"
     assert engine._controller.running is True
 
+    # Each controller state change surfaced as a protocol event.
+    states = [m for m in engine.emitted if m["type"] == "state"]
+    assert states and states[-1]["running"] is True
+
+
+def test_ocr_once_rejects_when_busy(engine):
+    engine.handle_line(_req("ocr_once", id="cap-a"))
+    assert engine._controller.busy is True
+    responses = engine.handle_line(_req("ocr_once", id="cap-b"))
+    assert responses[0]["type"] == "error"
+    assert "busy" in responses[0]["message"]
+
 
 def test_ocr_once_flows_a_result_event_with_the_request_id(engine):
     responses = engine.handle_line(_req("ocr_once", id="cap-1"))
     assert responses[0]["type"] == "ack"
 
-    # The GUI-side worker is disconnected in tests; deliver a result the
-    # same way the controller contract does.
-    from crescent.pipeline import PipelineResult
-
-    engine._controller._on_result(
-        engine._controller._request_id,
-        PipelineResult(src="こんにちは", dst="Hello", provider="google",
-                        ocr_engine="rapid", confidence=0.93,
-                        capture_backend="grim",
-                        timings={"capture": 12, "ocr": 33, "translate": 189,
-                                 "total": 234}))
+    # Deliver a translation the way the controller contract does.
+    c = engine._controller
+    c.lastSrc = "こんにちは"
+    c.lastDst = "Hello"
+    c.lastProvider = "google"
+    c.lastLatencyMs = 234
+    c.lastConfidence = 0.93
+    c.ocrEngine = "rapid"
+    c.translationReady.emit()
 
     results = [m for m in engine.emitted if m["type"] == "result"]
     assert len(results) == 1
@@ -147,7 +225,7 @@ def test_ocr_once_flows_a_result_event_with_the_request_id(engine):
 
 def test_error_result_drains_the_pending_id(engine):
     engine.handle_line(_req("ocr_once", id="cap-2"))
-    engine._controller._on_failed(engine._controller._request_id, "network down")
+    engine._controller.errorRaised.emit("Translation failed", "network down")
     events = [m for m in engine.emitted if m["type"] == "error"]
     assert events and events[0]["id"] == "cap-2"
     assert "network down" in events[0]["message"]
@@ -159,10 +237,18 @@ def test_switch_profile_rejects_missing_name(engine):
     assert "name" in responses[0]["message"]
 
 
-def test_eof_and_client_death_stop_the_engine(engine):
-    engine._client_pid = 1  # PID 1 never disappears; use direct stop.
-    engine.stop()
-    assert engine.finished()
+def test_switch_profile_acks_and_reports(engine):
+    responses = engine.handle_line(_req("switch_profile", id="sp2",
+                                         name="Elden Ring"))
+    assert responses[0]["type"] == "ack"
+    assert responses[0]["profile"] == "Elden Ring"
 
-    # stop() is idempotent and shutdown tolerates being called twice.
+
+def test_stop_is_idempotent_and_emits_bye(engine):
     engine.stop()
+    byes = [m for m in engine.emitted if m["type"] == "bye"]
+    assert len(byes) == 1
+    engine.stop()
+    byes = [m for m in engine.emitted if m["type"] == "bye"]
+    assert len(byes) == 1
+    assert engine.finished()
