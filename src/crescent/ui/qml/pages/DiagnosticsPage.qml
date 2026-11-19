@@ -16,16 +16,16 @@ Item {
             title: "Diagnostics"
             subtitle: "Check capabilities and inspect complete error details."
             AppButton {
-                text: "Run self-test"
-                iconName: "zap"
-                variant: "primary"
-                onClicked: App.runSelfTest()
-            }
-            AppButton {
                 text: "Copy report"
                 iconName: "copy"
                 variant: "secondary"
                 onClicked: App.copyDiagnostics()
+            }
+            AppButton {
+                text: "Run self-test"
+                iconName: "zap"
+                variant: "primary"
+                onClicked: App.runSelfTest()
             }
         }
         ScrollView {
@@ -94,7 +94,8 @@ Item {
                                 color: Colors.colors.textPrimary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontSmall
-                                Layout.preferredWidth: 100
+                                // Same label column as the Capabilities list above.
+                                Layout.preferredWidth: 160
                             }
                             Text {
                                 text: parent.result ? (parent.result.ok ? "Passed · " : "Failed · ") + parent.result.detail : "Not run / waiting for the previous stage"

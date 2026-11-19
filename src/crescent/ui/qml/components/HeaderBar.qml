@@ -115,12 +115,15 @@ Rectangle {
             label: "LATENCY"
             value: App.lastLatencyMs > 0 ? App.lastLatencyMs + " ms" : "—"
             visible: root.width >= 1000
+            Layout.alignment: Qt.AlignVCenter
         }
         StatBlock {
             label: "DROPPED"
             value: String(App.stats.dropped)
             valueColor: App.stats.dropped > 0 ? Colors.colors.warning
                                               : Colors.colors.textPrimary
+            Layout.alignment: Qt.AlignVCenter
+            Layout.leftMargin: 16
         }
 
         Rectangle {

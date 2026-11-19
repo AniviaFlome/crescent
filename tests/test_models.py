@@ -219,3 +219,17 @@ def test_provider_model_display_names(qapp):
     assert displays == ["Google (free)", "DeepL", "Ollama",
                         "Ollama · qwen", "custom"]
     assert ProviderModel._display("ollama-milmmt") == "Ollama · milmmt"  # legacy alias
+
+
+def _local_stamp(year, month, day, hour, minute):
+    return time.mktime((year, month, day, hour, minute, 0, 0, 0, -1))
+
+
+def test_history_time_is_english_and_stable_across_locales():
+    """The UI is English: month names must not follow LC_TIME (e.g. "Kas")."""
+    from crescent.ui.models import format_history_time
+
+    now = _local_stamp(2026, 11, 19, 12, 0)
+    assert format_history_time(_local_stamp(2026, 11, 19, 3, 46), now) == "03:46"
+    assert format_history_time(_local_stamp(2026, 9, 9, 3, 46), now) == "Sep 09, 03:46"
+    assert format_history_time(_local_stamp(2000, 9, 9, 3, 46), now) == "2000-09-09 03:46"

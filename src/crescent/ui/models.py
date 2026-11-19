@@ -22,19 +22,31 @@ from ..history import History
 _ROOT = QModelIndex()
 
 
-def format_history_time(t: float) -> str:
+# English month names: the UI is English, but strftime("%b") follows LC_TIME,
+# which PyGObject's gi import sets from the environment (e.g. "Kas" on tr_TR).
+_MONTHS = (
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+
+def _clock(lt: time.struct_time) -> str:
+    return f"{lt.tm_hour:02d}:{lt.tm_min:02d}"
+
+
+def format_history_time(t: float, now: float | None = None) -> str:
     """HH:MM today, 'Mon DD, HH:MM' this year, else full date."""
     try:
         lt = time.localtime(t)
-        now = time.localtime()
-        if lt.tm_year == now.tm_year and lt.tm_yday == now.tm_yday:
-            return time.strftime("%H:%M", lt)
-        if lt.tm_year == now.tm_year:
-            return time.strftime("%b %d, %H:%M", lt)
-        return time.strftime("%Y-%m-%d %H:%M", lt)
+        now_lt = time.localtime(now) if now is not None else time.localtime()
+        if lt.tm_year == now_lt.tm_year and lt.tm_yday == now_lt.tm_yday:
+            return _clock(lt)
+        if lt.tm_year == now_lt.tm_year:
+            return f"{_MONTHS[lt.tm_mon - 1]} {lt.tm_mday:02d}, {_clock(lt)}"
+        return f"{lt.tm_year:04d}-{lt.tm_mon:02d}-{lt.tm_mday:02d} {_clock(lt)}"
     except Exception:
         try:
-            return time.strftime("%H:%M", time.localtime(t))
+            return _clock(time.localtime(t))
         except Exception:
             return ""
 
@@ -353,7 +365,7 @@ class ProfileListModel(QAbstractListModel):
         if role == self.LastUsedRole:
             if not p.last_used:
                 return "never"
-            return time.strftime("%b %d, %H:%M", time.localtime(p.last_used))
+            return format_history_time(p.last_used)
         if role == self.ValidRole:
             return p.valid()
         if role == Qt.DisplayRole:

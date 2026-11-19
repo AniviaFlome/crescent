@@ -182,7 +182,9 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: App.captureWidth > 0 && App.captureHeight > 0
                             ? Math.min(280, Math.max(150, width * App.captureHeight / Math.max(1, App.captureWidth)))
-                            : 190
+                            // Keep the first-run telemetry (onboarding + metric strip)
+                            // inside the viewport without scrolling.
+                            : (App.onboardingVisible ? 168 : 190)
                         color: Colors.colors.crust
                         radius: Colors.metrics.radiusMd
                         border.width: 1

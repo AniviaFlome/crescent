@@ -61,22 +61,14 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Diagnostics"
+            title: "Troubleshooting"
+            subtitle: "Capabilities, provider checks and the self-test live in Diagnostics."
 
-            Flow {
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Copy diagnostics report"
-                    iconName: "copy"
-                    onClicked: App.copyDiagnostics()
-                }
-                AppButton {
-                    text: "Run self-test"
-                    iconName: "zap"
-                    variant: "secondary"
-                    onClicked: App.runSelfTest()
-                }
+            AppButton {
+                text: "Open diagnostics"
+                iconName: "activity"
+                variant: "secondary"
+                onClicked: App.setCurrentPage(4)
             }
         }
 

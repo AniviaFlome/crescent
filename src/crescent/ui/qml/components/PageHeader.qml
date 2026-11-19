@@ -49,6 +49,8 @@ RowLayout {
         id: actionsRow
         spacing: 8
         Layout.alignment: Qt.AlignTop | Qt.AlignRight
+        // Match the scrollable card column, which reserves the scrollbar gutter.
+        Layout.rightMargin: Colors.metrics.spacing12
         Layout.topMargin: 2
     }
 }

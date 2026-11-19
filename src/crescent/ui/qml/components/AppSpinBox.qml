@@ -5,11 +5,26 @@ import Crescent 1.0
 SpinBox {
     id: root
 
+    // Unit drawn inside the field ("24 pt", "600 ms"), so every numeric row
+    // ends on the same right edge instead of leaving a loose label outside.
+    property string suffix: ""
+
     implicitHeight: 36
     implicitWidth: 140
     locale: Qt.locale("C")
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
+    // The displayed text may carry a unit suffix ("24 pt"), which the default
+    // numeric validator would reject while editing.
+    validator: null
+
+    textFromValue: function(value, locale) {
+        return root.suffix === "" ? String(value) : value + root.suffix
+    }
+    valueFromText: function(text, locale) {
+        var digits = String(text).replace(/[^\d.-]/g, "")
+        return digits === "" ? root.value : Math.round(Number(digits))
+    }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm

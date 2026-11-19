@@ -58,19 +58,11 @@ ScrollView {
                 resetKey: "overlay_auto_hide_s"
                 label: "Auto-hide"
                 description: "Hide again after N seconds · 0 keeps it visible"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 0; to: 60
-                        value: Math.round(Number(App.settings.values.overlay_auto_hide_s) || 0)
-                        onValueModified: App.settings.setValue("overlay_auto_hide_s", value)
-                    }
-                    Text {
-                        text: "s"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 0; to: 60
+                    suffix: " s"
+                    value: Math.round(Number(App.settings.values.overlay_auto_hide_s) || 0)
+                    onValueModified: App.settings.setValue("overlay_auto_hide_s", value)
                 }
             }
         }
@@ -106,19 +98,11 @@ ScrollView {
                 resetKey: "overlay_offset_x"
                 label: "Offset X"
                 description: "Horizontal nudge in pixels"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: -2000; to: 2000
-                        value: App.settings.values.overlay_offset_x
-                        onValueModified: App.settings.setValue("overlay_offset_x", value)
-                    }
-                    Text {
-                        text: "px"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: -2000; to: 2000
+                    suffix: " px"
+                    value: App.settings.values.overlay_offset_x
+                    onValueModified: App.settings.setValue("overlay_offset_x", value)
                 }
             }
 
@@ -126,19 +110,11 @@ ScrollView {
                 resetKey: "overlay_offset_y"
                 label: "Offset Y"
                 description: "Vertical nudge in pixels"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: -2000; to: 2000
-                        value: App.settings.values.overlay_offset_y
-                        onValueModified: App.settings.setValue("overlay_offset_y", value)
-                    }
-                    Text {
-                        text: "px"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: -2000; to: 2000
+                    suffix: " px"
+                    value: App.settings.values.overlay_offset_y
+                    onValueModified: App.settings.setValue("overlay_offset_y", value)
                 }
             }
 
@@ -146,19 +122,11 @@ ScrollView {
                 resetKey: "overlay_max_width_pct"
                 label: "Max width"
                 description: "Percent of the monitor width"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 20; to: 100; stepSize: 5
-                        value: App.settings.values.overlay_max_width_pct
-                        onValueModified: App.settings.setValue("overlay_max_width_pct", value)
-                    }
-                    Text {
-                        text: "%"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 20; to: 100; stepSize: 5
+                    suffix: "%"
+                    value: App.settings.values.overlay_max_width_pct
+                    onValueModified: App.settings.setValue("overlay_max_width_pct", value)
                 }
             }
 
@@ -214,19 +182,11 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_font_pt"
                 label: "Font size"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 8; to: 48
-                        value: App.settings.values.overlay_font_pt
-                        onValueModified: App.settings.setValue("overlay_font_pt", value)
-                    }
-                    Text {
-                        text: "pt"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 8; to: 48
+                    suffix: " pt"
+                    value: App.settings.values.overlay_font_pt
+                    onValueModified: App.settings.setValue("overlay_font_pt", value)
                 }
             }
 
@@ -411,19 +371,11 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_radius"
                 label: "Corner radius"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 0; to: 24
-                        value: App.settings.values.overlay_radius
-                        onValueModified: App.settings.setValue("overlay_radius", value)
-                    }
-                    Text {
-                        text: "px"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 0; to: 24
+                    suffix: " px"
+                    value: App.settings.values.overlay_radius
+                    onValueModified: App.settings.setValue("overlay_radius", value)
                 }
             }
 
@@ -446,14 +398,9 @@ ScrollView {
                     }
                     AppSpinBox {
                         from: 0; to: 48
+                        suffix: " px"
                         value: App.settings.values.overlay_pad_y
                         onValueModified: App.settings.setValue("overlay_pad_y", value)
-                    }
-                    Text {
-                        text: "px"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
                     }
                 }
             }
@@ -500,19 +447,11 @@ ScrollView {
                 resetKey: "overlay_region_edge_width"
                 label: "Edge width"
                 description: "Thickness in pixels"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 1; to: 20
-                        value: Number(App.settings.values.overlay_region_edge_width) || 2
-                        onValueModified: App.settings.setValue("overlay_region_edge_width", value)
-                    }
-                    Text {
-                        text: "px"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 1; to: 20
+                    suffix: " px"
+                    value: Number(App.settings.values.overlay_region_edge_width) || 2
+                    onValueModified: App.settings.setValue("overlay_region_edge_width", value)
                 }
             }
         }

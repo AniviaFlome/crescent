@@ -1,9 +1,11 @@
 import QtQuick
+import QtQuick.Controls
 import Crescent 1.0
 
 Rectangle {
     id: root
     property string swatchColor: "#ffffff"
+    property string label: ""
     property bool selected: false
     signal clicked()
 
@@ -23,8 +25,14 @@ Rectangle {
     }
 
     MouseArea {
+        id: area
         anchors.fill: parent
+        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }
+
+    ToolTip.visible: area.containsMouse && root.label !== ""
+    ToolTip.text: root.label
+    ToolTip.delay: 400
 }

@@ -23,10 +23,12 @@ ScrollView {
 
             SettingRow {
                 label: "Theme"
-                description: "Mocha is the default. System follows the desktop."
+                description: Colors.flavorLabel(App.settings.defaults["theme"])
+                             + " is the default. System follows the desktop."
                 AppComboBox {
                     Layout.preferredWidth: 180
                     model: Colors.availableFlavors
+                    displayFor: function(name) { return Colors.flavorLabel(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.theme))
                     onActivated: App.setTheme(model[currentIndex])
                 }
@@ -43,6 +45,7 @@ ScrollView {
                         model: Colors.availableAccents
                         ColorSwatch {
                             swatchColor: Colors.colors[modelData]
+                            label: Colors.accentLabel(modelData)
                             selected: App.settings.values.accent === modelData
                             onClicked: App.setAccent(modelData)
                         }
@@ -60,19 +63,11 @@ ScrollView {
                 resetKey: "live_translation_pt"
                 label: "Translation size"
                 description: "Big translated line, in points"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 10; to: 48
-                        value: App.settings.values.live_translation_pt
-                        onValueModified: App.settings.setValue("live_translation_pt", value)
-                    }
-                    Text {
-                        text: "pt"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 10; to: 48
+                    suffix: " pt"
+                    value: App.settings.values.live_translation_pt
+                    onValueModified: App.settings.setValue("live_translation_pt", value)
                 }
             }
 
@@ -80,19 +75,11 @@ ScrollView {
                 resetKey: "live_src_pt"
                 label: "Source size"
                 description: "Original line above it, in points"
-                RowLayout {
-                    spacing: 8
-                    AppSpinBox {
-                        from: 8; to: 32
-                        value: App.settings.values.live_src_pt
-                        onValueModified: App.settings.setValue("live_src_pt", value)
-                    }
-                    Text {
-                        text: "pt"
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontCaption
-                    }
+                AppSpinBox {
+                    from: 8; to: 32
+                    suffix: " pt"
+                    value: App.settings.values.live_src_pt
+                    onValueModified: App.settings.setValue("live_src_pt", value)
                 }
             }
 

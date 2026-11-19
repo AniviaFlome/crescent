@@ -20,10 +20,10 @@ Button {
     font.capitalization: Font.AllUppercase
     font.letterSpacing: 0.6
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.4
     Accessible.name: text
 
     readonly property color tint: {
+        if (!root.enabled) return Colors.colors.textMuted
         if (variant === "primary") return Colors.colors.onAccent
         if (variant === "danger") return Colors.colors.crust
         return Colors.colors.textPrimary
@@ -32,6 +32,8 @@ Button {
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: {
+            if (!root.enabled)
+                return root.variant === "ghost" ? "transparent" : Colors.colors.surface0
             if (root.variant === "primary")
                 return root.down ? Colors.colors.accentPressed
                                  : (root.hovered ? Colors.colors.accentHover : Colors.colors.accent)
@@ -45,9 +47,11 @@ Button {
         Behavior on color {
             ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
         }
-        border.width: root.visualFocus ? 2
-                                       : ((root.variant === "primary" || root.variant === "ghost") ? 0 : 1)
-        border.color: root.visualFocus ? Colors.colors.accent : Colors.colors.borderStrong
+        border.width: !root.enabled ? 0
+                      : (root.visualFocus ? 2
+                                          : ((root.variant === "primary" || root.variant === "ghost") ? 0 : 1))
+        border.color: !root.enabled ? Colors.colors.border
+                      : (root.visualFocus ? Colors.colors.accent : Colors.colors.borderStrong)
     }
 
     contentItem: RowLayout {

@@ -33,6 +33,7 @@ Item {
                 text: "Save settings"
                 iconName: "check"
                 variant: "primary"
+                enabled: App.settings.dirty
                 onClicked: App.saveSettings()
             }
         }

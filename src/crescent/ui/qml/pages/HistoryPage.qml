@@ -55,18 +55,19 @@ Item {
             }
         }
 
-        Flow {
+        RowLayout {
             Layout.fillWidth: true
+            Layout.rightMargin: Colors.metrics.spacing12
             spacing: Colors.metrics.spacing8
             AppTextField {
-                width: 230
+                Layout.preferredWidth: 230
                 placeholderText: "Search source or translation…"
                 text: App.historyFilter.searchText
                 onTextEdited: App.historyFilter.setSearchText(text)
                 Accessible.name: "Search history"
             }
             AppComboBox {
-                width: 150
+                Layout.preferredWidth: 150
                 model: {
                     var names = ["all"].concat(App.providerNames)
                     var active = App.historyFilter.providerFilter
@@ -80,12 +81,14 @@ Item {
                 onActivated: App.historyFilter.setProviderFilter(model[currentIndex])
             }
             AppSwitch {
+                Layout.alignment: Qt.AlignVCenter
                 text: "This session"
                 checked: App.historyFilter.sessionOnly
                 onToggled: App.historyFilter.setSessionOnly(checked)
             }
             AppSwitch {
                 id: followNewest
+                Layout.alignment: Qt.AlignVCenter
                 text: "Follow newest"
                 checked: true
                 onToggled: {
@@ -141,7 +144,17 @@ Item {
                     title: App.historyModel.count > 0 ? "No matching lines" : "No lines yet"
                     description: App.historyModel.count > 0
                         ? "Try another search, provider or session filter."
-                        : "Start a profile to keep a transcript here."
+                        : "Start translating to keep a transcript here."
+                    actionText: App.historyModel.count > 0 ? "Clear filters" : "Open console"
+                    onActionClicked: {
+                        if (App.historyModel.count > 0) {
+                            App.historyFilter.setSearchText("")
+                            App.historyFilter.setProviderFilter("all")
+                            App.historyFilter.setSessionOnly(false)
+                        } else {
+                            App.setCurrentPage(0)
+                        }
+                    }
                 }
             }
 

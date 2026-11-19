@@ -5,10 +5,19 @@ import Crescent 1.0
 ComboBox {
     id: root
 
+    // Optional value -> label mapping for models whose ids are not
+    // user-facing (e.g. "graphite" -> "Graphite").
+    property var displayFor: null
+
     implicitHeight: 32
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+
+    displayText: {
+        var cur = currentText
+        return root.displayFor ? root.displayFor(cur) : cur
+    }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
@@ -41,7 +50,7 @@ ComboBox {
         height: 28
 
         contentItem: Text {
-            text: modelData
+            text: root.displayFor ? root.displayFor(modelData) : modelData
             color: Colors.colors.textPrimary
             font: root.font
             verticalAlignment: Text.AlignVCenter

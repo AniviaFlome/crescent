@@ -6,9 +6,21 @@ Switch {
     id: root
 
     implicitHeight: 24
+    // The Basic style sizes the control from the content item only; the
+    // absolutely positioned indicator contributes nothing. A label-less
+    // switch therefore collapsed to zero width and hung off the row edge.
+    implicitWidth: root.text !== ""
+        ? root.implicitContentWidth + leftPadding + rightPadding
+        : (root.indicator ? root.indicator.implicitWidth : 0)
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+    // Label-less switches are used as bare toggles in SettingRow. The default
+    // style still reserves a label box on the left, which pushed the pill
+    // ~20 px left of the control column. Only reserve text space when a label
+    // exists (the indicator itself sits at the control's left edge).
+    padding: 0
+    spacing: 0
 
     indicator: Rectangle {
         implicitWidth: 40
@@ -35,9 +47,11 @@ Switch {
 
     contentItem: Text {
         text: root.text
+        visible: root.text !== ""
         color: Colors.colors.textPrimary
         font: root.font
-        leftPadding: root.indicator.width + 8
+        // Clear the 40 px indicator only when there is a label to show.
+        leftPadding: root.text !== "" ? root.indicator.width + 8 : 0
         verticalAlignment: Text.AlignVCenter
     }
 }

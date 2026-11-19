@@ -61,16 +61,16 @@ Item {
             subtitle: App.profileEditor.dirty ? "Unsaved profile changes · Save to apply." : "Capture regions and per-game overrides."
 
             AppButton {
+                text: "New profile"
+                iconName: "plus"
+                onClicked: newDialog.open()
+            }
+            AppButton {
                 text: "Save profile"
                 iconName: "check"
                 variant: "primary"
                 enabled: App.profileEditor.dirty
                 onClicked: App.saveProfile()
-            }
-            AppButton {
-                text: "New profile"
-                iconName: "plus"
-                onClicked: newDialog.open()
             }
         }
 

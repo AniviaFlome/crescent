@@ -35,14 +35,6 @@ ScrollView {
                     variant: "secondary"
                     onClicked: App.copyText(JSON.stringify(App.settings.values, null, 2))
                 }
-                AppButton {
-                    text: "Revert"
-                    iconName: "refresh-cw"
-                    variant: "ghost"
-                    enabled: App.settings.dirty
-                    onClicked: App.revertSettings()
-                }
-
             }
         }
 

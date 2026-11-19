@@ -6,7 +6,13 @@ import Crescent 1.0
 ItemDelegate {
     id: root
     width: ListView.view ? ListView.view.width : 0
-    height: 56
+    // Height follows the three-line content (meta + source + translation).
+    // A fixed 56 px row clipped the translation's descenders and let the
+    // divider draw through the text.
+    height: Math.max(64, contentColumn.implicitHeight + topPadding + bottomPadding)
+    topPadding: 6
+    bottomPadding: 6
+    clip: true
     hoverEnabled: true
 
     readonly property bool selected: ListView.view ? ListView.view.currentIndex === index : false
@@ -43,6 +49,7 @@ ItemDelegate {
     }
 
     contentItem: ColumnLayout {
+        id: contentColumn
         spacing: 2
 
         RowLayout {

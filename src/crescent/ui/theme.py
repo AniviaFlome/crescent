@@ -81,6 +81,15 @@ ACCENTS = [
 
 FLAVORS = ["graphite", "mocha", "macchiato", "frappe", "latte", "system"]
 
+_FLAVOR_LABELS = {
+    "graphite": "Graphite",
+    "mocha": "Mocha",
+    "macchiato": "Macchiato",
+    "frappe": "Frappé",
+    "latte": "Latte",
+    "system": "System",
+}
+
 
 def _hex_to_rgb(value: str) -> tuple[int, int, int]:
     value = value.lstrip("#")
@@ -198,6 +207,15 @@ class Colors(QObject):
     @Property("QStringList", constant=True)
     def availableAccents(self):
         return ACCENTS
+
+    @Slot(str, result=str)
+    def flavorLabel(self, name: str) -> str:
+        """Display name for a stored flavor id ("graphite" -> "Graphite")."""
+        return _FLAVOR_LABELS.get((name or "").lower(), (name or "").capitalize())
+
+    @Slot(str, result=str)
+    def accentLabel(self, name: str) -> str:
+        return (name or "").replace("-", " ").title()
 
     # -- slots -------------------------------------------------------------
     @Slot(str)
