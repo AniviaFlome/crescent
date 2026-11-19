@@ -74,7 +74,7 @@ class EngineStdio(QObject):
     """
 
     def __init__(self, controller, in_fd: int = 0, out_fd: int = 1,
-                 parent=None):
+                 wire_io: bool = False, parent=None):
         from PySide6.QtCore import QSocketNotifier, QTimer
 
         super().__init__(parent)
@@ -89,6 +89,15 @@ class EngineStdio(QObject):
         controller.translationReady.connect(self._on_translation_ready)
         controller.errorRaised.connect(self._on_error_raised)
         controller.stateChanged.connect(self._on_state_changed)
+
+        # Stdio plumbing is opt-in: the protocol core stays inert (no
+        # notifier, no watchdog, no fd mode changes) so tests can drive it
+        # without a QSocketNotifier watching the *test runner's* stdin —
+        # which, at sandbox EOF, fired mid-suite and took the process down.
+        self._notifier = None
+        self._watchdog = None
+        if not wire_io:
+            return
 
         # Non-blocking stdin under the Qt loop; EOF falls out as a read
         # returning b"", which is the shutdown signal.
@@ -114,8 +123,10 @@ class EngineStdio(QObject):
             self._emit({"v": PROTOCOL_VERSION, "type": "bye"})
             self._stopped = True
         try:
-            self._watchdog.stop()
-            self._notifier.setEnabled(False)
+            if self._watchdog is not None:
+                self._watchdog.stop()
+            if self._notifier is not None:
+                self._notifier.setEnabled(False)
         except Exception:
             pass
         try:
@@ -319,7 +330,8 @@ def run_engine(in_fd: int = 0, out_fd: int = 1) -> int:
     from .controller import AppController
 
     controller = AppController(headless=True)
-    engine = EngineStdio(controller, in_fd=in_fd, out_fd=out_fd)
+    engine = EngineStdio(controller, in_fd=in_fd, out_fd=out_fd,
+                         wire_io=True)
     engine.start()
 
     def quit(*_args):

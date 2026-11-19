@@ -21,7 +21,12 @@ def engine(qapp, tmp_path, monkeypatch):
 
     controller = AppController(headless=True)
     controller.processRequested.disconnect()
-    yield EngineStdio(controller)
+    # wire_io=False: the protocol core stays inert (no notifier on the test
+    # runner's stdin); emissions are captured instead of hitting stdout.
+    eng = EngineStdio(controller, wire_io=False)
+    eng.emitted = []
+    monkeypatch.setattr(eng, "_emit", lambda msg: eng.emitted.append(msg))
+    yield eng
     controller.shutdown()
 
 
@@ -114,10 +119,7 @@ def test_pause_resume_ack_and_state_event(engine):
     assert engine._controller.running is True
 
 
-def test_ocr_once_flows_a_result_event_with_the_request_id(engine, monkeypatch):
-    emitted = []
-    monkeypatch.setattr(engine, "_emit", lambda msg: emitted.append(msg))
-
+def test_ocr_once_flows_a_result_event_with_the_request_id(engine):
     responses = engine.handle_line(_req("ocr_once", id="cap-1"))
     assert responses[0]["type"] == "ack"
 
@@ -133,7 +135,7 @@ def test_ocr_once_flows_a_result_event_with_the_request_id(engine, monkeypatch):
                         timings={"capture": 12, "ocr": 33, "translate": 189,
                                  "total": 234}))
 
-    results = [m for m in emitted if m["type"] == "result"]
+    results = [m for m in engine.emitted if m["type"] == "result"]
     assert len(results) == 1
     event = results[0]
     assert event["id"] == "cap-1"
@@ -143,12 +145,10 @@ def test_ocr_once_flows_a_result_event_with_the_request_id(engine, monkeypatch):
     assert event["latency_ms"] == 234
 
 
-def test_error_result_drains_the_pending_id(engine, monkeypatch):
-    emitted = []
-    monkeypatch.setattr(engine, "_emit", lambda msg: emitted.append(msg))
+def test_error_result_drains_the_pending_id(engine):
     engine.handle_line(_req("ocr_once", id="cap-2"))
     engine._controller._on_failed(engine._controller._request_id, "network down")
-    events = [m for m in emitted if m["type"] == "error"]
+    events = [m for m in engine.emitted if m["type"] == "error"]
     assert events and events[0]["id"] == "cap-2"
     assert "network down" in events[0]["message"]
 
