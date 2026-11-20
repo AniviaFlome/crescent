@@ -5,3 +5,5 @@ __pycache__/
 result
 dist/
 *.egg-info/
+# Real-footage OCR test asset (downloaded on demand, never committed).
+tests/fixtures/media/

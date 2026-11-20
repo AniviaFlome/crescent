@@ -486,3 +486,8 @@ ignore = [
     "S110",    # try-except-pass — same
     "S112",    # try-except-continue — same
 ]
+
+[tool.pytest.ini_options]
+markers = [
+  "video: real-footage OCR test (downloads a YouTube clip when CRESCENT_VIDEO_TEST=1)",
+]
