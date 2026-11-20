@@ -7,6 +7,7 @@ Rectangle {
     property string tone: "info"
     property string text: ""
     property string actionText: ""
+    property int textAlign: Text.AlignLeft
     signal actionClicked()
     signal dismissed()
 
@@ -34,6 +35,7 @@ Rectangle {
             color: root.tone === "danger" ? Colors.colors.danger
                                           : (root.tone === "warning" ? Colors.colors.warning : Colors.colors.info)
             size: 16
+            Layout.alignment: Qt.AlignVCenter
         }
         Text {
             text: root.text
@@ -43,6 +45,8 @@ Rectangle {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
+            horizontalAlignment: root.textAlign
+            Layout.alignment: Qt.AlignVCenter
             Layout.fillWidth: true
         }
         AppButton {

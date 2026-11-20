@@ -153,7 +153,6 @@ class AppController(QObject):
         self._settings_page = 0
         self._tray_available = False
         self._region_stale_muted = False
-        self._desktop_hint_muted = False
         self._onboarding_done = bool(self.cfg.onboarding_done)
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
@@ -443,17 +442,6 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def regionStale(self) -> bool:
         return not self._region_stale_muted and self._region_stale_now()
-
-    @Property(bool, notify=stateChanged)
-    def desktopCaptureHint(self) -> bool:
-        """Wayland desktop capture uses fixed screen coordinates.
-
-        Tiling/scrolling compositors move windows when Crescent takes focus,
-        so OCR may end up reading Crescent itself unless the game is pinned.
-        """
-        return (self._wayland and self._portal_available and self._running
-                and not self.portalPinned and not self._desktop_hint_muted
-                and not self._region_stale_now())
 
     @Property(int, notify=stateChanged)
     def contextCount(self) -> int:
@@ -797,7 +785,11 @@ class AppController(QObject):
             return
         self._busy = False
         self._stage = "idle"
-        if getattr(result, "png", b""):
+        # The capture preview only exists on the Profiles page (index 1).
+        # Decoding a PNG on the GUI thread every poll tick is wasted work,
+        # so refresh the image only where it can be seen (or while paused).
+        if (getattr(result, "png", b"")
+                and (self._current_page == 1 or not self._running)):
             self._last_capture_png = result.png
             self._capture_w = int(getattr(result, "capture_width", 0) or 0)
             self._capture_h = int(getattr(result, "capture_height", 0) or 0)
@@ -1056,7 +1048,6 @@ class AppController(QObject):
         self.profile.region.x, self.profile.region.y, self.profile.region.w, self.profile.region.h = rect
         self.profile.region_window_local = bool(window_local)
         self._region_stale_muted = False
-        self._desktop_hint_muted = False
         self.profile.save()
         self._profile_editor.reload(self.profile)
         self._configure_worker()
@@ -2143,11 +2134,6 @@ class AppController(QObject):
     @Slot()
     def dismissRegionStale(self) -> None:
         self._region_stale_muted = True
-        self.stateChanged.emit()
-
-    @Slot()
-    def dismissDesktopHint(self) -> None:
-        self._desktop_hint_muted = True
         self.stateChanged.emit()
 
     @Slot(int)

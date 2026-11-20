@@ -98,3 +98,43 @@ class _FakeOverlay:
     def show_text(self, src, dst, provider=""):
         if self._record_show:
             self._log.append((src, dst, provider))
+
+
+def test_capture_image_decoded_only_where_the_preview_is_visible(
+        qapp, tmp_path, monkeypatch):
+    """The Live page no longer shows screenshots; only the Profiles preview
+    (or a paused capture) should pay the GUI-thread PNG decode."""
+    import io
+
+    from PIL import Image
+
+    ctrl = _controller(qapp, tmp_path, monkeypatch)
+    try:
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 6), (1, 2, 3)).save(buf, format="PNG")
+        png = buf.getvalue()
+
+        def result():
+            return PipelineResult(src="s", dst="d", provider="g",
+                                  capture_width=8, capture_height=6, png=png)
+
+        ctrl._running = True
+        ctrl.setCurrentPage(0)
+        before = ctrl.lastCaptureRevision
+        ctrl._on_result(ctrl._request_id, result())
+        assert ctrl.lastCaptureRevision == before, \
+            "no decode while the Live page runs"
+        assert ctrl.captureWidth == 0
+
+        ctrl.setCurrentPage(1)  # Profiles: the still region preview
+        ctrl._on_result(ctrl._request_id, result())
+        assert ctrl.lastCaptureRevision == before + 1
+        assert (ctrl.captureWidth, ctrl.captureHeight) == (8, 6)
+
+        ctrl._running = False
+        ctrl.setCurrentPage(0)
+        ctrl._on_result(ctrl._request_id, result())
+        assert ctrl.lastCaptureRevision == before + 2, \
+            "paused captures stay preview-able"
+    finally:
+        ctrl.shutdown()

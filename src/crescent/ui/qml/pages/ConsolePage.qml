@@ -38,7 +38,9 @@ Item {
                 spacing: 8
 
                 StatusDot {
-                    state: App.busy ? "active" : (App.running ? "ok" : "idle")
+                    // Steady while a session runs: flipping active/ok on
+                    // every poll tick made the bar flicker.
+                    state: App.running ? "ok" : (App.busy ? "active" : "idle")
                 }
 
                 AppButton {
@@ -58,9 +60,11 @@ Item {
                     leftPadding: 12
                     rightPadding: 12
                     iconSize: 14
-                    text: App.busy ? "Reading…" : "Capture once"
+                    // No busy label swap: the background poll flips it every
+                    // tick and the whole bar flickers. ocrOnce() already
+                    // queues via _pending_once while a request is in flight.
+                    text: "Capture once"
                     iconName: "scan"
-                    enabled: !App.busy
                     onClicked: App.ocrOnce()
                 }
                 AppButton {
@@ -132,7 +136,6 @@ Item {
             spacing: 12
             visible: App.onboardingVisible || App.errorText !== ""
                      || App.overlayOverlapsRegion || App.regionStale
-                     || App.desktopCaptureHint
 
             OnboardingCard {
                 Layout.fillWidth: true
@@ -152,6 +155,7 @@ Item {
                 objectName: "regionStaleBanner"
                 Layout.fillWidth: true
                 visible: App.regionStale
+                textAlign: Text.AlignHCenter
                 text: (App.portalPinned && App.portalSourceType === "window")
                       ? "The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again."
                       : "The saved region belongs to a pinned window. Pin a window, or pick a screen region again."
@@ -159,17 +163,6 @@ Item {
                 actionText: "Pick region"
                 onActionClicked: App.pickRegion()
                 onDismissed: App.dismissRegionStale()
-            }
-
-            Banner {
-                objectName: "desktopCaptureBanner"
-                Layout.fillWidth: true
-                visible: App.desktopCaptureHint && !App.regionStale
-                text: "Desktop capture uses fixed screen coordinates. Scrolling/tiling compositors move the game when Crescent takes focus — pin the game window, or minimize Crescent while playing, so the region keeps pointing at the game."
-                tone: "info"
-                actionText: "Pin window…"
-                onActionClicked: App.selectPortalWindow()
-                onDismissed: App.dismissDesktopHint()
             }
         }
 
@@ -206,34 +199,6 @@ Item {
                             text: App.regionValid ? "REGION LOCKED" : "NO REGION"
                             tone: App.regionValid ? "accent" : "muted"
                             iconName: App.regionValid ? "check" : "crosshair"
-                        }
-                    }
-
-                    Rectangle {
-                        objectName: "previewCard"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: App.captureWidth > 0 && App.captureHeight > 0
-                            ? Math.min(280, Math.max(150, width * App.captureHeight / Math.max(1, App.captureWidth)))
-                            // Keep the first-run telemetry (onboarding + metric strip)
-                            // inside the viewport without scrolling.
-                            : (App.onboardingVisible ? 168 : 190)
-                        color: Colors.colors.crust
-                        radius: Colors.metrics.radiusMd
-                        border.width: 1
-                        border.color: Colors.colors.border
-                        clip: true
-
-                        CapturePreview {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            sourceWidth: App.captureWidth
-                            sourceHeight: App.captureHeight
-                            boxes: App.ocrBoxes
-                            showBoxes: App.settings.values.show_ocr_boxes
-                            revision: App.lastCaptureRevision
-                            boxColor: Colors.colors.danger
-                            boxWidth: 2
-                            placeholder: App.regionValid ? "Capture a line to preview" : "No region selected"
                         }
                     }
 
@@ -307,21 +272,21 @@ Item {
                             stage: "CAPTURE"
                             value: page.chainStats.capture.last
                             note: "p50 " + page.chainStats.capture.p50 + " · max " + page.chainStats.capture.max
-                            active: App.stage === "capture"
+                            active: App.busy && !App.running && App.stage === "capture"
                         }
                         SignalChainCard {
                             Layout.fillWidth: true
                             stage: "OCR"
                             value: page.chainStats.ocr.last
                             note: "p50 " + page.chainStats.ocr.p50 + " · max " + page.chainStats.ocr.max
-                            active: App.stage === "ocr"
+                            active: App.busy && !App.running && App.stage === "ocr"
                         }
                         SignalChainCard {
                             Layout.fillWidth: true
                             stage: "TRANSLATE"
                             value: page.chainStats.translate.last
                             note: "p50 " + page.chainStats.translate.p50 + " · max " + page.chainStats.translate.max
-                            active: App.stage === "translate"
+                            active: App.busy && !App.running && App.stage === "translate"
                         }
                         SignalChainCard {
                             Layout.fillWidth: true
@@ -471,10 +436,17 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            StatusDot { state: App.busy ? "active" : (App.lastDst ? "ok" : "idle") }
+                            StatusDot {
+                                // Steady while the session runs; only a
+                                // user-initiated single capture shows work.
+                                state: App.busy && !App.running ? "active"
+                                       : (App.running || App.lastDst ? "ok" : "idle")
+                            }
                             Text {
                                 Layout.fillWidth: true
-                                text: App.busy ? "WORKING · " + App.stage.toUpperCase() : "LIVE TRANSLATION"
+                                text: App.busy && !App.running
+                                      ? "WORKING · " + App.stage.toUpperCase()
+                                      : "LIVE TRANSLATION"
                                 color: Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontMicro

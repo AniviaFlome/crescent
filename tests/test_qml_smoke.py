@@ -132,7 +132,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
 
             controller.setCurrentPage(0)
             QTest.qWait(20)
-            for name in ("regionStaleBanner", "desktopCaptureBanner"):
+            for name in ("regionStaleBanner",):
                 banner = item(name)
                 assert banner is not None, name
                 assert not banner.isVisible(), name
@@ -181,7 +181,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
                     return True
             return False
 
-        assert wait_settled([item("previewCard"), item("translationCard")]), \
+        assert wait_settled([item("metricStrip"), item("translationCard")]), \
             "console layout never settled"
 
         def live_children():
@@ -223,8 +223,10 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
                        - bar_controls[0].mapToScene(QPointF(0, 0)).y()) <= 1
                    for c in bar_controls)
 
-        assert abs(item("previewCard").mapToScene(QPointF(0, 0)).y()
-                   - item("translationCard").mapToScene(QPointF(0, 0)).y()) <= 1
+        # Both columns start at the same top: the first SectionLabel of each
+        # column shares its y (the Live preview card used to be the marker).
+        tops = sorted(l.mapToScene(QPointF(0, 0)).y() for l in labels)
+        assert sum(1 for y in tops if abs(y - tops[0]) <= 1) == 2, tops
         left_x = item("liveLeft").mapToScene(QPointF(0, 0)).x()
         right_edge = (item("liveRight").mapToScene(QPointF(0, 0)).x()
                       + item("liveRight").width())
@@ -299,7 +301,9 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         click_item("captureOnceButton")
         assert len(requests) == 1
         assert controller.busy
-        assert not item("captureOnceButton").isEnabled()
+        # No disabled/label flicker while a poll is in flight: ocrOnce()
+        # queues via _pending_once instead of locking the button.
+        assert item("captureOnceButton").isEnabled()
 
         # Every flavor and a few accents must re-evaluate bindings cleanly.
         for flavor in ("mocha", "macchiato", "frappe", "latte", "system"):
@@ -336,43 +340,34 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         value, undefined = expression.evaluate()
         assert not undefined and value == 0  # PlainText
 
-        # OCR boxes reach the capture preview and follow the toggle.
+        # OCR boxes reach the remaining (Profiles) capture preview and follow
+        # the toggle. The Live page no longer shows captured screenshots.
         import io as _io
 
         from PIL import Image as _PILImage
         _buf = _io.BytesIO()
         _PILImage.new("RGB", (200, 100), (10, 20, 30)).save(_buf, format="PNG")
         controller.settings.setValue("show_ocr_boxes", True)
+        controller.setCurrentPage(1)  # Profiles: the still region preview
         controller._on_result(controller._request_id, PipelineResult(
             src="s", dst="d", provider="google", ocr_engine="rapid",
             confidence=0.9, boxes=[(10, 20, 40, 15)],
             capture_backend="grim", capture_width=200, capture_height=100,
             timings={"total": 5}, png=_buf.getvalue()))
-        controller.setCurrentPage(0)
         QTest.qWait(50)
         layers = window.findChildren(QQuickItem, "ocrBoxLayer")
         assert layers, "no ocrBoxLayer instances"
-
-        def on_live_page(layer):
-            p = layer
-            while p is not None:
-                if p.objectName() == "livePage":
-                    return True
-                p = p.parent()
-            return False
-
-        live_layers = [l for l in layers if on_live_page(l)]
-        assert live_layers, "no ocrBoxLayer on the Live page"
-        for layer in live_layers:
+        for layer in layers:
             assert layer.property("visible") is True
             kids = [c for c in layer.childItems()
                     if c.metaObject().className() != "QQuickRepeater"]
             assert len(kids) == 1
         controller.settings.setValue("show_ocr_boxes", False)
         QTest.qWait(20)
-        for layer in live_layers:
+        for layer in layers:
             assert layer.property("visible") is False
         controller.settings.setValue("show_ocr_boxes", True)
+        controller.setCurrentPage(0)
 
         # Newly created profiles must be available without restarting the palette.
         controller.createProfile("New game")
