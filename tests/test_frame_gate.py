@@ -229,3 +229,96 @@ def test_worker_skips_pinned_source_without_a_frame(qapp):
     w.process(3, {"frame": None, "source_type": "window",
                   "position": None, "required": True}, [], False)
     assert skipped == [3]
+
+
+def test_configure_splits_gate_by_trigger_mode(qapp, monkeypatch):
+    """image_update settles on a FrameGate; periodic keeps none."""
+    from dataclasses import asdict
+
+    import crescent.ui.worker as worker_mod
+    from crescent.config import AppConfig, Profile, Region
+    from crescent.ui.worker import PipelineWorker
+
+    class StubPipeline:
+        def __init__(self, cfg, profile):
+            pass
+
+        def warmup(self):
+            return True
+
+    monkeypatch.setattr(worker_mod, "TranslationPipeline", StubPipeline)
+
+    prof = Profile(name="t", region=Region(0, 0, 20, 12))
+    w = PipelineWorker(wayland=True)
+    w.configure(asdict(AppConfig(ocr_auto_mode="periodic")), asdict(prof))
+    assert w.gate is None
+    assert w._last_periodic_hash is None
+
+    w.configure(asdict(AppConfig(ocr_auto_mode="image_update")), asdict(prof))
+    assert w.gate is not None and w.gate.fuzzy
+
+
+def test_worker_periodic_mode_ocrs_every_real_change(qapp):
+    """Periodic: a byte-identical repeat skips; any change OCRs that tick.
+
+    Start translating must keep translating — the fuzzy gate used to swallow
+    dialogue changes because a small text region's signature stays within
+    the thresholds, so exactly one forced OCR ever ran.
+    """
+    from crescent.config import Profile, Region
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def __init__(self):
+            self.png = _gray_png(100)
+
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(self.png, "stub", 20, 12, 0)]
+
+    class Pipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            return PipelineResult(src="s", dst="d", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.capture = Capture()
+    w.pipeline = Pipeline()
+    w.gate = None  # periodic mode
+    results, skipped = [], []
+    w.resultReady.connect(lambda rid, res: results.append(rid))
+    w.skipped.connect(skipped.append)
+
+    def tick():
+        w.process(1, None, [], False)
+
+    tick()
+    assert len(results) == 1 and w.pipeline.runs == 1, "first poll must OCR"
+
+    tick()
+    assert len(results) == 1 and w.pipeline.runs == 1, "identical frame skips"
+    assert skipped, "the skipped tick must report skipped"
+
+    # A changed frame OCRs again immediately — no settle wait, no threshold.
+    w.capture.png = _gray_png(220)
+    tick()
+    assert len(results) == 2 and w.pipeline.runs == 2
+
+
+def test_reset_translation_state_clears_periodic_hash(qapp):
+    """Start (resume) must re-OCR even a byte-identical static frame."""
+    from crescent.ui.worker import PipelineWorker
+
+    class Pipeline:
+        _last = None
+
+    w = PipelineWorker(wayland=True)
+    w.gate = None
+    w._last_periodic_hash = "abc"
+    w.pipeline = Pipeline()
+    w.resetTranslationState()
+    assert w._last_periodic_hash is None

@@ -434,7 +434,7 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_show_region_edges"
                 label: "Show picked area"
-                description: "Draw edges around the capture region"
+                description: "Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)"
                 AppSwitch {
                     checked: App.settings.values.overlay_show_region_edges
                     onToggled: App.settings.setValue("overlay_show_region_edges", checked)

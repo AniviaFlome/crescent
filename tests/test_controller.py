@@ -768,6 +768,19 @@ def test_resume_resets_the_gate_and_forces_the_first_capture(controller):
     assert events[:2] == ["reset", True], events
 
 
+def test_running_tick_dispatches_unforced_capture(controller):
+    """Start keeps dispatching: every free tick requests a non-forced OCR."""
+    events = []
+    controller.processRequested.connect(
+        lambda _rid, _frame, _context, force: events.append(force))
+    controller._running = True
+    controller._tick()
+    assert events == [False], "a free tick must dispatch a non-forced capture"
+    # A tick while busy must not stack a second in-flight request.
+    controller._tick()
+    assert events == [False]
+
+
 def test_start_refuses_a_region_from_the_wrong_source(controller):
     from PySide6.QtTest import QTest
 

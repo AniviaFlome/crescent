@@ -76,6 +76,9 @@ class PipelineWorker(QObject):
         super().__init__(parent)
         self.capture = CaptureService(wayland)
         self.gate = FrameGate(stable_ticks=2)
+        # Periodic mode keeps only the exact hash of the last OCR'd capture;
+        # image_update replaces this with the FrameGate below.
+        self._last_periodic_hash: str | None = None
         self.cfg: AppConfig | None = None
         self.profile: Profile | None = None
         self.pipeline: TranslationPipeline | None = None
@@ -85,20 +88,27 @@ class PipelineWorker(QObject):
         self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
         self.profile = Profile.from_dict(dict(profile_dict or {}))
         self.pipeline = TranslationPipeline(self.cfg, self.profile)
-        # image_update compares downscaled signatures; periodic keeps the
-        # exact hash (thresholds default to 1.0 = identical).
-        stability = self.cfg.stability_for(self.profile)
-        consistency = self.cfg.consistency_for(self.profile)
-        fuzzy = stability < 1.0 or consistency < 1.0
-        self.gate = FrameGate(
-            # Luna's rule: a frame is settled as soon as it matches the
-            # previous one, so fuzzy needs 2 frames. Exact hashing keeps the
-            # stricter 3-frame settle that periodic mode always had.
-            stable_ticks=1 if fuzzy else 2,
-            stability_threshold=stability,
-            consistency_threshold=consistency,
-        )
-        self.gate.reset()
+        # Only image_update settles on frame similarity. Periodic mode must
+        # honor its settings text ("OCR once per poll interval"): the fuzzy
+        # gate used to run there too, and a small text region's 32x32
+        # signature stays within the thresholds on a dialogue change, so
+        # Start translated exactly once and never again.
+        if self.cfg.auto_mode_for(self.profile) == "image_update":
+            stability = self.cfg.stability_for(self.profile)
+            consistency = self.cfg.consistency_for(self.profile)
+            fuzzy = stability < 1.0 or consistency < 1.0
+            self.gate = FrameGate(
+                # Luna's rule: a frame is settled as soon as it matches the
+                # previous one, so fuzzy needs 2 frames. Exact hashing keeps
+                # the stricter 3-frame settle.
+                stable_ticks=1 if fuzzy else 2,
+                stability_threshold=stability,
+                consistency_threshold=consistency,
+            )
+            self.gate.reset()
+        else:
+            self.gate = None
+        self._last_periodic_hash = None
         try:
             self.pipeline.warmup()
         except Exception:
@@ -147,15 +157,26 @@ class PipelineWorker(QObject):
                 return
             if not force:
                 import hashlib
-                if self.gate.fuzzy:
-                    sig = frame_signature(b"".join(c.png for c in caps))
-                    offer = sig is not None and self.gate.offer(sig)
+                if self.gate is not None:
+                    if self.gate.fuzzy:
+                        sig = frame_signature(b"".join(c.png for c in caps))
+                        offer = sig is not None and self.gate.offer(sig)
+                    else:
+                        combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
+                        offer = self.gate.offer(combined)
+                    if not offer:
+                        self.skipped.emit(request_id)
+                        return
                 else:
+                    # Periodic: skip only a byte-identical repeat of the last
+                    # OCR'd capture — a static screen costs one hash compare.
+                    # Any real change (even 1px) OCRs on this very tick; the
+                    # text reuse gate keeps identical text from re-translating.
                     combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
-                    offer = self.gate.offer(combined)
-                if not offer:
-                    self.skipped.emit(request_id)
-                    return
+                    if combined == self._last_periodic_hash:
+                        self.skipped.emit(request_id)
+                        return
+                    self._last_periodic_hash = combined
             cap0 = caps[0]
             pngs = [c.png for c in caps]
             if len(pngs) == 1:
@@ -363,14 +384,16 @@ class PipelineWorker(QObject):
     def resetTranslationState(self) -> None:
         """Drop the dedup memory so the next OCR retranslates.
 
-        Also resets the frame gate: pause/resume must not leave a static
-        scene permanently "already OCR'd", and a new capture source makes
-        the previous pixels meaningless.
+        Also resets the frame gate and the periodic hash: pause/resume must
+        not leave a static scene permanently "already OCR'd", and a new
+        capture source makes the previous pixels meaningless.
         """
         try:
-            self.gate.reset()
+            if self.gate is not None:
+                self.gate.reset()
         except Exception:
             pass
+        self._last_periodic_hash = None
         try:
             if self.pipeline is not None:
                 self.pipeline._last = None

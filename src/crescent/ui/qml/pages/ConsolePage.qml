@@ -42,17 +42,6 @@ Item {
                 }
 
                 AppButton {
-                    objectName: "captureOnceButton"
-                    implicitHeight: 32
-                    leftPadding: 12
-                    rightPadding: 12
-                    iconSize: 14
-                    text: App.busy ? "Reading…" : "Capture once"
-                    iconName: "scan"
-                    enabled: !App.busy
-                    onClicked: App.ocrOnce()
-                }
-                AppButton {
                     objectName: "startCaptureButton"
                     implicitHeight: 32
                     leftPadding: 12
@@ -62,6 +51,17 @@ Item {
                     iconName: App.running ? "pause" : "play"
                     variant: App.running ? "danger" : "primary"
                     onClicked: App.togglePause()
+                }
+                AppButton {
+                    objectName: "captureOnceButton"
+                    implicitHeight: 32
+                    leftPadding: 12
+                    rightPadding: 12
+                    iconSize: 14
+                    text: App.busy ? "Reading…" : "Capture once"
+                    iconName: "scan"
+                    enabled: !App.busy
+                    onClicked: App.ocrOnce()
                 }
                 AppButton {
                     objectName: "pickRegionButton"

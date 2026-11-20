@@ -131,6 +131,42 @@ def test_apply_overlay_pushes_region_edges(qapp, tmp_path, monkeypatch):
         ctrl.shutdown()
 
 
+def test_region_edges_hidden_when_region_is_window_local(qapp, tmp_path, monkeypatch):
+    """A pinned window's region is window-local: no on-screen mapping exists.
+
+    The portal exposes no window position, so drawing those rects as screen
+    coordinates puts the edges near the monitor origin. Fail closed instead.
+    """
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from crescent.ui.controller import AppController
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        calls = []
+        class FakeOverlay:
+            def set_capture_regions(self, regs, visible, color="x", width=2):
+                calls.append((regs, visible, color, width))
+            def __getattr__(self, name):
+                if name.startswith("set_"):
+                    return lambda *a: None
+                raise AttributeError(name)
+        ctrl.overlay = FakeOverlay()
+        ctrl.profile.region = Region(10, 20, 100, 50)
+        ctrl.cfg.overlay_show_region_edges = True
+        ctrl._running = True
+        ctrl.profile.region_window_local = True
+        ctrl._apply_overlay()
+        assert calls, "set_capture_regions was not called"
+        assert calls[-1][1] is False, \
+            "window-local rects must not be drawn as screen edges"
+        # The same state with a screen region still shows them.
+        ctrl.profile.region_window_local = False
+        ctrl._apply_overlay()
+        assert calls[-1][1] is True
+    finally:
+        ctrl.shutdown()
+
+
 def test_profile_editor_region_edges(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     from crescent.ui.controller import AppController

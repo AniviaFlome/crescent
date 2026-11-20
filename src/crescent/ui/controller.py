@@ -2328,7 +2328,14 @@ class AppController(QObject):
                     except Exception:
                         regs = [dict(zip(("x", "y", "w", "h"),
                                          self.profile.region.as_tuple()))]
-                    visible = bool(self._ov("overlay_show_region_edges", False)) and bool(self._running)
+                    # A pinned window's region is window-local; the portal
+                    # exposes no window position, so those rects cannot be
+                    # mapped to the screen. Fail closed instead of drawing
+                    # misleading edges near the monitor origin.
+                    visible = (bool(self._ov("overlay_show_region_edges", False))
+                               and bool(self._running)
+                               and not bool(getattr(self.profile,
+                                                     "region_window_local", False)))
                     color = self._ov_str("overlay_region_edge_color", "") or "#cba6f7"
                     try:
                         width = self._ov("overlay_region_edge_width", 2)
