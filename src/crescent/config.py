@@ -100,6 +100,15 @@ def _clamp01(value, default: float) -> float:
     return max(0.0, min(1.0, v))
 
 
+# Legacy mode ids stored by older Crescent configs; Luna's ids are canonical.
+_MODE_ALIASES = {"periodic": "period", "image_update": "analysis"}
+
+
+def _canon_mode(value: str) -> str:
+    mode = str(value or "").strip().lower()
+    return _MODE_ALIASES.get(mode, mode)
+
+
 @dataclass
 class Region:
     x: int = 0
@@ -120,7 +129,8 @@ class AppConfig:
     src_lang: str = "Japanese"
     dst_lang: str = "English"
     auto_detect_lang: bool = True
-    interval_ms: int = 600
+    # Luna default 1.5 s; saved configs keep their own value.
+    interval_ms: int = 1500
     ocr_engine: str = "auto"  # auto | rapid | manga | tesseract | ocrspace | gvision
     ocr_cls_enabled: bool = False  # direction classifier: slow, only for vertical text
     ocr_use_cuda: bool = False  # needs onnxruntime-gpu + NVIDIA; auto-degrades to CPU
@@ -130,7 +140,7 @@ class AppConfig:
     ocr_max_side: int = 1280  # longest side handed to detection (downscale-only cap)
     ocr_det_limit: int = 960  # detector long-side target; raise if tiny text is missed
     ocr_threads: int = 0  # onnxruntime intra-op threads; 0 = all CPU cores
-    ocr_reuse_threshold: float = 0.9  # skip re-translate when OCR text is this similar; 0 = off
+    ocr_reuse_threshold: float = 0.9  # deprecated: ocr_text_diff (edit distance) replaces it
     translators: list[str] = field(default_factory=lambda: ["google"])
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = "milmmt-46-1b"
@@ -213,12 +223,18 @@ class AppConfig:
     # Capture / UI
     capture_backend: str = "auto"  # auto | portal | grim | mss
     portal_pinned_only: bool = False  # when True + portal pinned, never fall back to desktop capture
-    # OCR trigger: periodic polls the interval, image_update polls fast and
-    # only OCRs once the frame settles and actually differs (Luna parity).
-    ocr_auto_mode: str = "periodic"  # periodic | image_update
-    fast_tick_ms: int = 200  # image_update only (pinned portal source)
-    image_stability_threshold: float = 0.98  # consecutive frames "settled"
-    image_consistency_threshold: float = 0.97  # vs last OCR'd frame "changed"
+    # OCR trigger (LunaTranslator parity): period = OCR every interval;
+    # analysis = fast poll, OCR when the frame settled and changed vs the
+    # last OCR; trigger = after a trigger, wait until the frame stops
+    # changing, then OCR once. New installs default to trigger; saved
+    # configs keep their mode (periodic/image_update migrate on load).
+    ocr_auto_mode: str = "trigger"  # trigger | period | analysis
+    fast_tick_ms: int = 200  # analysis/trigger settle poll cadence
+    image_stability_threshold: float = 0.5  # analysis: settled vs previous frame (Luna 0.5)
+    image_consistency_threshold: float = 0.95  # analysis: changed vs last OCR (Luna 0.95)
+    ocr_trigger_delay_ms: int = 0  # trigger: wait before settle polling
+    ocr_trigger_stable_similarity: float = 0.95  # trigger: settled similarity (Luna 0.95)
+    ocr_text_diff: int = 3  # skip results within this edit distance (Luna)
     show_ocr_boxes: bool = True
     # Live translation card (in-app UI, global — not per-profile)
     live_translation_pt: int = 24
@@ -279,6 +295,8 @@ class AppConfig:
                 pass
         # Legacy provider names -> single "ollama".
         cfg.translators = _migrate_providers(cfg.translators)
+        # Legacy OCR trigger ids -> Luna's canonical names.
+        cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         # Decrypt API keys (plaintext values from older configs pass through).
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
@@ -317,14 +335,15 @@ class AppConfig:
 
     def interval_for(self, profile: Profile) -> int:
         ms = int(profile.interval_ms or self.interval_ms)
-        # The UI spinners (global and per-profile) only offer 200..5000 ms.
-        # A hand-edited value outside that range (e.g. 60000) made Start look
-        # dead: one forced pass, then silence for a minute per tick.
-        return max(200, min(5000, ms))
+        # Luna's execution period is 0.1..100 s; clamp hand-edited values
+        # into that contract so a typo can never freeze or flood the loop.
+        return max(100, min(100000, ms))
 
     def auto_mode_for(self, profile: Profile) -> str:
-        mode = (profile.ocr_auto_mode or self.ocr_auto_mode or "periodic").strip().lower()
-        return mode if mode in ("periodic", "image_update") else "periodic"
+        mode = (profile.ocr_auto_mode or self.ocr_auto_mode
+                or "trigger").strip().lower()
+        mode = _MODE_ALIASES.get(mode, mode)
+        return mode if mode in ("period", "analysis", "trigger") else "trigger"
 
     def fast_tick_for(self, profile: Profile) -> int:
         try:
@@ -336,12 +355,36 @@ class AppConfig:
     def stability_for(self, profile: Profile) -> float:
         return _clamp01(profile.image_stability_threshold
                         if profile.image_stability_threshold is not None
-                        else self.image_stability_threshold, 0.98)
+                        else self.image_stability_threshold, 0.5)
 
     def consistency_for(self, profile: Profile) -> float:
         return _clamp01(profile.image_consistency_threshold
                         if profile.image_consistency_threshold is not None
-                        else self.image_consistency_threshold, 0.97)
+                        else self.image_consistency_threshold, 0.95)
+
+    def text_diff_for(self, profile: Profile) -> int:
+        """Luna's ocr_text_diff: skip results within this edit distance."""
+        v = (profile.ocr_text_diff if profile.ocr_text_diff is not None
+             else self.ocr_text_diff)
+        try:
+            return max(0, int(v))
+        except (TypeError, ValueError):
+            return 3
+
+    def trigger_delay_for(self, profile: Profile) -> int:
+        v = (profile.ocr_trigger_delay_ms
+             if profile.ocr_trigger_delay_ms is not None
+             else self.ocr_trigger_delay_ms)
+        try:
+            return max(0, min(10000, int(v or 0)))
+        except (TypeError, ValueError):
+            return 0
+
+    def trigger_stable_for(self, profile: Profile) -> float:
+        v = (profile.ocr_trigger_stable_similarity
+             if profile.ocr_trigger_stable_similarity is not None
+             else self.ocr_trigger_stable_similarity)
+        return _clamp01(v, 0.95)
 
     @classmethod
     def from_dict(cls, data: dict) -> AppConfig:
@@ -349,6 +392,7 @@ class AppConfig:
         for k, v in (data or {}).items():
             if hasattr(cfg, k):
                 setattr(cfg, k, v)
+        cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
         return cfg
@@ -365,11 +409,14 @@ class Profile:
     src_lang: str = ""
     dst_lang: str = ""
     interval_ms: int = 0
-    # OCR trigger overrides (""/None/0 = inherit the global AppConfig value).
+    # OCR trigger overrides (""/None = inherit the global AppConfig value).
     ocr_auto_mode: str = ""
     fast_tick_ms: int = 0
     image_stability_threshold: float | None = None
     image_consistency_threshold: float | None = None
+    ocr_trigger_delay_ms: int | None = None
+    ocr_trigger_stable_similarity: float | None = None
+    ocr_text_diff: int | None = None
     overlay_anchor: str = ""
     overlay_offset_x: int | None = None
     overlay_offset_y: int | None = None
@@ -435,10 +482,13 @@ class Profile:
             "src_lang": self.src_lang,
             "dst_lang": self.dst_lang,
             "interval_ms": self.interval_ms,
-            "ocr_auto_mode": self.ocr_auto_mode,
+            "ocr_auto_mode": _canon_mode(self.ocr_auto_mode),
             "fast_tick_ms": self.fast_tick_ms,
             "image_stability_threshold": self.image_stability_threshold,
             "image_consistency_threshold": self.image_consistency_threshold,
+            "ocr_trigger_delay_ms": self.ocr_trigger_delay_ms,
+            "ocr_trigger_stable_similarity": self.ocr_trigger_stable_similarity,
+            "ocr_text_diff": self.ocr_text_diff,
             "overlay_anchor": self.overlay_anchor,
             "overlay_offset_x": self.overlay_offset_x,
             "overlay_offset_y": self.overlay_offset_y,
@@ -533,10 +583,13 @@ class Profile:
             src_lang=str(data.get("src_lang", "") or ""),
             dst_lang=str(data.get("dst_lang", "") or ""),
             interval_ms=interval,
-            ocr_auto_mode=str(data.get("ocr_auto_mode", "") or ""),
+            ocr_auto_mode=_canon_mode(str(data.get("ocr_auto_mode", "") or "")),
             fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
             image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
             image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
+            ocr_trigger_delay_ms=_opt_int(data.get("ocr_trigger_delay_ms")),
+            ocr_trigger_stable_similarity=_opt_float(data.get("ocr_trigger_stable_similarity")),
+            ocr_text_diff=_opt_int(data.get("ocr_text_diff")),
             overlay_anchor=str(data.get("overlay_anchor", "") or ""),
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
@@ -585,10 +638,13 @@ class Profile:
             src_lang=str(data.get("src_lang", "") or ""),
             dst_lang=str(data.get("dst_lang", "") or ""),
             interval_ms=int(data.get("interval_ms", 0) or 0),
-            ocr_auto_mode=str(data.get("ocr_auto_mode", "") or ""),
+            ocr_auto_mode=_canon_mode(str(data.get("ocr_auto_mode", "") or "")),
             fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
             image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
             image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
+            ocr_trigger_delay_ms=_opt_int(data.get("ocr_trigger_delay_ms")),
+            ocr_trigger_stable_similarity=_opt_float(data.get("ocr_trigger_stable_similarity")),
+            ocr_text_diff=_opt_int(data.get("ocr_text_diff")),
             overlay_anchor=str(data.get("overlay_anchor", "") or ""),
             overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
             overlay_offset_y=_opt_int(data.get("overlay_offset_y")),

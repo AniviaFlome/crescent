@@ -267,7 +267,9 @@ class EngineStdio(QObject):
         # Preserve the client id verbatim: a request without one must echo
         # JSON null, not the string "None".
         self._pending[self._next_pending_key] = message.get("id")
-        self._controller.ocrOnce()
+        # The capture command honors the active trigger mode: in trigger
+        # mode a running engine waits for the frame to settle first.
+        self._controller.triggerCapture()
         return [self._ack(message)]
 
     def _req_pause(self, message: dict) -> list[dict]:

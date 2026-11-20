@@ -73,7 +73,7 @@ def clean_ocr_text(raw: str | list[str]) -> str:
 
 
 def text_similarity(a: str, b: str) -> float:
-    """Similarity ratio in [0, 1] for the reuse gate (Luna-style threshold).
+    """Similarity ratio in [0, 1].
 
     1.0 for identical text after normalization, 0.0 when either side is
     empty. difflib is plenty fast for textbox-length strings.
@@ -155,3 +155,43 @@ def looks_spaceless_english(text: str) -> bool:
         return False
     # No spaces at all in 12+ chars containing 12+ letters.
     return len(re.sub(r"[^A-Za-z]", "", t)) >= 12
+
+
+def levenshtein_distance(a: str, b: str) -> int:
+    """Levenshtein edit distance between two strings (Luna's ocr_text_diff).
+
+    Used by the OCR text gate: a new result within N edits of the last
+    committed line is OCR jitter, not new dialogue. Common affices are
+    trimmed first (exact and cheap), and absurdly long remainders return
+    a conservative upper bound so the gate can never hang.
+    """
+    a = a or ""
+    b = b or ""
+    if a == b:
+        return 0
+    # Exact affix trim: the DP then only sees the differing core.
+    while a and b and a[0] == b[0]:
+        a, b = a[1:], b[1:]
+    while a and b and a[-1] == b[-1]:
+        a, b = a[:-1], b[:-1]
+    la, lb = len(a), len(b)
+    if la == 0:
+        return lb
+    if lb == 0:
+        return la
+    if la * lb > 4_000_000:
+        # Distance can never exceed the longer remainder; textbox lines
+        # never reach this branch, but the gate must stay bounded.
+        return max(la, lb)
+    if la > lb:
+        a, b, la, lb = b, a, lb, la
+    prev = list(range(la + 1))
+    for j in range(1, lb + 1):
+        cur = [j] + [0] * la
+        bj = b[j - 1]
+        for i in range(1, la + 1):
+            cur[i] = min(prev[i] + 1,          # deletion
+                         cur[i - 1] + 1,      # insertion
+                         prev[i - 1] + (a[i - 1] != bj))  # substitution
+        prev = cur
+    return prev[la]

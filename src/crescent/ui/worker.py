@@ -15,7 +15,7 @@ from threading import Event, Lock
 from PySide6.QtCore import QObject, Signal, Slot
 
 from ..config import AppConfig, Profile
-from ..frame_gate import FrameGate, frame_signature
+from ..frame_gate import FrameGate, frame_gray, frame_signature, frame_similarity
 from ..pipeline import CaptureService, TranslationPipeline
 
 
@@ -76,9 +76,13 @@ class PipelineWorker(QObject):
         super().__init__(parent)
         self.capture = CaptureService(wayland)
         self.gate = FrameGate(stable_ticks=2)
-        # Periodic mode keeps only the exact hash of the last OCR'd capture;
-        # image_update replaces this with the FrameGate below.
+        # Period mode keeps only the exact hash of the last OCR'd capture;
+        # analysis replaces this with the FrameGate; trigger keeps the last
+        # settle-poll signature instead.
         self._last_periodic_hash: str | None = None
+        self._auto_mode = "period"
+        self._trigger_threshold = 0.95
+        self._trigger_last = None
         self.cfg: AppConfig | None = None
         self.profile: Profile | None = None
         self.pipeline: TranslationPipeline | None = None
@@ -88,12 +92,13 @@ class PipelineWorker(QObject):
         self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
         self.profile = Profile.from_dict(dict(profile_dict or {}))
         self.pipeline = TranslationPipeline(self.cfg, self.profile)
-        # Only image_update settles on frame similarity. Periodic mode must
-        # honor its settings text ("OCR once per poll interval"): the fuzzy
-        # gate used to run there too, and a small text region's 32x32
-        # signature stays within the thresholds on a dialogue change, so
-        # Start translated exactly once and never again.
-        if self.cfg.auto_mode_for(self.profile) == "image_update":
+        # Luna's three automation methods. Only analysis settles on frame
+        # similarity: period must honor "OCR once per poll interval" (the
+        # fuzzy gate used to run there too and swallowed real dialogue
+        # changes), and trigger only waits for a settled frame.
+        self._auto_mode = self.cfg.auto_mode_for(self.profile)
+        self._trigger_threshold = self.cfg.trigger_stable_for(self.profile)
+        if self._auto_mode == "analysis":
             stability = self.cfg.stability_for(self.profile)
             consistency = self.cfg.consistency_for(self.profile)
             fuzzy = stability < 1.0 or consistency < 1.0
@@ -109,10 +114,18 @@ class PipelineWorker(QObject):
         else:
             self.gate = None
         self._last_periodic_hash = None
+        self._trigger_last = None
         try:
             self.pipeline.warmup()
         except Exception:
             pass
+
+    def _signature(self, png: bytes):
+        """MSSIM grayscale array (Luna's metric), bytes fallback, or None."""
+        sig = frame_gray(png)
+        if sig is None:
+            sig = frame_signature(png)
+        return sig
 
     @Slot(int, object, object, bool)
     def process(self, request_id: int, portal_frame, context, force: bool) -> None:
@@ -157,22 +170,38 @@ class PipelineWorker(QObject):
                 return
             if not force:
                 import hashlib
-                if self.gate is not None:
-                    if self.gate.fuzzy:
-                        sig = frame_signature(b"".join(c.png for c in caps))
-                        offer = sig is not None and self.gate.offer(sig)
-                    else:
-                        combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
-                        offer = self.gate.offer(combined)
+                joined = b"".join(c.png for c in caps)
+                if self._auto_mode == "analysis" and self.gate is not None:
+                    # Luna's MSSIM metric; byte-signature fallback when
+                    # numpy/PIL are unavailable.
+                    sig = self._signature(joined)
+                    offer = sig is not None and self.gate.offer(sig)
                     if not offer:
                         self.skipped.emit(request_id)
                         return
+                elif self._auto_mode == "trigger":
+                    # Luna's trigger method: poll until consecutive frames
+                    # are similar enough, then OCR exactly once.
+                    sig = self._signature(joined)
+                    if sig is None:
+                        self.skipped.emit(request_id)
+                        return
+                    if self._trigger_last is None:
+                        self._trigger_last = sig  # first sighting
+                        self.skipped.emit(request_id)
+                        return
+                    if frame_similarity(sig, self._trigger_last) >= self._trigger_threshold:
+                        self._trigger_last = None  # settled: OCR this frame
+                    else:
+                        self._trigger_last = sig
+                        self.skipped.emit(request_id)
+                        return
                 else:
-                    # Periodic: skip only a byte-identical repeat of the last
+                    # Period: skip only a byte-identical repeat of the last
                     # OCR'd capture — a static screen costs one hash compare.
                     # Any real change (even 1px) OCRs on this very tick; the
-                    # text reuse gate keeps identical text from re-translating.
-                    combined = hashlib.sha256(b"".join(c.png for c in caps)).hexdigest()
+                    # text gate keeps identical text from re-translating.
+                    combined = hashlib.sha256(joined).hexdigest()
                     if combined == self._last_periodic_hash:
                         self.skipped.emit(request_id)
                         return
@@ -384,9 +413,10 @@ class PipelineWorker(QObject):
     def resetTranslationState(self) -> None:
         """Drop the dedup memory so the next OCR retranslates.
 
-        Also resets the frame gate and the periodic hash: pause/resume must
-        not leave a static scene permanently "already OCR'd", and a new
-        capture source makes the previous pixels meaningless.
+        Also resets the frame gate, the periodic hash and the trigger
+        settle memory: pause/resume must not leave a static scene
+        permanently "already OCR'd", and a new capture source makes the
+        previous pixels meaningless.
         """
         try:
             if self.gate is not None:
@@ -394,8 +424,15 @@ class PipelineWorker(QObject):
         except Exception:
             pass
         self._last_periodic_hash = None
+        self._trigger_last = None
         try:
             if self.pipeline is not None:
                 self.pipeline._last = None
         except Exception:
             pass
+
+    @Slot()
+    def resetTriggerState(self) -> None:
+        """Forget the last settle-poll frame so a new trigger burst starts
+        from the current pixels (Luna re-waits for stability each trigger)."""
+        self._trigger_last = None

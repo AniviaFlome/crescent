@@ -10,7 +10,7 @@ from dataclasses import asdict, fields
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from ..config import AppConfig, Profile
+from ..config import AppConfig, Profile, _canon_mode
 
 
 class SettingsEditor(QObject):
@@ -145,6 +145,8 @@ class ProfileEditor(QObject):
         "src_lang", "dst_lang", "interval_ms",
         "ocr_auto_mode", "fast_tick_ms",
         "image_stability_threshold", "image_consistency_threshold",
+        "ocr_trigger_delay_ms", "ocr_trigger_stable_similarity",
+        "ocr_text_diff",
         "overlay_anchor", "overlay_offset_x", "overlay_offset_y",
         "overlay_mode", "overlay_font_pt", "overlay_max_width_pct",
         "overlay_max_lines", "overlay_plate_opacity", "overlay_text_opacity",
@@ -187,6 +189,12 @@ class ProfileEditor(QObject):
                                           if p.image_stability_threshold is not None else ""),
             "image_consistency_threshold": (p.image_consistency_threshold
                                             if p.image_consistency_threshold is not None else ""),
+            "ocr_trigger_delay_ms": (p.ocr_trigger_delay_ms
+                                     if p.ocr_trigger_delay_ms is not None else ""),
+            "ocr_trigger_stable_similarity": (p.ocr_trigger_stable_similarity
+                                              if p.ocr_trigger_stable_similarity is not None else ""),
+            "ocr_text_diff": (p.ocr_text_diff
+                              if p.ocr_text_diff is not None else ""),
             "overlay_anchor": p.overlay_anchor,
             "overlay_offset_x": p.overlay_offset_x if p.overlay_offset_x is not None else "",
             "overlay_offset_y": p.overlay_offset_y if p.overlay_offset_y is not None else "",
@@ -301,12 +309,12 @@ class ProfileEditor(QObject):
             elif key == "dst_lang":
                 p.dst_lang = str(value)
             elif key == "interval_ms":
-                # 0 keeps "inherit global"; anything else stays inside the
-                # spinners' 200..5000 contract.
+                # 0 keeps "inherit global"; anything else stays inside
+                # Luna's 0.1..100 s execution-period contract.
                 v = int(float(value))
-                p.interval_ms = 0 if v <= 0 else max(200, min(5000, v))
+                p.interval_ms = 0 if v <= 0 else max(100, min(100000, v))
             elif key == "ocr_auto_mode":
-                v = str(value or "").strip().lower()
+                v = _canon_mode(str(value or ""))
                 p.ocr_auto_mode = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
             elif key == "fast_tick_ms":
                 p.fast_tick_ms = max(0, min(2000, int(float(value))))
@@ -316,6 +324,15 @@ class ProfileEditor(QObject):
             elif key == "image_consistency_threshold":
                 p.image_consistency_threshold = (None if value in (None, "")
                                                  else max(0.0, min(1.0, float(value))))
+            elif key == "ocr_trigger_delay_ms":
+                p.ocr_trigger_delay_ms = (None if value in (None, "")
+                                          else max(0, min(10000, int(float(value)))))
+            elif key == "ocr_trigger_stable_similarity":
+                p.ocr_trigger_stable_similarity = (None if value in (None, "")
+                                                   else max(0.0, min(1.0, float(value))))
+            elif key == "ocr_text_diff":
+                p.ocr_text_diff = (None if value in (None, "")
+                                   else max(0, int(float(value))))
             elif key == "overlay_anchor":
                 v = str(value or "").strip()
                 p.overlay_anchor = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v

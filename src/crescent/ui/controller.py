@@ -59,6 +59,13 @@ def _await_worker_exit(thread: QThread, worker: PipelineWorker) -> None:
     thread.deleteLater()
 
 
+def _safe_portal_close(portal) -> None:
+    try:
+        portal.close()
+    except Exception:
+        pass
+
+
 class AppController(QObject):
     _WORKER_SHUTDOWN_WAIT_MS = 3000
     # UI state
@@ -88,6 +95,7 @@ class AppController(QObject):
     selfTestRequested = Signal()
     compareRequested = Signal(int, str, str, str, object)
     resetStateRequested = Signal()
+    triggerResetRequested = Signal()
     inputRequested = Signal(int, object)
 
     def __init__(self, headless: bool = False, parent=None):
@@ -126,6 +134,12 @@ class AppController(QObject):
         self._stage = "idle"
         self._request_id = 0
         self._pending_once = False
+        # Trigger mode: a burst is polling the region until the frame
+        # settles (Luna's trigger + wait-for-stable method).
+        self._trigger_active = False
+        # GlobalShortcuts portal binding (opt-in global hotkey).
+        self._global_portal = None
+        self._global_binding = False
         self._input_cancel: InputCancellation | None = None
         self._shutdown_done = False
 
@@ -188,6 +202,7 @@ class AppController(QObject):
         self.selfTestRequested.connect(self._worker.selfTest)
         self.compareRequested.connect(self._worker.compareAll)
         self.resetStateRequested.connect(self._worker.resetTranslationState)
+        self.triggerResetRequested.connect(self._worker.resetTriggerState)
         self.inputRequested.connect(self._worker.translateInput)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
@@ -601,6 +616,7 @@ class AppController(QObject):
         self._apply_overlay()
         self._resume_portal()
         self._apply_network()
+        self._apply_global_hotkeys()
         self.stateChanged.emit()
 
     @Slot()
@@ -613,6 +629,7 @@ class AppController(QObject):
         self._compare_id += 1
         self._busy = False
         self._pending_once = False
+        self._trigger_active = False
         self._stage = "idle"
         self._timer.stop()
         self._history_save_timer.stop()
@@ -626,6 +643,10 @@ class AppController(QObject):
                 self._api.stop()
         except Exception:
             pass
+        portal, self._global_portal = self._global_portal, None
+        if portal is not None:
+            Thread(target=_safe_portal_close, args=(portal,),
+                   name="crescent-globalhotkey-close", daemon=True).start()
         self._thread.quit()
         if not self._thread.wait(self._WORKER_SHUTDOWN_WAIT_MS):
             # The network call cannot be forcibly interrupted. Transfer
@@ -785,6 +806,9 @@ class AppController(QObject):
             return
         self._busy = False
         self._stage = "idle"
+        # A completed capture ends any trigger burst; the next one starts
+        # from a fresh settle wait (Luna's trigger + wait-for-stable).
+        self._trigger_active = False
         # The capture preview only exists on the Profiles page (index 1).
         # Decoding a PNG on the GUI thread every poll tick is wasted work,
         # so refresh the image only where it can be seen (or while paused).
@@ -860,6 +884,7 @@ class AppController(QObject):
         if request_id != self._request_id:
             return
         self._busy = False
+        self._trigger_active = False
         self._stage = "idle"
         self._set_error(message)
         self._stats.record_failure()
@@ -874,6 +899,11 @@ class AppController(QObject):
             return
         self._busy = False
         self._stage = "idle"
+        # Trigger mode: an unsettled poll — keep sampling at the fast tick
+        # until the frame stops changing (Luna's wait-for-stable).
+        if self._trigger_active:
+            QTimer.singleShot(self.cfg.fast_tick_for(self.profile),
+                              self._trigger_poll)
         self.stateChanged.emit()
         self._maybe_pending()
 
@@ -901,6 +931,7 @@ class AppController(QObject):
         if request_id != self._compare_id or request_id != self._request_id:
             return
         self._busy = False
+        self._trigger_active = False
         self._stage = "idle"
         try:
             self._all_results = [{"provider": str(r.get("provider", "")),
@@ -922,6 +953,7 @@ class AppController(QObject):
         if not self._running and not self._busy:
             return
         self._running = False
+        self._trigger_active = False
         self._cancel_input()
         self._compare_id += 1
         # Drop any in-flight capture: its result must not pop the
@@ -967,16 +999,23 @@ class AppController(QObject):
         except Exception:
             pass
 
+    def _auto_mode(self) -> str:
+        try:
+            return self.cfg.auto_mode_for(self.profile)
+        except Exception:
+            return "period"
+
     def _poll_interval(self) -> int:
         """Timer interval for the active OCR trigger mode.
 
-        image_update polls fast and lets the worker's FrameGate decide when a
+        analysis polls fast and lets the worker's FrameGate decide when a
         frame is settled/changed; it only pays off with a pinned portal source
         (a live PipeWire buffer). grim/mss spawn a capture per tick, so those
-        stay on the configured interval.
+        stay on the configured interval. trigger mode does not poll at all —
+        bursts run on the fast tick after each trigger.
         """
         try:
-            if self.cfg.auto_mode_for(self.profile) == "image_update" and self.portalPinned:
+            if self._auto_mode() == "analysis" and self.portalPinned:
                 return self.cfg.fast_tick_for(self.profile)
         except Exception:
             pass
@@ -1003,7 +1042,10 @@ class AppController(QObject):
         # as "already translated" forever.
         self.resetStateRequested.emit()
         self._resume_portal()
-        self._timer.start(self._poll_interval())
+        if self._auto_mode() != "trigger":
+            # Trigger mode never runs the interval timer; it translates on
+            # demand once a trigger burst settles (Luna parity).
+            self._timer.start(self._poll_interval())
         self._apply_overlay()
         self.stateChanged.emit()
         QTimer.singleShot(0, self._resume_tick)
@@ -1020,7 +1062,52 @@ class AppController(QObject):
                 attempt < 6):
             QTimer.singleShot(70, lambda: self._resume_tick(attempt + 1))
             return
-        self._dispatch(force=True)
+        if self._auto_mode() == "trigger":
+            # Start still shows a translation immediately: one settle burst.
+            self._begin_trigger()
+        else:
+            self._dispatch(force=True)
+
+    # -- Luna trigger + wait-for-stable ---------------------------------
+    @Slot()
+    def triggerCapture(self) -> None:
+        """Hotkey/portal trigger. In trigger mode: wait for the frame to
+        settle, then OCR once. Otherwise: plain manual OCR."""
+        if self._shutdown_done:
+            return
+        if not self._running or self._auto_mode() != "trigger":
+            self.ocrOnce()
+            return
+        self._begin_trigger()
+
+    def _begin_trigger(self) -> None:
+        if not self._running or self._shutdown_done:
+            return
+        if self._region_stale_now():
+            self._trigger_active = False
+            self.toastRequested.emit(
+                "Region does not match the capture source — pick it again")
+            return
+        # Each burst starts from the current pixels (Luna re-waits for
+        # stability on every trigger instead of trusting the last frame).
+        self.triggerResetRequested.emit()
+        self._trigger_active = True
+        try:
+            delay = self.cfg.trigger_delay_for(self.profile)
+        except Exception:
+            delay = 0
+        QTimer.singleShot(delay, self._trigger_poll)
+
+    def _trigger_poll(self) -> None:
+        if (self._shutdown_done or not self._running
+                or not self._trigger_active):
+            return
+        if self._busy:
+            # A manual capture (or the previous poll) is in flight; retry.
+            QTimer.singleShot(self.cfg.fast_tick_for(self.profile),
+                              self._trigger_poll)
+            return
+        self._dispatch(force=False)
 
     @Slot()
     def togglePause(self) -> None:
@@ -1523,6 +1610,7 @@ class AppController(QObject):
         self._configure_worker()
         self._reset_context()
         self._apply_network()
+        self._apply_global_hotkeys()
         self.settingsSaved.emit()
         self._unmute_overlap()
         self._update_overlay_overlap()
@@ -2056,6 +2144,65 @@ class AppController(QObject):
             except Exception as e:
                 self.toastRequested.emit(f"API failed: {e}")
                 self._api = None
+
+    # -- global trigger shortcut (portal GlobalShortcuts) ------------------
+    def _apply_global_hotkeys(self) -> None:
+        """Bind the capture shortcut system-wide when global_hotkey is on.
+
+        Wayland has no GetAsyncKeyState equivalent; the portal is the
+        sanctioned global trigger. Binding blocks on a permission dialog,
+        so it runs on a background thread and reports back via a toast.
+        """
+        want = bool(getattr(self.cfg, "global_hotkey", False))
+        if not want:
+            if self._global_portal is not None:
+                portal, self._global_portal = self._global_portal, None
+                Thread(target=_safe_portal_close, args=(portal,),
+                       name="crescent-globalhotkey-close", daemon=True).start()
+            return
+        if self._global_portal is not None or self._global_binding:
+            return
+        try:
+            from ..hotkeys import GlobalShortcutsPortal, Shortcut, portal_available
+        except Exception as e:
+            self.toastRequested.emit(f"Global shortcuts unavailable: {e}")
+            return
+        if not portal_available():
+            self.toastRequested.emit(
+                "Global shortcuts need PyGObject — the in-app trigger still works")
+            return
+        self._global_binding = True
+        seq = (getattr(self.cfg, "hotkey_capture", "") or "F8").strip()
+        cfg, ctrl = self.cfg, self
+
+        def bind():
+            try:
+                portal = GlobalShortcutsPortal()
+                portal.bind_many(
+                    [Shortcut("capture", "Crescent capture / trigger", seq)],
+                    ctrl._on_global_shortcut)
+                ctrl._global_portal = portal
+                ctrl.toastRequested.emit(
+                    f"Global trigger bound ({seq}) — works while the game is focused")
+            except Exception as e:
+                ctrl.toastRequested.emit(f"Global trigger failed: {e}")
+            finally:
+                ctrl._global_binding = False
+
+        Thread(target=bind, name="crescent-globalhotkey", daemon=True).start()
+
+    @Slot(str)
+    def _on_global_shortcut(self, shortcut_id: str) -> None:
+        """Portal Activated signal arrives on the GLib pump thread: marshal
+        the trigger onto the GUI thread."""
+        try:
+            if str(shortcut_id) != "capture":
+                return
+            from PySide6.QtCore import QMetaObject, Qt
+            QMetaObject.invokeMethod(self, "triggerCapture",
+                                     Qt.ConnectionType.QueuedConnection)
+        except Exception:
+            pass
 
 
     @Slot()

@@ -49,3 +49,15 @@ def test_guess_lang_turkish():
     # Dotless i / s-cedilla are the distinguishing letters.
     assert guess_source_lang("Kılıcı al ve kapıyı aç") == "Turkish"
     assert guess_source_lang("Şimdi oyunu başlat") == "Turkish"
+
+
+def test_levenshtein_distance_luna_gate_cases():
+    from crescent.textutils import levenshtein_distance as d
+    assert d("", "") == 0
+    assert d("abc", "") == 3
+    assert d("", "abc") == 3
+    assert d("今日はいい天気ですね!", "今日はいい天気ですね。") == 1
+    assert d("kitten", "sitting") == 3
+    assert d("完全に別の文章", "異議あり") > 3
+    # Bounded path never explodes on absurd input.
+    assert d("x" * 5000, "y" * 5000) == 5000

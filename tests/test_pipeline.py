@@ -178,7 +178,8 @@ class _MutableOcr:
         return OcrResult([self.text], self.text, "fake-ocr", [], 0.9, {"det": 5})
 
 
-def test_pipeline_reuses_similar_text_without_retranslating():
+def test_pipeline_skips_near_identical_text_without_retranslating():
+    """Luna's ocr_text_diff gate: one-char OCR jitter is not new dialogue."""
     chain = FakeChain(result=TranslateResult("Objection!", "google"))
     ocr = _MutableOcr("今日はいい天気ですね!")
     pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=ocr, chain=chain)
@@ -187,31 +188,29 @@ def test_pipeline_reuses_similar_text_without_retranslating():
     assert first.dst == "Objection!"
     ocr.text = "今日はいい天気ですね。"  # one-char OCR jitter
     second = pipeline.run(_png())
-    assert second.reused is True
-    assert second.dst == "Objection!"
-    assert second.provider == "google"
+    assert second.skipped is True
     assert len(chain.calls) == 1
-    assert second.timings["translate"] == 0
 
 
-def test_pipeline_retranslates_dissimilar_text():
+def test_pipeline_retranslates_beyond_the_text_gate():
     chain = FakeChain(result=TranslateResult("x", "google"))
     ocr = _MutableOcr("異議あり!")
     pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=ocr, chain=chain)
     pipeline.run(_png())
     ocr.text = "完全に別の文章がここにあります"
     second = pipeline.run(_png())
-    assert second.reused is False
+    assert second.skipped is False
     assert len(chain.calls) == 2
 
 
-def test_pipeline_reuse_disabled_at_zero_threshold():
-    cfg = AppConfig(ocr_reuse_threshold=0)
+def test_pipeline_text_gate_disabled_at_zero_diff():
+    cfg = AppConfig(ocr_text_diff=0)
     chain = FakeChain(result=TranslateResult("Objection!", "google"))
     ocr = _MutableOcr("異議あり!")
     pipeline = TranslationPipeline(cfg, _profile(), ocr=ocr, chain=chain)
     pipeline.run(_png())
-    pipeline.run(_png())
+    second = pipeline.run(_png())
+    assert second.skipped is False
     assert len(chain.calls) == 2
 
 

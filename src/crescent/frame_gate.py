@@ -19,6 +19,8 @@ Two comparison modes (LunaTranslator "periodic" vs "analyze image update"):
 from __future__ import annotations
 
 _SIG_SIDE = 32  # downscaled signature edge; 32x32 gray = 1 KiB
+_MSSIM_SIDE = 48  # Luna MSSIM comparison size; 48x48 keeps blocks cheap
+_MSSIM_BLOCK = 8
 
 
 def frame_signature(png: bytes) -> bytes | None:
@@ -38,6 +40,76 @@ def frame_signature(png: bytes) -> bytes | None:
             return small.tobytes()
     except Exception:
         return None
+
+
+def frame_gray(png: bytes, side: int = _MSSIM_SIDE):
+    """Downscaled grayscale array for SSIM comparison, or None on failure."""
+    if not png:
+        return None
+    try:
+        import io
+
+        import numpy as np
+        from PIL import Image
+        with Image.open(io.BytesIO(png)) as img:
+            small = img.convert("L").resize((side, side))
+            return np.asarray(small, dtype=np.float64)
+    except Exception:
+        return None
+
+
+def mssim(a, b) -> float:
+    """Mean block SSIM in 0..1 — Luna's frame comparison metric.
+
+    Uniform 8x8 blocks with the standard C1/C2 stabilization, so Luna's
+    thresholds (0.5 settled, 0.95 changed) carry the same meaning.
+    Never raises; mismatched shapes or missing numpy score 0.0.
+    """
+    try:
+        import numpy as np  # noqa: F401 — the import IS the probe
+    except Exception:
+        return 0.0
+    try:
+        if a is None or b is None:
+            return 0.0
+        if tuple(a.shape) != tuple(b.shape):
+            return 0.0
+        h, w = a.shape
+        block = _MSSIM_BLOCK
+        if h < block or w < block:
+            return 0.0
+        hb, wb = h // block, w // block
+        ma = a[:hb * block, :wb * block].reshape(hb, block, wb, block)
+        mb = b[:hb * block, :wb * block].reshape(hb, block, wb, block)
+        mu_a = ma.mean(axis=(1, 3))
+        mu_b = mb.mean(axis=(1, 3))
+        va = ma.var(axis=(1, 3))
+        vb = mb.var(axis=(1, 3))
+        cov = ((ma - mu_a[:, None, :, None])
+               * (mb - mu_b[:, None, :, None])).mean(axis=(1, 3))
+        lim = 255.0
+        c1 = (0.01 * lim) ** 2
+        c2 = (0.03 * lim) ** 2
+        score = ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / (
+            (mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2))
+        return float(score.mean())
+    except Exception:
+        return 0.0
+
+
+def frame_similarity(a, b) -> float:
+    """Similarity of two signatures in 0..1, whatever form they take.
+
+    MSSIM arrays (Luna's metric) win; byte signatures fall back to the old
+    mean-absolute-difference; anything else is equality.
+    """
+    if a is None or b is None:
+        return 0.0
+    if hasattr(a, "shape") and hasattr(b, "shape"):
+        return mssim(a, b)
+    if isinstance(a, (bytes, bytearray)) and isinstance(b, (bytes, bytearray)):
+        return signature_similarity(bytes(a), bytes(b))
+    return 1.0 if a == b else 0.0
 
 
 def signature_similarity(a: bytes | None, b: bytes | None) -> float:
@@ -73,9 +145,7 @@ class FrameGate:
                 or self.consistency_threshold < 1.0)
 
     def _similarity(self, a, b) -> float:
-        if isinstance(a, (bytes, bytearray)) and isinstance(b, (bytes, bytearray)):
-            return signature_similarity(bytes(a), bytes(b))
-        return 1.0 if a == b else 0.0
+        return frame_similarity(a, b)
 
     def offer(self, frame) -> bool:
         """Feed a frame hash (exact mode) or signature (fuzzy). True = OCR it."""

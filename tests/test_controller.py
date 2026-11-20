@@ -335,6 +335,7 @@ def test_initial_state(controller):
 
 
 def test_resume_and_pause(controller):
+    controller.cfg.ocr_auto_mode = "period"  # timer-driven mode
     controller.resume()
     assert controller.running is True
     assert controller._timer.isActive()
@@ -758,6 +759,8 @@ def test_close_to_tray_is_applied_after_save(controller):
 def test_resume_resets_the_gate_and_forces_the_first_capture(controller):
     from PySide6.QtTest import QTest
 
+    controller.cfg.ocr_auto_mode = "period"  # the forced first pass is the
+    # period-mode contract; trigger mode fires a settle burst instead.
     events = []
     controller.resetStateRequested.connect(lambda: events.append("reset"))
     controller.processRequested.connect(
@@ -766,6 +769,48 @@ def test_resume_resets_the_gate_and_forces_the_first_capture(controller):
     QTest.qWait(40)
     controller.pause()
     assert events[:2] == ["reset", True], events
+
+
+def test_resume_in_trigger_mode_runs_a_settle_burst(controller):
+    """Luna's trigger method: Start arms the mode and translates once the
+    frame settles — no interval timer, no forced pass."""
+    from PySide6.QtTest import QTest
+    from crescent.pipeline import PipelineResult
+
+    controller.cfg.ocr_auto_mode = "trigger"
+    controller.cfg.fast_tick_ms = 100
+    events = []
+    controller.processRequested.connect(
+        lambda _rid, _frame, _context, force: events.append(force))
+    resets = []
+    controller.triggerResetRequested.connect(lambda: resets.append(True))
+    controller.resume()
+    assert controller.running is True
+    assert not controller._timer.isActive(), "trigger mode never polls on a timer"
+    QTest.qWait(220)
+    assert resets, "the start burst resets the worker settle memory"
+    assert events and events[0] is False, \
+        "the burst settles with non-forced polls"
+    # A completed result ends the burst; a new trigger restarts it.
+    controller._on_result(controller._request_id,
+                          PipelineResult(src="s", dst="d", provider="google"))
+    assert controller._trigger_active is False
+    before = len(events)
+    controller.triggerCapture()
+    QTest.qWait(220)
+    assert len(events) > before, "a new trigger starts another burst"
+    controller.pause()
+    assert controller._trigger_active is False
+
+
+def test_trigger_capture_outside_trigger_mode_is_manual(controller):
+    """F8 behavior is unchanged in period/analysis modes: one OCR now."""
+    controller.cfg.ocr_auto_mode = "period"
+    controller._running = False
+    dispatched = []
+    controller.processRequested.connect(lambda *args: dispatched.append(args))
+    controller.triggerCapture()
+    assert len(dispatched) == 1 and dispatched[0][3] is True  # forced
 
 
 def test_running_tick_dispatches_unforced_capture(controller):
@@ -874,3 +919,70 @@ def test_pinned_window_stream_error_stays_fail_closed(controller):
     assert frame is not None
     assert frame["frame"] is None
     assert frame["required"] is True
+
+
+def test_global_hotkey_binding_routes_the_capture_trigger(
+        controller, monkeypatch):
+    """Opt-in global_hotkey binds the capture shortcut through the
+    GlobalShortcuts portal; its Activated signal marshals to triggerCapture."""
+    import time as _time
+
+    import crescent.hotkeys as hot
+
+    toasts = []
+    controller.toastRequested.connect(toasts.append)
+    dispatched = []
+    controller.processRequested.connect(lambda *args: dispatched.append(args))
+
+    class FakePortal:
+        def __init__(self, *a, **k):
+            self.bound = []
+        def bind_many(self, shortcuts, on_activated):
+            self.on_activated = on_activated
+            self.bound = [s.id for s in shortcuts]
+            return self.bound
+        def close(self):
+            self.bound = []
+
+    fake = FakePortal()
+    monkeypatch.setattr(hot, "GlobalShortcutsPortal", lambda *a, **k: fake)
+    monkeypatch.setattr(hot, "portal_available", lambda: True)
+
+    controller.cfg.global_hotkey = False
+    controller._apply_global_hotkeys()
+    assert fake.bound == []
+
+    controller.cfg.global_hotkey = True
+    controller.cfg.hotkey_capture = "F8"
+    controller._apply_global_hotkeys()
+    for _ in range(100):
+        if controller._global_portal is fake:
+            break
+        _time.sleep(0.02)
+    assert controller._global_portal is fake
+    from PySide6.QtWidgets import QApplication
+    QApplication.processEvents()
+    assert fake.bound == ["capture"]
+    assert any("Global trigger bound" in t for t in toasts), toasts
+
+    # A double bind never rebinds while one session is live.
+    controller._apply_global_hotkeys()
+
+    # The portal fires Activated on its pump thread: the handler marshals
+    # the trigger to the GUI thread, which (not running) falls back to a
+    # plain manual capture.
+    controller._on_global_shortcut("capture")
+    for _ in range(50):
+        from PySide6.QtWidgets import QApplication
+        QApplication.processEvents()
+        if dispatched:
+            break
+        _time.sleep(0.01)
+    assert dispatched and dispatched[0][3] is True  # forced manual capture
+
+    # Unknown shortcut ids are ignored.
+    before = len(dispatched)
+    controller._on_global_shortcut("pause")
+    from PySide6.QtWidgets import QApplication
+    QApplication.processEvents()
+    assert len(dispatched) == before

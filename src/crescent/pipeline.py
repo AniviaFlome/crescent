@@ -22,7 +22,7 @@ from .config import AppConfig, Profile
 from .ocr.pipeline import OcrPipeline
 from .ocr.rapid import RapidOcrEngine
 from .ocr.recmodels import engine_name_for, prepare_rec_model, select_preset
-from .textutils import text_similarity
+from .textutils import levenshtein_distance
 from .translate.chain import ChainResult, TranslationAttempt, TranslatorChain
 
 
@@ -516,13 +516,11 @@ class TranslationPipeline:
         except Exception:
             pass
 
-        reused = self._reuse(res.text)
-        if reused is not None:
-            dst, provider = reused
-            base.dst = dst
-            base.provider = provider
-            base.reused = True
-            base.timings["translate"] = 0
+        # Luna's ocr_text_diff gate: OCR jitter within N edits of the last
+        # committed line is not new dialogue — skip the result entirely
+        # instead of re-emitting it (Luna does the same).
+        if self._duplicate_text(res.text):
+            base.skipped = True
             base.timings["total"] = _ms(t0)
             return base
 
@@ -598,25 +596,24 @@ class TranslationPipeline:
             png=first_png,
         )
 
-    def _reuse(self, text: str) -> tuple[str, str] | None:
-        """Return (dst, provider) when the new text is near-identical to the
-        last translated line (Luna-style similarity gate). Skips a network
-        roundtrip when OCR jitters on a static textbox."""
+    def _duplicate_text(self, text: str) -> bool:
+        """True when `text` is within ocr_text_diff edits of the last
+        committed line (Luna's OCR text gate). 0 disables; a fresh Start
+        clears `_last` via resetTranslationState so the first line always
+        commits."""
         try:
-            threshold = float(getattr(self.cfg, "ocr_reuse_threshold", 0) or 0)
-        except (TypeError, ValueError):
-            return None
-        if threshold <= 0 or self._last is None:
-            return None
-        last_src, last_dst, last_provider = self._last
-        if not last_dst:
-            return None
-        try:
-            if text_similarity(text, last_src) >= threshold:
-                return last_dst, last_provider
+            diff = self.cfg.text_diff_for(self.profile)
         except Exception:
-            pass
-        return None
+            return False
+        if diff <= 0 or self._last is None:
+            return False
+        last_src = self._last[0]
+        if not last_src:
+            return False
+        try:
+            return levenshtein_distance(text, last_src) < diff
+        except Exception:
+            return False
 
 
 def _grab_png(profile: Profile, portal=None) -> bytes | None:

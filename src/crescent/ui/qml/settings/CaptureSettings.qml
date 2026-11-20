@@ -38,9 +38,11 @@ ScrollView {
             SettingRow {
                 resetKey: "interval_ms"
                 label: "Poll interval"
-                description: "Milliseconds between capture attempts (periodic mode)"
+                description: "Milliseconds between captures (Periodic mode; 0.1–100 s)"
+                visible: App.settings.values.ocr_auto_mode === "period"
                 AppSpinBox {
-                    from: 200; to: 5000; stepSize: 50
+                    from: 100; to: 100000; stepSize: 100
+                    suffix: " ms"
                     value: App.settings.values.interval_ms
                     onValueModified: App.settings.setValue("interval_ms", value)
                 }
@@ -49,12 +51,14 @@ ScrollView {
             SettingRow {
                 resetKey: "ocr_auto_mode"
                 label: "OCR trigger"
-                description: App.settings.values.ocr_auto_mode === "image_update"
+                description: App.settings.values.ocr_auto_mode === "analysis"
                              ? "Poll fast, OCR only when the frame settles and changes"
-                             : "OCR once per poll interval"
+                             : (App.settings.values.ocr_auto_mode === "trigger"
+                                ? "OCR after a trigger, once the frame stops changing"
+                                : "OCR once per poll interval")
                 AppComboBox {
                     Layout.preferredWidth: 180
-                    model: ["periodic", "image_update"]
+                    model: ["period", "analysis", "trigger"]
                     displayFor: function(name) { return Labels.option(name) }
                     currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_auto_mode))
                     onActivated: App.settings.setValue("ocr_auto_mode", model[currentIndex])
@@ -62,7 +66,7 @@ ScrollView {
             }
 
             SettingRow {
-                visible: App.settings.values.ocr_auto_mode === "image_update"
+                visible: App.settings.values.ocr_auto_mode === "analysis"
                 resetKey: "fast_tick_ms"
                 label: "Update poll"
                 description: "Milliseconds between frame checks; OCR runs only on a settled change"
@@ -74,26 +78,74 @@ ScrollView {
             }
 
             SettingRow {
-                visible: App.settings.values.ocr_auto_mode === "image_update"
+                visible: App.settings.values.ocr_auto_mode === "analysis"
                 resetKey: "image_stability_threshold"
                 label: "Settle threshold"
                 description: "How alike two frames must be to count as settled (typewriter text)"
                 AppSpinBox {
-                    from: 50; to: 100; stepSize: 1
+                    from: 0; to: 100; stepSize: 1
                     value: Math.round(App.settings.values.image_stability_threshold * 100)
                     onValueModified: App.settings.setValue("image_stability_threshold", value / 100)
                 }
             }
 
             SettingRow {
-                visible: App.settings.values.ocr_auto_mode === "image_update"
+                visible: App.settings.values.ocr_auto_mode === "analysis"
                 resetKey: "image_consistency_threshold"
                 label: "Change threshold"
                 description: "How different a frame must be from the last OCR to re-translate"
                 AppSpinBox {
-                    from: 50; to: 100; stepSize: 1
+                    from: 0; to: 100; stepSize: 1
                     value: Math.round(App.settings.values.image_consistency_threshold * 100)
                     onValueModified: App.settings.setValue("image_consistency_threshold", value / 100)
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.ocr_auto_mode === "trigger"
+                resetKey: "fast_tick_ms"
+                label: "Settle poll"
+                description: "Milliseconds between stability checks after a trigger"
+                AppSpinBox {
+                    from: 100; to: 1000; stepSize: 50
+                    value: App.settings.values.fast_tick_ms
+                    onValueModified: App.settings.setValue("fast_tick_ms", value)
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.ocr_auto_mode === "trigger"
+                resetKey: "ocr_trigger_delay_ms"
+                label: "Trigger delay"
+                description: "Milliseconds to wait after the trigger before stability checks"
+                AppSpinBox {
+                    from: 0; to: 10000; stepSize: 100
+                    suffix: " ms"
+                    value: App.settings.values.ocr_trigger_delay_ms
+                    onValueModified: App.settings.setValue("ocr_trigger_delay_ms", value)
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.ocr_auto_mode === "trigger"
+                resetKey: "ocr_trigger_stable_similarity"
+                label: "Stable threshold"
+                description: "How alike two frames must be to count as stopped changing"
+                AppSpinBox {
+                    from: 50; to: 100; stepSize: 1
+                    value: Math.round(App.settings.values.ocr_trigger_stable_similarity * 100)
+                    onValueModified: App.settings.setValue("ocr_trigger_stable_similarity", value / 100)
+                }
+            }
+
+            SettingRow {
+                resetKey: "ocr_text_diff"
+                label: "Text difference"
+                description: "Skip results within this edit distance of the last line (0 = off)"
+                AppSpinBox {
+                    from: 0; to: 100000; stepSize: 1
+                    value: App.settings.values.ocr_text_diff
+                    onValueModified: App.settings.setValue("ocr_text_diff", value)
                 }
             }
 
@@ -125,8 +177,8 @@ ScrollView {
             Text {
                 Layout.fillWidth: true
                 visible: !App.portalPinned
-                text: App.settings.values.ocr_auto_mode === "image_update"
-                      ? "Nothing pinned — image-update mode falls back to periodic polling until you pin a window or monitor."
+                text: App.settings.values.ocr_auto_mode === "analysis"
+                      ? "Nothing pinned — analysis mode falls back to the slower interval until you pin a window or monitor."
                       : "Nothing pinned — capture reads the desktop region."
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily

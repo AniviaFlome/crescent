@@ -90,7 +90,7 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequence: App.shortcuts.capture; onActivated: App.ocrOnce() }
+    Shortcut { sequence: App.shortcuts.capture; onActivated: App.triggerCapture() }
     Shortcut { sequence: App.shortcuts.pause; onActivated: App.togglePause() }
     Shortcut { sequence: App.shortcuts.overlay; onActivated: App.toggleOverlay() }
     Shortcut { sequence: App.shortcuts.region; onActivated: App.pickRegion() }

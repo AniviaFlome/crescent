@@ -366,10 +366,11 @@ Item {
                             resetKey: "interval_ms"
                             resetTarget: "profile"
                             label: "Poll interval"
-                            description: "Milliseconds between capture attempts"
+                            description: "Milliseconds between captures (Periodic mode)"
+                            visible: App.profileEditor.effectiveValues.ocr_auto_mode === "period"
                             AppSpinBox {
                                 editable: true
-                                from: 200; to: 5000; stepSize: 100
+                                from: 100; to: 100000; stepSize: 100
                                 suffix: " ms"
                                 value: App.profileEditor.effectiveValues.interval_ms
                                 onValueModified: App.profileEditor.setValue("interval_ms", value)
@@ -379,27 +380,67 @@ Item {
                             resetKey: "ocr_auto_mode"
                             resetTarget: "profile"
                             label: "OCR trigger"
-                            description: "Periodic polls the interval; image update polls faster on change"
+                            description: "Periodic polls the interval; analysis polls faster on change; trigger OCRs after a trigger once the frame settles"
                             AppComboBox {
                                 Layout.preferredWidth: 180
-                                model: ["periodic", "image_update"]
+                                model: ["period", "analysis", "trigger"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 currentIndex: Math.max(0,
-                                    model.indexOf(App.profileEditor.effectiveValues.ocr_auto_mode || "periodic"))
+                                    model.indexOf(App.profileEditor.effectiveValues.ocr_auto_mode || "trigger"))
                                 onActivated: App.profileEditor.setValue("ocr_auto_mode", model[currentIndex])
                             }
                         }
                         SettingRow {
                             resetKey: "fast_tick_ms"
                             resetTarget: "profile"
-                            label: "Update poll"
-                            description: "Milliseconds between frame checks in image update mode"
+                            label: "Settle poll"
+                            description: "Milliseconds between frame checks in analysis and trigger modes"
+                            visible: App.profileEditor.effectiveValues.ocr_auto_mode !== "period"
                             AppSpinBox {
                                 editable: true
                                 from: 100; to: 1000; stepSize: 50
                                 suffix: " ms"
                                 value: App.profileEditor.effectiveValues.fast_tick_ms
                                 onValueModified: App.profileEditor.setValue("fast_tick_ms", value)
+                            }
+                        }
+                        SettingRow {
+                            resetKey: "ocr_trigger_delay_ms"
+                            resetTarget: "profile"
+                            label: "Trigger delay"
+                            description: "Wait after the trigger before stability checks"
+                            visible: App.profileEditor.effectiveValues.ocr_auto_mode === "trigger"
+                            AppSpinBox {
+                                editable: true
+                                from: 0; to: 10000; stepSize: 100
+                                suffix: " ms"
+                                value: App.profileEditor.effectiveValues.ocr_trigger_delay_ms
+                                onValueModified: App.profileEditor.setValue("ocr_trigger_delay_ms", value)
+                            }
+                        }
+                        SettingRow {
+                            resetKey: "ocr_trigger_stable_similarity"
+                            resetTarget: "profile"
+                            label: "Stable threshold"
+                            description: "How alike two frames must be to count as stopped changing"
+                            visible: App.profileEditor.effectiveValues.ocr_auto_mode === "trigger"
+                            AppSpinBox {
+                                editable: true
+                                from: 50; to: 100; stepSize: 1
+                                value: Math.round((App.profileEditor.effectiveValues.ocr_trigger_stable_similarity || 0.95) * 100)
+                                onValueModified: App.profileEditor.setValue("ocr_trigger_stable_similarity", value / 100)
+                            }
+                        }
+                        SettingRow {
+                            resetKey: "ocr_text_diff"
+                            resetTarget: "profile"
+                            label: "Text difference"
+                            description: "Skip results within this edit distance of the last line (0 = off)"
+                            AppSpinBox {
+                                editable: true
+                                from: 0; to: 100000; stepSize: 1
+                                value: App.profileEditor.effectiveValues.ocr_text_diff
+                                onValueModified: App.profileEditor.setValue("ocr_text_diff", value)
                             }
                         }
                         Flow {

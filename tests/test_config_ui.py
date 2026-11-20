@@ -56,7 +56,7 @@ def test_bad_types_are_ignored(cfg_dir):
         "show_ocr_boxes": 0,
     }), encoding="utf-8")
     cfg = AppConfig.load()
-    assert cfg.interval_ms == 600          # invalid int keeps the default
+    assert cfg.interval_ms == 1500         # invalid int keeps the default
     assert cfg.theme == "graphite"        # non-string keeps the default
     assert cfg.translators == ["google", "deepl"]  # comma string -> list
     assert cfg.show_ocr_boxes is False     # truthy coercion for bools
@@ -128,13 +128,13 @@ def test_effective_values_inherit_from_global(cfg_dir):
     assert cfg.interval_for(override) == 250
 
 
-def test_interval_clamped_to_the_spinner_range(cfg_dir):
-    """The UI spinners only offer 200..5000 ms; hand-edited values
-    outside that range (e.g. a profile saved with 60000) made Start feel
-    dead — one forced pass, then a minute of silence per tick."""
+def test_interval_clamped_to_luna_range(cfg_dir):
+    """Luna's execution period is 0.1..100 s; hand-edited values outside
+    that range clamp into the contract instead of freezing the loop."""
     cfg = AppConfig(src_lang="Japanese", dst_lang="English", interval_ms=600)
-    assert cfg.interval_for(Profile(name="slow", interval_ms=60000)) == 5000
-    assert cfg.interval_for(Profile(name="neg", interval_ms=-5)) == 200
+    assert cfg.interval_for(Profile(name="slow", interval_ms=60000)) == 60000
+    assert cfg.interval_for(Profile(name="too-slow", interval_ms=999999)) == 100000
+    assert cfg.interval_for(Profile(name="neg", interval_ms=-5)) == 100
     assert cfg.interval_for(Profile(name="inherit", interval_ms=0)) == 600
     assert cfg.interval_for(Profile(name="fine", interval_ms=250)) == 250
 
@@ -146,31 +146,66 @@ def test_profile_list_names(cfg_dir):
     assert Profile.list_names() == ["alpha", "beta"]
 
 
-# -- OCR trigger mode (periodic vs image_update) ---------------------------
+# -- OCR trigger modes (Luna parity: period | analysis | trigger) ------------
 
-def test_ocr_trigger_defaults_keep_periodic_behavior(cfg_dir):
+def test_ocr_trigger_defaults_match_luna(cfg_dir):
+    """New installs start in trigger mode with Luna's thresholds."""
     cfg = AppConfig()
     p = Profile(name="default")
-    assert cfg.auto_mode_for(p) == "periodic"
+    assert cfg.auto_mode_for(p) == "trigger"
     assert cfg.fast_tick_for(p) == 200
-    assert cfg.stability_for(p) == 0.98
-    assert cfg.consistency_for(p) == 0.97
+    assert cfg.stability_for(p) == 0.5
+    assert cfg.consistency_for(p) == 0.95
+    assert cfg.trigger_delay_for(p) == 0
+    assert cfg.trigger_stable_for(p) == 0.95
+    assert cfg.text_diff_for(p) == 3
+
+
+def test_legacy_mode_ids_migrate(cfg_dir):
+    """periodic/image_update stay readable and canonicalize to Luna's ids."""
+    cfg = AppConfig(ocr_auto_mode="periodic")
+    assert cfg.auto_mode_for(Profile(name="p")) == "period"
+    cfg = AppConfig(ocr_auto_mode="image_update")
+    assert cfg.auto_mode_for(Profile(name="p")) == "analysis"
+    # A saved legacy config migrates on load.
+    (cfg_dir / "config.json").write_text(
+        json.dumps({"ocr_auto_mode": "image_update"}), encoding="utf-8")
+    loaded = AppConfig.load()
+    assert loaded.ocr_auto_mode == "analysis"
+    assert loaded.auto_mode_for(Profile(name="p")) == "analysis"
+    p = Profile(name="legacy", ocr_auto_mode="periodic")
+    p.save()
+    assert Profile.load("legacy").ocr_auto_mode == "period"
 
 
 def test_profile_overrides_ocr_trigger(cfg_dir):
-    cfg = AppConfig(ocr_auto_mode="image_update", fast_tick_ms=150,
+    cfg = AppConfig(ocr_auto_mode="analysis", fast_tick_ms=150,
                     image_stability_threshold=0.9,
                     image_consistency_threshold=0.8)
-    p = Profile(name="game", ocr_auto_mode="periodic", fast_tick_ms=300,
+    p = Profile(name="game", ocr_auto_mode="period", fast_tick_ms=300,
                 image_stability_threshold=0.95,
                 image_consistency_threshold=0.6)
-    assert cfg.auto_mode_for(p) == "periodic"       # profile wins
+    assert cfg.auto_mode_for(p) == "period"          # profile wins
     assert cfg.fast_tick_for(p) == 300
     assert cfg.stability_for(p) == 0.95
     assert cfg.consistency_for(p) == 0.6
     inherited = Profile(name="other")
-    assert cfg.auto_mode_for(inherited) == "image_update"
+    assert cfg.auto_mode_for(inherited) == "analysis"
     assert cfg.fast_tick_for(inherited) == 150
+
+    # Trigger + text-diff overrides follow the same rule.
+    cfg2 = AppConfig(ocr_trigger_delay_ms=250, ocr_trigger_stable_similarity=0.9,
+                     ocr_text_diff=5)
+    p2 = Profile(name="t", ocr_trigger_delay_ms=None,
+                 ocr_trigger_stable_similarity=None, ocr_text_diff=None)
+    assert cfg2.trigger_delay_for(p2) == 250
+    assert cfg2.trigger_stable_for(p2) == 0.9
+    assert cfg2.text_diff_for(p2) == 5
+    p3 = Profile(name="t2", ocr_trigger_delay_ms=0,
+                 ocr_trigger_stable_similarity=0.97, ocr_text_diff=0)
+    assert cfg2.trigger_delay_for(p3) == 0
+    assert cfg2.trigger_stable_for(p3) == 0.97
+    assert cfg2.text_diff_for(p3) == 0               # 0 disables the gate
 
 
 def test_bad_ocr_trigger_values_fall_back(cfg_dir):
@@ -178,32 +213,42 @@ def test_bad_ocr_trigger_values_fall_back(cfg_dir):
                     image_stability_threshold=7.0,
                     image_consistency_threshold="x")
     p = Profile(name="p")
-    assert cfg.auto_mode_for(p) == "periodic"
-    assert cfg.fast_tick_for(p) == 100            # clamped low bound
-    assert cfg.stability_for(p) == 1.0            # clamped high bound
-    assert cfg.consistency_for(p) == 0.97         # garbage -> default
+    assert cfg.auto_mode_for(p) == "trigger"        # unknown -> new default
+    assert cfg.fast_tick_for(p) == 100              # clamped low bound
+    assert cfg.stability_for(p) == 1.0              # clamped high bound
+    assert cfg.consistency_for(p) == 0.95           # garbage -> default
 
 
 def test_ocr_trigger_roundtrips_through_disk(cfg_dir):
-    cfg = AppConfig(ocr_auto_mode="image_update", fast_tick_ms=150,
+    cfg = AppConfig(ocr_auto_mode="analysis", fast_tick_ms=150,
                     image_stability_threshold=0.9,
-                    image_consistency_threshold=0.8)
+                    image_consistency_threshold=0.8,
+                    ocr_trigger_delay_ms=400, ocr_trigger_stable_similarity=0.93,
+                    ocr_text_diff=7)
     cfg.save()
     loaded = AppConfig.load()
-    assert loaded.ocr_auto_mode == "image_update"
+    assert loaded.ocr_auto_mode == "analysis"
     assert loaded.fast_tick_ms == 150
     assert loaded.image_stability_threshold == 0.9
     assert loaded.image_consistency_threshold == 0.8
+    assert loaded.ocr_trigger_delay_ms == 400
+    assert loaded.ocr_trigger_stable_similarity == 0.93
+    assert loaded.ocr_text_diff == 7
 
-    p = Profile(name="game", ocr_auto_mode="image_update", fast_tick_ms=250,
+    p = Profile(name="game", ocr_auto_mode="trigger", fast_tick_ms=250,
                 image_stability_threshold=0.93,
-                image_consistency_threshold=0.87)
+                image_consistency_threshold=0.87,
+                ocr_trigger_delay_ms=120, ocr_trigger_stable_similarity=0.96,
+                ocr_text_diff=1)
     p.save()
     again = Profile.load("game")
-    assert again.ocr_auto_mode == "image_update"
+    assert again.ocr_auto_mode == "trigger"
     assert again.fast_tick_ms == 250
     assert again.image_stability_threshold == 0.93
     assert again.image_consistency_threshold == 0.87
+    assert again.ocr_trigger_delay_ms == 120
+    assert again.ocr_trigger_stable_similarity == 0.96
+    assert again.ocr_text_diff == 1
 
 
 def test_profile_editor_shows_defaults_and_only_overrides(qapp):
@@ -243,27 +288,59 @@ def test_profile_editor_shows_defaults_and_only_overrides(qapp):
     assert not editor.overrides["interval_ms"]
 
 
-def test_profile_editor_clamps_interval_into_spinner_range(qapp, cfg_dir):
-    """Saving keeps 0 = inherit-global, and pins anything else into the
-    200..5000 contract the spinners offer, so a stale profile can never
-    freeze continuous translation again."""
+def test_profile_editor_clamps_interval_into_luna_range(qapp, cfg_dir):
+    """Saving keeps 0 = inherit-global, and pins anything else into
+    Luna's 0.1..100 s execution-period contract."""
     from crescent.ui.editors import ProfileEditor
 
     cfg = AppConfig(src_lang="Japanese", dst_lang="English", interval_ms=600)
-    profile = Profile(name="p", interval_ms=60000)  # legacy hand-edited value
+    profile = Profile(name="p", interval_ms=999999)  # legacy hand-edited value
     editor = ProfileEditor(profile, cfg)
 
-    editor.setValue("interval_ms", 60000)
+    editor.setValue("interval_ms", 999999)
     editor.save()
-    assert profile.interval_ms == 5000
+    assert profile.interval_ms == 100000
 
     editor.setValue("interval_ms", 10)
     editor.save()
-    assert profile.interval_ms == 200
+    assert profile.interval_ms == 100
 
     editor.setValue("interval_ms", 0)
     editor.save()
     assert profile.interval_ms == 0  # inherit the global interval
+
+
+def test_profile_editor_trigger_keys_roundtrip(qapp, cfg_dir):
+    """Trigger-mode overrides save as real values; reset re-inherits."""
+    from crescent.ui.editors import ProfileEditor
+
+    cfg = AppConfig(ocr_trigger_delay_ms=300, ocr_trigger_stable_similarity=0.9,
+                    ocr_text_diff=4)
+    profile = Profile(name="p")
+    editor = ProfileEditor(profile, cfg)
+
+    editor.setValue("ocr_trigger_delay_ms", 0)      # zero is a real override
+    editor.setValue("ocr_trigger_stable_similarity", 0.97)
+    editor.setValue("ocr_text_diff", 2)
+    editor.save()
+    assert profile.ocr_trigger_delay_ms == 0
+    assert profile.ocr_trigger_stable_similarity == 0.97
+    assert profile.ocr_text_diff == 2
+    assert editor.effectiveValues["ocr_text_diff"] == 2
+
+    editor.resetValue("ocr_trigger_delay_ms")
+    editor.resetValue("ocr_trigger_stable_similarity")
+    editor.resetValue("ocr_text_diff")
+    editor.save()
+    assert profile.ocr_trigger_delay_ms is None     # back to inherit
+    assert profile.ocr_trigger_stable_similarity is None
+    assert profile.ocr_text_diff is None
+    assert editor.effectiveValues["ocr_trigger_delay_ms"] == 300
+
+    # Legacy mode ids canonicalize through the editor as well.
+    editor.setValue("ocr_auto_mode", "image_update")
+    editor.save()
+    assert profile.ocr_auto_mode == "analysis"
 
 
 def test_api_keys_are_encrypted_at_rest_and_roundtrip(cfg_dir):

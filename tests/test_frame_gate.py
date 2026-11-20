@@ -164,6 +164,7 @@ def test_worker_image_update_gates_by_similarity(qapp):
     w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
     w.capture = Capture()
     w.pipeline = Pipeline()
+    w._auto_mode = "analysis"
     w.gate = FrameGate(stable_ticks=1, stability_threshold=0.98,
                        consistency_threshold=0.97)
     results, skipped = [], []
@@ -189,6 +190,67 @@ def test_worker_image_update_gates_by_similarity(qapp):
     tick()
     assert len(results) == 2 and w.pipeline.runs == 2
     assert skipped, "static ticks must report skipped, not capture+OCR"
+
+
+def test_worker_trigger_mode_waits_for_a_settled_frame(qapp):
+    """Luna's trigger method: every non-forced dispatch is a settle poll;
+    the frame OCRs only once consecutive frames are similar enough."""
+    from crescent.config import Profile, Region
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def __init__(self):
+            self.png = _gray_png(100)
+
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(self.png, "stub", 20, 12, 0)]
+
+    class Pipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            return PipelineResult(src="s", dst="d", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.capture = Capture()
+    w.pipeline = Pipeline()
+    w._auto_mode = "trigger"
+    w._trigger_threshold = 0.95
+    results, skipped = [], []
+    w.resultReady.connect(lambda rid, res: results.append(rid))
+    w.skipped.connect(lambda rid: skipped.append(rid))
+
+    def poll():
+        w.process(1, None, [], False)
+
+    poll()  # first sighting: record, no OCR
+    assert results == [] and skipped == [1]
+
+    # The frame is still changing: keep polling, never OCR. (SSIM is
+    # brightness-tolerant, so the steps must be far apart to count as
+    # unsettled — 120 vs 160 would score ~0.96 and settle immediately.)
+    for value in (220, 60):
+        w.capture.png = _gray_png(value)
+        poll()
+    assert results == [] and len(skipped) == 3
+
+    # The next poll settles (60 vs 60): exactly one OCR, memory cleared.
+    poll()
+    assert len(results) == 1 and w.pipeline.runs == 1
+    assert w._trigger_last is None, "settled burst clears the settle memory"
+
+    # A forced manual capture bypasses the settle wait entirely.
+    w.process(2, None, [], True)
+    assert len(results) == 2 and w.pipeline.runs == 2
+
+    # A fresh burst starts over (memory cleared by resetTriggerState).
+    w.resetTriggerState()
+    poll()
+    assert len(results) == 2 and len(skipped) == 4
 
 
 def test_reset_translation_state_clears_the_frame_gate(qapp):
@@ -322,3 +384,89 @@ def test_reset_translation_state_clears_periodic_hash(qapp):
     w.pipeline = Pipeline()
     w.resetTranslationState()
     assert w._last_periodic_hash is None
+
+
+# -- Luna MSSIM metric ------------------------------------------------------
+
+def _arr_png(value: int, noise: int = 0) -> bytes:
+    import io
+
+    from PIL import Image
+    img = Image.new("L", (96, 96), value)
+    if noise:
+        px = img.load()
+        for y in range(0, 96, 7):
+            for x in range(0, 96, 7):
+                px[x, y] = min(255, max(0, value + noise))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _checker_png(value: int) -> bytes:
+    """Dense structural pattern: survives the downscale, unlike sparse dots."""
+    import io
+
+    from PIL import Image
+    img = Image.new("L", (96, 96), value)
+    px = img.load()
+    for y in range(96):
+        for x in range(96):
+            if (x // 12 + y // 12) % 2:
+                px[x, y] = min(255, value + 90)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_mssim_identical_frames_score_one():
+    from crescent.frame_gate import frame_gray, mssim
+    a = frame_gray(_arr_png(120))
+    b = frame_gray(_arr_png(120))
+    assert a is not None and b is not None
+    assert mssim(a, b) == 1.0
+
+
+def test_mssim_structural_change_scores_low():
+    from crescent.frame_gate import frame_gray, mssim
+    a = frame_gray(_arr_png(120))
+    b = frame_gray(_checker_png(120))  # dense checker, same mean
+    assert a is not None and b is not None
+    assert mssim(a, b) < 0.5
+
+
+def test_mssim_brightness_shift_is_tolerated():
+    """SSIM measures structure: uniform brightness shifts stay 'settled'.
+
+    Luna relies on this — fade transitions do not keep the trigger method
+    waiting forever.
+    """
+    from crescent.frame_gate import frame_gray, mssim
+    a = frame_gray(_arr_png(120))
+    b = frame_gray(_arr_png(160))
+    score = mssim(a, b)
+    assert 0.9 < score <= 1.0
+
+
+def test_frame_gray_garbage_returns_none():
+    from crescent.frame_gate import frame_gray, frame_similarity
+    assert frame_gray(b"not a png") is None
+    assert frame_similarity(None, None) == 0.0
+    assert frame_similarity("h1", "h1") == 1.0  # equality fallback
+    assert frame_similarity(b"ab", b"abc") == 0.0
+
+
+def test_frame_gate_accepts_luna_analysis_thresholds():
+    """Arrays + Luna's numbers: settled-vs-previous > 0.5, changed-vs-last-OCR
+    < 0.95 (i.e. similarity >= 0.95 means unchanged -> skip)."""
+    from crescent.frame_gate import frame_gray
+    g = FrameGate(stable_ticks=1, stability_threshold=0.5,
+                  consistency_threshold=0.95)
+    a = frame_gray(_arr_png(120))
+    checker = frame_gray(_checker_png(120))
+    assert a is not None and checker is not None
+    assert g.offer(a) is False       # first sighting
+    assert g.offer(a) is True        # settled, nothing OCR'd yet
+    assert g.offer(a) is False       # same frame -> unchanged, skip
+    assert g.offer(checker) is False  # big change: not settled yet
+    assert g.offer(checker) is True    # settled and changed -> OCR

@@ -67,6 +67,11 @@ class StubController(QObject):
             self.busy = True
         self.stateChanged.emit()
 
+    # The capture command honors the trigger mode; the fake records it.
+    def triggerCapture(self):
+        self._triggers = getattr(self, "_triggers", 0) + 1
+        self.ocrOnce()
+
     def pause(self):
         self.running = False
         self.stateChanged.emit()

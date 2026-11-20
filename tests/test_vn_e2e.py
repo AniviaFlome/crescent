@@ -166,14 +166,12 @@ def test_vn_clickthrough_translate_and_reuse(vn_font):
     assert r1.reused is False and r1.skipped is False
     assert chain.calls == [(LINE1, "Japanese", "English", [])]
 
-    # OCR misreads one character of the same static textbox: the
-    # similarity gate must carry the old translation over, no network.
+    # OCR misreads one character of the same static textbox: Luna's text
+    # gate (edit distance < ocr_text_diff) skips the result, no network.
     ocr.register(f1, LINE1.replace("良", "し"))
     r2 = pipe.run(f1)
-    assert r2.reused is True
-    assert r2.dst == "Nice weather today."
+    assert r2.skipped is True
     assert len(chain.calls) == 1
-    assert r2.timings["translate"] == 0
 
     r3 = pipe.run(f2)
     assert r3.reused is False
@@ -317,9 +315,9 @@ def test_vn_timing_stages_and_monotonic(vn_font):
     assert t["translate"] >= 35, f"translate {t['translate']}ms should cover the chain wait"
     assert t["total"] >= t["ocr"] + t["translate"]
 
-    reused = pipe.run(png)
-    assert reused.reused is True
-    assert reused.timings["translate"] == 0
+    dup = pipe.run(png)
+    assert dup.skipped is True
+    assert "translate" not in dup.timings
 
 
 def test_vn_capture_crop_latency():
