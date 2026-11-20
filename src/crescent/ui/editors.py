@@ -301,7 +301,10 @@ class ProfileEditor(QObject):
             elif key == "dst_lang":
                 p.dst_lang = str(value)
             elif key == "interval_ms":
-                p.interval_ms = max(0, int(float(value)))
+                # 0 keeps "inherit global"; anything else stays inside the
+                # spinners' 200..5000 contract.
+                v = int(float(value))
+                p.interval_ms = 0 if v <= 0 else max(200, min(5000, v))
             elif key == "ocr_auto_mode":
                 v = str(value or "").strip().lower()
                 p.ocr_auto_mode = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v

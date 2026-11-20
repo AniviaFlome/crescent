@@ -316,7 +316,11 @@ class AppConfig:
         return profile.dst_lang or self.dst_lang
 
     def interval_for(self, profile: Profile) -> int:
-        return int(profile.interval_ms or self.interval_ms)
+        ms = int(profile.interval_ms or self.interval_ms)
+        # The UI spinners (global and per-profile) only offer 200..5000 ms.
+        # A hand-edited value outside that range (e.g. 60000) made Start look
+        # dead: one forced pass, then silence for a minute per tick.
+        return max(200, min(5000, ms))
 
     def auto_mode_for(self, profile: Profile) -> str:
         mode = (profile.ocr_auto_mode or self.ocr_auto_mode or "periodic").strip().lower()

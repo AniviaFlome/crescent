@@ -305,3 +305,42 @@ def test_auto_detect_sets_window_local_flag(qapp, tmp_path, monkeypatch):
         assert ctrl.profile.region_window_local is True
     finally:
         ctrl.shutdown()
+
+
+def test_window_local_store_toasts_about_region_edges(qapp, tmp_path, monkeypatch):
+    """Enabling region edges + picking a window part explains the hide."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    import crescent.ui.controller as ctrl_mod
+    import crescent.ui.selector as sel_mod
+    from crescent.ui.controller import AppController
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        _pinned_window_controller(ctrl)
+
+        class FakeCap:
+            png = b"fakepng"
+
+        class FakeService:
+            def __init__(self, *a):
+                pass
+            def grab_full(self, frame):
+                return FakeCap()
+
+        monkeypatch.setattr(ctrl_mod, "CaptureService", FakeService)
+        monkeypatch.setattr(sel_mod.RegionDialog, "pick_from_image",
+                            lambda self, png, title="": (10, 20, 100, 50))
+        toasts = []
+        ctrl.toastRequested.connect(toasts.append)
+        ctrl.cfg.overlay_show_region_edges = True
+        ctrl.pickWindowRegion()
+        assert ctrl.profile.region_window_local is True
+        assert any("Region edges" in t for t in toasts), toasts
+
+        # Screen-space picks never carry the note.
+        toasts.clear()
+        ctrl.profile.region_window_local = False
+        ctrl._store_region((1, 2, 30, 30), False, "Region updated — capturing…")
+        assert not any("Region edges" in t for t in toasts), toasts
+    finally:
+        ctrl.shutdown()

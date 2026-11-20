@@ -1064,6 +1064,12 @@ class AppController(QObject):
         self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
+        if window_local and bool(self._ov("overlay_show_region_edges", False)):
+            # Wayland exposes no window position, so window-local rects have
+            # no screen-space marker. Say so instead of looking broken.
+            self.toastRequested.emit(
+                "Region edges need screen coordinates — they stay hidden "
+                "while a window part is pinned")
         if self._running:
             self.toastRequested.emit(toast_msg)
             self.stateChanged.emit()

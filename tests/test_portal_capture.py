@@ -116,15 +116,22 @@ def test_video_meta_offset_and_negative_stride(gi):
 
 
 @pytest.mark.parametrize("mapped,data", [(False, b"abcdefgh"), (True, b"short")])
-def test_bad_buffer_invalidates_cache(gi, mapped, data):
+def test_bad_buffer_is_transient_not_fatal(gi, mapped, data):
+    """One glitchy buffer must not kill the session after a single OCR.
+
+    Poisoning here surfaced as "Start translated exactly once": every
+    later tick skipped forever because the pinned window failed closed.
+    """
     cap, buf, _, _ = frame_capture(gi, mapped=mapped, data=data)
     cap._latest = (b"old", 1, 1)
     with pytest.raises(PortalError):
         cap.frame()
-    assert cap._latest is None
+    assert cap._latest == (b"old", 1, 1), "cached frame survives a glitch"
     assert len(buf.unmaps) == int(mapped)
-    with pytest.raises(PortalError):
-        cap.frame()
+    # No poisoning: the next pull falls back to the cached frame instead
+    # of raising forever.
+    assert cap.frame() == (b"old", 1, 1)
+    assert cap._stream_error is None
 
 
 @pytest.mark.parametrize("message_type", [1, 2])

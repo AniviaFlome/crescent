@@ -18,6 +18,15 @@ class PortalError(RuntimeError):
     pass
 
 
+class _FatalStreamError(PortalError):
+    """Bus-level ERROR/EOS or sink EOS: the stream is dead for good.
+
+    Buffer-level glitches (map failure, renegotiation hiccup) raise plain
+    PortalErrors instead: one bad buffer must not permanently silence a
+    pinned session, which surfaced as "Start translated exactly once".
+    """
+
+
 def portal_available() -> bool:
     """True when the ScreenCast stack (PyGObject + GStreamer) imports."""
     try:
@@ -299,8 +308,12 @@ class PortalCapture:
     def frame(self):
         """Return tightly packed BGRx, reusing the latest frame while idle.
 
-        Never wait for a sample on the GUI thread. EOS/errors invalidate the
-        cache permanently; a new selection is required to recover.
+        Never wait for a sample on the GUI thread. Fatal stream end (bus
+        ERROR/EOS, sink EOS) invalidates the cache permanently; a new
+        selection is required to recover. Buffer-level glitches (map
+        failure, short data after a renegotiation) raise without
+        poisoning: the caller skips that tick and the next good frame
+        recovers, instead of the session dying after one bad buffer.
         """
         if self._sink is None:
             raise PortalError("call select() first")
@@ -312,11 +325,11 @@ class PortalCapture:
             if message is not None:
                 if message.type == Gst.MessageType.ERROR:
                     error, _ = message.parse_error()
-                    raise PortalError(f"portal stream failed: {error}")
-                raise PortalError("portal stream ended")
+                    raise _FatalStreamError(f"portal stream failed: {error}")
+                raise _FatalStreamError("portal stream ended")
             sample = self._sink.emit("try-pull-sample", 0)
             if self._sink.get_property("eos"):
-                raise PortalError("portal stream ended")
+                raise _FatalStreamError("portal stream ended")
             if sample is None:
                 return self._latest
             buf = sample.get_buffer()
@@ -351,9 +364,13 @@ class PortalCapture:
             if self.stream is not None:
                 self.stream.width, self.stream.height = w, h
             return self._latest
-        except Exception as e:
+        except _FatalStreamError as e:
             self._latest = None
             self._stream_error = str(e)
+            raise PortalError(str(e)) from e
+        except Exception as e:
+            # Transient: keep the cached frame and the session alive so the
+            # next delivered buffer recovers without a re-pin.
             raise PortalError(f"portal frame unavailable: {e}") from e
 
     def close(self) -> None:

@@ -128,6 +128,17 @@ def test_effective_values_inherit_from_global(cfg_dir):
     assert cfg.interval_for(override) == 250
 
 
+def test_interval_clamped_to_the_spinner_range(cfg_dir):
+    """The UI spinners only offer 200..5000 ms; hand-edited values
+    outside that range (e.g. a profile saved with 60000) made Start feel
+    dead — one forced pass, then a minute of silence per tick."""
+    cfg = AppConfig(src_lang="Japanese", dst_lang="English", interval_ms=600)
+    assert cfg.interval_for(Profile(name="slow", interval_ms=60000)) == 5000
+    assert cfg.interval_for(Profile(name="neg", interval_ms=-5)) == 200
+    assert cfg.interval_for(Profile(name="inherit", interval_ms=0)) == 600
+    assert cfg.interval_for(Profile(name="fine", interval_ms=250)) == 250
+
+
 def test_profile_list_names(cfg_dir):
     assert Profile.list_names() == ["default"]
     Profile(name="beta").save()
@@ -230,6 +241,29 @@ def test_profile_editor_shows_defaults_and_only_overrides(qapp):
     assert editor.effectiveValues["overlay_show_edges"] is False
     assert not editor.overrides["src_lang"]
     assert not editor.overrides["interval_ms"]
+
+
+def test_profile_editor_clamps_interval_into_spinner_range(qapp, cfg_dir):
+    """Saving keeps 0 = inherit-global, and pins anything else into the
+    200..5000 contract the spinners offer, so a stale profile can never
+    freeze continuous translation again."""
+    from crescent.ui.editors import ProfileEditor
+
+    cfg = AppConfig(src_lang="Japanese", dst_lang="English", interval_ms=600)
+    profile = Profile(name="p", interval_ms=60000)  # legacy hand-edited value
+    editor = ProfileEditor(profile, cfg)
+
+    editor.setValue("interval_ms", 60000)
+    editor.save()
+    assert profile.interval_ms == 5000
+
+    editor.setValue("interval_ms", 10)
+    editor.save()
+    assert profile.interval_ms == 200
+
+    editor.setValue("interval_ms", 0)
+    editor.save()
+    assert profile.interval_ms == 0  # inherit the global interval
 
 
 def test_api_keys_are_encrypted_at_rest_and_roundtrip(cfg_dir):

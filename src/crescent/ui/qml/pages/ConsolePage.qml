@@ -165,7 +165,7 @@ Item {
                 objectName: "desktopCaptureBanner"
                 Layout.fillWidth: true
                 visible: App.desktopCaptureHint && !App.regionStale
-                text: "Desktop capture uses fixed screen coordinates. Scrolling/tiling compositors move the game when Crescent takes focus — pin the game window so OCR follows it."
+                text: "Desktop capture uses fixed screen coordinates. Scrolling/tiling compositors move the game when Crescent takes focus — pin the game window, or minimize Crescent while playing, so the region keeps pointing at the game."
                 tone: "info"
                 actionText: "Pin window…"
                 onActionClicked: App.selectPortalWindow()
