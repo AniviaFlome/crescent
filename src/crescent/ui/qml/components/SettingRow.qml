@@ -53,15 +53,11 @@ RowLayout {
         }
     }
 
-    RowLayout {
-        id: controlHost
-        spacing: Colors.metrics.spacing8
-        Layout.alignment: Qt.AlignVCenter
-    }
-
     // Profile rows reserve the action slot so the fields stay column-aligned
     // whether or not a value is overridden. Global settings keep the old
     // compact behaviour: the reset button only appears when applicable.
+    // The slot sits left of the control so the control itself stays flush
+    // with the card's right edge and lines up across rows.
     function doReset() {
         if (root.resetTarget === "profile")
             App.profileEditor.resetValue(root.resetKey)
@@ -72,8 +68,8 @@ RowLayout {
     Item {
         readonly property bool reserved: root.resetKey !== ""
                                         && root.resetTarget === "profile"
-        visible: reserved
-        Layout.preferredWidth: reserved ? 28 : 0
+        visible: reserved || root.canReset
+        Layout.preferredWidth: (reserved || root.canReset) ? 28 : 0
         Layout.preferredHeight: 28
         Layout.alignment: Qt.AlignVCenter
 
@@ -85,10 +81,9 @@ RowLayout {
         }
     }
 
-    ResetButton {
-        visible: root.canReset && root.resetTarget !== "profile"
-        tooltip: "Revert to default"
+    RowLayout {
+        id: controlHost
+        spacing: Colors.metrics.spacing8
         Layout.alignment: Qt.AlignVCenter
-        onClicked: root.doReset()
     }
 }

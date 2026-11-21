@@ -307,6 +307,9 @@ class PipelineWorker(QObject):
                 wanted = self.cfg.ollama_model
                 if nl.startswith("ollama:"):
                     wanted = name.split(":", 1)[1]
+                if not wanted:
+                    self.providerStatus.emit(name, False, "No model selected")
+                    return
                 if not models:
                     self.providerStatus.emit(name, False, "Daemon unreachable")
                     return

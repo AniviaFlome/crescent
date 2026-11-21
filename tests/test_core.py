@@ -32,7 +32,19 @@ def test_hash_changes():
 def test_appconfig_roundtrip(tmp_path, monkeypatch):
     import crescent.config as C
     monkeypatch.setattr(C, "config_dir", lambda: tmp_path)
-    c = AppConfig(ollama_model="milmmt-46-1b")
+    c = AppConfig(ollama_model="qwen2.5:7b")
     c.save()
     c2 = AppConfig.load()
-    assert c2.ollama_model == "milmmt-46-1b"
+    assert c2.ollama_model == "qwen2.5:7b"
+
+
+def test_old_ollama_default_model_migrates_to_empty(tmp_path, monkeypatch):
+    import crescent.config as C
+    monkeypatch.setattr(C, "config_dir", lambda: tmp_path)
+    (tmp_path / "config.json").write_text(
+        '{"ollama_model": "milmmt-46-1b"}', encoding="utf-8")
+    assert AppConfig.load().ollama_model == ""
+
+
+def test_ollama_model_has_no_shipped_default():
+    assert AppConfig().ollama_model == ""

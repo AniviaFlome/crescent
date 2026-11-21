@@ -282,6 +282,7 @@ ScrollView {
                 description: "Pick a discovered tag or type your own. Refresh re-scans /api/tags."
                 EditableComboBox {
                     Layout.preferredWidth: 260
+                    placeholderText: "pick or type a tag"
                     model: App.ollamaModels
                     value: App.settings.values.ollama_model
                     onValueEdited: function(text) {

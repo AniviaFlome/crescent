@@ -46,6 +46,11 @@ def test_post_generate_strips_prompt_echo(monkeypatch):
     assert _post_generate("http://x", "m", "prompt", 64, 5.0) == "-RESPONSE"
 
 
+def test_post_generate_requires_a_model():
+    with pytest.raises(TranslateError, match="no ollama model selected"):
+        _post_generate("http://x", "", "prompt", 64, 5.0)
+
+
 # -- TranslateGemma official prompt ------------------------------------------
 
 def test_translategemma_prompt_format():

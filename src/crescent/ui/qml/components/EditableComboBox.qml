@@ -9,6 +9,7 @@ ComboBox {
     id: root
 
     property string value: ""
+    property string placeholderText: ""
     signal valueEdited(string text)
 
     editable: true
@@ -34,6 +35,7 @@ ComboBox {
 
         leftPadding: 12
         rightPadding: 30
+        placeholderText: root.placeholderText
         text: root.editable ? root.editText : root.displayText
         enabled: root.editable
         autoScroll: root.editable

@@ -60,6 +60,10 @@ def is_translategemma(model: str) -> bool:
 
 
 def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout: float, dst: str = "English") -> str:
+    if not model:
+        raise TranslateError(
+            "no ollama model selected — pick one in Settings → Translation → "
+            "Ollama (or `ollama pull <model>`)")
     url = host.rstrip("/") + "/api/generate"
     body = json.dumps({"model": model, "prompt": prompt, "stream": False,
                        "options": {"temperature": 0, "num_predict": num_predict}}).encode()

@@ -158,7 +158,7 @@ class TranslatorChain:
 
     @classmethod
     def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
-                   ollama_model: str = "milmmt-46-1b", deepl_key: str = "",
+                   ollama_model: str = "", deepl_key: str = "",
                    openai_endpoint: str = "", openai_key: str = "",
                    openai_model: str = "", libre_host: str = "",
                    use_cache: bool = True,
@@ -182,7 +182,8 @@ class TranslatorChain:
                         if is_translategemma(ollama_model) else OllamaGenericTranslator)
                 items.append(ctor(host=ollama_host, model=ollama_model))
             elif nl in ("ollama-milmmt", "milmmt"):
-                items.append(OllamaMilmmtTranslator(host=ollama_host, model=ollama_model))
+                items.append(OllamaMilmmtTranslator(
+                    host=ollama_host, model=ollama_model or "milmmt-46-1b"))
             elif nl in ("ollama-translategemma", "translategemma"):
                 model = (ollama_model if is_translategemma(ollama_model)
                          else "translategemma:4b")

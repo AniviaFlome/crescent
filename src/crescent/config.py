@@ -143,7 +143,7 @@ class AppConfig:
     ocr_reuse_threshold: float = 0.9  # deprecated: ocr_text_diff (edit distance) replaces it
     translators: list[str] = field(default_factory=lambda: ["google"])
     ollama_host: str = "http://127.0.0.1:11434"
-    ollama_model: str = "milmmt-46-1b"
+    ollama_model: str = ""
     ollama_num_predict: int = 512
     deepl_api_key: str = ""
     openai_endpoint: str = "https://api.openai.com/v1"
@@ -295,6 +295,10 @@ class AppConfig:
                 pass
         # Legacy provider names -> single "ollama".
         cfg.translators = _migrate_providers(cfg.translators)
+        # The old shipped ollama default was milmmt-46-1b; new installs ship
+        # no default (the user picks a discovered tag). Drop the stale one.
+        if (cfg.ollama_model or "").strip() == "milmmt-46-1b":
+            cfg.ollama_model = ""
         # Legacy OCR trigger ids -> Luna's canonical names.
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         # Decrypt API keys (plaintext values from older configs pass through).
