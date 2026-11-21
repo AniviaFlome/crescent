@@ -282,19 +282,23 @@ def test_failed_settings_save_keeps_applied_config_and_dirty_draft(controller, m
     assert controller.settings.dirty
 
 
-def test_provider_test_requires_saved_settings(controller):
+def test_provider_test_uses_draft_settings(controller):
     controller.providerCheckRequested.disconnect()
-    requested = []
-    messages = []
-    controller.providerCheckRequested.connect(requested.append)
+    requested, messages = [], []
+    controller.providerCheckRequested.connect(lambda *a: requested.append(a))
     controller.toastRequested.connect(messages.append)
     controller.settings.setValue("deepl_api_key", "new-key")
-    controller.testProvider("deepl")
-    assert requested == []
-    assert messages[-1] == "Save settings before testing providers"
-    controller.saveSettings()
-    controller.testProvider("deepl")
-    assert requested == ["deepl"]
+    controller.settings.setValue("ollama_host", "http://draft.test:11434")
+    controller.settings.setValue("ollama_model", "translategemma:4b")
+    controller.testProvider("ollama")
+    assert requested
+    name, host, model, key = requested[-1]
+    assert name == "ollama"
+    assert host == "http://draft.test:11434"
+    assert model == "translategemma:4b"
+    assert key == "new-key"
+    assert messages == []          # no "save settings first" refusal
+    assert controller.settings.dirty  # testing never saves for you
 
 
 def test_model_refresh_uses_draft_ollama_host(controller):

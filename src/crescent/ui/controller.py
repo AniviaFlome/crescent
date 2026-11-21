@@ -90,7 +90,7 @@ class AppController(QObject):
     # worker requests
     configureRequested = Signal(object, object)
     processRequested = Signal(int, object, object, bool)
-    providerCheckRequested = Signal(str)
+    providerCheckRequested = Signal(str, str, str, str)
     ollamaModelsRequested = Signal(str)
     selfTestRequested = Signal()
     compareRequested = Signal(int, str, str, str, object)
@@ -1681,11 +1681,15 @@ class AppController(QObject):
 
     @Slot(str)
     def testProvider(self, name: str) -> None:
-        if self._settings.dirty:
-            self.toastRequested.emit("Save settings before testing providers")
-            return
+        # Test the values on screen, not the last saved config: a provider
+        # test exists precisely to validate an edit before saving it.
+        vals = self._settings.values
         self._providers.setStatus(name, "checking", "Testing…")
-        self.providerCheckRequested.emit(name)
+        self.providerCheckRequested.emit(
+            name,
+            str(vals.get("ollama_host", "") or ""),
+            str(vals.get("ollama_model", "") or ""),
+            str(vals.get("deepl_api_key", "") or ""))
         self.providersChanged.emit()
 
     @Slot()

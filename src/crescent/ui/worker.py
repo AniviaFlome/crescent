@@ -295,16 +295,18 @@ class PipelineWorker(QObject):
                 "provider": first_provider, "engine": "file", "src_lang": detected,
                 "message": f"Translated {len(translated)} lines → {dest.name}"}
 
-    @Slot(str)
-    def checkProvider(self, name: str) -> None:
+    @Slot(str, str, str, str)
+    def checkProvider(self, name: str, ollama_host: str = "",
+                      ollama_model: str = "", deepl_key: str = "") -> None:
         if self.cfg is None:
             self.providerStatus.emit(name, False, "Not configured")
             return
         nl = (name or "").lower()
         try:
             if nl.startswith("ollama"):
-                models = self._ollama_models()
-                wanted = self.cfg.ollama_model
+                models = self._ollama_models(
+                    ollama_host or self.cfg.ollama_host)
+                wanted = ollama_model or self.cfg.ollama_model
                 if nl.startswith("ollama:"):
                     wanted = name.split(":", 1)[1]
                 if not wanted:
@@ -319,11 +321,12 @@ class PipelineWorker(QObject):
                     self.providerStatus.emit(name, False, f"Model not found · {wanted}")
                 return
             if nl == "deepl":
-                if not self.cfg.deepl_api_key:
+                key = deepl_key or self.cfg.deepl_api_key
+                if not key:
                     self.providerStatus.emit(name, False, "API key missing")
                     return
                 from ..translate.deepl import DeepLTranslator
-                out = DeepLTranslator(api_key=self.cfg.deepl_api_key).translate(
+                out = DeepLTranslator(api_key=key).translate(
                     "hello", "English", "Japanese")
                 self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
                 return

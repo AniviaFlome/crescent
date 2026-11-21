@@ -13,16 +13,18 @@ RowLayout {
 
     spacing: 6
 
+    // Reveal toggle sits left of the field so the field itself stays flush
+    // with the card's right edge (same rule as SettingRow's reset slot).
+    IconButton {
+        iconName: root.revealed ? "eye-off" : "eye"
+        tooltip: root.revealed ? "Hide API key" : "Show API key"
+        onClicked: root.revealed = !root.revealed
+    }
+
     SettingTextField {
         Layout.preferredWidth: root.fieldWidth
         configKey: root.configKey
         secret: !root.revealed
         trimmed: true
-    }
-
-    IconButton {
-        iconName: root.revealed ? "eye-off" : "eye"
-        tooltip: root.revealed ? "Hide API key" : "Show API key"
-        onClicked: root.revealed = !root.revealed
     }
 }
