@@ -20,6 +20,45 @@ def build_milmmt_prompt(text: str, src: str = "Japanese", dst: str = "English",
     return body + f"{src}: {text}\n{dst}:"
 
 
+# TranslateGemma's documented codes (subset matching the app language palette;
+# zh-Hans/zh-Hant per its prompt guide). Unmapped languages have no official
+# template, so the provider raises instead of improvising a code.
+_TG_LANG = {"Japanese": "ja", "English": "en", "Korean": "ko",
+            "Chinese (Simplified)": "zh-Hans",
+            "Chinese (Traditional)": "zh-Hant", "Turkish": "tr"}
+
+
+def build_translategemma_prompt(text: str, src: str = "Japanese",
+                                dst: str = "English") -> str:
+    """TranslateGemma's official prompt template.
+
+    The model is SFT/RL-tuned on exactly this shape; the two blank lines
+    before the text are part of the spec (wrong formats fall back into
+    chat behavior: multiple candidates, commentary). No context slot
+    exists in the official template, so previous lines are not supported
+    here — unlike the milmmt/generic prompts.
+    """
+    if src not in _TG_LANG or dst not in _TG_LANG:
+        missing = src if src not in _TG_LANG else dst
+        raise TranslateError(
+            f"no TranslateGemma code for {missing!r} — extend _TG_LANG "
+            f"in translate/ollama.py or use the ollama-generic provider")
+    s, d = _TG_LANG[src], _TG_LANG[dst]
+    return (f"You are a professional {src} ({s}) to {dst} ({d}) translator. "
+            f"Your goal is to accurately convey the meaning and nuances of "
+            f"the original {src} text while adhering to {dst} grammar, "
+            f"vocabulary, and cultural sensitivities.\n"
+            f"Produce only the {dst} translation, without any additional "
+            f"explanations or commentary. Please translate the following "
+            f"{src} text into {dst}:\n\n\n{text}")
+
+
+def is_translategemma(model: str) -> bool:
+    """True when an Ollama model name is a TranslateGemma release
+    (translategemma, translategemma:4b/12b/27b, hf.co/... variants)."""
+    return "translategemma" in str(model or "").lower()
+
+
 def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout: float, dst: str = "English") -> str:
     url = host.rstrip("/") + "/api/generate"
     body = json.dumps({"model": model, "prompt": prompt, "stream": False,
@@ -93,4 +132,33 @@ class OllamaGenericTranslator(Translator):
         out = _post_generate(self.host, self.model, prompt, self.num_predict, self.timeout, dst)
         if not out:
             raise TranslateError("ollama-generic: empty response")
+        return TranslateResult(out, f"{self.name}:{self.model}")
+
+
+class OllamaTranslateGemmaTranslator(Translator):
+    """Google's TranslateGemma via Ollama, using its official prompt.
+
+    Selected automatically by TranslatorChain.from_names when the
+    configured ollama model is a translategemma release; also available
+    explicitly as the "ollama-translategemma" provider id. Context lines
+    are ignored: the official template has no context slot.
+    """
+    name = "ollama-translategemma"
+
+    def __init__(self, host: str = "http://127.0.0.1:11434",
+                 model: str = "translategemma:4b", num_predict: int = 512, timeout: float = 120.0):
+        self.host = host
+        self.model = model
+        self.num_predict = num_predict
+        self.timeout = timeout
+
+    def translate(self, text: str, src: str = "Japanese", dst: str = "English",
+                  context: list[str] | None = None) -> TranslateResult:
+        if not text.strip():
+            return TranslateResult("", self.name)
+        out = _post_generate(self.host, self.model,
+                             build_translategemma_prompt(text, src, dst),
+                             self.num_predict, self.timeout, dst)
+        if not out:
+            raise TranslateError("ollama-translategemma: empty response")
         return TranslateResult(out, f"{self.name}:{self.model}")

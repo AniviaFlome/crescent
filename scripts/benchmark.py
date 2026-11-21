@@ -316,6 +316,7 @@ def _providers() -> list[tuple[str, object]]:
     from crescent.translate.google import GoogleFreeTranslator
     from crescent.translate.lingva import LingvaTranslator
     from crescent.translate.mymemory import MyMemoryTranslator
+    from crescent.translate.ollama import is_translategemma
     out = [("google", GoogleFreeTranslator()),
            ("bing", BingFreeTranslator()),
            ("mymemory", MyMemoryTranslator()),
@@ -324,6 +325,22 @@ def _providers() -> list[tuple[str, object]]:
     if getattr(cfg, "deepl_api_key", ""):
         from crescent.translate.deepl import DeepLTranslator
         out.append(("deepl", DeepLTranslator(api_key=cfg.deepl_api_key)))
+    # local: TranslateGemma via Ollama, included only when the daemon has
+    # a translategemma model pulled — a missing daemon omits the row.
+    try:
+        import json as _json
+        import urllib.request as _url
+        with _url.urlopen(cfg.ollama_host.rstrip("/") + "/api/tags",
+                          timeout=2) as r:
+            tags = _json.loads(r.read().decode())
+        tg = next((m.get("name", "") for m in tags.get("models", [])
+                   if is_translategemma(m.get("name", ""))), None)
+        if tg:
+            from crescent.translate.ollama import OllamaTranslateGemmaTranslator
+            out.append(("translategemma",
+                        OllamaTranslateGemmaTranslator(model=tg)))
+    except Exception:
+        pass
     return out
 
 

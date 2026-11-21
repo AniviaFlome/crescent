@@ -170,18 +170,29 @@ class TranslatorChain:
         from .libre import LibreTranslator
         from .lingva import LingvaTranslator
         from .mymemory import MyMemoryTranslator
-        from .ollama import OllamaGenericTranslator, OllamaMilmmtTranslator
+        from .ollama import (OllamaGenericTranslator, OllamaMilmmtTranslator,
+                             OllamaTranslateGemmaTranslator, is_translategemma)
         from .openai_compat import OpenAICompatTranslator
 
         items: list[Translator] = []
         for n in names:
             nl = n.strip().lower()
             if nl == "ollama":
-                items.append(OllamaGenericTranslator(host=ollama_host, model=ollama_model))
+                ctor = (OllamaTranslateGemmaTranslator
+                        if is_translategemma(ollama_model) else OllamaGenericTranslator)
+                items.append(ctor(host=ollama_host, model=ollama_model))
             elif nl in ("ollama-milmmt", "milmmt"):
                 items.append(OllamaMilmmtTranslator(host=ollama_host, model=ollama_model))
+            elif nl in ("ollama-translategemma", "translategemma"):
+                model = (ollama_model if is_translategemma(ollama_model)
+                         else "translategemma:4b")
+                items.append(OllamaTranslateGemmaTranslator(
+                    host=ollama_host, model=model))
             elif nl.startswith("ollama:"):
-                items.append(OllamaGenericTranslator(host=ollama_host, model=n.split(":", 1)[1]))
+                model = n.split(":", 1)[1]
+                ctor = (OllamaTranslateGemmaTranslator
+                        if is_translategemma(model) else OllamaGenericTranslator)
+                items.append(ctor(host=ollama_host, model=model))
             elif nl == "ollama-generic":
                 items.append(OllamaGenericTranslator(host=ollama_host))
             elif nl == "google":
