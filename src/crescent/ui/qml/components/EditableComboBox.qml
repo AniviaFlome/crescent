@@ -52,12 +52,28 @@ ComboBox {
         border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
     }
 
-    indicator: IconImage {
-        x: root.width - width - 10
-        y: (root.height - height) / 2
-        name: "chevron-down"
-        color: Colors.colors.textSecondary
-        size: 16
+    indicator: Item {
+        x: root.width - width - 6
+        y: 0
+        width: 24
+        height: root.height
+
+        IconImage {
+            anchors.centerIn: parent
+            name: "chevron-down"
+            color: Colors.colors.textSecondary
+            size: 16
+        }
+
+        // A real button: hand cursor, and clicking toggles the list even
+        // though the control itself is an editor (Qt would otherwise show
+        // an I-beam and the click's focus behavior is unclear).
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.popup.visible ? root.popup.close()
+                                          : root.popup.open()
+        }
     }
 
     delegate: ItemDelegate {
