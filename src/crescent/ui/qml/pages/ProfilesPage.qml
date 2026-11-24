@@ -554,6 +554,87 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
+                        title: "Context, glossary & OCR overrides"
+                        subtitle: "Optional per-profile overrides; leave inherited to follow global settings."
+
+                        SettingRow {
+                            resetKey: "ocr_color_mode"
+                            resetTarget: "profile"
+                            label: "OCR color filter"
+                            AppComboBox {
+                                Layout.preferredWidth: 200
+                                model: ["gray", "color", "bright"]
+                                displayFor: function(name) { return Labels.option(name) }
+                                currentIndex: Math.max(0, model.indexOf(
+                                    App.profileEditor.effectiveValues.ocr_color_mode || "gray"))
+                                onActivated: App.profileEditor.setValue("ocr_color_mode", model[currentIndex])
+                            }
+                        }
+                        SettingRow {
+                            resetKey: "ocr_vertical_text"
+                            resetTarget: "profile"
+                            label: "Vertical text (RTL)"
+                            AppSwitch {
+                                checked: !!App.profileEditor.effectiveValues.ocr_vertical_text
+                                onToggled: App.profileEditor.setValue("ocr_vertical_text", checked)
+                            }
+                        }
+                        SettingRow {
+                            resetKey: "game_context_enabled"
+                            resetTarget: "profile"
+                            label: "Enable context & glossary"
+                            description: "Opt-in LLM hint and terminology table for this profile"
+                            AppSwitch {
+                                checked: !!App.profileEditor.effectiveValues.game_context_enabled
+                                onToggled: App.profileEditor.setValue("game_context_enabled", checked)
+                            }
+                        }
+                        SettingRow {
+                            visible: !!App.profileEditor.effectiveValues.game_context_enabled
+                            resetKey: "game_context"
+                            resetTarget: "profile"
+                            label: "Context"
+                            ProfileSettingField {
+                                Layout.preferredWidth: 260
+                                fieldKey: "game_context"
+                                placeholderText: App.profileEditor.effectiveValues.game_context || "e.g. Courtroom VN, RPG, action game…"
+                            }
+                        }
+                        Text {
+                            visible: !!App.profileEditor.effectiveValues.game_context_enabled
+                            text: "Profile glossary (merged with global glossary · one 'Source = Target' per line)"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        TextArea {
+                            id: profileGlossaryField
+                            visible: !!App.profileEditor.effectiveValues.game_context_enabled
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
+                            text: App.profileEditor.values.glossary_text || ""
+                            placeholderText: "Term = Translation"
+                            wrapMode: TextArea.Wrap
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            background: Rectangle {
+                                radius: Colors.metrics.radiusSm
+                                color: Colors.colors.inputBg
+                                border.width: 1
+                                border.color: profileGlossaryField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                            }
+                            onTextChanged: {
+                                if (text !== (App.profileEditor.values.glossary_text || ""))
+                                    App.profileEditor.setValue("glossary_text", text)
+                            }
+                        }
+                    }
+
+                    Card {
+                        Layout.fillWidth: true
                         title: "Game & hooks"
                         subtitle: "Game info is saved separately from the profile controls above."
 

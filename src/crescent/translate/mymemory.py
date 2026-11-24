@@ -7,9 +7,19 @@ import urllib.request
 
 from .base import TranslateError, TranslateResult, Translator
 
-_LANG = {"Japanese": "ja", "English": "en", "Korean": "ko",
-         "Chinese (Simplified)": "zh-CN", "Chinese (Traditional)": "zh-TW",
-         "Turkish": "tr"}
+_LANG = {
+    "Japanese": "ja",
+    "English": "en",
+    "Korean": "ko",
+    "Chinese (Simplified)": "zh-CN",
+    "Chinese (Traditional)": "zh-TW",
+    "French": "fr",
+    "German": "de",
+    "Spanish": "es",
+    "Portuguese": "pt",
+    "Russian": "ru",
+    "Turkish": "tr",
+}
 
 
 class MyMemoryTranslator(Translator):

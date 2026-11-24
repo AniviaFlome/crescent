@@ -93,21 +93,25 @@ def text_similarity(a: str, b: str) -> float:
 
 
 def looks_japanese(text: str) -> bool:
-    return any(0x3040 <= ord(c) <= 0x30FF or 0x4E00 <= ord(c) <= 0x9FFF for c in text)
+    """True when text contains Japanese kana (hiragana/katakana)."""
+    return any(0x3040 <= ord(c) <= 0x30FF for c in text)
 
 
 # Dotless i and the Turkish g/s cedillas are the low-false-positive signal;
 # ç/ö/ü alone are shared with French and German.
 _TURKISH = re.compile(r"[ıİşŞğĞ]")
+_CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 
 
-def guess_source_lang(text: str) -> str:
+def guess_source_lang(text: str, *, default_cjk: str = "Chinese (Simplified)") -> str:
     if looks_japanese(text):
         return "Japanese"
     if re.search(r"[\uac00-\ud7af]", text):
         return "Korean"
-    if re.search(r"[\u4e00-\u9fff]", text):
-        return "Chinese (Simplified)"
+    if re.search(r"[\u4e00-\u9fff\u3400-\u4dbf]", text):
+        return default_cjk or "Chinese (Simplified)"
+    if _CYRILLIC.search(text):
+        return "Russian"
     if _TURKISH.search(text):
         return "Turkish"
     return "English"

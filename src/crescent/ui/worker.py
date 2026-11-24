@@ -71,6 +71,8 @@ class PipelineWorker(QObject):
     selfTestStage = Signal(str, bool, int, str)
     compareReady = Signal(int, object)
     inputReady = Signal(int, object)
+    dictReady = Signal(int, str, object, str)
+    ankiReady = Signal(int, bool, str)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -91,6 +93,7 @@ class PipelineWorker(QObject):
     def configure(self, cfg_dict, profile_dict) -> None:
         self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
         self.profile = Profile.from_dict(dict(profile_dict or {}))
+        self.capture.backend = (self.cfg.capture_backend or "auto").strip().lower()
         self.pipeline = TranslationPipeline(self.cfg, self.profile)
         # Luna's three automation methods. Only analysis settles on frame
         # similarity: period must honor "OCR once per poll interval" (the
@@ -241,11 +244,24 @@ class PipelineWorker(QObject):
             if "path" in job:
                 result = self._translate_file(job["path"], cfg, profile, chain, cancel)
             else:
+                from ..config import parse_replace_rules
                 from ..textprocess import TextProcessor
 
                 text = job["text"]
+                is_hook = job.get("engine") == "hook"
                 try:
-                    text = TextProcessor().process(text) or text
+                    tp = TextProcessor(
+                        remove_controls=bool(getattr(cfg, "tp_remove_controls", True)),
+                        normalize_unicode=bool(getattr(cfg, "tp_normalize_unicode", True)),
+                        strip_html_tags=bool(getattr(cfg, "tp_strip_html", True)),
+                        strip_brace_furigana=bool(getattr(cfg, "tp_strip_braces", True)),
+                        collapse_newlines=bool(getattr(cfg, "tp_collapse_newlines", True)),
+                        dedup_chars=bool(is_hook or getattr(cfg, "tp_dedup", True)),
+                        dedup_lines=bool(is_hook or getattr(cfg, "tp_dedup", True)),
+                        dedup_progressive=bool(is_hook or getattr(cfg, "tp_dedup", True)),
+                        rules=parse_replace_rules(getattr(cfg, "replace_rules_text", "")),
+                    )
+                    text = tp.process(text) or text
                 except Exception:
                     pass
                 src, detected = cfg.resolve_src_lang(profile, text)
@@ -332,15 +348,21 @@ class PipelineWorker(QObject):
                 return
             if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat") or nl.startswith("llm:"):
                 from ..translate.chain import TranslatorChain
+                is_openai = nl == "openai-compat" or nl.startswith("llm:")
+                is_libre = nl == "libre"
                 chain = TranslatorChain.from_names(
                     [name],
                     ollama_host=self.cfg.ollama_host,
                     ollama_model=self.cfg.ollama_model,
                     deepl_key=self.cfg.deepl_api_key,
-                    openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
-                    openai_key=getattr(self.cfg, "openai_api_key", ""),
-                    openai_model=getattr(self.cfg, "openai_model", ""),
-                    libre_host=getattr(self.cfg, "libre_host", ""),
+                    openai_endpoint=(ollama_host if is_openai and ollama_host
+                                     else getattr(self.cfg, "openai_endpoint", "")),
+                    openai_key=(deepl_key if is_openai and deepl_key
+                                else getattr(self.cfg, "openai_api_key", "")),
+                    openai_model=(ollama_model if is_openai and ollama_model
+                                  else getattr(self.cfg, "openai_model", "")),
+                    libre_host=(ollama_host if is_libre and ollama_host
+                                else getattr(self.cfg, "libre_host", "")),
                     use_cache=False)
                 if not chain.translators:
                     self.providerStatus.emit(name, False, "Unknown provider")
@@ -442,3 +464,29 @@ class PipelineWorker(QObject):
         """Forget the last settle-poll frame so a new trigger burst starts
         from the current pixels (Luna re-waits for stability each trigger)."""
         self._trigger_last = None
+
+    @Slot(int, str)
+    def lookupWord(self, req_id: int, word: str) -> None:
+        """Run dictionary lookup off the GUI thread."""
+        try:
+            from ..dict.jisho import lookup
+            rows = lookup(word)[:5]
+            self.dictReady.emit(req_id, word, rows, "")
+        except Exception as e:
+            self.dictReady.emit(req_id, word, [], str(e))
+
+    @Slot(int, object)
+    def sendAnki(self, req_id: int, payload) -> None:
+        """Send one note to AnkiConnect off the GUI thread."""
+        try:
+            from ..anki.connect import add_note
+            data = dict(payload or {})
+            add_note(
+                deck=str(data.get("deck") or "Default"),
+                front=str(data.get("front") or ""),
+                back=str(data.get("back") or ""),
+                host=str(data.get("host") or "http://127.0.0.1:8765"),
+            )
+            self.ankiReady.emit(req_id, True, "Sent to Anki")
+        except Exception as e:
+            self.ankiReady.emit(req_id, False, f"Anki failed (is AnkiConnect running?): {e}")

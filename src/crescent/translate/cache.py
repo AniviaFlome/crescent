@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -21,6 +22,7 @@ class TranslationCache:
         self.memory: dict[str, str] = {}
         self.memory_limit = max(100, int(memory_limit))
         self.dir = cache_dir
+        self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
         if cache_dir is not None:
             try:
@@ -37,32 +39,34 @@ class TranslationCache:
 
     def get(self, provider: str, src: str, dst: str, text: str) -> str | None:
         k = _key(provider, src, dst, text)
-        if k in self.memory:
-            return self.memory[k]
-        if self._db is None:
-            return None
-        try:
-            row = self._db.execute("SELECT dst_text FROM t WHERE k=?", (k,)).fetchone()
-            if row:
-                self._store_mem(k, str(row[0]))
-                return str(row[0])
-        except Exception:
-            return None
+        with self._lock:
+            if k in self.memory:
+                return self.memory[k]
+            if self._db is None:
+                return None
+            try:
+                row = self._db.execute("SELECT dst_text FROM t WHERE k=?", (k,)).fetchone()
+                if row:
+                    self._store_mem(k, str(row[0]))
+                    return str(row[0])
+            except Exception:
+                return None
         return None
 
     def put(self, provider: str, src: str, dst: str, src_text: str, dst_text: str) -> None:
         k = _key(provider, src, dst, src_text)
-        self._store_mem(k, dst_text)
-        if self._db is None:
-            return
-        try:
-            self._db.execute(
-                "INSERT OR REPLACE INTO t (k, provider, src, dst, src_text, dst_text, t)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (k, provider, src, dst, src_text, dst_text, time.time()))
-            self._db.commit()
-        except Exception:
-            pass
+        with self._lock:
+            self._store_mem(k, dst_text)
+            if self._db is None:
+                return
+            try:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO t (k, provider, src, dst, src_text, dst_text, t)"
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (k, provider, src, dst, src_text, dst_text, time.time()))
+                self._db.commit()
+            except Exception:
+                pass
 
     def _store_mem(self, k: str, v: str) -> None:
         if len(self.memory) >= self.memory_limit:
@@ -73,9 +77,10 @@ class TranslationCache:
         self.memory[k] = v
 
     def close(self) -> None:
-        try:
-            if self._db is not None:
-                self._db.close()
-        except Exception:
-            pass
-        self._db = None
+        with self._lock:
+            try:
+                if self._db is not None:
+                    self._db.close()
+            except Exception:
+                pass
+            self._db = None

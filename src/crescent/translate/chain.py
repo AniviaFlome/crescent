@@ -78,6 +78,25 @@ class TranslatorChain:
         except Exception:
             pass
 
+    @staticmethod
+    def _cache_provider(t: Translator) -> str:
+        name = getattr(t, "name", type(t).__name__)
+        model = str(getattr(t, "model", "") or "").strip()
+        key = f"{name}:{model}" if model else name
+        # Scope LLM cache entries by active system prompt / game context / glossary
+        # so toggling game context or updating terms never serves stale cache hits.
+        ctx = str(getattr(t, "game_context", "") or "").strip()
+        sys_p = str(getattr(t, "system_prompt", "") or "").strip()
+        gloss = getattr(t, "glossary", None) or []
+        if ctx or sys_p or gloss:
+            import hashlib
+            import json
+            sig = hashlib.md5(
+                json.dumps([sys_p, ctx, gloss], sort_keys=True, ensure_ascii=False).encode()
+            ).hexdigest()[:8]
+            key = f"{key}#{sig}"
+        return key
+
     def translate(self, text: str, src: str = "Japanese", dst: str = "English",
                   context: list[str] | None = None) -> ChainResult:
         errors: list[str] = []
@@ -89,8 +108,9 @@ class TranslatorChain:
             return ChainResult(TranslateResult(text, "passthrough"), [], [], 0)
         for t in self.translators:
             name = getattr(t, "name", type(t).__name__)
+            ckey = self._cache_provider(t)
             a0 = time.perf_counter()
-            hit = self._cached(name, text, src, dst)
+            hit = self._cached(ckey, text, src, dst)
             if hit is not None:
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
                 return ChainResult(TranslateResult(hit, name), errors, attempts, _ms(t0))
@@ -98,7 +118,7 @@ class TranslatorChain:
             try:
                 res = t.translate(text, src, dst, context)
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
-                self._store(name, text, src, dst, res.text)
+                self._store(ckey, text, src, dst, res.text)
                 self._need_reinit.discard(name)
                 return ChainResult(res, errors, attempts, _ms(t0), [res])
             except Exception as e:
@@ -125,13 +145,14 @@ class TranslatorChain:
 
         def _one(t: Translator):
             name = getattr(t, "name", type(t).__name__)
+            ckey = self._cache_provider(t)
             a0 = time.perf_counter()
-            hit = self._cached(name, text, src, dst)
+            hit = self._cached(ckey, text, src, dst)
             if hit is not None:
                 return (name, True, _ms(a0), TranslateResult(hit, name), "")
             try:
                 res = t.translate(text, src, dst, context)
-                self._store(name, text, src, dst, res.text)
+                self._store(ckey, text, src, dst, res.text)
                 return (name, True, _ms(a0), res, "")
             except Exception as e:
                 return (name, False, _ms(a0), None, str(e))
@@ -158,9 +179,13 @@ class TranslatorChain:
 
     @classmethod
     def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
-                   ollama_model: str = "", deepl_key: str = "",
+                   ollama_model: str = "", ollama_num_predict: int = 512,
+                   deepl_key: str = "",
                    openai_endpoint: str = "", openai_key: str = "",
                    openai_model: str = "", libre_host: str = "",
+                   llm_system_prompt: str = "",
+                   game_context: str = "",
+                   glossary: list[dict] | None = None,
                    use_cache: bool = True,
                    request_interval: float = 0.0,
                    cache_dir: Path | None = None) -> TranslatorChain:
@@ -170,32 +195,51 @@ class TranslatorChain:
         from .libre import LibreTranslator
         from .lingva import LingvaTranslator
         from .mymemory import MyMemoryTranslator
-        from .ollama import (OllamaGenericTranslator, OllamaMilmmtTranslator,
-                             OllamaTranslateGemmaTranslator, is_translategemma)
+        from .ollama import (
+            OllamaGenericTranslator,
+            OllamaMilmmtTranslator,
+            OllamaTranslateGemmaTranslator,
+            is_translategemma,
+        )
         from .openai_compat import OpenAICompatTranslator
 
+        num_predict = max(64, int(ollama_num_predict or 512))
         items: list[Translator] = []
         for n in names:
             nl = n.strip().lower()
             if nl == "ollama":
-                ctor = (OllamaTranslateGemmaTranslator
-                        if is_translategemma(ollama_model) else OllamaGenericTranslator)
-                items.append(ctor(host=ollama_host, model=ollama_model))
+                if is_translategemma(ollama_model):
+                    items.append(OllamaTranslateGemmaTranslator(
+                        host=ollama_host, model=ollama_model, num_predict=num_predict))
+                else:
+                    items.append(OllamaGenericTranslator(
+                        host=ollama_host, model=ollama_model, num_predict=num_predict,
+                        system_prompt=llm_system_prompt, game_context=game_context,
+                        glossary=glossary))
             elif nl in ("ollama-milmmt", "milmmt"):
                 items.append(OllamaMilmmtTranslator(
-                    host=ollama_host, model=ollama_model or "milmmt-46-1b"))
+                    host=ollama_host, model=ollama_model or "milmmt-46-1b",
+                    num_predict=num_predict))
             elif nl in ("ollama-translategemma", "translategemma"):
                 model = (ollama_model if is_translategemma(ollama_model)
                          else "translategemma:4b")
                 items.append(OllamaTranslateGemmaTranslator(
-                    host=ollama_host, model=model))
+                    host=ollama_host, model=model, num_predict=num_predict))
             elif nl.startswith("ollama:"):
                 model = n.split(":", 1)[1]
-                ctor = (OllamaTranslateGemmaTranslator
-                        if is_translategemma(model) else OllamaGenericTranslator)
-                items.append(ctor(host=ollama_host, model=model))
+                if is_translategemma(model):
+                    items.append(OllamaTranslateGemmaTranslator(
+                        host=ollama_host, model=model, num_predict=num_predict))
+                else:
+                    items.append(OllamaGenericTranslator(
+                        host=ollama_host, model=model, num_predict=num_predict,
+                        system_prompt=llm_system_prompt, game_context=game_context,
+                        glossary=glossary))
             elif nl == "ollama-generic":
-                items.append(OllamaGenericTranslator(host=ollama_host))
+                items.append(OllamaGenericTranslator(
+                    host=ollama_host, num_predict=num_predict,
+                    system_prompt=llm_system_prompt, game_context=game_context,
+                    glossary=glossary))
             elif nl == "google":
                 items.append(GoogleFreeTranslator())
             elif nl == "deepl":
@@ -217,7 +261,9 @@ class TranslatorChain:
                         model = maybe.strip()
                 items.append(OpenAICompatTranslator(
                     api_key=openai_key, endpoint=openai_endpoint or
-                    "https://api.openai.com/v1", model=model))
+                    "https://api.openai.com/v1", model=model,
+                    system_prompt=llm_system_prompt, game_context=game_context,
+                    glossary=glossary))
         if not items:
             items = [GoogleFreeTranslator()]
         cache = None

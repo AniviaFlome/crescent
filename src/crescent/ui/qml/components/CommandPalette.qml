@@ -31,6 +31,11 @@ Popup {
             { label: "Minimize window", run: function() { App.minimizeWindow() } },
             { label: "Auto-detect textbox", run: function() { App.autoDetectRegion() } },
             { label: "Clear context", run: function() { App.clearContext() } },
+            { label: "Compare all providers", run: function() { App.compareAllProviders() } },
+            { label: "Re-translate current line", run: function() { App.retranslateText(App.lastSrc) } },
+            { label: "Speak current line", run: function() { App.speakCurrent() } },
+            { label: "Look up word (Jisho)", run: function() { App.lookupWord(App.lastSrc) } },
+            { label: "Send to Anki", run: function() { App.sendToAnki() } },
             { label: "Run diagnostics self-test", run: function() { App.runSelfTest() } }
         ]
         var names = App.profiles.names

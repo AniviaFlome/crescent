@@ -10,10 +10,14 @@ from .google import GoogleFreeTranslator
 from .libre import LibreTranslator
 from .lingva import LingvaTranslator
 from .mymemory import MyMemoryTranslator
-from .ollama import (OllamaGenericTranslator, OllamaMilmmtTranslator,
-                     OllamaTranslateGemmaTranslator,
-                     build_milmmt_prompt, build_translategemma_prompt,
-                     is_translategemma)
+from .ollama import (
+    OllamaGenericTranslator,
+    OllamaMilmmtTranslator,
+    OllamaTranslateGemmaTranslator,
+    build_milmmt_prompt,
+    build_translategemma_prompt,
+    is_translategemma,
+)
 from .openai_compat import PRESETS, OpenAICompatTranslator
 
 __all__ = [

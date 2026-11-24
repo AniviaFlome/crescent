@@ -110,8 +110,8 @@ class RapidOcrEngine:
                           rec_use_cuda=True)
         if with_custom_rec and self.rec_model_path:
             kwargs["rec_model_path"] = self.rec_model_path
-        if self.rec_keys_path:
-            kwargs["rec_keys_path"] = self.rec_keys_path
+            if self.rec_keys_path:
+                kwargs["rec_keys_path"] = self.rec_keys_path
         kwargs["det_limit_type"] = self.det_limit_type
         kwargs["det_limit_side_len"] = self.det_limit_side_len
         return kwargs

@@ -3,12 +3,14 @@ import json
 import pytest
 
 from crescent.translate.base import TranslateError
-from crescent.translate.ollama import (OllamaGenericTranslator,
-                                        OllamaTranslateGemmaTranslator,
-                                        _post_generate,
-                                        build_translategemma_prompt,
-                                        is_translategemma)
 from crescent.translate.chain import TranslatorChain
+from crescent.translate.ollama import (
+    OllamaGenericTranslator,
+    OllamaTranslateGemmaTranslator,
+    _post_generate,
+    build_translategemma_prompt,
+    is_translategemma,
+)
 
 
 class _Resp:
@@ -75,8 +77,9 @@ def test_translategemma_prompt_codes():
 
 
 def test_translategemma_prompt_rejects_unknown_language():
+    assert "Russian (ru)" in build_translategemma_prompt("привет", "Russian", "English")
     with pytest.raises(TranslateError, match="no TranslateGemma code"):
-        build_translategemma_prompt("привет", "Russian", "English")
+        build_translategemma_prompt("qapla", "Klingon", "English")
 
 
 def test_is_translategemma():

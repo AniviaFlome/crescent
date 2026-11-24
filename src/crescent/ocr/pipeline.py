@@ -51,13 +51,42 @@ def _scale_boxes(boxes, src_size: tuple[int, int], dst_size: tuple[int, int]):
     return [(x * sx, y * sy, w * sx, h * sy) for (x, y, w, h) in boxes]
 
 
+def _has_visual_detail(arr) -> bool:
+    """True when the frame has enough contrast to possibly contain text.
+
+    Prevents MangaOCR (seq2seq, no empty-box detector) from hallucinating
+    Japanese characters on solid/black transition frames.
+    """
+    try:
+        return float(arr.std()) >= 6.0
+    except Exception:
+        return True
+
+
+def _sort_vertical_rtl(lines: list[str], boxes: list[tuple]) -> tuple[list[str], list[tuple]]:
+    """Sort Japanese vertical-text boxes right-to-left, then top-to-bottom."""
+    if not lines or len(lines) != len(boxes):
+        return lines, boxes
+    # Quantize x-center into columns by median box width so slightly jittered
+    # vertical columns stay grouped while reading strictly right -> left.
+    widths = sorted(max(1.0, float(b[2])) for b in boxes)
+    col_w = max(8.0, widths[len(widths) // 2])
+    paired = list(zip(lines, boxes))
+    paired.sort(key=lambda item: (-round((float(item[1][0]) + float(item[1][2]) / 2.0) / col_w),
+                                  float(item[1][1])))
+    return [p[0] for p in paired], [p[1] for p in paired]
+
+
 class OcrPipeline:
     def __init__(self, mode: str = "auto", rapid: RapidOcrEngine | None = None,
                  manga: MangaOcrEngine | None = None,
                  tesseract=None,
                  ocrspace=None, gvision=None,
                  max_side: int = DEFAULT_MAX_SIDE,
-                 engine_name: str = "rapid"):
+                 engine_name: str = "rapid",
+                 color_mode: str = "gray",
+                 vertical_text: bool = False,
+                 allow_manga_fallback: bool = True):
         self.mode = mode  # auto | rapid | manga | tesseract | ocrspace | gvision
         self.rapid = rapid or RapidOcrEngine()
         self.manga = manga or MangaOcrEngine()
@@ -66,6 +95,9 @@ class OcrPipeline:
         self.gvision = gvision
         self.max_side = max_side or DEFAULT_MAX_SIDE
         self.engine_name = engine_name or "rapid"
+        self.color_mode = color_mode or "gray"
+        self.vertical_text = bool(vertical_text)
+        self.allow_manga_fallback = bool(allow_manga_fallback)
 
     def warmup(self) -> bool:
         """Pre-load the engine so the first real OCR isn't cold."""
@@ -76,7 +108,8 @@ class OcrPipeline:
 
     def run(self, png_bytes: bytes) -> OcrResult:
         t0 = time.perf_counter()
-        arr, (orig_w, orig_h) = preprocess_array(png_bytes, self.max_side)
+        arr, (orig_w, orig_h) = preprocess_array(png_bytes, self.max_side,
+                                                 color_mode=self.color_mode)
         pre_ms = (time.perf_counter() - t0) * 1000.0
         if arr is None:
             # Pillow/numpy missing or undecodable: keep old behavior and let
@@ -107,7 +140,8 @@ class OcrPipeline:
         else:
             lines, boxes, conf, stages = self.rapid.recognize_array(arr)
             engine = self.engine_name
-            if not lines and self.mode == "auto":
+            if (not lines and self.mode == "auto"
+                    and self.allow_manga_fallback and _has_visual_detail(arr)):
                 proc = _png_from_array(arr) or png_bytes
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)
                 engine = "manga-fallback" if lines else self.engine_name
@@ -116,6 +150,8 @@ class OcrPipeline:
         # engines already answer in original coordinates.
         if self.mode not in ("ocrspace", "gvision"):
             boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
+        if self.vertical_text and lines and boxes:
+            lines, boxes = _sort_vertical_rtl(lines, boxes)
         stages = {"preprocess": pre_ms, **stages}
         return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)
 

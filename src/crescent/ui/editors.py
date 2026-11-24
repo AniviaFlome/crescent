@@ -158,6 +158,8 @@ class ProfileEditor(QObject):
         "overlay_pad_y", "overlay_line_height",
         "overlay_show_region_edges", "overlay_region_edge_color",
         "overlay_region_edge_width",
+        "ocr_color_mode", "ocr_vertical_text",
+        "game_context_enabled", "game_context", "glossary_text",
     )
 
     _INHERIT_SENTINEL = "__inherit__"
@@ -223,6 +225,11 @@ class ProfileEditor(QObject):
             "overlay_show_region_edges": p.overlay_show_region_edges if p.overlay_show_region_edges is not None else "",
             "overlay_region_edge_color": p.overlay_region_edge_color or "",
             "overlay_region_edge_width": p.overlay_region_edge_width if p.overlay_region_edge_width is not None else "",
+            "ocr_color_mode": p.ocr_color_mode or self._INHERIT_SENTINEL,
+            "ocr_vertical_text": p.ocr_vertical_text if p.ocr_vertical_text is not None else "",
+            "game_context_enabled": p.game_context_enabled if p.game_context_enabled is not None else "",
+            "game_context": p.game_context or "",
+            "glossary_text": p.glossary_text or "",
         }
 
     @Property("QVariantMap", notify=valuesChanged)
@@ -387,6 +394,15 @@ class ProfileEditor(QObject):
                 p.overlay_region_edge_color = "" if value in (None, "") else str(value).strip()
             elif key == "overlay_region_edge_width":
                 p.overlay_region_edge_width = None if value in (None, "") else max(1, min(20, int(float(value))))
+            elif key == "ocr_color_mode":
+                v = str(value or "").strip().lower()
+                p.ocr_color_mode = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "ocr_vertical_text":
+                p.ocr_vertical_text = _tri_bool(value)
+            elif key == "game_context_enabled":
+                p.game_context_enabled = _tri_bool(value)
+            elif key in ("game_context", "glossary_text"):
+                p.__setattr__(key, "" if value is None else str(value))
         except (TypeError, ValueError):
             return
         self._rebuild()
@@ -412,7 +428,7 @@ class ProfileEditor(QObject):
         if key == "interval_ms":
             self.setValue(key, 0)
         elif key in ("overlay_anchor", "overlay_mode", "overlay_font_weight", "overlay_text_align",
-                     "ocr_auto_mode"):
+                     "ocr_auto_mode", "ocr_color_mode"):
             self.setValue(key, self._INHERIT_SENTINEL)
         else:
             self.setValue(key, "")

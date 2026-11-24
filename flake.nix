@@ -183,7 +183,7 @@
                   pkgsStable.gst_all_1.gst-plugins-base
                 ]} \
                 --prefix XDG_DATA_DIRS : $out/share \
-                --prefix PATH : ${pkgsStable.lib.makeBinPath [ pkgsStable.grim pkgsStable.slurp ]}
+                --prefix PATH : ${pkgsStable.lib.makeBinPath [ pkgsStable.grim pkgsStable.slurp pkgsStable.wl-clipboard pkgsStable.libnotify ]}
             '';
 
             meta = with pkgsStable.lib; {
@@ -246,7 +246,8 @@
             export QML_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML_IMPORT_PATH
             export QT_PLUGIN_PATH=${pkgs.qt6.qtbase}/lib/qt-6/plugins:${pkgs.qt6.qtdeclarative}/lib/qt-6/plugins:${pkgs.qt6.qtsvg}/lib/qt-6/plugins:$QT_PLUGIN_PATH
             export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath (runtimeLibs ++ appimageLibs)}:$LD_LIBRARY_PATH
-            export GI_TYPELIB_PATH=${pkgs.lib.makeSearchPath "lib/girepository-1.0" [ pkgs.gtk3 pkgs.gtk-layer-shell pkgs.glib.out pkgs.pango.out pkgs.gdk-pixbuf pkgs.harfbuzz pkgs.at-spi2-core pkgs.libsoup_3 pkgs.json-glib pkgs.tinysparql pkgs.gsettings-desktop-schemas pkgs.gobject-introspection ]}:$GI_TYPELIB_PATH
+            export GST_PLUGIN_SYSTEM_PATH=${pkgs.lib.makeSearchPath "lib/gstreamer-1.0" [ pkgs.gst_all_1.gstreamer.out pkgs.gst_all_1.gst-plugins-base pkgs.pipewire ]}:$GST_PLUGIN_SYSTEM_PATH
+            export GI_TYPELIB_PATH=${pkgs.lib.makeSearchPath "lib/girepository-1.0" [ pkgs.gtk3 pkgs.gtk-layer-shell pkgs.glib.out pkgs.pango.out pkgs.gdk-pixbuf pkgs.harfbuzz pkgs.at-spi2-core pkgs.libsoup_3 pkgs.json-glib pkgs.tinysparql pkgs.gsettings-desktop-schemas pkgs.gobject-introspection pkgs.gst_all_1.gstreamer.out pkgs.gst_all_1.gst-plugins-base ]}:$GI_TYPELIB_PATH
             echo "crescent dev shell (python312 + pip)."
             echo "Ollama is external: start it yourself with 'ollama serve'."
             if [ ! -d .venv ]; then

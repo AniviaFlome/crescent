@@ -779,6 +779,7 @@ def test_resume_in_trigger_mode_runs_a_settle_burst(controller):
     """Luna's trigger method: Start arms the mode and translates once the
     frame settles — no interval timer, no forced pass."""
     from PySide6.QtTest import QTest
+
     from crescent.pipeline import PipelineResult
 
     controller.cfg.ocr_auto_mode = "trigger"

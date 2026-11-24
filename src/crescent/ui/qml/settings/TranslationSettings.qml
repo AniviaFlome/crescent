@@ -246,6 +246,103 @@ ScrollView {
                     configKey: "openai_model"
                 }
             }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppButton {
+                    text: "Test LLM"
+                    iconName: "zap"
+                    onClicked: App.testProvider("openai-compat")
+                }
+                Item { Layout.fillWidth: true }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "Context & glossary (opt-in)"
+            subtitle: "Generic for any game or media — sent to LLM translators only when enabled; profiles can override"
+
+            SettingRow {
+                resetKey: "game_context_enabled"
+                label: "Enable context & glossary"
+                description: "Off by default. Turn on to send the context note and glossary below to Ollama / OpenAI-compatible models"
+                AppSwitch {
+                    checked: App.settings.values.game_context_enabled
+                    onToggled: App.settings.setValue("game_context_enabled", checked)
+                }
+            }
+            SettingRow {
+                visible: App.settings.values.game_context_enabled
+                resetKey: "game_context"
+                label: "Context"
+                description: "Genre, tone or setting hint for any game"
+                SettingTextField {
+                    Layout.preferredWidth: 280
+                    configKey: "game_context"
+                    placeholderText: "e.g. Visual novel / RPG; keep tone and names consistent"
+                }
+            }
+            Text {
+                visible: App.settings.values.game_context_enabled
+                text: "Glossary (one 'Source = Target' or 'Source -> Target' pair per line)"
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            TextArea {
+                id: globalGlossaryField
+                visible: App.settings.values.game_context_enabled
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
+                text: App.settings.values.glossary_text || ""
+                placeholderText: "Character Name = Translated Name"
+                wrapMode: TextArea.Wrap
+                color: Colors.colors.textPrimary
+                font.family: Colors.monoFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                background: Rectangle {
+                    radius: Colors.metrics.radiusSm
+                    color: Colors.colors.inputBg
+                    border.width: 1
+                    border.color: globalGlossaryField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                }
+                onTextChanged: {
+                    if (text !== (App.settings.values.glossary_text || ""))
+                        App.settings.setValue("glossary_text", text)
+                }
+            }
+            Text {
+                text: "Custom LLM system prompt (optional · empty uses built-in prompt)"
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            TextArea {
+                id: llmPromptField
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(64, contentHeight + topPadding + bottomPadding)
+                text: App.settings.values.llm_system_prompt || ""
+                placeholderText: "Leave empty for the default game translator prompt"
+                wrapMode: TextArea.Wrap
+                color: Colors.colors.textPrimary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                background: Rectangle {
+                    radius: Colors.metrics.radiusSm
+                    color: Colors.colors.inputBg
+                    border.width: 1
+                    border.color: llmPromptField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                }
+                onTextChanged: {
+                    if (text !== (App.settings.values.llm_system_prompt || ""))
+                        App.settings.setValue("llm_system_prompt", text)
+                }
+            }
         }
 
         Card {
@@ -260,6 +357,16 @@ ScrollView {
                     Layout.preferredWidth: 260
                     configKey: "libre_host"
                 }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppButton {
+                    text: "Test LibreTranslate"
+                    iconName: "zap"
+                    onClicked: App.testProvider("libre")
+                }
+                Item { Layout.fillWidth: true }
             }
         }
 

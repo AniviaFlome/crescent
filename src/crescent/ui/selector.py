@@ -120,11 +120,12 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
         def __init__(self, loop: QEventLoop):
             super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
             self._loop = loop
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
             self.setGeometry(vx, vy, vw, vh)
             self.setWindowState(Qt.WindowFullScreen)
             self.setCursor(Qt.OpenHandCursor)
             self.setWindowOpacity(1.0)
-            self.rect = QRect(ix - vx, iy - vy, iw, ih)
+            self._plate_rect = QRect(ix - vx, iy - vy, iw, ih)
             self._drag_off: QPoint | None = None
             self.setMouseTracking(True)
 
@@ -133,41 +134,41 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
             p.fillRect(self.rect().adjusted(0, 0, 0, 0), QColor(0, 0, 0, 140))
             # Cut out the moving plate area.
             p.setCompositionMode(QPainter.CompositionMode_Clear)
-            p.fillRect(self.rect, QColor(0, 0, 0, 0))
+            p.fillRect(self._plate_rect, QColor(0, 0, 0, 0))
             p.setCompositionMode(QPainter.CompositionMode_SourceOver)
             p.setPen(QPen(QColor(137, 180, 250), 2))
             p.setBrush(QColor(17, 17, 27, 160))
-            p.drawRoundedRect(self.rect, 10, 10)
+            p.drawRoundedRect(self._plate_rect, 10, 10)
             p.setPen(QColor(205, 214, 244))
-            p.drawText(self.rect.adjusted(12, 8, -12, -8),
+            p.drawText(self._plate_rect.adjusted(12, 8, -12, -8),
                        Qt.AlignCenter | Qt.TextWordWrap,
                        "Drag to move the whole overlay — release to place · Esc cancels")
             p.end()
 
         def mousePressEvent(self, e: QMouseEvent):
-            if e.button() == Qt.LeftButton and self.rect.contains(e.pos()):
-                self._drag_off = e.pos() - self.rect.topLeft()
+            if e.button() == Qt.LeftButton and self._plate_rect.contains(e.pos()):
+                self._drag_off = e.pos() - self._plate_rect.topLeft()
                 self.setCursor(Qt.ClosedHandCursor)
             elif e.button() == Qt.LeftButton:
                 # Click outside jumps the whole rect there (centered).
-                self.rect.moveCenter(e.pos())
-                self._drag_off = QPoint(self.rect.width() // 2, self.rect.height() // 2)
+                self._plate_rect.moveCenter(e.pos())
+                self._drag_off = QPoint(self._plate_rect.width() // 2, self._plate_rect.height() // 2)
                 self.setCursor(Qt.ClosedHandCursor)
                 self.update()
 
         def mouseMoveEvent(self, e: QMouseEvent):
             if self._drag_off is not None:
                 top = e.pos() - self._drag_off
-                top.setX(max(0, min(top.x(), self.width() - self.rect.width())))
-                top.setY(max(0, min(top.y(), self.height() - self.rect.height())))
-                self.rect.moveTopLeft(top)
+                top.setX(max(0, min(top.x(), self.width() - self._plate_rect.width())))
+                top.setY(max(0, min(top.y(), self.height() - self._plate_rect.height())))
+                self._plate_rect.moveTopLeft(top)
                 self.update()
 
         def mouseReleaseEvent(self, e: QMouseEvent):
             if e.button() == Qt.LeftButton and self._drag_off is not None:
                 self._drag_off = None
                 self.setCursor(Qt.OpenHandCursor)
-                tl = self.rect.topLeft()
+                tl = self._plate_rect.topLeft()
                 result["pos"] = (int(tl.x() + vx), int(tl.y() + vy))
                 self.close()
                 self._loop.quit()

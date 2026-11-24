@@ -15,16 +15,24 @@ ScrollView {
 
     function snippetFor(name) {
         if (name === "Hyprland")
-            return "bind = SUPER SHIFT, T, exec, crescent --ocr-once"
+            return "bind = SUPER SHIFT, T, exec, crescent --trigger\n"
+                 + "bind = SUPER SHIFT, O, exec, crescent --toggle-overlay\n"
+                 + "bind = SUPER SHIFT, P, exec, crescent --toggle-pause"
         if (name === "sway")
-            return "bindsym $mod+Shift+t exec crescent --ocr-once"
+            return "bindsym $mod+Shift+t exec crescent --trigger\n"
+                 + "bindsym $mod+Shift+o exec crescent --toggle-overlay\n"
+                 + "bindsym $mod+Shift+p exec crescent --toggle-pause"
         if (name === "KDE")
             return "System Settings → Shortcuts → Custom Shortcuts\n"
-                 + "Command: crescent --ocr-once\nTrigger: Meta+Shift+T"
+                 + "Command: crescent --trigger\nTrigger: Meta+Shift+T"
         if (name === "GNOME")
             return "Settings → Keyboard → Custom Shortcuts\n"
-                 + "Command: crescent --ocr-once\nShortcut: Super+Shift+T"
-        return "binds {\n    Mod+Shift+T { spawn \"crescent\" \"--ocr-once\"; }\n}"
+                 + "Command: crescent --trigger\nShortcut: Super+Shift+T"
+        return "binds {\n"
+             + "    Mod+Shift+T { spawn \"crescent\" \"--trigger\"; }\n"
+             + "    Mod+Shift+O { spawn \"crescent\" \"--toggle-overlay\"; }\n"
+             + "    Mod+Shift+P { spawn \"crescent\" \"--toggle-pause\"; }\n"
+             + "}"
     }
 
     readonly property var inAppBindings: [

@@ -17,13 +17,19 @@ import io
 DEFAULT_MAX_SIDE = 1280
 
 
-def preprocess_array(png_bytes: bytes, max_side: int = DEFAULT_MAX_SIDE):
-    """Decode PNG -> normalized RGB-stacked numpy array.
+def preprocess_array(png_bytes: bytes, max_side: int = DEFAULT_MAX_SIDE,
+                     color_mode: str = "gray"):
+    """Decode PNG -> normalized 3-channel numpy array.
+
+    ``color_mode``:
+    - ``"gray"`` (default): grayscale + autocontrast stacked to 3 channels.
+    - ``"color"``: keep RGB channels (helps colored VN dialogue on busy
+      backgrounds where grayscale merges text and background luminance).
+    - ``"bright"``: keep bright pixels (white/light outlined dialogue text on
+      translucent dark textboxes), suppressing dark background clutter.
 
     Returns ``(array, (orig_w, orig_h))``. ``array`` is ``None`` when Pillow
-    or numpy is unavailable or the bytes do not decode. The array holds the
-    same grayscale+autocontrast pixels the old PNG path produced, stacked to
-    3 channels (symmetric, so channel order is irrelevant downstream).
+    or numpy is unavailable or the bytes do not decode.
     """
     try:
         import numpy as np
@@ -39,10 +45,17 @@ def preprocess_array(png_bytes: bytes, max_side: int = DEFAULT_MAX_SIDE):
             img = img.resize((max(1, int(orig_w * scale)),
                               max(1, int(orig_h * scale))),
                              Image.BILINEAR)
-        # Ace Attorney-style white text w/ black outline: keep as-is, just
-        # autocontrast. Matches the previous pipeline's pixel content.
+        mode = (color_mode or "gray").strip().lower()
+        if mode == "color":
+            arr = np.asarray(ImageOps.autocontrast(img, cutoff=1))
+            return arr, (int(orig_w), int(orig_h))
         gray = ImageOps.autocontrast(ImageOps.grayscale(img), cutoff=1)
-        arr = np.stack([np.asarray(gray)] * 3, axis=-1)
+        g = np.asarray(gray)
+        if mode == "bright":
+            # Keep upper luminance band (white/light VN text), crush dark clutter.
+            thr = max(140, int(np.percentile(g, 80)))
+            g = np.where(g >= thr, g, 0).astype(np.uint8)
+        arr = np.stack([g] * 3, axis=-1)
         return arr, (int(orig_w), int(orig_h))
     except Exception:
         return None, (0, 0)

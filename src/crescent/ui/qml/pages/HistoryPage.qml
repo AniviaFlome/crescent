@@ -229,6 +229,39 @@ Item {
                                 enabled: page.hasSelection
                                 onClicked: App.copyText(page.selected.dst)
                             }
+                            AppButton {
+                                text: "Re-translate"
+                                iconName: "refresh-cw"
+                                variant: "ghost"
+                                enabled: page.hasSelection && !App.busy
+                                onClicked: App.retranslateText(page.selected.src)
+                            }
+                            AppButton {
+                                text: "Speak"
+                                iconName: "play"
+                                variant: "ghost"
+                                enabled: page.hasSelection
+                                onClicked: App.speakText(
+                                    App.settings.values.tts_target === "source"
+                                    ? page.selected.src : page.selected.dst)
+                            }
+                            AppButton {
+                                text: "Lookup"
+                                iconName: "search"
+                                variant: "ghost"
+                                enabled: page.hasSelection
+                                onClicked: {
+                                    App.lookupWord(page.selected.src)
+                                    App.setCurrentPage(0)
+                                }
+                            }
+                            AppButton {
+                                text: "Send to Anki"
+                                iconName: "upload"
+                                variant: "ghost"
+                                enabled: page.hasSelection
+                                onClicked: App.sendLineToAnki(page.selected.src, page.selected.dst)
+                            }
                         }
                     }
                     Card {

@@ -6,9 +6,31 @@ Errors are surfaced as TranslateError with actionable text.
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.request
 
 from .base import TranslateError, TranslateResult, Translator
+
+
+def format_glossary_hint(glossary: list[dict] | None = None,
+                         game_context: str = "") -> str:
+    """Optional generic context/glossary block for LLM game translation."""
+    parts: list[str] = []
+    ctx = (game_context or "").strip()
+    if ctx:
+        parts.append(f"Context: {ctx}")
+    entries: list[str] = []
+    for item in (glossary or []):
+        if not isinstance(item, dict):
+            continue
+        src = str(item.get("src", "") or "").strip()
+        dst = str(item.get("dst", "") or "").strip()
+        if src and dst:
+            note = str(item.get("note", "") or "").strip()
+            entries.append(f"{src} -> {dst}" + (f" ({note})" if note else ""))
+    if entries:
+        parts.append("Glossary (keep these terms/names consistent):\n" + "\n".join(entries[:40]))
+    return ("\n".join(parts) + "\n") if parts else ""
 
 
 def build_milmmt_prompt(text: str, src: str = "Japanese", dst: str = "English",
@@ -20,12 +42,21 @@ def build_milmmt_prompt(text: str, src: str = "Japanese", dst: str = "English",
     return body + f"{src}: {text}\n{dst}:"
 
 
-# TranslateGemma's documented codes (subset matching the app language palette;
-# zh-Hans/zh-Hant per its prompt guide). Unmapped languages have no official
-# template, so the provider raises instead of improvising a code.
-_TG_LANG = {"Japanese": "ja", "English": "en", "Korean": "ko",
-            "Chinese (Simplified)": "zh-Hans",
-            "Chinese (Traditional)": "zh-Hant", "Turkish": "tr"}
+# TranslateGemma's documented codes matching the app language palette
+# (zh-Hans/zh-Hant per its prompt guide). Unmapped languages raise cleanly.
+_TG_LANG = {
+    "Japanese": "ja",
+    "English": "en",
+    "Korean": "ko",
+    "Chinese (Simplified)": "zh-Hans",
+    "Chinese (Traditional)": "zh-Hant",
+    "French": "fr",
+    "German": "de",
+    "Spanish": "es",
+    "Portuguese": "pt",
+    "Russian": "ru",
+    "Turkish": "tr",
+}
 
 
 def build_translategemma_prompt(text: str, src: str = "Japanese",
@@ -71,6 +102,18 @@ def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout
         req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        # HTTPError subclasses OSError, so handle HTTP status codes BEFORE
+        # connection errors or a 404 model-not-found is misreported as daemon down.
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", errors="ignore")
+        except Exception:
+            pass
+        if e.code == 404 or "not found" in (str(e) + detail).lower():
+            raise TranslateError(
+                f"ollama model not found '{model}'. Install it yourself, e.g. `ollama pull {model}`, then `curl {host}/api/tags`") from e
+        raise TranslateError(f"ollama request failed (HTTP {e.code}): {detail or e}") from e
     except OSError as e:
         raise TranslateError(
             f"ollama daemon down at {host} ({e}). Start it yourself: `ollama serve`") from e
@@ -118,11 +161,16 @@ class OllamaGenericTranslator(Translator):
     name = "ollama-generic"
 
     def __init__(self, host: str = "http://127.0.0.1:11434",
-                 model: str = "qwen2.5:7b", num_predict: int = 512, timeout: float = 120.0):
+                 model: str = "qwen2.5:7b", num_predict: int = 512, timeout: float = 120.0,
+                 system_prompt: str = "", game_context: str = "",
+                 glossary: list[dict] | None = None):
         self.host = host
         self.model = model
         self.num_predict = num_predict
         self.timeout = timeout
+        self.system_prompt = (system_prompt or "").strip()
+        self.game_context = (game_context or "").strip()
+        self.glossary = list(glossary or [])
 
     def translate(self, text: str, src: str = "Japanese", dst: str = "English",
                   context: list[str] | None = None) -> TranslateResult:
@@ -131,8 +179,10 @@ class OllamaGenericTranslator(Translator):
         ctx = ""
         if context:
             ctx = "Previous lines for context:\n" + "\n".join(context[-5:]) + "\n"
-        prompt = (f"You are a game translator. Translate {src} to {dst}. "
-                  f"Return translation only.\n{ctx}{src}: {text}\n{dst}:")
+        hint = format_glossary_hint(self.glossary, self.game_context)
+        lead = self.system_prompt or (
+            f"You are a game translator. Translate {src} to {dst}. Return translation only.")
+        prompt = f"{lead}\n{hint}{ctx}{src}: {text}\n{dst}:"
         out = _post_generate(self.host, self.model, prompt, self.num_predict, self.timeout, dst)
         if not out:
             raise TranslateError("ollama-generic: empty response")

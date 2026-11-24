@@ -146,7 +146,7 @@ def select_preset(setting: str | None, src_lang: str | None) -> str:
         low = (src_lang or "").strip().lower()
         if low in LATIN_LANGS:
             return "english"
-        if low in V5_LANGS:
+        if low in V5_LANGS or low in ("", "auto"):
             return "v5"
         if low in KO_LANGS:
             return "korean"

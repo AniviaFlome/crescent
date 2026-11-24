@@ -50,6 +50,9 @@ var OPTIONS = {
     "espeak": "eSpeak",
     "spd-say": "spd-say",
     "piper": "Piper",
+    "gray": "Grayscale (default)",
+    "color": "Preserve color",
+    "bright": "Bright text only",
     "system": "System"
 }
 

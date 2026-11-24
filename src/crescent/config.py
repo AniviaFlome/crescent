@@ -134,6 +134,8 @@ class AppConfig:
     ocr_engine: str = "auto"  # auto | rapid | manga | tesseract | ocrspace | gvision
     ocr_cls_enabled: bool = False  # direction classifier: slow, only for vertical text
     ocr_use_cuda: bool = False  # needs onnxruntime-gpu + NVIDIA; auto-degrades to CPU
+    ocr_color_mode: str = "gray"  # gray | color | bright
+    ocr_vertical_text: bool = False  # sort vertical Japanese columns right-to-left
     ocrspace_api_key: str = ""
     gvision_api_key: str = ""
     ocr_rec_model: str = ""  # auto by src lang | v5 | v5-server | v6-small | v6-medium | english | korean | bundled | custom .onnx path
@@ -150,6 +152,12 @@ class AppConfig:
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     libre_host: str = "http://127.0.0.1:5000"
+    llm_system_prompt: str = ""  # optional custom LLM system prompt
+    # Opt-in generic game/media context & glossary (never hardcoded to any title).
+    game_context_enabled: bool = False
+    game_context: str = ""
+    glossary_text: str = ""  # lines of "source = target" or "source -> target"
+    replace_rules_text: str = ""  # pre-translation lines of "find => replace"
     use_trans_cache: bool = True
     request_interval: float = 0.0
     context_lines: int = 5
@@ -168,6 +176,7 @@ class AppConfig:
     tts_voice: str = ""
     tts_rate: int = 175
     tts_auto_read: bool = False
+    tts_target: str = "translation"  # translation | source
     # AnkiConnect
     anki_host: str = "http://127.0.0.1:8765"
     anki_deck: str = "Default"
@@ -326,13 +335,37 @@ class AppConfig:
         from .textutils import guess_source_lang
         setting = self.src_for(profile)
         if (setting or "").strip().lower() in ("", "auto") or self.auto_detect_lang:
+            # Kanji-only phrases (e.g. "証言") stay Japanese when Japanese is the
+            # configured source language; otherwise CJK without kana is Chinese.
+            default_cjk = ("Japanese"
+                           if (setting or "").strip().lower() == "japanese"
+                           else "Chinese (Simplified)")
             try:
-                g = guess_source_lang(text or "")
+                g = guess_source_lang(text or "", default_cjk=default_cjk)
             except Exception:
                 g = ""
             if g:
                 return g, g
         return setting or "Japanese", ""
+
+    def ocr_color_mode_for(self, profile: Profile) -> str:
+        mode = (getattr(profile, "ocr_color_mode", "") or self.ocr_color_mode or "gray").strip().lower()
+        return mode if mode in ("gray", "color", "bright") else "gray"
+
+    def ocr_vertical_for(self, profile: Profile) -> bool:
+        pv = getattr(profile, "ocr_vertical_text", None)
+        return bool(self.ocr_vertical_text if pv is None else pv)
+
+    def effective_game_context(self, profile: Profile) -> tuple[str, list[dict]]:
+        """Return (context_text, glossary_entries) when game context is enabled."""
+        pe = getattr(profile, "game_context_enabled", None)
+        enabled = bool(self.game_context_enabled if pe is None else pe)
+        if not enabled:
+            return "", []
+        ctx = (getattr(profile, "game_context", "") or "").strip() or (self.game_context or "").strip()
+        glossary = parse_glossary(self.glossary_text) + parse_glossary(
+            getattr(profile, "glossary_text", "") or "")
+        return ctx, glossary
 
     def dst_for(self, profile: Profile) -> str:
         return profile.dst_lang or self.dst_lang
@@ -453,9 +486,14 @@ class Profile:
     last_used: float = 0.0
     created_at: float = 0.0
     # Luna per-game parity: executable, free-form notes, hook codes (H/R/E),
-    # and extra OCR regions for multi-region mode.
+    # per-game context/glossary overrides, and extra OCR regions.
     game_exe: str = ""
     game_notes: str = ""
+    game_context_enabled: bool | None = None
+    game_context: str = ""
+    glossary_text: str = ""
+    ocr_color_mode: str = ""
+    ocr_vertical_text: bool | None = None
     hook_codes: list[str] = field(default_factory=list)
     extra_regions: list = field(default_factory=list)  # [{x,y,w,h}]
 
@@ -525,6 +563,11 @@ class Profile:
             "created_at": self.created_at,
             "game_exe": self.game_exe,
             "game_notes": self.game_notes,
+            "game_context_enabled": self.game_context_enabled,
+            "game_context": self.game_context,
+            "glossary_text": self.glossary_text,
+            "ocr_color_mode": self.ocr_color_mode,
+            "ocr_vertical_text": self.ocr_vertical_text,
             "hook_codes": list(self.hook_codes or []),
             "extra_regions": [dict(r) for r in (self.extra_regions or [])],
         }
@@ -626,6 +669,11 @@ class Profile:
             created_at=float(created_at or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
+            game_context_enabled=_opt_bool(data.get("game_context_enabled")),
+            game_context=str(data.get("game_context", "") or ""),
+            glossary_text=str(data.get("glossary_text", "") or ""),
+            ocr_color_mode=str(data.get("ocr_color_mode", "") or ""),
+            ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
             hook_codes=cls._parse_hooks(data),
             extra_regions=cls._parse_extra(data),
         )
@@ -681,6 +729,11 @@ class Profile:
             created_at=float(data.get("created_at", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
+            game_context_enabled=_opt_bool(data.get("game_context_enabled")),
+            game_context=str(data.get("game_context", "") or ""),
+            glossary_text=str(data.get("glossary_text", "") or ""),
+            ocr_color_mode=str(data.get("ocr_color_mode", "") or ""),
+            ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
             hook_codes=cls._parse_hooks(data or {}),
             extra_regions=cls._parse_extra(data or {}),
         )
@@ -725,6 +778,48 @@ def _opt_bool(value) -> bool | None:
     if s in ("0", "false", "no", "off"):
         return False
     return None
+
+
+def parse_glossary(text: str | None) -> list[dict]:
+    """Parse newline-separated 'source = target' / 'source -> target' lines."""
+    out: list[dict] = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        sep = next((s for s in ("->", "=>", "=", "\t") if s in line), None)
+        if sep is None:
+            continue
+        left, right = line.split(sep, 1)
+        src, dst = left.strip(), right.strip()
+        if src and dst:
+            out.append({"src": src, "dst": dst})
+    return out
+
+
+def parse_replace_rules(text: str | None) -> list:
+    """Parse newline-separated 'find => replace' rules (prefix 're:' for regex)."""
+    from .textprocess import ReplaceRule
+    rules: list[ReplaceRule] = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        sep = next((s for s in ("=>", "->", "=", "\t") if s in line), None)
+        if sep is None:
+            continue
+        left, right = line.split(sep, 1)
+        pattern = left.strip()
+        replacement = right.strip()
+        if not pattern:
+            continue
+        is_regex = False
+        if pattern.startswith("re:"):
+            is_regex = True
+            pattern = pattern[3:].strip()
+        if pattern:
+            rules.append(ReplaceRule(pattern=pattern, replacement=replacement, regex=is_regex))
+    return rules
 
 
 def _migrate_providers(names: list[str]) -> list[str]:

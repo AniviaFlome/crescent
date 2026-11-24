@@ -34,6 +34,35 @@ def portal_available() -> bool:
     return True
 
 
+_XDG_MODS = {
+    "ctrl": "CTRL",
+    "control": "CTRL",
+    "alt": "ALT",
+    "shift": "SHIFT",
+    "meta": "LOGO",
+    "super": "LOGO",
+    "logo": "LOGO",
+}
+
+
+def qt_to_xdg_trigger(sequence: str) -> str:
+    """Convert a Qt shortcut sequence ('Ctrl+Shift+T') to XDG shortcuts spec."""
+    raw = (sequence or "").strip()
+    if not raw:
+        return ""
+    parts = [p.strip() for p in raw.split("+") if p.strip()]
+    out: list[str] = []
+    for i, part in enumerate(parts):
+        low = part.lower()
+        if i < len(parts) - 1 and low in _XDG_MODS:
+            out.append(_XDG_MODS[low])
+        elif len(part) == 1 and part.isalpha():
+            out.append(part.lower())
+        else:
+            out.append(part)
+    return "+".join(out)
+
+
 class GlobalShortcutsPortal:
     """Minimal GlobalShortcuts client: CreateSession -> BindShortcuts -> Activated."""
 
@@ -72,6 +101,8 @@ class GlobalShortcutsPortal:
         self._bus = bus
         self._callback = on_activated
         token = "crescent" + uuid.uuid4().hex[:8]
+        sender = bus.get_unique_name().lstrip(":").replace(".", "_")
+        self._session = f"/org/freedesktop/portal/desktop/session/{sender}/{token}s"
 
         session = self._request(bus, "CreateSession",
                                 GLib.Variant("(a{sv})", ({
@@ -80,13 +111,14 @@ class GlobalShortcutsPortal:
                                 },)))
         session_path = session.get("session_handle")
         if not session_path:
+            self.close()
             raise GlobalShortcutError("GlobalShortcuts CreateSession failed")
         self._session = session_path
 
         entries = [
             (s.id, {
                 "description": GLib.Variant("s", s.description),
-                "preferred_trigger": GLib.Variant("s", s.preferred_trigger),
+                "preferred_trigger": GLib.Variant("s", qt_to_xdg_trigger(s.preferred_trigger)),
             })
             for s in shortcuts
         ]
@@ -126,65 +158,92 @@ class GlobalShortcutsPortal:
 
         def on_activated(conn, sender, path, iface, sig, params, user=None):
             try:
-                _session, shortcut_id, _ts, _opts = params.unpack()
+                session_handle, shortcut_id, _ts, _opts = params.unpack()
+                if self._session and str(session_handle) != str(self._session):
+                    return
                 if self._callback is not None:
                     self._callback(str(shortcut_id))
             except Exception:
                 pass
 
+        # GlobalShortcuts emits Activated on /org/freedesktop/portal/desktop
+        # (with the session path as the first argument), not on the session
+        # object path. Gio.DBusSignalFlags.NONE adds the D-Bus match rule.
         self._sub = bus.signal_subscribe(
             "org.freedesktop.portal.Desktop",
             "org.freedesktop.portal.GlobalShortcuts", "Activated",
-            self._session, None, Gio.DBusSignalFlags.NO_MATCH_RULE, on_activated)
+            "/org/freedesktop/portal/desktop", None,
+            Gio.DBusSignalFlags.NONE, on_activated)
 
     def _request(self, bus, method: str, params, timeout_s: int = 120) -> dict:
         from gi.repository import Gio, GLib  # type: ignore
         loop = GLib.MainLoop()
-        result: dict = {}
-        error: list = []
+        responses: dict = {}
+        req_path = None
+        timer = None
+        expired = False
+        deadline = time.monotonic() + timeout_s
+        options = params.unpack()[-1]
+        sender = bus.get_unique_name().lstrip(":").replace(".", "_")
+        predicted = f"/org/freedesktop/portal/desktop/request/{sender}/{options['handle_token']}"
 
         def on_response(conn, sender, path, iface, sig, p, user=None):
-            try:
-                response, results = p.unpack()
-                if response != 0:
-                    error.append(f"portal {method} cancelled (response={response})")
-                else:
-                    result.update(dict(results))
-            except Exception as e:  # pragma: no cover
-                error.append(str(e))
+            # Subscribe before the call, retain early replies, and never replace
+            # the subscription: Response may precede the method return.
+            responses[path] = p
+            if path == req_path:
+                loop.quit()
+
+        def on_timeout():
+            nonlocal expired, timer
+            timer = None
+            expired = True
             loop.quit()
+            return False
 
         sub = bus.signal_subscribe("org.freedesktop.portal.Desktop",
                                    "org.freedesktop.portal.Request", "Response",
-                                   None, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
+                                   None, None, Gio.DBusSignalFlags.NONE,
                                    on_response)
         try:
             reply = bus.call_sync("org.freedesktop.portal.Desktop",
                                   "/org/freedesktop/portal/desktop",
                                   "org.freedesktop.portal.GlobalShortcuts", method,
-                                  params, None, Gio.DBusCallFlags.NONE, -1, None)
-            req = reply.unpack()[0]
-            bus.signal_unsubscribe(sub)
-            sub2 = bus.signal_subscribe("org.freedesktop.portal.Desktop",
-                                        "org.freedesktop.portal.Request", "Response",
-                                        req, None, Gio.DBusSignalFlags.NO_MATCH_RULE,
-                                        on_response)
-            try:
-                GLib.timeout_add_seconds(int(timeout_s), loop.quit)
+                                  params, None, Gio.DBusCallFlags.NONE,
+                                  max(1, int(timeout_s * 1000)), None)
+            req_path = reply.unpack()[0]
+            if req_path not in responses:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise GlobalShortcutError(f"portal {method} timed out")
+                timer = GLib.timeout_add(max(1, int(remaining * 1000)), on_timeout)
                 loop.run()
-            finally:
-                try:
-                    bus.signal_unsubscribe(sub2)
-                except Exception:
-                    pass
+            if expired or req_path not in responses:
+                raise GlobalShortcutError(f"portal {method} timed out")
+            response, results = responses[req_path].unpack()
+            if response != 0:
+                raise GlobalShortcutError(f"portal {method} cancelled (response={response})")
+            return dict(results)
+        except Exception:
+            self._close_remote(bus, req_path or predicted, "Request")
+            raise
         finally:
             try:
                 bus.signal_unsubscribe(sub)
             except Exception:
                 pass
-        if error:
-            raise GlobalShortcutError(error[0])
-        return result
+            if timer is not None:
+                GLib.source_remove(timer)
+
+    @staticmethod
+    def _close_remote(bus, path: str, kind: str) -> None:
+        from gi.repository import Gio  # type: ignore
+        try:
+            bus.call_sync("org.freedesktop.portal.Desktop", path,
+                          f"org.freedesktop.portal.{kind}", "Close", None,
+                          None, Gio.DBusCallFlags.NONE, 1000, None)
+        except Exception:
+            pass
 
     def close(self) -> None:
         self._pump_stop.set()
@@ -193,4 +252,8 @@ class GlobalShortcutsPortal:
                 self._bus.signal_unsubscribe(self._sub)
         except Exception:
             pass
+        if self._bus is not None and self._session:
+            self._close_remote(self._bus, self._session, "Session")
         self._sub = None
+        self._session = None
+        self._bus = None

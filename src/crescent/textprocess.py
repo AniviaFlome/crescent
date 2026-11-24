@@ -19,10 +19,22 @@ from dataclasses import dataclass, field
 
 
 def _dedup_repeat_chars(text: str) -> str:
-    """Collapse 3+ repeats to 1 (AAAABBBB->AB, keeps 'hello' intact)."""
-    if not text:
+    """Collapse uniform hook-style char repetition ('AAABBB' -> 'AB').
+
+    Only collapses when the entire string is made of uniform k-length runs
+    of each character (with at least 2 distinct characters), so normal game
+    numbers ('1000', '$100,000') and punctuation ('...', '!!!') are never
+    mangled.
+    """
+    n = len(text)
+    if n < 4 or len(set(text)) < 2:
         return text
-    return re.sub(r"(.)\1{2,}", r"\1", text)
+    for k in range(n // 2, 1, -1):
+        if n % k != 0:
+            continue
+        if all(text[i:i + k] == text[i] * k for i in range(0, n, k)):
+            return text[::k]
+    return text
 
 
 def _dedup_repeat_lines(text: str) -> str:

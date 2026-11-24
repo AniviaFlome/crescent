@@ -105,19 +105,9 @@ ScrollView {
             }
 
             SettingRow {
-                resetKey: "live_show_preview"
-                label: "Show capture preview"
-                description: "Screenshot + OCR boxes card"
-                AppSwitch {
-                    checked: App.settings.values.live_show_preview
-                    onToggled: App.settings.setValue("live_show_preview", checked)
-                }
-            }
-
-            SettingRow {
                 resetKey: "live_show_pipeline"
-                label: "Show pipeline"
-                description: "Capture / OCR / provider status card"
+                label: "Show signal chain"
+                description: "Capture / OCR / translate latency row"
                 AppSwitch {
                     checked: App.settings.values.live_show_pipeline
                     onToggled: App.settings.setValue("live_show_pipeline", checked)
@@ -222,10 +212,22 @@ ScrollView {
             SettingRow {
                 resetKey: "tts_auto_read"
                 label: "Auto-read"
-                description: "Speak every translation · Save before testing"
+                description: "Speak every line · Save before testing"
                 AppSwitch {
                     checked: App.settings.values.tts_auto_read
                     onToggled: App.settings.setValue("tts_auto_read", checked)
+                }
+            }
+            SettingRow {
+                resetKey: "tts_target"
+                label: "Speak text"
+                description: "Read the translated line or the original source"
+                AppComboBox {
+                    Layout.preferredWidth: 160
+                    model: ["translation", "source"]
+                    displayFor: function(name) { return name === "source" ? "Source" : "Translation" }
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.tts_target || "translation"))
+                    onActivated: App.settings.setValue("tts_target", model[currentIndex])
                 }
             }
             SettingRow {

@@ -13,6 +13,7 @@ confidence.
 """
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import shutil
@@ -51,7 +52,7 @@ def _video_or_skip() -> Path:
     cmd = [tool, "--no-cache-dir", "--no-playlist", "-f", "18",
            "--no-part", "-o", str(out), VIDEO_URL]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=900)
     except Exception as e:  # pragma: no cover - network/tool failure
         pytest.skip(f"video download failed: {e}")
     if proc.returncode != 0:  # pragma: no cover - network/tool failure
@@ -210,7 +211,7 @@ def test_trigger_settles_on_held_textbox():
     frames = _frames(SETTLE_TIMES)
     assert len(frames) >= 40, "frame sampling failed"
     grays = [frame_gray(p) for p in frames]
-    pairs = [(a, b) for a, b in zip(grays, grays[1:])
+    pairs = [(a, b) for a, b in itertools.pairwise(grays)
              if a is not None and b is not None]
     assert pairs, "no decodable frame pairs"
     sims = [frame_similarity(a, b) for a, b in pairs]

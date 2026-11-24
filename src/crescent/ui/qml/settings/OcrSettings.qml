@@ -162,21 +162,24 @@ ScrollView {
                 }
             }
             SettingRow {
-                label: "Reuse similar translations"
-                description: "Skip the translator when OCR text barely changed"
+                resetKey: "ocr_color_mode"
+                label: "Color filter"
+                description: "Grayscale suits most games; Preserve color helps colored dialogue text; Bright text isolates light outlined text on translucent boxes"
                 AppComboBox {
-                    Layout.preferredWidth: 160
-                    model: ["off", "lenient", "balanced", "strict"]
+                    Layout.preferredWidth: 200
+                    model: ["gray", "color", "bright"]
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: {
-                        var v = Number(App.settings.values.ocr_reuse_threshold)
-                        if (!(v > 0)) return 0
-                        if (v <= 0.8) return 1
-                        if (v <= 0.9) return 2
-                        return 3
-                    }
-                    onActivated: App.settings.setValue(
-                        "ocr_reuse_threshold", [0, 0.8, 0.9, 0.98][currentIndex])
+                    currentIndex: Math.max(0, model.indexOf(App.settings.values.ocr_color_mode || "gray"))
+                    onActivated: App.settings.setValue("ocr_color_mode", model[currentIndex])
+                }
+            }
+            SettingRow {
+                resetKey: "ocr_vertical_text"
+                label: "Vertical text (RTL)"
+                description: "Sort columns right-to-left for vertical Japanese textboxes"
+                AppSwitch {
+                    checked: App.settings.values.ocr_vertical_text
+                    onToggled: App.settings.setValue("ocr_vertical_text", checked)
                 }
             }
         }
@@ -184,16 +187,87 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Text cleanup"
-            subtitle: "Always on"
+            subtitle: "Runs after OCR and before translation"
 
+            SettingRow {
+                resetKey: "tp_remove_controls"
+                label: "Strip control characters"
+                AppSwitch {
+                    checked: App.settings.values.tp_remove_controls
+                    onToggled: App.settings.setValue("tp_remove_controls", checked)
+                }
+            }
+            SettingRow {
+                resetKey: "tp_normalize_unicode"
+                label: "Normalize Unicode (NFKC)"
+                description: "Normalizes full-width Latin and collapses extra spaces"
+                AppSwitch {
+                    checked: App.settings.values.tp_normalize_unicode
+                    onToggled: App.settings.setValue("tp_normalize_unicode", checked)
+                }
+            }
+            SettingRow {
+                resetKey: "tp_strip_html"
+                label: "Strip HTML/markup tags"
+                AppSwitch {
+                    checked: App.settings.values.tp_strip_html
+                    onToggled: App.settings.setValue("tp_strip_html", checked)
+                }
+            }
+            SettingRow {
+                resetKey: "tp_strip_braces"
+                label: "Strip furigana braces"
+                description: "Keeps base kanji from {漢字/かんじ}"
+                AppSwitch {
+                    checked: App.settings.values.tp_strip_braces
+                    onToggled: App.settings.setValue("tp_strip_braces", checked)
+                }
+            }
+            SettingRow {
+                resetKey: "tp_collapse_newlines"
+                label: "Join line breaks"
+                AppSwitch {
+                    checked: App.settings.values.tp_collapse_newlines
+                    onToggled: App.settings.setValue("tp_collapse_newlines", checked)
+                }
+            }
+            SettingRow {
+                resetKey: "tp_dedup"
+                label: "Deduplicate repeated streams"
+                description: "Collapses repeated substrings (keeps numbers like 1000 and ellipses intact)"
+                AppSwitch {
+                    checked: App.settings.values.tp_dedup
+                    onToggled: App.settings.setValue("tp_dedup", checked)
+                }
+            }
             Text {
-                text: "Furigana removal, CJK punctuation normalization, whitespace "
-                      + "collapse and typewriter stutter cleanup run after every OCR pass."
+                text: "Pre-translation replace rules (optional · one 'find => replace' per line, prefix 're:' for regex)"
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontSmall
+                font.pixelSize: Colors.metrics.fontCaption
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
+            }
+            TextArea {
+                id: replaceRulesField
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
+                text: App.settings.values.replace_rules_text || ""
+                placeholderText: "e.g.  l'm => I'm"
+                wrapMode: TextArea.Wrap
+                color: Colors.colors.textPrimary
+                font.family: Colors.monoFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                background: Rectangle {
+                    radius: Colors.metrics.radiusSm
+                    color: Colors.colors.inputBg
+                    border.width: 1
+                    border.color: replaceRulesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                }
+                onTextChanged: {
+                    if (text !== (App.settings.values.replace_rules_text || ""))
+                        App.settings.setValue("replace_rules_text", text)
+                }
             }
         }
 

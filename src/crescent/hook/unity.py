@@ -27,7 +27,13 @@ function readU16(ptr, maxChars) {
     return out;
   } catch (e) { return ''; }
 }
-function hookExport(modName, expName) {
+function readU8(ptr, maxChars) {
+  try {
+    const s = ptr.readUtf8String();
+    return s ? s.slice(0, maxChars) : '';
+  } catch (e) { return ''; }
+}
+function hookExport(modName, expName, reader) {
   let addr = null;
   try { addr = Module.getExportByName(modName, expName); }
   catch (e) {
@@ -40,20 +46,30 @@ function hookExport(modName, expName) {
   Interceptor.attach(addr, {
     onEnter(args) {
       try {
-        const s = readU16(args[1] || args[0], MAX);
-        if (s && s.length >= 2) send({type: 'text', text: s, from: expName});
+        const s = reader(args);
+        if (s && s.length >= 2) send({type: 'text', text: s, from: expName, addr: addr.toString()});
       } catch (e) {}
     }
   });
   send({type: 'hooked', mod: modName, exp: expName});
   return true;
 }
-const mods = ['GameAssembly.so', 'libil2cpp.so', null];
+// Support both Proton/Wine Windows DLLs and native Linux shared objects.
+const mods = ['GameAssembly.dll', 'GameAssembly.so', 'libil2cpp.so', null];
 let ok = false;
 for (const m of mods) {
-  if (!m) { try { ok = hookExport(null, 'il2cpp_string_new') || ok; } catch (e) {} continue; }
-  try { if (Process.getModuleByName(m)) ok = hookExport(m, 'il2cpp_string_new') || ok; }
-  catch (e) {}
+  if (m) {
+    try { if (!Process.getModuleByName(m)) continue; }
+    catch (e) { continue; }
+  }
+  // il2cpp_string_new(const char *str) takes UTF-8 in args[0].
+  ok = hookExport(m, 'il2cpp_string_new', (args) => readU8(args[0], MAX)) || ok;
+  // il2cpp_string_new_utf16(const Il2CppChar *text, int32_t len) takes UTF-16 in args[0].
+  ok = hookExport(m, 'il2cpp_string_new_utf16', (args) => {
+    const len = args[1] ? Math.min(MAX, args[1].toInt32()) : MAX;
+    return len > 0 ? readU16(args[0], len) : '';
+  }) || ok;
+  if (ok && m) break;
 }
 if (!ok) send({type: 'error', message: 'il2cpp_string_new not found'});
 """
@@ -61,21 +77,58 @@ if (!ok) send({type: 'error', message: 'il2cpp_string_new not found'});
 MONO_AGENT = """
 'use strict';
 const MAX = %d;
-const modNames = ['libmono.so', 'libmonosgen-2.0.so', 'mono.so'];
+function readU16(ptr, maxChars) {
+  try {
+    let out = '';
+    for (let i = 0; i < maxChars; i++) {
+      const c = ptr.add(i * 2).readU16();
+      if (c === 0) break;
+      out += String.fromCharCode(c);
+    }
+    return out;
+  } catch (e) { return ''; }
+}
+const modNames = [
+  'mono-2.0-bdwgc.dll', 'mono.dll',
+  'libmono.so', 'libmonosgen-2.0.so', 'mono.so'
+];
+let ok = false;
 for (const m of modNames) {
   let addr = null;
   try { addr = Module.getExportByName(m, 'mono_string_new'); }
-  catch (e) { continue; }
-  Interceptor.attach(addr, {
-    onEnter(args) {
-      try {
-        const s = (args[1] || args[0]).readUtf16String();
-        if (s && s.length >= 2) send({type: 'text', text: s.slice(0, MAX), from: 'mono_string_new'});
-      } catch (e) {}
-    }
-  });
-  send({type: 'hooked', mod: m, exp: 'mono_string_new'});
+  catch (e) { addr = null; }
+  if (addr) {
+    // mono_string_new(MonoDomain *domain, const char *text) takes UTF-8 in args[1].
+    Interceptor.attach(addr, {
+      onEnter(args) {
+        try {
+          const s = args[1].readUtf8String();
+          if (s && s.length >= 2) send({type: 'text', text: s.slice(0, MAX), from: 'mono_string_new', addr: addr.toString()});
+        } catch (e) {}
+      }
+    });
+    send({type: 'hooked', mod: m, exp: 'mono_string_new'});
+    ok = true;
+  }
+  let addr16 = null;
+  try { addr16 = Module.getExportByName(m, 'mono_string_new_utf16'); }
+  catch (e) { addr16 = null; }
+  if (addr16) {
+    // mono_string_new_utf16(MonoDomain *domain, const gunichar2 *text, gint32 len)
+    Interceptor.attach(addr16, {
+      onEnter(args) {
+        try {
+          const len = args[2] ? Math.min(MAX, args[2].toInt32()) : MAX;
+          const s = len > 0 ? readU16(args[1], len) : '';
+          if (s && s.length >= 2) send({type: 'text', text: s, from: 'mono_string_new_utf16', addr: addr16.toString()});
+        } catch (e) {}
+      }
+    });
+    send({type: 'hooked', mod: m, exp: 'mono_string_new_utf16'});
+    ok = true;
+  }
 }
+if (!ok) send({type: 'error', message: 'mono_string_new not found'});
 """
 
 SCANNER_AGENT = """

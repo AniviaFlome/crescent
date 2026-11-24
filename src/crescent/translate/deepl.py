@@ -7,17 +7,28 @@ import urllib.request
 
 from .base import TranslateError, TranslateResult, Translator
 
-_LANG = {"Japanese": "JA", "English": "EN", "Korean": "KO",
-         "Chinese (Simplified)": "ZH", "Chinese (Traditional)": "ZH",
-         "Turkish": "TR"}
+_LANG = {
+    "Japanese": "JA",
+    "English": "EN",
+    "Korean": "KO",
+    "Chinese (Simplified)": "ZH",
+    "Chinese (Traditional)": "ZH",
+    "French": "FR",
+    "German": "DE",
+    "Spanish": "ES",
+    "Portuguese": "PT",
+    "Russian": "RU",
+    "Turkish": "TR",
+}
 
 
 class DeepLTranslator(Translator):
     name = "deepl"
 
-    def __init__(self, api_key: str = "", free: bool = True, timeout: float = 15.0):
-        self.api_key = api_key
-        self.free = free
+    def __init__(self, api_key: str = "", free: bool | None = None, timeout: float = 15.0):
+        self.api_key = (api_key or "").strip()
+        # DeepL Free API keys always end with ':fx'; Pro keys do not.
+        self.free = self.api_key.endswith(":fx") if free is None else bool(free)
         self.timeout = timeout
 
     def translate(self, text: str, src: str = "Japanese", dst: str = "English",

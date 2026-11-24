@@ -66,6 +66,7 @@ class TesseractEngine:
                     pass
             boxes: list = []
             confs: list[float] = []
+            line_words: dict[tuple[int, int, int], list[str]] = {}
             tsv_path = Path(tsv)
             if tsv_path.exists():
                 try:
@@ -82,12 +83,21 @@ class TesseractEngine:
                                     continue
                                 conf = float(cols[idx.get("conf", 10)] or -1)
                                 txt = cols[idx.get("text", 11)] if len(cols) > 11 else ""
-                                if not txt.strip() or conf < 0:
+                                word = txt.strip()
+                                if not word or conf < 0:
                                     continue
-                                l = int(cols[idx["left"]]); t = int(cols[idx["top"]])
-                                w = int(cols[idx["width"]]); h = int(cols[idx["height"]])
+                                l = int(cols[idx["left"]])
+                                t = int(cols[idx["top"]])
+                                w = int(cols[idx["width"]])
+                                h = int(cols[idx["height"]])
                                 boxes.append((float(l), float(t), float(w), float(h)))
                                 confs.append(conf / 100.0)
+                                key = (
+                                    int(cols[idx.get("block_num", 2)] or 0),
+                                    int(cols[idx.get("par_num", 3)] or 0),
+                                    int(cols[idx.get("line_num", 4)] or 0),
+                                )
+                                line_words.setdefault(key, []).append(word)
                             except Exception:
                                 continue
                 finally:
@@ -95,6 +105,8 @@ class TesseractEngine:
                         tsv_path.unlink(missing_ok=True)
                     except Exception:
                         pass
+            if not lines and line_words:
+                lines = [" ".join(words) for _, words in sorted(line_words.items())]
             conf = sum(confs) / len(confs) if confs else (0.7 if lines else 0.0)
             return lines, boxes, float(max(0.0, min(1.0, conf)))
         except Exception:

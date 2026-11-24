@@ -176,7 +176,8 @@ class PortalCapture:
                               "handle_token": GLib.Variant("s", base + "2"),
                               "types": GLib.Variant("u", 2 if want_window else 1),
                               "multiple": GLib.Variant("b", False),
-                              "cursor_mode": GLib.Variant("u", 2)})),
+                              # 1 = Hidden: never bake the mouse cursor into OCR/MSSIM frames.
+                              "cursor_mode": GLib.Variant("u", 1)})),
                           timeout_s=timeout_s)
             res = self._request(bus, "Start",
                                 GLib.Variant("(osa{sv})", (session_path, "", {

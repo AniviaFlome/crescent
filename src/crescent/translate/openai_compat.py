@@ -11,12 +11,12 @@ import json
 import urllib.request
 
 from .base import TranslateError, TranslateResult, Translator
+from .ollama import format_glossary_hint
 
 PRESETS = {
     "openai": "https://api.openai.com/v1",
     "deepseek": "https://api.deepseek.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "anthropic": "https://api.anthropic.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",
     "groq": "https://api.groq.com/openai/v1",
     "mistral": "https://api.mistral.ai/v1",
@@ -35,7 +35,8 @@ class OpenAICompatTranslator(Translator):
                  endpoint: str = "https://api.openai.com/v1",
                  model: str = "gpt-4o-mini", timeout: float = 60.0,
                  temperature: float = 0.0, max_tokens: int = 1024,
-                 system_prompt: str = "", prompt_template: str = ""):
+                 system_prompt: str = "", prompt_template: str = "",
+                 game_context: str = "", glossary: list[dict] | None = None):
         all_keys = [k for k in [*(keys or []), api_key] if k]
         self.keys = all_keys
         self.endpoint = (endpoint or "https://api.openai.com/v1").rstrip("/")
@@ -45,6 +46,8 @@ class OpenAICompatTranslator(Translator):
         self.max_tokens = max_tokens
         self.system_prompt = system_prompt
         self.prompt_template = prompt_template
+        self.game_context = (game_context or "").strip()
+        self.glossary = list(glossary or [])
         self._rot = itertools.cycle(all_keys) if all_keys else None
 
     def _key(self) -> str:
@@ -59,12 +62,14 @@ class OpenAICompatTranslator(Translator):
         ctx = ""
         if context:
             ctx = "\nPrevious lines:\n" + "\n".join(context[-5:])
+        hint = format_glossary_hint(self.glossary, self.game_context)
         if self.prompt_template:
             user = self.prompt_template.format(
                 sentence=text, src=src, dst=dst,
-                srclang=src, tgtlang=dst, context=ctx)
+                srclang=src, tgtlang=dst, context=ctx, glossary=hint)
         else:
-            user = (f"Translate this {src} game line to {dst}. "
+            prefix = f"{hint}" if hint else ""
+            user = (f"{prefix}Translate this {src} game line to {dst}. "
                     f"Return translation only.{ctx}\n{src}: {text}\n{dst}:")
         system = self.system_prompt or (
             f"You are a game translator. Translate {src} to {dst}. "

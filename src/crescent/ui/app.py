@@ -307,7 +307,22 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         else:
             window.showMinimized()
 
+    ipc_server = None
+    if gui_mode:
+        try:
+            from ..ipc import IpcServer
+            ipc_server = IpcServer(controller)
+            if ipc_server.start():
+                app._crescent_ipc = ipc_server
+                app.aboutToQuit.connect(ipc_server.close)
+            else:
+                ipc_server = None
+        except Exception:
+            ipc_server = None
+
     controller.start()
     rc = app.exec()
+    if ipc_server is not None:
+        ipc_server.close()
     controller.shutdown()
     return rc

@@ -164,6 +164,17 @@ Item {
                 onActionClicked: App.pickRegion()
                 onDismissed: App.dismissRegionStale()
             }
+
+            Banner {
+                objectName: "overlayOverlapBanner"
+                Layout.fillWidth: true
+                visible: App.overlayOverlapsRegion
+                text: "The overlay overlaps the capture region — it may feed back into OCR."
+                tone: "warning"
+                actionText: "Move overlay"
+                onActionClicked: App.pickOverlayPosition()
+                onDismissed: App.dismissOverlap()
+            }
         }
 
         // -- dense workspace ----------------------------------------------
@@ -251,6 +262,7 @@ Item {
 
                     SectionLabel {
                         Layout.fillWidth: true
+                        visible: App.settings.values.live_show_pipeline
                         text: "SIGNAL CHAIN"
                         Text {
                             text: "p50 · rolling 60 s"
@@ -263,6 +275,7 @@ Item {
 
                     GridLayout {
                         Layout.fillWidth: true
+                        visible: App.settings.values.live_show_pipeline
                         columns: width >= 560 ? 4 : 2
                         columnSpacing: 12
                         rowSpacing: 12
@@ -454,6 +467,39 @@ Item {
                                 font.weight: Font.DemiBold
                             }
                             IconButton {
+                                tooltip: "Speak line"
+                                iconName: "play"
+                                enabled: App.lastDst !== "" || App.lastSrc !== ""
+                                onClicked: App.speakCurrent()
+                            }
+                            IconButton {
+                                tooltip: "Re-translate line"
+                                iconName: "refresh-cw"
+                                enabled: App.lastSrc !== "" && !App.busy
+                                onClicked: App.retranslateText(App.lastSrc)
+                            }
+                            IconButton {
+                                tooltip: "Compare all enabled providers"
+                                iconName: "layers"
+                                enabled: App.lastSrc !== "" && !App.busy
+                                onClicked: App.compareAllProviders()
+                            }
+                            IconButton {
+                                tooltip: "Look up selected word or source (Jisho)"
+                                iconName: "search"
+                                enabled: App.lastSrc !== ""
+                                onClicked: {
+                                    var sel = (liveSourceField.selectedText || "").trim()
+                                    App.lookupWord(sel || App.lastSrc)
+                                }
+                            }
+                            IconButton {
+                                tooltip: "Send line to Anki"
+                                iconName: "upload"
+                                enabled: App.lastSrc !== "" && App.lastDst !== ""
+                                onClicked: App.sendToAnki()
+                            }
+                            IconButton {
                                 tooltip: "Copy translation"
                                 iconName: "copy"
                                 enabled: App.lastDst !== ""
@@ -502,6 +548,7 @@ Item {
                             font.letterSpacing: 1
                         }
                         TextArea {
+                            id: liveSourceField
                             objectName: "liveSourceText"
                             Layout.fillWidth: true
                             visible: App.lastSrc !== "" && App.settings.values.live_show_source
@@ -551,6 +598,118 @@ Item {
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontChip
                             wrapMode: Text.Wrap
+                        }
+
+                        // Simultaneous multi-provider comparison results
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: App.allTranslations.length > 0
+                            spacing: 6
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 1
+                                color: Colors.colors.border
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "COMPARE PROVIDERS"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    font.letterSpacing: 1
+                                }
+                                IconButton {
+                                    tooltip: "Hide comparison"
+                                    iconName: "x"
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    iconSize: 12
+                                    onClicked: App.clearCompareResults()
+                                }
+                            }
+                            Repeater {
+                                model: App.allTranslations
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        text: modelData.provider || ""
+                                        color: Colors.colors.accent
+                                        font.family: Colors.monoFamily
+                                        font.pixelSize: Colors.metrics.fontMicro
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.text || ""
+                                        color: Colors.colors.textPrimary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontSmall
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                            }
+                        }
+
+                        // Jisho dictionary lookup results
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: App.dictResults.length > 0
+                            spacing: 6
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 1
+                                color: Colors.colors.border
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "DICTIONARY" + (App.dictQuery ? " · " + App.dictQuery : "")
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    font.letterSpacing: 1
+                                    elide: Text.ElideRight
+                                }
+                                IconButton {
+                                    tooltip: "Hide dictionary"
+                                    iconName: "x"
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    iconSize: 12
+                                    onClicked: App.clearDictResults()
+                                }
+                            }
+                            Repeater {
+                                model: App.dictResults
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: (modelData.word || "")
+                                              + (modelData.reading && modelData.reading !== modelData.word
+                                                 ? "  (" + modelData.reading + ")" : "")
+                                        color: Colors.colors.textPrimary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontSmall
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: (modelData.meanings || []).join(" · ")
+                                        color: Colors.colors.textSecondary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontCaption
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                            }
                         }
                     }
 

@@ -79,10 +79,11 @@ def _image_size(png: bytes) -> tuple[int, int]:
 
 
 class CaptureService:
-    """Ordered capture backends, chosen by session type."""
+    """Ordered capture backends, chosen by session type and cfg.capture_backend."""
 
-    def __init__(self, wayland: bool | None = None):
+    def __init__(self, wayland: bool | None = None, backend: str = "auto"):
         self.wayland = wayland
+        self.backend = (backend or "auto").strip().lower()
 
     def _is_wayland(self) -> bool:
         if self.wayland is not None:
@@ -90,11 +91,41 @@ class CaptureService:
         from .session import is_wayland_session
         return is_wayland_session()
 
+    def _order(self, x: int, y: int, w: int, h: int):
+        grim = ("grim", lambda: grab_region_grim(x, y, w, h))
+        shot = ("screenshot", lambda: self._crop_screenshot(x, y, w, h))
+        mss_fn = ("mss", lambda: grab_region_mss(x, y, w, h))
+        mode = (self.backend or "auto").strip().lower()
+        if mode == "portal":
+            return ()
+        if mode == "grim":
+            return (grim,)
+        if mode == "mss":
+            return (mss_fn,)
+        return (grim, shot, mss_fn) if self._is_wayland() else (mss_fn, shot, grim)
+
+    def _order_full(self):
+        grim = ("grim", self._grab_grim_full)
+        shot = ("screenshot", grab_screenshot)
+        mss_fn = ("mss", self._grab_mss_full)
+        mode = (self.backend or "auto").strip().lower()
+        if mode == "portal":
+            return ()
+        if mode == "grim":
+            return (grim,)
+        if mode == "mss":
+            return (mss_fn,)
+        return (grim, shot, mss_fn) if self._is_wayland() else (mss_fn, shot, grim)
+
     # -- region ------------------------------------------------------------
     def grab(self, profile: Profile, portal_frame=None) -> CaptureResult | None:
         x, y, w, h = profile.region.as_tuple()
         t0 = time.perf_counter()
-        if portal_frame is not None:
+        mode = (self.backend or "auto").strip().lower()
+        allow_portal = mode in ("auto", "portal") or (
+            isinstance(portal_frame, dict) and portal_frame.get("required", False)
+        )
+        if allow_portal and portal_frame is not None:
             try:
                 png = self._portal_png(portal_frame, profile)
                 if png is not None:
@@ -104,24 +135,10 @@ class CaptureService:
                 pass
             if isinstance(portal_frame, dict) and portal_frame.get("required", False):
                 return None
-        if self._is_wayland():
-            for backend, fn in (
-                ("grim", lambda: grab_region_grim(x, y, w, h)),
-                ("screenshot", lambda: self._crop_screenshot(x, y, w, h)),
-                ("mss", lambda: grab_region_mss(x, y, w, h)),
-            ):
-                png = fn()
-                if png:
-                    return CaptureResult(png, backend, w, h, _ms(t0))
-        else:
-            for backend, fn in (
-                ("mss", lambda: grab_region_mss(x, y, w, h)),
-                ("screenshot", lambda: self._crop_screenshot(x, y, w, h)),
-                ("grim", lambda: grab_region_grim(x, y, w, h)),
-            ):
-                png = fn()
-                if png:
-                    return CaptureResult(png, backend, w, h, _ms(t0))
+        for backend, fn in self._order(x, y, w, h):
+            png = fn()
+            if png:
+                return CaptureResult(png, backend, w, h, _ms(t0))
         return None
 
     def grab_all(self, profile: Profile, portal_frame=None) -> list:
@@ -153,7 +170,11 @@ class CaptureService:
     # -- full screen -------------------------------------------------------
     def grab_full(self, portal_frame=None) -> CaptureResult | None:
         t0 = time.perf_counter()
-        if portal_frame is not None:
+        mode = (self.backend or "auto").strip().lower()
+        allow_portal = mode in ("auto", "portal") or (
+            isinstance(portal_frame, dict) and portal_frame.get("required", False)
+        )
+        if allow_portal and portal_frame is not None:
             try:
                 png = self._portal_png(portal_frame)
                 if png is not None:
@@ -163,26 +184,11 @@ class CaptureService:
                 pass
             if isinstance(portal_frame, dict) and portal_frame.get("required", False):
                 return None
-        if self._is_wayland():
-            for backend, fn in (
-                ("grim", self._grab_grim_full),
-                ("screenshot", grab_screenshot),
-                ("mss", self._grab_mss_full),
-            ):
-                png = fn()
-                if png:
-                    w, h = _image_size(png)
-                    return CaptureResult(png, backend, w, h, _ms(t0))
-        else:
-            for backend, fn in (
-                ("mss", self._grab_mss_full),
-                ("screenshot", grab_screenshot),
-                ("grim", self._grab_grim_full),
-            ):
-                png = fn()
-                if png:
-                    w, h = _image_size(png)
-                    return CaptureResult(png, backend, w, h, _ms(t0))
+        for backend, fn in self._order_full():
+            png = fn()
+            if png:
+                w, h = _image_size(png)
+                return CaptureResult(png, backend, w, h, _ms(t0))
         return None
 
     def detect(self, profile: Profile, portal_frame=None) -> tuple[int, int, int, int] | None:
@@ -357,10 +363,19 @@ class TranslationPipeline:
         if mode in ("tesseract", "auto"):
             try:
                 from .ocr.tesseract import TesseractEngine
-                lang_map = {"Japanese": "jpn+eng", "English": "eng",
-                            "Korean": "kor+eng", "Chinese (Simplified)": "chi_sim+eng",
-                            "Chinese (Traditional)": "chi_tra+eng",
-                            "Turkish": "tur+eng"}
+                lang_map = {
+                    "Japanese": "jpn+eng",
+                    "English": "eng",
+                    "Korean": "kor+eng",
+                    "Chinese (Simplified)": "chi_sim+eng",
+                    "Chinese (Traditional)": "chi_tra+eng",
+                    "French": "fra+eng",
+                    "German": "deu+eng",
+                    "Spanish": "spa+eng",
+                    "Portuguese": "por+eng",
+                    "Russian": "rus+eng",
+                    "Turkish": "tur+eng",
+                }
                 tesseract = TesseractEngine(lang=lang_map.get(src_lang, "jpn+eng"))
             except Exception:
                 tesseract = None
@@ -380,11 +395,17 @@ class TranslationPipeline:
                         api_key=str(getattr(self.cfg, "gvision_api_key", "") or ""))
             except Exception:
                 pass
+        color_mode = self.cfg.ocr_color_mode_for(self.profile)
+        vertical_text = self.cfg.ocr_vertical_for(self.profile)
+        allow_manga = (src_lang or "").strip().lower() in ("", "auto", "japanese")
         return OcrPipeline(mode=mode, rapid=rapid,
-                            tesseract=tesseract,
-                            ocrspace=ocrspace, gvision=gvision,
-                            max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
-                            engine_name=engine_name_for(kind))
+                           tesseract=tesseract,
+                           ocrspace=ocrspace, gvision=gvision,
+                           max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),
+                           engine_name=engine_name_for(kind),
+                           color_mode=color_mode,
+                           vertical_text=vertical_text,
+                           allow_manga_fallback=allow_manga)
 
     def _ensure_english_ocr(self) -> OcrPipeline | None:
         """Lazy English rec-model pipeline for the spaceless retry.
@@ -455,19 +476,86 @@ class TranslationPipeline:
             cache_dir = Path.home() / ".cache" / "crescent"
         except Exception:
             cache_dir = None
+        game_ctx, glossary = self.cfg.effective_game_context(self.profile)
         return TranslatorChain.from_names(
             self.cfg.translators,
             ollama_host=self.cfg.ollama_host,
             ollama_model=self.cfg.ollama_model,
+            ollama_num_predict=int(getattr(self.cfg, "ollama_num_predict", 512) or 512),
             deepl_key=self.cfg.deepl_api_key,
             openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
             openai_key=getattr(self.cfg, "openai_api_key", ""),
             openai_model=getattr(self.cfg, "openai_model", ""),
             libre_host=getattr(self.cfg, "libre_host", ""),
+            llm_system_prompt=str(getattr(self.cfg, "llm_system_prompt", "") or ""),
+            game_context=game_ctx,
+            glossary=glossary,
             use_cache=bool(getattr(self.cfg, "use_trans_cache", True)),
             request_interval=float(getattr(self.cfg, "request_interval", 0.0) or 0.0),
             cache_dir=cache_dir,
         )
+
+    def _clean_text(self, text: str) -> str:
+        try:
+            from .config import parse_replace_rules
+            from .textprocess import TextProcessor
+            tp = TextProcessor(
+                remove_controls=bool(getattr(self.cfg, "tp_remove_controls", True)),
+                normalize_unicode=bool(getattr(self.cfg, "tp_normalize_unicode", True)),
+                strip_html_tags=bool(getattr(self.cfg, "tp_strip_html", True)),
+                strip_brace_furigana=bool(getattr(self.cfg, "tp_strip_braces", True)),
+                collapse_newlines=bool(getattr(self.cfg, "tp_collapse_newlines", True)),
+                dedup_chars=bool(getattr(self.cfg, "tp_dedup", True)),
+                dedup_lines=bool(getattr(self.cfg, "tp_dedup", True)),
+                dedup_progressive=bool(getattr(self.cfg, "tp_dedup", True)),
+                rules=parse_replace_rules(getattr(self.cfg, "replace_rules_text", "")),
+            )
+            cleaned = tp.process(text)
+            return cleaned or text
+        except Exception:
+            return text
+
+    def _ocr_single(self, png: bytes):
+        res = self.ocr.run(png)
+        if getattr(res, "text", ""):
+            res = self._maybe_retry_english(png, res)
+        if getattr(res, "text", ""):
+            res.text = self._clean_text(res.text)
+        return res
+
+    def _translate_cleaned(self, src_text: str, base: PipelineResult,
+                           context: list[str] | None, t0: float,
+                           on_stage=None) -> PipelineResult:
+        # Luna's ocr_text_diff gate: OCR jitter within N edits of the last
+        # committed line is not new dialogue — skip the result entirely
+        # instead of re-emitting it (Luna does the same).
+        if self._duplicate_text(src_text):
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+
+        src_lang, detected = self.cfg.resolve_src_lang(self.profile, src_text)
+        base.detected_lang = detected
+        dst_lang = self.cfg.dst_for(self.profile)
+
+        if on_stage:
+            on_stage("translate")
+        t1 = time.perf_counter()
+        out: ChainResult = self.chain.translate(src_text, src_lang, dst_lang, context)
+        base.timings["translate"] = _ms(t1)
+        base.timings["total"] = _ms(t0)
+        base.attempts = list(out.attempts)
+        if out.result is None:
+            base.error = "All translators failed:\n" + "\n".join(out.errors)
+            return base
+        base.dst = out.result.text
+        base.provider = out.result.provider
+        if not base.dst.strip():
+            base.error = "Translator returned empty text"
+            return base
+        if base.dst:
+            self._last = (src_text, base.dst, base.provider)
+        return base
 
     def run(self, png: bytes, context: list[str] | None = None, *,
             capture_backend: str = "", capture_ms: int = 0,
@@ -476,12 +564,7 @@ class TranslationPipeline:
         timings = {"capture": int(capture_ms)}
         if on_stage:
             on_stage("ocr")
-        res = self.ocr.run(png)
-        # Bundled CJK rec model has no space class: English captured with a
-        # Japanese src setting comes back spaceless ("loveHyprland"). Retry
-        # with the English model when the text looks spaceless.
-        if getattr(res, "text", ""):
-            res = self._maybe_retry_english(png, res)
+        res = self._ocr_single(png)
         timings["ocr"] = _ms(t0)
         for stage, ms in (res.stage_ms or {}).items():
             timings[f"ocr_{stage}"] = round(ms)
@@ -495,106 +578,89 @@ class TranslationPipeline:
             base.skipped = True
             base.timings["total"] = _ms(t0)
             return base
-
-        # Luna-style text preprocessing before the reuse gate / translate.
-        try:
-            from .textprocess import TextProcessor
-            tp = TextProcessor(
-                remove_controls=bool(getattr(self.cfg, "tp_remove_controls", True)),
-                normalize_unicode=bool(getattr(self.cfg, "tp_normalize_unicode", True)),
-                strip_html_tags=bool(getattr(self.cfg, "tp_strip_html", True)),
-                strip_brace_furigana=bool(getattr(self.cfg, "tp_strip_braces", True)),
-                collapse_newlines=bool(getattr(self.cfg, "tp_collapse_newlines", True)),
-                dedup_chars=bool(getattr(self.cfg, "tp_dedup", True)),
-                dedup_lines=bool(getattr(self.cfg, "tp_dedup", True)),
-                dedup_progressive=bool(getattr(self.cfg, "tp_dedup", True)),
-            )
-            cleaned = tp.process(res.text)
-            if cleaned:
-                res.text = cleaned
-                base.src = cleaned
-        except Exception:
-            pass
-
-        # Luna's ocr_text_diff gate: OCR jitter within N edits of the last
-        # committed line is not new dialogue — skip the result entirely
-        # instead of re-emitting it (Luna does the same).
-        if self._duplicate_text(res.text):
-            base.skipped = True
-            base.timings["total"] = _ms(t0)
-            return base
-
-        src_lang, detected = self.cfg.resolve_src_lang(self.profile, res.text)
-        base.detected_lang = detected
-        dst_lang = self.cfg.dst_for(self.profile)
-
-        if on_stage:
-            on_stage("translate")
-        t1 = time.perf_counter()
-        out: ChainResult = self.chain.translate(res.text, src_lang, dst_lang, context)
-        timings["translate"] = _ms(t1)
-        timings["total"] = _ms(t0)
-        base.attempts = list(out.attempts)
-        if out.result is None:
-            base.error = "All translators failed:\n" + "\n".join(out.errors)
-            return base
-        base.dst = out.result.text
-        base.provider = out.result.provider
-        if not base.dst.strip():
-            base.error = "Translator returned empty text"
-            return base
-        if base.dst:
-            self._last = (res.text, base.dst, base.provider)
-        return base
+        return self._translate_cleaned(res.text, base, context, t0, on_stage=on_stage)
 
     def run_all(self, pngs: list[bytes], context: list[str] | None = None, *,
                 capture_backend: str = "", capture_ms: int = 0,
                 on_stage=None) -> PipelineResult:
-        """Multi-region: run each PNG, join non-empty src/dst with newlines."""
+        """Multi-region: OCR every region, join source lines, dedup & translate once."""
         if not pngs:
             return PipelineResult(skipped=True, timings={"total": 0})
         if len(pngs) == 1:
             return self.run(pngs[0], context, capture_backend=capture_backend,
                             capture_ms=capture_ms, on_stage=on_stage)
         t0 = time.perf_counter()
+        timings: dict = {"capture": int(capture_ms)}
+        if on_stage:
+            on_stage("ocr")
         srcs: list[str] = []
-        dsts: list[str] = []
         boxes: list = []
-        prov = ""
         eng = ""
         conf = 0.0
-        attempts: list = []
-        timings: dict = {"capture": int(capture_ms)}
         first_png = pngs[0]
-        for png in pngs:
-            r = self.run(png, context, capture_backend=capture_backend,
-                         capture_ms=0, on_stage=None)
-            for k, v in (r.timings or {}).items():
-                if k != "capture":
-                    timings[k] = int(v)
-            attempts.extend(r.attempts or [])
-            if r.error or r.skipped or not r.src:
+        for idx, png in enumerate(pngs):
+            res = self._ocr_single(png)
+            for stage, ms in (res.stage_ms or {}).items():
+                key = f"ocr_{stage}"
+                timings[key] = int(timings.get(key, 0)) + round(ms)
+            if not res.text:
                 continue
-            srcs.append(r.src)
-            dsts.append(r.dst)
-            prov = prov or r.provider
-            eng = eng or r.ocr_engine
-            conf = max(conf, float(r.confidence or 0.0))
-            boxes.extend(list(r.boxes or []))
-        if not srcs:
-            return PipelineResult(skipped=True, timings={**timings, "total": _ms(t0)},
-                                  png=first_png, capture_backend=capture_backend)
-        # Update reuse cache to the joined text.
+            srcs.append(res.text)
+            eng = eng or res.engine
+            conf = max(conf, float(res.confidence or 0.0))
+            # Only boxes from the primary capture match the preview dimensions.
+            if idx == 0:
+                boxes.extend(list(res.boxes or []))
+        timings["ocr"] = _ms(t0)
         joined_src = "\n".join(srcs)
-        joined_dst = "\n".join(dsts)
-        if joined_dst:
-            self._last = (joined_src, joined_dst, prov)
-        return PipelineResult(
-            src=joined_src, dst=joined_dst, provider=prov, ocr_engine=eng,
-            confidence=conf, boxes=boxes, capture_backend=capture_backend,
-            timings={**timings, "total": _ms(t0)}, attempts=attempts,
-            png=first_png,
+        cw, ch = _image_size(first_png)
+        base = PipelineResult(
+            src=joined_src, ocr_engine=eng, confidence=conf,
+            boxes=boxes, capture_backend=capture_backend,
+            capture_width=cw, capture_height=ch,
+            timings=timings, png=first_png,
         )
+        if not joined_src:
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+        # Check the edit-distance gate ONCE on the combined multi-region text
+        # (never per-region, which compared region 2 against region 1).
+        if self._duplicate_text(joined_src):
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+        if on_stage:
+            on_stage("translate")
+        t1 = time.perf_counter()
+        dst_lang = self.cfg.dst_for(self.profile)
+        dsts: list[str] = []
+        attempts: list[TranslationAttempt] = []
+        errors: list[str] = []
+        prov = ""
+        detected_first = ""
+        for src_part in srcs:
+            src_lang, detected = self.cfg.resolve_src_lang(self.profile, src_part)
+            detected_first = detected_first or detected
+            out: ChainResult = self.chain.translate(src_part, src_lang, dst_lang, context)
+            attempts.extend(out.attempts or [])
+            if out.result is None or not out.result.text.strip():
+                errors.extend(out.errors or ["empty result"])
+                continue
+            dsts.append(out.result.text)
+            prov = prov or out.result.provider
+        base.timings["translate"] = _ms(t1)
+        base.timings["total"] = _ms(t0)
+        base.attempts = attempts
+        base.detected_lang = detected_first
+        if not dsts:
+            base.error = "All translators failed:\n" + "\n".join(errors)
+            return base
+        joined_dst = "\n".join(dsts)
+        base.dst = joined_dst
+        base.provider = prov
+        self._last = (joined_src, joined_dst, prov)
+        return base
 
     def _duplicate_text(self, text: str) -> bool:
         """True when `text` is within ocr_text_diff edits of the last

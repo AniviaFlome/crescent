@@ -97,6 +97,8 @@ class AppController(QObject):
     resetStateRequested = Signal()
     triggerResetRequested = Signal()
     inputRequested = Signal(int, object)
+    dictLookupRequested = Signal(int, str)
+    ankiSendRequested = Signal(int, object)
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -140,6 +142,7 @@ class AppController(QObject):
         # GlobalShortcuts portal binding (opt-in global hotkey).
         self._global_portal = None
         self._global_binding = False
+        self._global_trigger_seq = ""
         self._input_cancel: InputCancellation | None = None
         self._shutdown_done = False
 
@@ -185,6 +188,9 @@ class AppController(QObject):
         self._hook_last = ""
         self._hook_processes: list[dict] = []
         self._dict_results: list[dict] = []
+        self._dict_query = ""
+        self._dict_req_id = 0
+        self._anki_req_id = 0
         self._api = None
         self._blur_hooked = False
         self._auto_hide_seq = 0
@@ -204,6 +210,8 @@ class AppController(QObject):
         self.resetStateRequested.connect(self._worker.resetTranslationState)
         self.triggerResetRequested.connect(self._worker.resetTriggerState)
         self.inputRequested.connect(self._worker.translateInput)
+        self.dictLookupRequested.connect(self._worker.lookupWord)
+        self.ankiSendRequested.connect(self._worker.sendAnki)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
@@ -213,6 +221,8 @@ class AppController(QObject):
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
         self._worker.inputReady.connect(self._on_input_result)
+        self._worker.dictReady.connect(self._on_dict_result)
+        self._worker.ankiReady.connect(self._on_anki_result)
         self._thread.start()
 
         self._timer = QTimer(self)
@@ -282,6 +292,10 @@ class AppController(QObject):
     @Property("QVariantList", notify=stateChanged)
     def dictResults(self):
         return self._dict_results
+
+    @Property(str, notify=stateChanged)
+    def dictQuery(self) -> str:
+        return self._dict_query
 
     @Property(bool, notify=stateChanged)
     def networkRunning(self) -> bool:
@@ -529,9 +543,12 @@ class AppController(QObject):
 
     @Property("QVariantMap", notify=shortcutsChanged)
     def shortcuts(self) -> dict:
-        """Applied in-app shortcuts; Main.qml binds one Shortcut per entry."""
+        """Applied in-app shortcuts; empty string disables the binding."""
         def pick(name: str, default: str) -> str:
-            return (getattr(self.cfg, name, "") or default).strip()
+            val = getattr(self.cfg, name, None)
+            if val is None:
+                return default
+            return str(val).strip()
 
         return {
             "capture": pick("hotkey_capture", "F8"),
@@ -870,6 +887,7 @@ class AppController(QObject):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
             self._autosave_entry(result.src, result.dst, result.provider)
+            self._auto_speak(result.src, result.dst)
         self._auto_output(result.src, result.dst)
         if not getattr(result, "reused", False):
             self._context.append(result.src)
@@ -1025,6 +1043,11 @@ class AppController(QObject):
         try:
             self._timer.setInterval(self._poll_interval())
             self._timer.setSingleShot(False)
+            if self._running:
+                if self._auto_mode() == "trigger":
+                    self._timer.stop()
+                elif not self._timer.isActive():
+                    self._timer.start(self._poll_interval())
         except Exception:
             pass
 
@@ -1589,6 +1612,7 @@ class AppController(QObject):
         self._configure_worker()
         self._reset_context()
         self._apply_network()
+        self._apply_global_hotkeys()
         self.settingsSaved.emit()
         self._unmute_overlap()
         self._update_overlay_overlap()
@@ -1684,12 +1708,21 @@ class AppController(QObject):
         # Test the values on screen, not the last saved config: a provider
         # test exists precisely to validate an edit before saving it.
         vals = self._settings.values
+        nl = (name or "").strip().lower()
         self._providers.setStatus(name, "checking", "Testing…")
-        self.providerCheckRequested.emit(
-            name,
-            str(vals.get("ollama_host", "") or ""),
-            str(vals.get("ollama_model", "") or ""),
-            str(vals.get("deepl_api_key", "") or ""))
+        if nl == "openai-compat" or nl.startswith("llm:"):
+            host = str(vals.get("openai_endpoint", "") or "")
+            model = str(vals.get("openai_model", "") or "")
+            key = str(vals.get("openai_api_key", "") or "")
+        elif nl == "libre":
+            host = str(vals.get("libre_host", "") or "")
+            model = ""
+            key = ""
+        else:
+            host = str(vals.get("ollama_host", "") or "")
+            model = str(vals.get("ollama_model", "") or "")
+            key = str(vals.get("deepl_api_key", "") or "")
+        self.providerCheckRequested.emit(name, host, model, key)
         self.providersChanged.emit()
 
     @Slot()
@@ -1887,6 +1920,7 @@ class AppController(QObject):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
             self._autosave_entry(src, dst, provider)
+            self._auto_speak(src, dst)
         self._auto_output(src, dst)
         self._context.append(src)
         del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
@@ -1923,10 +1957,16 @@ class AppController(QObject):
                 f.write(f"[{time.strftime('%H:%M:%S')}] [{provider}]\n{src}\n{dst}\n\n")
         except Exception:
             pass
-        # Luna TTS auto-read: speak translations as they arrive.
+
+    def _auto_speak(self, src: str, dst: str) -> None:
+        """Luna TTS auto-read: decoupled from history_autosave."""
         try:
-            if bool(getattr(self.cfg, "tts_auto_read", False)):
-                self.speakText(dst)
+            if not bool(getattr(self.cfg, "tts_auto_read", False)):
+                return
+            target = str(getattr(self.cfg, "tts_target", "translation") or "translation").lower()
+            text = src if target == "source" else dst
+            if text:
+                self.speakText(text)
         except Exception:
             pass
 
@@ -1937,7 +1977,7 @@ class AppController(QObject):
         try:
             from .selector import RegionDialog
             if window_local:
-                full = CaptureService(self._wayland).grab_full(self._portal_frame())
+                full = CaptureService(self._wayland).grab_full(self._live_portal_frame())
                 if full is None:
                     self.toastRequested.emit("No window frame yet — wait a second and retry")
                     return
@@ -2069,7 +2109,9 @@ class AppController(QObject):
 
     @Slot()
     def speakCurrent(self) -> None:
-        self.speakText(self._last_dst)
+        target = str(getattr(self.cfg, "tts_target", "translation") or "translation").lower()
+        text = self._last_src if target == "source" else self._last_dst
+        self.speakText(text or self._last_dst or self._last_src)
 
     @Slot()
     def stopSpeaking(self) -> None:
@@ -2079,36 +2121,77 @@ class AppController(QObject):
         except Exception:
             pass
 
+    @Slot(str)
+    def retranslateText(self, text: str) -> None:
+        """Re-translate a specific line (from Live or History)."""
+        clean = (text or "").strip() or (self._last_src or "").strip()
+        if not clean:
+            self.toastRequested.emit("Nothing to re-translate yet")
+            return
+        self._translate_text(clean, engine="retranslate")
+
+    @Slot()
+    def clearCompareResults(self) -> None:
+        if self._all_results:
+            self._all_results = []
+            self.stateChanged.emit()
+
+    @Slot()
+    def clearDictResults(self) -> None:
+        if self._dict_results or self._dict_query:
+            self._dict_results = []
+            self._dict_query = ""
+            self.stateChanged.emit()
+
     # -- dictionary / Anki ---------------------------------------------
     @Slot(str)
     def lookupWord(self, word: str) -> None:
-        w = (word or "").strip() or self._last_src.strip().split(" ")[0]
+        w = (word or "").strip() or (self._last_src.strip().split(" ")[0] if self._last_src else "")
         if not w:
             self.toastRequested.emit("Nothing to look up")
             return
-        try:
-            from ..dict.jisho import lookup
-            self._dict_results = lookup(w)[:5]
-            if not self._dict_results:
-                self.toastRequested.emit(f"No dictionary entry for '{w[:20]}'")
-        except Exception as e:
+        self._dict_query = w
+        self._dict_req_id += 1
+        self.dictLookupRequested.emit(self._dict_req_id, w)
+        self.stateChanged.emit()
+
+    @Slot(int, str, object, str)
+    def _on_dict_result(self, req_id: int, word: str, rows, err: str) -> None:
+        if self._shutdown_done or req_id != self._dict_req_id:
+            return
+        if err:
             self._dict_results = []
-            self.toastRequested.emit(f"Dictionary failed: {e}")
+            self.toastRequested.emit(f"Dictionary failed: {err}")
+        else:
+            self._dict_results = list(rows or [])
+            if not self._dict_results:
+                self.toastRequested.emit(f"No dictionary entry for '{word[:20]}'")
         self.stateChanged.emit()
 
     @Slot()
     def sendToAnki(self) -> None:
-        if not self._last_src or not self._last_dst:
+        self.sendLineToAnki(self._last_src, self._last_dst)
+
+    @Slot(str, str)
+    def sendLineToAnki(self, front: str, back: str) -> None:
+        front = (front or "").strip()
+        back = (back or "").strip()
+        if not front or not back:
             self.toastRequested.emit("Nothing to send yet")
             return
-        try:
-            from ..anki.connect import add_note
-            add_note(deck=str(getattr(self.cfg, "anki_deck", "Default") or "Default"),
-                     front=self._last_src, back=self._last_dst,
-                     host=str(getattr(self.cfg, "anki_host", "http://127.0.0.1:8765")))
-            self.toastRequested.emit("Sent to Anki")
-        except Exception as e:
-            self.toastRequested.emit(f"Anki failed (is AnkiConnect running?): {e}")
+        self._anki_req_id += 1
+        self.ankiSendRequested.emit(self._anki_req_id, {
+            "deck": str(getattr(self.cfg, "anki_deck", "Default") or "Default"),
+            "host": str(getattr(self.cfg, "anki_host", "http://127.0.0.1:8765")),
+            "front": front,
+            "back": back,
+        })
+
+    @Slot(int, bool, str)
+    def _on_anki_result(self, req_id: int, ok: bool, message: str) -> None:
+        if self._shutdown_done or req_id != self._anki_req_id:
+            return
+        self.toastRequested.emit(message)
 
     # -- network API -----------------------------------------------------
     @Slot(bool)
@@ -2158,14 +2241,23 @@ class AppController(QObject):
         so it runs on a background thread and reports back via a toast.
         """
         want = bool(getattr(self.cfg, "global_hotkey", False))
+        seq = (getattr(self.cfg, "hotkey_trigger", "") or "F8").strip()
         if not want:
             if self._global_portal is not None:
                 portal, self._global_portal = self._global_portal, None
+                self._global_trigger_seq = ""
                 Thread(target=_safe_portal_close, args=(portal,),
                        name="crescent-globalhotkey-close", daemon=True).start()
             return
-        if self._global_portal is not None or self._global_binding:
+        if self._global_binding:
             return
+        if self._global_portal is not None:
+            if self._global_trigger_seq == seq:
+                return
+            portal, self._global_portal = self._global_portal, None
+            self._global_trigger_seq = ""
+            Thread(target=_safe_portal_close, args=(portal,),
+                   name="crescent-globalhotkey-close", daemon=True).start()
         try:
             from ..hotkeys import GlobalShortcutsPortal, Shortcut, portal_available
         except Exception as e:
@@ -2176,8 +2268,7 @@ class AppController(QObject):
                 "Global shortcuts need PyGObject — the in-app trigger still works")
             return
         self._global_binding = True
-        seq = (getattr(self.cfg, "hotkey_capture", "") or "F8").strip()
-        cfg, ctrl = self.cfg, self
+        ctrl = self
 
         def bind():
             try:
@@ -2186,6 +2277,7 @@ class AppController(QObject):
                     [Shortcut("capture", "Crescent capture / trigger", seq)],
                     ctrl._on_global_shortcut)
                 ctrl._global_portal = portal
+                ctrl._global_trigger_seq = seq
                 ctrl.toastRequested.emit(
                     f"Global trigger bound ({seq}) — works while the game is focused")
             except Exception as e:

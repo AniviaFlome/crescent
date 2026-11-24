@@ -10,7 +10,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--help-engines", action="store_true", help="list OCR/translator availability")
     ap.add_argument("--hook-list", action="store_true", help="list attachable processes (needs frida)")
     ap.add_argument("--hook-scan", metavar="PID", help="one-shot procmem UTF-16LE scan of a process (no injection)")
-    ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR+translate of the active profile region (for compositor keybinds)")
+    ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR+translate (triggers running GUI if open, else headless)")
+    ap.add_argument("--trigger", action="store_true", help="trigger capture/settle on running Crescent GUI (for compositor keybinds)")
+    ap.add_argument("--toggle-pause", action="store_true", help="pause or resume the running Crescent GUI")
+    ap.add_argument("--toggle-overlay", action="store_true", help="show or hide the running Crescent overlay")
+    ap.add_argument("--headless", action="store_true", help="with --ocr-once/--trigger, force standalone headless pass even if GUI is running")
     ap.add_argument("--ui-smoke", action="store_true", help="load the QML UI offscreen and exit (CI)")
     ap.add_argument("--engine-stdio", action="store_true",
                     help="run the translation engine as a JSON-lines protocol on stdin/stdout (frontend hedge)")
@@ -31,7 +35,23 @@ def main(argv: list[str] | None = None) -> int:
         return _hook_list()
     if args.hook_scan:
         return _hook_scan(args.hook_scan)
+    if args.toggle_pause:
+        return _ipc_only("toggle-pause")
+    if args.toggle_overlay:
+        return _ipc_only("toggle-overlay")
+    if args.trigger:
+        if not args.headless:
+            from .ipc import send_command
+            ok, _detail = send_command("trigger")
+            if ok:
+                return 0
+        return _ocr_once()
     if args.ocr_once:
+        if not args.headless:
+            from .ipc import send_command
+            ok, _detail = send_command("ocr-once")
+            if ok:
+                return 0
         return _ocr_once()
     if args.ui_smoke:
         from .ui.app import run_app
@@ -99,6 +119,17 @@ def _hook_scan(target: str) -> int:
     return 0
 
 
+def _ipc_only(cmd: str) -> int:
+    from .ipc import send_command
+    ok, detail = send_command(cmd)
+    if ok:
+        if detail:
+            print(detail)
+        return 0
+    print(f"crescent: no running GUI instance to handle --{cmd}", file=sys.stderr)
+    return 1
+
+
 def _ocr_once() -> int:
     """Headless single pass: capture -> OCR -> translate -> print/notify.
 
@@ -113,7 +144,7 @@ def _ocr_once() -> int:
     cfg = AppConfig.load()
     profile = Profile.load(cfg.active_profile)
 
-    cap = CaptureService().grab(profile)
+    cap = CaptureService(backend=cfg.capture_backend).grab(profile)
     if cap is None:
         print("crescent: capture failed (grim/portal/mss unavailable)", file=sys.stderr)
         return 1
