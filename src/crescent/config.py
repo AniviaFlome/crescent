@@ -152,6 +152,7 @@ class AppConfig:
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     libre_host: str = "http://127.0.0.1:5000"
+    lingva_host: str = "https://lingva.ml"
     llm_system_prompt: str = ""  # optional custom LLM system prompt
     # Opt-in generic game/media context & glossary (never hardcoded to any title).
     game_context_enabled: bool = False

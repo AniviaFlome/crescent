@@ -74,13 +74,14 @@ class EngineStdio(QObject):
     """
 
     def __init__(self, controller, in_fd: int = 0, out_fd: int = 1,
-                 wire_io: bool = False, parent=None):
+                 wire_io: bool = False, on_stop=None, parent=None):
         from PySide6.QtCore import QSocketNotifier, QTimer
 
         super().__init__(parent)
         self._controller = controller
         self._in_fd = int(in_fd)
         self._out_fd = int(out_fd)
+        self._on_stop = on_stop
         self._buffer = b""
         self._client_pid = 0
         self._pending: dict[int, str] = {}
@@ -119,7 +120,8 @@ class EngineStdio(QObject):
 
     def stop(self) -> None:
         """Idempotent graceful stop: bye event, controller shutdown."""
-        if not hasattr(self, "_stopped"):
+        first_stop = not hasattr(self, "_stopped")
+        if first_stop:
             self._emit({"v": PROTOCOL_VERSION, "type": "bye"})
             self._stopped = True
         try:
@@ -133,6 +135,11 @@ class EngineStdio(QObject):
             self._controller.shutdown()
         except Exception:
             pass
+        if first_stop and self._on_stop is not None:
+            try:
+                self._on_stop()
+            except Exception:
+                pass
 
     def finished(self) -> bool:
         return hasattr(self, "_stopped")
@@ -335,7 +342,7 @@ def run_engine(in_fd: int = 0, out_fd: int = 1) -> int:
 
     controller = AppController(headless=True)
     engine = EngineStdio(controller, in_fd=in_fd, out_fd=out_fd,
-                         wire_io=True)
+                         wire_io=True, on_stop=app.quit)
     engine.start()
 
     def quit(*_args):

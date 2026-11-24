@@ -350,6 +350,7 @@ class PipelineWorker(QObject):
                 from ..translate.chain import TranslatorChain
                 is_openai = nl == "openai-compat" or nl.startswith("llm:")
                 is_libre = nl == "libre"
+                is_lingva = nl == "lingva"
                 chain = TranslatorChain.from_names(
                     [name],
                     ollama_host=self.cfg.ollama_host,
@@ -363,6 +364,8 @@ class PipelineWorker(QObject):
                                   else getattr(self.cfg, "openai_model", "")),
                     libre_host=(ollama_host if is_libre and ollama_host
                                 else getattr(self.cfg, "libre_host", "")),
+                    lingva_host=(ollama_host if is_lingva and ollama_host
+                                 else getattr(self.cfg, "lingva_host", "")),
                     use_cache=False)
                 if not chain.translators:
                     self.providerStatus.emit(name, False, "Unknown provider")

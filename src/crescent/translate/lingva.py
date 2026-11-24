@@ -2,10 +2,23 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from .base import TranslateError, TranslateResult, Translator
+
+DEFAULT_HOST = "https://lingva.ml"
+FALLBACK_HOSTS = (
+    "https://lingva.ml",
+    "https://lingva.thedaviddelta.com",
+    "https://lingva.dialectapp.org",
+)
+
+_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 _LANG = {
     "Japanese": "ja",
@@ -25,8 +38,9 @@ _LANG = {
 class LingvaTranslator(Translator):
     name = "lingva"
 
-    def __init__(self, host: str = "https://lingva.ml", timeout: float = 15.0):
-        self.host = (host or "https://lingva.ml").rstrip("/")
+    def __init__(self, host: str = DEFAULT_HOST, timeout: float = 15.0):
+        self.host = (host or DEFAULT_HOST).rstrip("/")
+        self._custom_host = bool((host or "").strip()) and self.host != DEFAULT_HOST
         self.timeout = timeout
 
     def translate(self, text: str, src: str = "Japanese", dst: str = "English",
@@ -34,16 +48,31 @@ class LingvaTranslator(Translator):
         if not text.strip():
             return TranslateResult("", self.name)
         sl, tl = _LANG.get(src, "auto"), _LANG.get(dst, "en")
-        url = f"{self.host}/api/v1/{sl}/{tl}/{urllib.parse.quote(text)}"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                data = json.loads(r.read().decode("utf-8"))
-            out = str(data.get("translation", "")).strip()
-            if not out:
-                raise TranslateError("lingva: empty response")
-            return TranslateResult(out, self.name)
-        except TranslateError:
-            raise
-        except Exception as e:
-            raise TranslateError(f"lingva failed: {e}") from e
+        encoded = urllib.parse.quote(text, safe="")
+        hosts = (self.host,) if self._custom_host else FALLBACK_HOSTS
+        errs: list[str] = []
+        for host in hosts:
+            url = f"{host}/api/v1/{sl}/{tl}/{encoded}"
+            try:
+                req = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": _UA, "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                out = str(data.get("translation", "")).strip()
+                if out:
+                    return TranslateResult(out, self.name)
+                errs.append(f"{host}: empty response")
+            except urllib.error.HTTPError as e:
+                errs.append(f"{host}: HTTP {e.code}")
+            except Exception as e:
+                errs.append(f"{host}: {e}")
+        joined = "; ".join(errs)
+        if not self._custom_host:
+            raise TranslateError(
+                f"lingva failed ({joined}) — public Lingva instances are currently "
+                "blocked/down; set a custom/self-hosted Lingva host in "
+                "Settings → Translation or use Google/Bing/Ollama"
+            )
+        raise TranslateError(f"lingva failed: {joined}")

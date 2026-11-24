@@ -477,3 +477,144 @@ def test_controller_shortcuts_clear_and_timer_mode_switch_and_tts_decoupled(
         assert req[-1] == ("openai-compat", "http://draft-llm/v1", "gpt-test", "sk-draft")
     finally:
         ctrl.shutdown()
+
+
+# -- Bing web session, Lingva encoding/host wiring, chain cache label --------
+
+def test_bing_session_reuse_and_retry(monkeypatch):
+    import urllib.request as U
+
+    from crescent.translate.bing import BingFreeTranslator
+
+    calls = []
+
+    class FakeResp:
+        def __init__(self, body: bytes, final_url: str = "https://www.bing.com/translator"):
+            self._body = body
+            self._url = final_url
+
+        def read(self):
+            return self._body
+
+        def geturl(self):
+            return self._url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    post_replies = [
+        b'[{"translations":[{"text":"Birinci"}]}]',
+        b'{"statusCode":205}',
+        b'[{"translations":[{"text":"Ikinci"}]}]',
+    ]
+    post_idx = {"i": 0}
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            calls.append((req.full_url, req.data))
+            if req.data is None:
+                html = (
+                    b'<html><div id="rich_tta" data-iid="translator.5023"></div>'
+                    b'<script>IG:"AB12CD",var params_AbusePreventionHelper = '
+                    b'[170000,"tok123",3600000];</script></html>'
+                )
+                return FakeResp(html)
+            body = post_replies[post_idx["i"]]
+            post_idx["i"] += 1
+            return FakeResp(body)
+
+    monkeypatch.setattr(U, "build_opener", lambda *a, **kw: FakeOpener())
+    tr = BingFreeTranslator()
+    assert tr.translate("First", "English", "Turkish").text == "Birinci"
+    # Second call receives statusCode 205, clears session, re-fetches HTML, and succeeds.
+    assert tr.translate("Second", "English", "Turkish").text == "Ikinci"
+    gets = [u for u, d in calls if d is None]
+    posts = [u for u, d in calls if d is not None]
+    assert len(gets) == 2
+    assert len(posts) == 3
+    assert "IG=AB12CD" in posts[0]
+    assert "IID=translator.5023.1" in posts[0]
+    assert "ttranslatev3" in posts[2]
+
+
+def test_lingva_slash_encoding_and_custom_host_wiring(monkeypatch):
+    import urllib.request as U
+
+    from crescent.translate.lingva import LingvaTranslator
+
+    seen_urls = []
+
+    class FakeResp:
+        def __init__(self, payload: bytes):
+            self._payload = payload
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        seen_urls.append(req.full_url)
+        return FakeResp(b'{"translation":"31/7"}')
+
+    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    lt = LingvaTranslator(host="http://127.0.0.1:3000/")
+    assert lt.translate("7/31", "English", "Turkish").text == "31/7"
+    assert seen_urls == ["http://127.0.0.1:3000/api/v1/en/tr/7%2F31"]
+
+    # Custom host must NOT leak requests to FALLBACK_HOSTS on failure.
+    seen_urls.clear()
+
+    def always_fail(req, timeout=None):
+        seen_urls.append(req.full_url)
+        raise OSError("conn refused")
+
+    monkeypatch.setattr(U, "urlopen", always_fail)
+    with pytest.raises(TranslateError, match="conn refused"):
+        lt.translate("hello", "English", "Turkish")
+    assert seen_urls == ["http://127.0.0.1:3000/api/v1/en/tr/hello"]
+
+    # Default host falls back across FALLBACK_HOSTS and surfaces hint.
+    seen_urls.clear()
+    default_lt = LingvaTranslator()
+    with pytest.raises(TranslateError, match="self-hosted"):
+        default_lt.translate("hello", "English", "Turkish")
+    assert len(seen_urls) == 3
+
+    chain = TranslatorChain.from_names(
+        ["lingva"], lingva_host="http://127.0.0.1:3000", use_cache=False)
+    assert chain.translators[0].host == "http://127.0.0.1:3000"
+
+
+def test_chain_cache_hit_preserves_provider_label_and_all_results(tmp_path):
+    cache = TranslationCache(tmp_path)
+
+    class ModelTr(Translator):
+        name = "ollama-translategemma"
+
+        def __init__(self):
+            self.model = "translategemma:4b"
+            self.calls = 0
+
+        def translate(self, text, src="English", dst="Turkish", context=None):
+            self.calls += 1
+            return TranslateResult("Merhaba", f"{self.name}:{self.model}")
+
+    tr = ModelTr()
+    chain = TranslatorChain([tr], cache=cache, use_cache=True)
+    cold = chain.translate("Hello", "English", "Turkish")
+    warm = chain.translate("Hello", "English", "Turkish")
+    warm_all = chain.translate_all("Hello", "English", "Turkish")
+    assert tr.calls == 1
+    assert cold.result.provider == "ollama-translategemma:translategemma:4b"
+    assert warm.result.provider == "ollama-translategemma:translategemma:4b"
+    assert len(warm.all_results) == 1
+    assert warm_all.all_results[0].provider == "ollama-translategemma:translategemma:4b"
+    cache.close()

@@ -1718,6 +1718,10 @@ class AppController(QObject):
             host = str(vals.get("libre_host", "") or "")
             model = ""
             key = ""
+        elif nl == "lingva":
+            host = str(vals.get("lingva_host", "") or "")
+            model = ""
+            key = ""
         else:
             host = str(vals.get("ollama_host", "") or "")
             model = str(vals.get("ollama_model", "") or "")
@@ -2221,6 +2225,7 @@ class AppController(QObject):
                         openai_key=getattr(self.cfg, "openai_api_key", ""),
                         openai_model=getattr(self.cfg, "openai_model", ""),
                         libre_host=getattr(self.cfg, "libre_host", ""),
+                        lingva_host=getattr(self.cfg, "lingva_host", ""),
                         use_cache=True)
                 self._api = ApiServer(port=port, chain_factory=_factory)
                 if self._api.start():

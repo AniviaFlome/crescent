@@ -487,6 +487,7 @@ class TranslationPipeline:
             openai_key=getattr(self.cfg, "openai_api_key", ""),
             openai_model=getattr(self.cfg, "openai_model", ""),
             libre_host=getattr(self.cfg, "libre_host", ""),
+            lingva_host=getattr(self.cfg, "lingva_host", ""),
             llm_system_prompt=str(getattr(self.cfg, "llm_system_prompt", "") or ""),
             game_context=game_ctx,
             glossary=glossary,

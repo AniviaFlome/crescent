@@ -79,10 +79,14 @@ class TranslatorChain:
             pass
 
     @staticmethod
-    def _cache_provider(t: Translator) -> str:
+    def _provider_label(t: Translator) -> str:
         name = getattr(t, "name", type(t).__name__)
         model = str(getattr(t, "model", "") or "").strip()
-        key = f"{name}:{model}" if model else name
+        return f"{name}:{model}" if model else name
+
+    @staticmethod
+    def _cache_provider(t: Translator) -> str:
+        key = TranslatorChain._provider_label(t)
         # Scope LLM cache entries by active system prompt / game context / glossary
         # so toggling game context or updating terms never serves stale cache hits.
         ctx = str(getattr(t, "game_context", "") or "").strip()
@@ -112,8 +116,9 @@ class TranslatorChain:
             a0 = time.perf_counter()
             hit = self._cached(ckey, text, src, dst)
             if hit is not None:
+                cached = TranslateResult(hit, self._provider_label(t))
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
-                return ChainResult(TranslateResult(hit, name), errors, attempts, _ms(t0))
+                return ChainResult(cached, errors, attempts, _ms(t0), [cached])
             self._throttle()
             try:
                 res = t.translate(text, src, dst, context)
@@ -149,7 +154,7 @@ class TranslatorChain:
             a0 = time.perf_counter()
             hit = self._cached(ckey, text, src, dst)
             if hit is not None:
-                return (name, True, _ms(a0), TranslateResult(hit, name), "")
+                return (name, True, _ms(a0), TranslateResult(hit, self._provider_label(t)), "")
             try:
                 res = t.translate(text, src, dst, context)
                 self._store(ckey, text, src, dst, res.text)
@@ -182,7 +187,7 @@ class TranslatorChain:
                    ollama_model: str = "", ollama_num_predict: int = 512,
                    deepl_key: str = "",
                    openai_endpoint: str = "", openai_key: str = "",
-                   openai_model: str = "", libre_host: str = "",
+                   openai_model: str = "", libre_host: str = "", lingva_host: str = "",
                    llm_system_prompt: str = "",
                    game_context: str = "",
                    glossary: list[dict] | None = None,
@@ -249,7 +254,7 @@ class TranslatorChain:
             elif nl == "mymemory":
                 items.append(MyMemoryTranslator())
             elif nl == "lingva":
-                items.append(LingvaTranslator())
+                items.append(LingvaTranslator(host=lingva_host or "https://lingva.ml"))
             elif nl == "libre":
                 items.append(LibreTranslator(host=libre_host or "http://127.0.0.1:5000"))
             elif nl.startswith(("openai-compat", "llm:")):

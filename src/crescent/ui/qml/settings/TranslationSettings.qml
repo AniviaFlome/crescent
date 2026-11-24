@@ -372,6 +372,31 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "Lingva"
+            subtitle: "Self-hosted or public Google-scrape instance"
+
+            SettingRow {
+                resetKey: "lingva_host"
+                label: "Host"
+                SettingTextField {
+                    Layout.preferredWidth: 260
+                    configKey: "lingva_host"
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppButton {
+                    text: "Test Lingva"
+                    iconName: "zap"
+                    onClicked: App.testProvider("lingva")
+                }
+                Item { Layout.fillWidth: true }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Ollama"
             subtitle: "Background-only: Crescent never starts or pulls models"
 

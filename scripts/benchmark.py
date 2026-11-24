@@ -317,11 +317,11 @@ def _providers() -> list[tuple[str, object]]:
     from crescent.translate.lingva import LingvaTranslator
     from crescent.translate.mymemory import MyMemoryTranslator
     from crescent.translate.ollama import is_translategemma
+    cfg = AppConfig.load()
     out = [("google", GoogleFreeTranslator()),
            ("bing", BingFreeTranslator()),
            ("mymemory", MyMemoryTranslator()),
-           ("lingva", LingvaTranslator())]
-    cfg = AppConfig.load()
+           ("lingva", LingvaTranslator(host=getattr(cfg, "lingva_host", "") or "https://lingva.ml"))]
     if getattr(cfg, "deepl_api_key", ""):
         from crescent.translate.deepl import DeepLTranslator
         out.append(("deepl", DeepLTranslator(api_key=cfg.deepl_api_key)))

@@ -266,3 +266,39 @@ def test_stop_is_idempotent_and_emits_bye(engine):
     byes = [m for m in engine.emitted if m["type"] == "bye"]
     assert len(byes) == 1
     assert engine.finished()
+
+
+def test_stop_invokes_on_stop_once_and_fires_on_eof_and_dead_client(qapp):
+    import os
+
+    ctrl = StubController()
+    r_fd, w_fd = os.pipe()
+    stopped = []
+    eng = EngineStdio(ctrl, in_fd=r_fd, out_fd=1, wire_io=True,
+                      on_stop=lambda: stopped.append("quit"))
+    emitted = []
+    eng._emit = lambda msg: emitted.append(msg)
+    try:
+        # Close write end so _on_readable sees EOF (b"") -> stop + on_stop once.
+        os.close(w_fd)
+        eng._on_readable()
+        assert eng.finished()
+        assert stopped == ["quit"]
+        assert [m for m in emitted if m["type"] == "bye"]
+        eng.stop()
+        assert stopped == ["quit"]
+    finally:
+        try:
+            os.close(r_fd)
+        except OSError:
+            pass
+
+    # Dead client PID triggers _check_client() -> stop + on_stop once.
+    ctrl2 = StubController()
+    stopped2 = []
+    eng2 = EngineStdio(ctrl2, wire_io=False, on_stop=lambda: stopped2.append("quit"))
+    eng2._emit = lambda _msg: None
+    eng2._client_pid = 999_999_999
+    eng2._check_client()
+    assert eng2.finished()
+    assert stopped2 == ["quit"]
