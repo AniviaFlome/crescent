@@ -71,6 +71,20 @@ def image_rect_to_pixels(display_rect: tuple[int, int, int, int],
     return (x, y, w, h)
 
 
+def clamp_overlay_rect(rect: tuple[int, int, int, int],
+                       bounds: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Clamp an overlay plate rect inside container bounds (x, y, w, h)."""
+    rx, ry, rw, rh = (int(v) for v in rect)
+    bx, by, bw, bh = (int(v) for v in bounds)
+    bw = max(1, bw)
+    bh = max(1, bh)
+    w = max(1, min(rw, bw))
+    h = max(1, min(rh, bh))
+    x = max(bx, min(rx, bx + bw - w))
+    y = max(by, min(ry, by + bh - h))
+    return (x, y, w, h)
+
+
 def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> tuple[int, int] | None:
     """Drag the whole overlay rect on screen; return new top-left, or None.
 
@@ -178,6 +192,16 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
             if e.key() == _Qt.Key_Escape:
                 self.close()
                 self._loop.quit()
+
+        def resizeEvent(self, e):
+            super().resizeEvent(e)
+            cx, cy, cw, ch = clamp_overlay_rect(
+                (self._plate_rect.x(), self._plate_rect.y(),
+                 self._plate_rect.width(), self._plate_rect.height()),
+                (0, 0, self.width(), self.height()),
+            )
+            self._plate_rect = QRect(cx, cy, cw, ch)
+            self.update()
 
     loop = QEventLoop()
     dlg = OverlayPicker(loop)

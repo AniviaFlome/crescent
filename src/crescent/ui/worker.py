@@ -94,7 +94,11 @@ class PipelineWorker(QObject):
         self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
         self.profile = Profile.from_dict(dict(profile_dict or {}))
         self.capture.backend = (self.cfg.capture_backend or "auto").strip().lower()
-        self.pipeline = TranslationPipeline(self.cfg, self.profile)
+        if self.pipeline is not None and callable(getattr(self.pipeline, "reconfigure", None)):
+            need_warmup = self.pipeline.reconfigure(self.cfg, self.profile)
+        else:
+            self.pipeline = TranslationPipeline(self.cfg, self.profile)
+            need_warmup = True
         # Luna's three automation methods. Only analysis settles on frame
         # similarity: period must honor "OCR once per poll interval" (the
         # fuzzy gate used to run there too and swallowed real dialogue
@@ -118,10 +122,11 @@ class PipelineWorker(QObject):
             self.gate = None
         self._last_periodic_hash = None
         self._trigger_last = None
-        try:
-            self.pipeline.warmup()
-        except Exception:
-            pass
+        if need_warmup:
+            try:
+                self.pipeline.warmup()
+            except Exception:
+                pass
 
     def _signature(self, png: bytes):
         """MSSIM grayscale array (Luna's metric), bytes fallback, or None."""
@@ -129,6 +134,34 @@ class PipelineWorker(QObject):
         if sig is None:
             sig = frame_signature(png)
         return sig
+
+    def _combined_signature(self, caps):
+        """Compute a frame signature covering all captured regions."""
+        if not caps:
+            return None
+        if len(caps) == 1:
+            return self._signature(caps[0].png)
+        sigs = [self._signature(c.png) for c in caps]
+        if any(s is None for s in sigs):
+            return None
+        return tuple(sigs)
+
+    def _allow_frame_sig(self, sig) -> bool:
+        """Apply analysis or trigger frame gating to a computed signature."""
+        if sig is None:
+            return False
+        if self._auto_mode == "analysis" and self.gate is not None:
+            return bool(self.gate.offer(sig))
+        if self._auto_mode == "trigger":
+            if self._trigger_last is None:
+                self._trigger_last = sig  # first sighting
+                return False
+            if frame_similarity(sig, self._trigger_last) >= self._trigger_threshold:
+                self._trigger_last = None  # settled: OCR this frame
+                return True
+            self._trigger_last = sig
+            return False
+        return True
 
     @Slot(int, object, object, bool)
     def process(self, request_id: int, portal_frame, context, force: bool) -> None:
@@ -165,50 +198,47 @@ class PipelineWorker(QObject):
                 self.skipped.emit(request_id)
                 return
             self.stageChanged.emit("capture")
-            caps = self.capture.grab_all(self.profile, portal_frame)
-            if not caps:
-                self.failed.emit(
-                    request_id,
-                    "No capture backend. Try Pick region, portal, grim or mss.")
-                return
-            if not force:
-                import hashlib
-                joined = b"".join(c.png for c in caps)
-                if self._auto_mode == "analysis" and self.gate is not None:
-                    # Luna's MSSIM metric; byte-signature fallback when
-                    # numpy/PIL are unavailable.
-                    sig = self._signature(joined)
-                    offer = sig is not None and self.gate.offer(sig)
-                    if not offer:
-                        self.skipped.emit(request_id)
-                        return
-                elif self._auto_mode == "trigger":
-                    # Luna's trigger method: poll until consecutive frames
-                    # are similar enough, then OCR exactly once.
-                    sig = self._signature(joined)
-                    if sig is None:
-                        self.skipped.emit(request_id)
-                        return
-                    if self._trigger_last is None:
-                        self._trigger_last = sig  # first sighting
-                        self.skipped.emit(request_id)
-                        return
-                    if frame_similarity(sig, self._trigger_last) >= self._trigger_threshold:
-                        self._trigger_last = None  # settled: OCR this frame
+            fast_sig = None
+            if (not force and self._auto_mode in ("analysis", "trigger")
+                    and isinstance(portal_frame, dict)
+                    and portal_frame.get("frame") is not None
+                    and type(self.capture) is CaptureService):
+                fast_sig = self.capture.portal_gray_signatures(self.profile, portal_frame)
+            if fast_sig is not None:
+                if not self._allow_frame_sig(fast_sig):
+                    self.skipped.emit(request_id)
+                    return
+                caps = self.capture.grab_all(self.profile, portal_frame)
+                if not caps:
+                    self.failed.emit(
+                        request_id,
+                        "No capture backend. Try Pick region, portal, grim or mss.")
+                    return
+            else:
+                caps = self.capture.grab_all(self.profile, portal_frame)
+                if not caps:
+                    self.failed.emit(
+                        request_id,
+                        "No capture backend. Try Pick region, portal, grim or mss.")
+                    return
+                if not force:
+                    if self._auto_mode in ("analysis", "trigger"):
+                        sig = self._combined_signature(caps)
+                        if not self._allow_frame_sig(sig):
+                            self.skipped.emit(request_id)
+                            return
                     else:
-                        self._trigger_last = sig
-                        self.skipped.emit(request_id)
-                        return
-                else:
-                    # Period: skip only a byte-identical repeat of the last
-                    # OCR'd capture — a static screen costs one hash compare.
-                    # Any real change (even 1px) OCRs on this very tick; the
-                    # text gate keeps identical text from re-translating.
-                    combined = hashlib.sha256(joined).hexdigest()
-                    if combined == self._last_periodic_hash:
-                        self.skipped.emit(request_id)
-                        return
-                    self._last_periodic_hash = combined
+                        # Period: skip only a byte-identical repeat of the last
+                        # OCR'd capture — a static screen costs one hash compare.
+                        # Any real change (even 1px) OCRs on this very tick; the
+                        # text gate keeps identical text from re-translating.
+                        import hashlib
+                        joined = b"".join(c.png for c in caps)
+                        combined = hashlib.sha256(joined).hexdigest()
+                        if combined == self._last_periodic_hash:
+                            self.skipped.emit(request_id)
+                            return
+                        self._last_periodic_hash = combined
             cap0 = caps[0]
             pngs = [c.png for c in caps]
             if len(pngs) == 1:

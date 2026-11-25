@@ -991,3 +991,228 @@ def test_global_hotkey_binding_routes_the_capture_trigger(
     from PySide6.QtWidgets import QApplication
     QApplication.processEvents()
     assert len(dispatched) == before
+
+
+def _stub_screen(monkeypatch, x=0, y=0, w=2560, h=1440):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QGuiApplication
+
+    class _Screen:
+        def geometry(self):
+            return QRect(x, y, w, h)
+
+    stub = _Screen()
+    monkeypatch.setattr(QGuiApplication, "screenAt", staticmethod(lambda *a, **k: stub))
+    monkeypatch.setattr(QGuiApplication, "primaryScreen", staticmethod(lambda *a, **k: stub))
+    return stub
+
+
+def test_move_overlay_persists_globally_and_reopens_at_saved_position(controller, monkeypatch):
+    from crescent.config import AppConfig
+    from crescent.ui import selector as sel_mod
+
+    _stub_screen(monkeypatch, 0, 0, 2560, 1440)
+    controller.profile.region.x = 100
+    controller.profile.region.y = 200
+    controller.profile.region.w = 400
+    controller.profile.region.h = 120
+
+    recorded = {}
+
+    class SpyOverlay:
+        def __getattr__(self, name):
+            if name.startswith("set_"):
+                return lambda *args: recorded.setdefault(name, []).append(args)
+            raise AttributeError(name)
+
+    controller.overlay = SpyOverlay()
+
+    seen_initial = []
+    drops = [(500, 700), (620, 760)]
+
+    def fake_pick(initial=None):
+        seen_initial.append(initial)
+        return drops.pop(0)
+
+    monkeypatch.setattr(sel_mod, "pick_overlay_position", fake_pick)
+
+    controller.pickOverlayPosition()
+    assert controller.cfg.overlay_anchor == "manual"
+    assert controller.cfg.overlay_offset_x == 400
+    assert controller.cfg.overlay_offset_y == 500
+    assert controller.settings.values["overlay_anchor"] == "manual"
+    assert controller.settings.values["overlay_offset_x"] == 400
+    assert controller.settings.values["overlay_offset_y"] == 500
+    assert controller.settings.dirty is False
+
+    loaded = AppConfig.load()
+    assert loaded.overlay_anchor == "manual"
+    assert loaded.overlay_offset_x == 400
+    assert loaded.overlay_offset_y == 500
+
+    assert recorded["set_anchor"][-1] == ("manual",)
+    assert recorded["set_offsets"][-1] == (400, 500)
+
+    # Opening Move overlay a second time must start at (500, 700), not the top.
+    controller.pickOverlayPosition()
+    assert len(seen_initial) == 2
+    assert seen_initial[1][:2] == (500, 700)
+    assert controller.cfg.overlay_offset_x == 520
+    assert controller.cfg.overlay_offset_y == 560
+
+
+def test_move_overlay_preserves_unrelated_unsaved_settings_drafts(controller, monkeypatch):
+    from crescent.config import AppConfig
+    from crescent.ui import selector as sel_mod
+
+    _stub_screen(monkeypatch)
+    controller.profile.region.x = 50
+    controller.profile.region.y = 80
+    controller.settings.setValue("dst_lang", "French")
+    assert controller.settings.dirty is True
+
+    monkeypatch.setattr(sel_mod, "pick_overlay_position", lambda initial=None: (350, 480))
+    controller.pickOverlayPosition()
+
+    assert controller.settings.dirty is True
+    assert controller.settings.values["dst_lang"] == "French"
+    assert controller.cfg.dst_lang == "English"
+    loaded = AppConfig.load()
+    assert loaded.dst_lang == "English"
+    assert loaded.overlay_anchor == "manual"
+    assert loaded.overlay_offset_x == 300
+    assert loaded.overlay_offset_y == 400
+
+
+def test_move_overlay_updates_profile_override_when_profile_overrides_position(controller, monkeypatch):
+    from crescent.config import Profile
+    from crescent.ui import selector as sel_mod
+
+    _stub_screen(monkeypatch)
+    controller.profile.region.x = 100
+    controller.profile.region.y = 100
+    controller.profile.overlay_anchor = "below"
+    controller.profile.overlay_offset_x = 10
+    controller.profile.overlay_offset_y = 20
+    controller.profile.save()
+
+    seen_initial = []
+
+    def fake_pick(initial=None):
+        seen_initial.append(initial)
+        return (420, 620)
+
+    monkeypatch.setattr(sel_mod, "pick_overlay_position", fake_pick)
+    controller.pickOverlayPosition()
+
+    assert controller.profile.overlay_anchor == "manual"
+    assert controller.profile.overlay_offset_x == 320
+    assert controller.profile.overlay_offset_y == 520
+    reloaded = Profile.load(controller.profile.name)
+    assert reloaded.overlay_anchor == "manual"
+    assert reloaded.overlay_offset_x == 320
+    assert reloaded.overlay_offset_y == 520
+    assert controller.profileEditor.values["overlay_anchor"] == "manual"
+    assert controller.profileEditor.values["overlay_offset_x"] == 320
+    assert controller.profileEditor.values["overlay_offset_y"] == 520
+
+    # Second open uses the new profile override position.
+    controller.pickOverlayPosition()
+    assert seen_initial[1][:2] == (420, 620)
+
+
+def test_move_overlay_cancel_leaves_config_and_overlay_untouched(controller, monkeypatch):
+    from crescent.ui import selector as sel_mod
+
+    _stub_screen(monkeypatch)
+    controller.cfg.overlay_anchor = "above"
+    controller.cfg.overlay_offset_x = 12
+    controller.cfg.overlay_offset_y = -20
+    controller.settings.refresh()
+
+    calls = []
+
+    class SpyOverlay:
+        def __getattr__(self, name):
+            if name.startswith("set_"):
+                return lambda *args: calls.append((name, args))
+            raise AttributeError(name)
+
+    controller.overlay = SpyOverlay()
+    monkeypatch.setattr(sel_mod, "pick_overlay_position", lambda initial=None: None)
+    controller.pickOverlayPosition()
+
+    assert controller.cfg.overlay_anchor == "above"
+    assert controller.cfg.overlay_offset_x == 12
+    assert controller.cfg.overlay_offset_y == -20
+    assert calls == []
+
+
+def test_move_overlay_uses_draft_coords_and_clamps_picker_rect(controller, monkeypatch):
+    from crescent.ui import selector as sel_mod
+
+    _stub_screen(monkeypatch, 0, 0, 1920, 1080)
+    controller.profile.region.x = 100
+    controller.profile.region.y = 100
+    controller.settings.setValue("overlay_anchor", "manual")
+    controller.settings.setValue("overlay_offset_x", 250)
+    controller.settings.setValue("overlay_offset_y", 350)
+
+    seen_initial = []
+    monkeypatch.setattr(sel_mod, "pick_overlay_position",
+                        lambda initial=None: seen_initial.append(initial) or None)
+    controller.pickOverlayPosition()
+    assert seen_initial[0][:2] == (350, 450)
+
+    # Pure clamp helper checks compositor resize shrinking.
+    assert sel_mod.clamp_overlay_rect((1700, 900, 500, 200), (0, 0, 1280, 720)) == (780, 520, 500, 200)
+    assert sel_mod.clamp_overlay_rect((-50, -20, 400, 300), (0, 0, 300, 200)) == (0, 0, 300, 200)
+
+
+def test_controller_missed_tick_while_busy_catches_up_immediately(controller):
+    from PySide6.QtTest import QTest
+
+    dispatched = []
+    controller.processRequested.connect(lambda rid, *a: dispatched.append(rid))
+    controller.cfg.ocr_auto_mode = "period"
+    controller._running = True
+
+    controller._tick()
+    assert len(dispatched) == 1
+    first_rid = dispatched[0]
+
+    # Timer fires while first request is still busy.
+    controller._tick()
+    assert len(dispatched) == 1
+    assert controller._missed_tick is True
+
+    # Finishing the first request must immediately schedule the missed tick.
+    controller._on_result(first_rid, PipelineResult(src="a", dst="b", provider="google"))
+    QTest.qWait(20)
+    assert len(dispatched) == 2
+    assert controller._missed_tick is False
+
+
+def test_controller_pending_trigger_while_busy_not_dropped_on_completion(controller):
+    from PySide6.QtTest import QTest
+
+    dispatched = []
+    controller.processRequested.connect(lambda rid, *a: dispatched.append(rid))
+    controller.cfg.ocr_auto_mode = "trigger"
+    controller.cfg.ocr_trigger_delay_ms = 0
+    controller.cfg.fast_tick_ms = 100
+    controller._running = True
+
+    controller.ocrOnce()
+    assert len(dispatched) == 1
+    in_flight = dispatched[0]
+
+    # User triggers while the previous capture is still running.
+    controller.triggerCapture()
+    assert controller._pending_trigger is True
+
+    # Completing the previous capture must start the queued trigger burst.
+    controller._on_result(in_flight, PipelineResult(src="old", dst="old", provider="google"))
+    QTest.qWait(30)
+    assert controller._trigger_active is True
+    assert len(dispatched) == 2

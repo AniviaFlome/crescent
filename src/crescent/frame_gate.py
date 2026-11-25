@@ -105,6 +105,10 @@ def frame_similarity(a, b) -> float:
     """
     if a is None or b is None:
         return 0.0
+    if isinstance(a, tuple) and isinstance(b, tuple):
+        if not a or len(a) != len(b):
+            return 0.0
+        return min(frame_similarity(x, y) for x, y in zip(a, b))
     if hasattr(a, "shape") and hasattr(b, "shape"):
         return mssim(a, b)
     if isinstance(a, (bytes, bytearray)) and isinstance(b, (bytes, bytearray)):

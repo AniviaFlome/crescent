@@ -64,7 +64,7 @@ def test_overlay_new_setters_emit(monkeypatch):
 def test_config_new_overlay_defaults():
     cfg = AppConfig()
     assert cfg.overlay_src_opacity == 0.85
-    assert cfg.overlay_show_provider is True
+    assert cfg.overlay_show_provider is False
     assert cfg.overlay_text_color == ""
     assert cfg.overlay_radius == 10
     assert cfg.overlay_pad_x == 14
@@ -102,12 +102,13 @@ def test_qt_overlay_has_no_debug_widgets(qapp):
 def test_qt_overlay_provider_toggle(qapp):
     from crescent.ui.overlay import OverlayWindow
     ov = OverlayWindow()
-    ov.set_show_provider(False)
-    ov.show_text("src", "dst", "google")
-    assert "[google]" not in ov.label_dst.text()
+    ov.show_text("src", "dst", "ollama-translategemma:translategemma:4b")
+    assert "[ollama-translategemma" not in ov.label_dst.text()
     ov.set_show_provider(True)
     ov.show_text("src", "dst2", "google")
     assert "[google]" in ov.label_dst.text()
+    ov.set_show_provider(False)
+    assert "[google]" not in ov.label_dst.text()
     ov.hide()
 
 
@@ -145,5 +146,48 @@ def test_controller_effective_override(qapp, tmp_path, monkeypatch):
         assert ctrl._ov_str("overlay_text_color", "") == "#111111"
         ctrl.profile.overlay_text_color = "#222222"
         assert ctrl._ov_str("overlay_text_color", "") == "#222222"
+    finally:
+        ctrl.shutdown()
+
+
+def test_default_overlays_hide_provider_and_respect_zero_values(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from crescent.ui.controller import AppController
+
+    ov = LayerOverlay()
+    assert ov._payload()["show_provider"] is False
+
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        recorded = {}
+
+        class SpyOverlay:
+            def __getattr__(self, name):
+                if name.startswith("set_"):
+                    return lambda *args: recorded.setdefault(name, []).append(args)
+                raise AttributeError(name)
+
+        ctrl.overlay = SpyOverlay()
+        ctrl.cfg.overlay_plate_opacity = 0.0
+        ctrl.cfg.overlay_offset_x = 0
+        ctrl.cfg.overlay_offset_y = 0
+        ctrl.cfg.overlay_fade_ms = 0
+        ctrl.cfg.overlay_radius = 0
+        ctrl.cfg.overlay_pad_x = 0
+        ctrl.cfg.overlay_pad_y = 0
+        ctrl._apply_overlay()
+
+        assert recorded["set_show_provider"][-1] == (False,)
+        assert recorded["set_plate_opacity"][-1] == (0.0,)
+        assert recorded["set_opacity"][-1] == (0.0,)
+        assert recorded["set_offsets"][-1] == (0, 0)
+        assert recorded["set_fade"][-1] == (0,)
+        assert recorded["set_radius"][-1] == (0,)
+        assert recorded["set_padding"][-1] == (0, 0)
+
+        ctrl.profile.overlay_show_provider = True
+        ctrl._apply_overlay()
+        assert recorded["set_show_provider"][-1] == (True,)
     finally:
         ctrl.shutdown()

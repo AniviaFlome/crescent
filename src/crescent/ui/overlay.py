@@ -59,7 +59,7 @@ class OverlayWindow:
         self._src_opacity = 0.85
         self._click_through = True
         self._show_edges = False
-        self._show_provider = True
+        self._show_provider = False
         self._monitor = "auto"
         self._fade_ms = 120
         self._text_color = ""

@@ -139,6 +139,8 @@ class AppController(QObject):
         # Trigger mode: a burst is polling the region until the frame
         # settles (Luna's trigger + wait-for-stable method).
         self._trigger_active = False
+        self._missed_tick = False
+        self._pending_trigger = False
         # GlobalShortcuts portal binding (opt-in global hotkey).
         self._global_portal = None
         self._global_binding = False
@@ -647,6 +649,8 @@ class AppController(QObject):
         self._busy = False
         self._pending_once = False
         self._trigger_active = False
+        self._missed_tick = False
+        self._pending_trigger = False
         self._stage = "idle"
         self._timer.stop()
         self._history_save_timer.stop()
@@ -695,12 +699,15 @@ class AppController(QObject):
     # ==================================================================
     def _tick(self) -> None:
         if not self._running or self._busy:
+            if self._running and self._busy:
+                self._missed_tick = True
             # Still poll hooks while busy so game text isn't lost.
             try:
                 self._poll_hook()
             except Exception:
                 pass
             return
+        self._missed_tick = False
         try:
             self._poll_hook()
         except Exception:
@@ -791,6 +798,8 @@ class AppController(QObject):
         self._compare_id += 1
         self._busy = False
         self._pending_once = False
+        self._missed_tick = False
+        self._pending_trigger = False
         self._stage = "idle"
         self._all_results = []
         try:
@@ -799,15 +808,35 @@ class AppController(QObject):
             pass
 
     def _maybe_pending(self) -> None:
-        if self._pending_once and not self._busy:
+        if self._busy:
+            return
+        request_id = self._request_id
+        if self._pending_once:
             self._pending_once = False
-            request_id = self._request_id
 
             def dispatch_pending():
                 if request_id == self._request_id:
                     self._dispatch(force=True)
 
             QTimer.singleShot(0, dispatch_pending)
+            return
+        if self._pending_trigger and self._running:
+            self._pending_trigger = False
+
+            def dispatch_trigger():
+                if request_id == self._request_id and self._running:
+                    self._begin_trigger()
+
+            QTimer.singleShot(0, dispatch_trigger)
+            return
+        if self._missed_tick and self._running and self._auto_mode() != "trigger":
+            self._missed_tick = False
+
+            def dispatch_missed():
+                if request_id == self._request_id and self._running:
+                    self._tick()
+
+            QTimer.singleShot(0, dispatch_missed)
 
     @Slot(str)
     def _on_stage(self, stage: str) -> None:
@@ -979,6 +1008,8 @@ class AppController(QObject):
         self._request_id += 1
         self._busy = False
         self._pending_once = False
+        self._missed_tick = False
+        self._pending_trigger = False
         self._stage = "idle"
         self._timer.stop()
         self._stats.reset_session()
@@ -1108,11 +1139,16 @@ class AppController(QObject):
             return
         if self._region_stale_now():
             self._trigger_active = False
+            self._pending_trigger = False
             self.toastRequested.emit(
                 "Region does not match the capture source — pick it again")
             return
+        if self._busy:
+            self._pending_trigger = True
+            return
         # Each burst starts from the current pixels (Luna re-waits for
         # stability on every trigger instead of trusting the last frame).
+        self._pending_trigger = False
         self.triggerResetRequested.emit()
         self._trigger_active = True
         try:
@@ -2421,6 +2457,24 @@ class AppController(QObject):
         v = self._ov(key, default)
         return str(v if v is not None else default)
 
+    def _ov_int(self, key: str, default: int) -> int:
+        v = self._ov(key, default)
+        if v is None:
+            return int(default)
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return int(default)
+
+    def _ov_float(self, key: str, default: float) -> float:
+        v = self._ov(key, default)
+        if v is None:
+            return float(default)
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return float(default)
+
     def _create_overlay(self) -> None:
         if self.headless or self.overlay is not None:
             return
@@ -2481,39 +2535,35 @@ class AppController(QObject):
         ov = self.overlay
         if ov is None:
             return
-        ox = self._ov("overlay_offset_x", 0)
-        oy = self._ov("overlay_offset_y", -12)
-        try:
-            ox, oy = int(ox or 0), int(oy or 0)
-        except (TypeError, ValueError):
-            ox, oy = 0, -12
-        show_provider = self._ov("overlay_show_provider", True)
-        if show_provider is None:
-            show_provider = True
-        else:
-            show_provider = bool(show_provider)
-        try:
-            radius_v = self._ov("overlay_radius", 10)
-            radius_v = 10 if radius_v is None else int(radius_v)
-        except (TypeError, ValueError):
-            radius_v = 10
+        ox = self._ov_int("overlay_offset_x", 0)
+        oy = self._ov_int("overlay_offset_y", -12)
+        show_provider = self._ov("overlay_show_provider", False)
+        show_provider = False if show_provider is None else bool(show_provider)
+        plate_opacity = self._ov_float("overlay_plate_opacity", 0.72)
+        text_opacity = self._ov_float("overlay_text_opacity", 1.0)
+        src_opacity = self._ov_float("overlay_src_opacity", 0.85)
+        font_pt = max(8, self._ov_int("overlay_font_pt", 14))
+        max_lines = max(1, self._ov_int("overlay_max_lines", 4))
+        max_width = max(10, self._ov_int("overlay_max_width_pct", 60))
+        fade_ms = max(0, self._ov_int("overlay_fade_ms", 120))
+        radius_v = self._ov_int("overlay_radius", 10)
         calls = (
-            ("set_plate_opacity", (float(self._ov("overlay_plate_opacity", 0.72) or 0.72),)),
-            ("set_text_opacity", (float(self._ov("overlay_text_opacity", 1.0) or 1.0),)),
-            ("set_src_opacity", (float(self._ov("overlay_src_opacity", 0.85) or 0.85),)),
-            ("set_opacity", (float(self._ov("overlay_plate_opacity", 0.72) or 0.72),)),
-            ("set_font", (int(self._ov("overlay_font_pt", 14) or 14),)),
+            ("set_plate_opacity", (plate_opacity,)),
+            ("set_text_opacity", (text_opacity,)),
+            ("set_src_opacity", (src_opacity,)),
+            ("set_opacity", (plate_opacity,)),
+            ("set_font", (font_pt,)),
             ("set_mode", (self._ov_str("overlay_mode", "translation") or "translation",)),
             ("set_anchor", (self._ov_str("overlay_anchor", "above") or "above",)),
             ("set_offsets", (ox, oy)),
-            ("set_max_lines", (int(self._ov("overlay_max_lines", 4) or 4),)),
-            ("set_max_width", (int(self._ov("overlay_max_width_pct", 60) or 60),)),
+            ("set_max_lines", (max_lines,)),
+            ("set_max_width", (max_width,)),
             ("set_region", tuple(self.profile.region.as_tuple())),
             ("set_click_through", (bool(getattr(self.cfg, "overlay_click_through", True)),)),
             ("set_show_edges", (bool(self._ov("overlay_show_edges", False)),)),
             ("set_show_provider", (show_provider,)),
             ("set_monitor", (str(getattr(self.cfg, "overlay_monitor", "auto") or "auto"),)),
-            ("set_fade", (int(self._ov("overlay_fade_ms", 120) if self._ov("overlay_fade_ms", 120) is not None else 120),)),
+            ("set_fade", (fade_ms,)),
             ("set_text_color", (self._ov_str("overlay_text_color", ""),)),
             ("set_plate_color", (self._ov_str("overlay_plate_color", ""),)),
             ("set_src_color", (self._ov_str("overlay_src_color", ""),)),
@@ -2523,16 +2573,8 @@ class AppController(QObject):
             ("set_text_align", (self._ov_str("overlay_text_align", "left") or "left",)),
             ("set_radius", (radius_v,)),
         )
-        pad_x = self._ov("overlay_pad_x", 14)
-        pad_y = self._ov("overlay_pad_y", 10)
-        try:
-            pad_x = int(pad_x if pad_x is not None else 14)
-        except (TypeError, ValueError):
-            pad_x = 14
-        try:
-            pad_y = int(pad_y if pad_y is not None else 10)
-        except (TypeError, ValueError):
-            pad_y = 10
+        pad_x = self._ov_int("overlay_pad_x", 14)
+        pad_y = self._ov_int("overlay_pad_y", 10)
         with _overlay_batch(ov):
             for name, args in calls:
                 fn = getattr(ov, name, None)
@@ -2551,8 +2593,7 @@ class AppController(QObject):
             try:
                 set_lh = getattr(ov, "set_line_height", None)
                 if set_lh is not None:
-                    lh = self._ov("overlay_line_height", 1.25)
-                    set_lh(float(lh if lh is not None else 1.25))
+                    set_lh(self._ov_float("overlay_line_height", 1.25))
             except Exception:
                 pass
             # Picked-area edges: main region + extra regions, independent of
@@ -2577,11 +2618,7 @@ class AppController(QObject):
                                and not bool(getattr(self.profile,
                                                      "region_window_local", False)))
                     color = self._ov_str("overlay_region_edge_color", "") or "#cba6f7"
-                    try:
-                        width = self._ov("overlay_region_edge_width", 2)
-                        width = int(width if width is not None else 2)
-                    except (TypeError, ValueError):
-                        width = 2
+                    width = max(1, self._ov_int("overlay_region_edge_width", 2))
                     set_edges(regs, visible, color, width)
             except Exception:
                 pass
@@ -2660,16 +2697,32 @@ class AppController(QObject):
             self.toastRequested.emit("Overlay hidden — translate something first to show it")
         self.stateChanged.emit()
 
+    def _has_profile_position_override(self) -> bool:
+        return (
+            str(getattr(self.profile, "overlay_anchor", "") or "").strip()
+            not in ("", "__inherit__", "inherit")
+            or getattr(self.profile, "overlay_offset_x", None) is not None
+            or getattr(self.profile, "overlay_offset_y", None) is not None
+        )
+
     def _estimate_overlay_rect(self) -> tuple[int, int, int, int]:
         """Current overlay plate rect in screen pixels (same math as overlap)."""
         try:
-            return self._overlay_rect_estimate()
+            overrides = None
+            if not self._has_profile_position_override() and self._settings is not None:
+                vals = self._settings.values
+                overrides = {
+                    "overlay_anchor": vals.get("overlay_anchor", self.cfg.overlay_anchor),
+                    "overlay_offset_x": vals.get("overlay_offset_x", self.cfg.overlay_offset_x),
+                    "overlay_offset_y": vals.get("overlay_offset_y", self.cfg.overlay_offset_y),
+                }
+            return self._overlay_rect_estimate(overrides=overrides)
         except Exception:
             return (0, 0, 400, 120)
 
     @Slot()
     def pickOverlayPosition(self) -> None:
-        """Drag the whole overlay plate; keep numeric offsets in sync."""
+        """Drag the whole overlay plate; save and keep numeric offsets in sync."""
         try:
             rect = self._estimate_overlay_rect()
             from .selector import pick_overlay_position
@@ -2686,14 +2739,25 @@ class AppController(QObject):
         rx, ry = int(self.profile.region.x), int(self.profile.region.y)
         ox, oy = nx - rx, ny - ry
         # Mouse placement is explicit: switch to manual so the plate stays
-        # where dropped regardless of the previous anchor.
-        self._settings.setValue("overlay_anchor", "manual")
-        self._settings.setValue("overlay_offset_x", int(ox))
-        self._settings.setValue("overlay_offset_y", int(oy))
+        # where dropped regardless of the previous anchor, and persist at once.
+        if self._has_profile_position_override():
+            self.profile.overlay_anchor = "manual"
+            self.profile.overlay_offset_x = int(ox)
+            self.profile.overlay_offset_y = int(oy)
+            self.profile.save()
+            self._profile_editor.reload(self.profile)
+        else:
+            self._settings.commitValues({
+                "overlay_anchor": "manual",
+                "overlay_offset_x": int(ox),
+                "overlay_offset_y": int(oy),
+            })
+            self.cfg.save()
+            self._profile_editor.refreshGlobals()
         self._apply_overlay()
         self._unmute_overlap()
         self._update_overlay_overlap()
-        self.toastRequested.emit("Overlay moved — Save settings to keep it")
+        self.toastRequested.emit("Overlay position saved")
         self.stateChanged.emit()
 
     def _update_overlay_overlap(self) -> None:
@@ -2709,12 +2773,13 @@ class AppController(QObject):
     def _unmute_overlap(self) -> None:
         self._overlap_muted = False
 
-    def _overlay_screen(self):
-        """Screen holding the capture region (region screen, else primary).
+    def _overlay_screen(self, *, anchor: str | None = None,
+                        ox: int | None = None, oy: int | None = None):
+        """Screen holding the overlay (manual point or capture region, else primary).
 
         Honors an explicit `overlay_monitor` name when it matches a Qt
-        screen; otherwise falls back to the region's screen like the
-        layer-shell child does for `monitor: auto`.
+        screen; otherwise falls back to the target point / region screen
+        like the layer-shell child does for `monitor: auto`.
         """
         from PySide6.QtGui import QGuiApplication
         try:
@@ -2736,13 +2801,23 @@ class AppController(QObject):
                 pass
         r = self.profile.region
         screen = None
-        try:
-            from PySide6.QtCore import QPoint
-            if r.valid():
-                screen = QGuiApplication.screenAt(
-                    QPoint(r.x + r.w // 2, r.y + r.h // 2))
-        except Exception:
-            screen = None
+        eff_anchor = anchor if anchor is not None else self._ov_str("overlay_anchor", "above")
+        if eff_anchor == "manual":
+            eff_ox = ox if ox is not None else self._ov_int("overlay_offset_x", 0)
+            eff_oy = oy if oy is not None else self._ov_int("overlay_offset_y", 0)
+            try:
+                from PySide6.QtCore import QPoint
+                screen = QGuiApplication.screenAt(QPoint(r.x + eff_ox, r.y + eff_oy))
+            except Exception:
+                screen = None
+        if screen is None:
+            try:
+                from PySide6.QtCore import QPoint
+                if r.valid():
+                    screen = QGuiApplication.screenAt(
+                        QPoint(r.x + r.w // 2, r.y + r.h // 2))
+            except Exception:
+                screen = None
         if screen is None:
             try:
                 screen = QGuiApplication.primaryScreen()
@@ -2750,7 +2825,7 @@ class AppController(QObject):
                 screen = None
         return screen
 
-    def _overlay_rect_estimate(self) -> tuple[int, int, int, int]:
+    def _overlay_rect_estimate(self, *, overrides: dict | None = None) -> tuple[int, int, int, int]:
         """Estimated overlay plate rect, mirroring overlay_layer.apply_geometry.
 
         The layer-shell child centers the plate on the monitor for the
@@ -2761,7 +2836,18 @@ class AppController(QObject):
         """
         from PySide6.QtGui import QGuiApplication
         r = self.profile.region
-        screen = self._overlay_screen()
+        ov_map = overrides or {}
+        anchor = (str(ov_map["overlay_anchor"]) if "overlay_anchor" in ov_map
+                  else (self._ov_str("overlay_anchor", "above") or "above"))
+        try:
+            ox = int(ov_map["overlay_offset_x"]) if "overlay_offset_x" in ov_map else self._ov_int("overlay_offset_x", 0)
+        except (TypeError, ValueError):
+            ox = 0
+        try:
+            oy = int(ov_map["overlay_offset_y"]) if "overlay_offset_y" in ov_map else self._ov_int("overlay_offset_y", 0)
+        except (TypeError, ValueError):
+            oy = 0
+        screen = self._overlay_screen(anchor=anchor, ox=ox, oy=oy)
         if screen is not None:
             geo = screen.geometry()
             gx, gy, gw, gh = (int(geo.x()), int(geo.y()),
@@ -2777,27 +2863,9 @@ class AppController(QObject):
                     gx, gy, gw, gh = 0, 0, 1280, 720
             except Exception:
                 gx, gy, gw, gh = 0, 0, 1280, 720
-        anchor = self._ov_str("overlay_anchor", "above") or "above"
-        try:
-            ox = int(self._ov("overlay_offset_x", 0) or 0)
-        except (TypeError, ValueError):
-            ox = 0
-        try:
-            oy = int(self._ov("overlay_offset_y", 0) or 0)
-        except (TypeError, ValueError):
-            oy = 0
-        try:
-            max_lines = int(self._ov("overlay_max_lines", 4) or 4)
-        except (TypeError, ValueError):
-            max_lines = 4
-        try:
-            font_pt = int(self._ov("overlay_font_pt", 14) or 14)
-        except (TypeError, ValueError):
-            font_pt = 14
-        try:
-            max_w = int(self._ov("overlay_max_width_pct", 60) or 60)
-        except (TypeError, ValueError):
-            max_w = 60
+        max_lines = max(1, self._ov_int("overlay_max_lines", 4))
+        font_pt = max(8, self._ov_int("overlay_font_pt", 14))
+        max_w = max(10, self._ov_int("overlay_max_width_pct", 60))
         h = max(48, int(max_lines * font_pt * 1.5 + 24))
         w = max(320, int(gw * max_w / 100))
         if anchor in ("above", "below", "top", "bottom"):
@@ -2817,9 +2885,9 @@ class AppController(QObject):
                 y = gy + gh - h - 24 - oy
         else:
             # Manual: plate origin follows the region origin (+ offsets),
-            # clamped to the monitor like the child's margins.
-            x = max(gx, r.x + ox)
-            y = max(gy, r.y + oy)
+            # clamped to the monitor bounds so it stays on screen.
+            x = max(gx, min(r.x + ox, max(gx, gx + gw - w)))
+            y = max(gy, min(r.y + oy, max(gy, gy + gh - h)))
         return (int(x), int(y), int(w), int(h))
 
     def _compute_app_overlap(self) -> bool:

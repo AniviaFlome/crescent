@@ -50,7 +50,7 @@ class LayerOverlay:
         self._max_lines = 4
         self._click_through = True
         self._show_edges = False
-        self._show_provider = True
+        self._show_provider = False
         self._monitor = "auto"
         self._fade_ms = 120
         self._text_color = ""
@@ -75,6 +75,7 @@ class LayerOverlay:
         self._capture_color = "#cba6f7"
         self._capture_width = 2
         self._batch_depth = 0
+        self._batch_force_emit = False
 
     def start(self) -> bool:
         if self.is_alive:
@@ -187,11 +188,14 @@ class LayerOverlay:
             yield
         finally:
             self._batch_depth -= 1
-            if self._batch_depth == 0 and self._last:
-                payload = self._payload(self._hidden)
-                if payload != self._last:
-                    self._last = payload
-                    self._send(payload)
+            if self._batch_depth == 0:
+                force = self._batch_force_emit
+                self._batch_force_emit = False
+                if self._last or force:
+                    payload = self._payload(self._hidden)
+                    if payload != self._last:
+                        self._last = payload
+                        self._send(payload)
 
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
         self._last["src"] = src
@@ -344,6 +348,8 @@ class LayerOverlay:
         self._capture_visible = bool(visible)
         self._capture_color = _safe_color(color, "#cba6f7")
         self._capture_width = max(1, min(20, int(width)))
+        if self._batch_depth:
+            self._batch_force_emit = True
         self._emit()
 
     def hide(self) -> None:
@@ -352,6 +358,8 @@ class LayerOverlay:
         # startup, and pause() must be able to remove it. "Hidden" means
         # the surface is unmapped (removed), so it can never intercept
         # clicks.
+        if self._batch_depth:
+            self._batch_force_emit = True
         self._emit(True)
 
     def show(self) -> None:
@@ -413,8 +421,12 @@ def _pick_monitor(state: dict):
         if display is None:
             return None, None
         region = state.get("region") or {}
-        rx = int(region.get("x", 0)) + int(region.get("w", 0)) // 2
-        ry = int(region.get("y", 0)) + int(region.get("h", 0)) // 2
+        if str(state.get("anchor", "above") or "above") == "manual":
+            rx = int(region.get("x", 0)) + int(state.get("offset_x", 0))
+            ry = int(region.get("y", 0)) + int(state.get("offset_y", 0))
+        else:
+            rx = int(region.get("x", 0)) + int(region.get("w", 0)) // 2
+            ry = int(region.get("y", 0)) + int(region.get("h", 0)) // 2
         wanted = str(state.get("monitor", "auto") or "auto")
         monitor = None
         if wanted != "auto":
@@ -668,6 +680,67 @@ class _GtkCaptureEdges:
         self.signature = None
 
 
+def format_overlay_dst(dst: str, provider: str = "", show_provider: bool = False) -> str:
+    """Format translated overlay line, adding [provider] only when enabled."""
+    if provider and show_provider:
+        return f"[{provider}] {dst}"
+    return dst
+
+
+def compute_layer_geometry(state: dict, mon_x: int, mon_y: int,
+                           mon_w: int, mon_h: int) -> dict:
+    """Compute layer-shell anchors, margins, wrap width, and horizontal box margin."""
+    anchor = str(state.get("anchor", "above") or "above")
+    region = state.get("region") or {}
+    rx = int(region.get("x", 0))
+    ry = int(region.get("y", 0))
+    rh = int(region.get("h", 0))
+    ox = int(state.get("offset_x", 0))
+    oy = int(state.get("offset_y", 0))
+    pct = max(10, min(100, int(state.get("max_width_pct", 60))))
+    target_w = max(320, int(mon_w * pct / 100))
+    side = max(0, (mon_w - target_w) // 2)
+    rel_y = ry - mon_y
+    if anchor == "above":
+        return {
+            "anchors": {"left": True, "right": True, "bottom": True},
+            "margins": {"left": side, "right": side,
+                        "bottom": max(12, mon_h - rel_y + 12 + oy)},
+            "box_margin_h": 40,
+            "wrap_width": max(200, target_w - 80),
+        }
+    if anchor == "below":
+        return {
+            "anchors": {"left": True, "right": True, "top": True},
+            "margins": {"left": side, "right": side,
+                        "top": max(12, rel_y + rh + 12 + oy)},
+            "box_margin_h": 40,
+            "wrap_width": max(200, target_w - 80),
+        }
+    if anchor == "top":
+        return {
+            "anchors": {"left": True, "right": True, "top": True},
+            "margins": {"left": side, "right": side,
+                        "top": max(12, 24 + oy)},
+            "box_margin_h": 40,
+            "wrap_width": max(200, target_w - 80),
+        }
+    if anchor == "bottom":
+        return {
+            "anchors": {"left": True, "right": True, "bottom": True},
+            "margins": {"left": side, "right": side,
+                        "bottom": max(12, 24 + oy)},
+            "box_margin_h": 40,
+            "wrap_width": max(200, target_w - 80),
+        }
+    return {
+        "anchors": {"left": True, "top": True},
+        "margins": {"left": max(0, rx - mon_x + ox), "top": max(0, rel_y + oy)},
+        "box_margin_h": 0,
+        "wrap_width": max(200, target_w),
+    }
+
+
 def _run_child() -> int:
     import gi
     gi.require_version("Gtk", "3.0")
@@ -701,7 +774,7 @@ def _run_child() -> int:
         "max_lines": 4,
         "click_through": True,
         "show_edges": False,
-        "show_provider": True,
+        "show_provider": False,
         "monitor": "auto",
         "fade_ms": 120,
         "text_color": "",
@@ -796,54 +869,27 @@ def _run_child() -> int:
             except Exception:
                 pass
         clear_anchors()
-        anchor = state.get("anchor", "above")
-        region = state.get("region") or {}
-        rx = int(region.get("x", 0))
-        ry = int(region.get("y", 0))
-        rh = int(region.get("h", 0))
-        ox = int(state.get("offset_x", 0))
-        oy = int(state.get("offset_y", 0))
         mon_x = int(getattr(geo, "x", 0)) if geo is not None else 0
         mon_y = int(getattr(geo, "y", 0)) if geo is not None else 0
         mon_w = int(getattr(geo, "width", _monitor_width())) if geo is not None else _monitor_width()
         mon_h = int(getattr(geo, "height", _monitor_geometry()[1])) if geo is not None else _monitor_geometry()[1]
-        pct = max(10, min(100, int(state.get("max_width_pct", 60))))
-        target_w = max(320, int(mon_w * pct / 100))
-        wrap["width"] = max(200, target_w - 80)
+        geom = compute_layer_geometry(state, mon_x, mon_y, mon_w, mon_h)
+        edge_map = {
+            "left": GtkLayerShell.Edge.LEFT,
+            "right": GtkLayerShell.Edge.RIGHT,
+            "top": GtkLayerShell.Edge.TOP,
+            "bottom": GtkLayerShell.Edge.BOTTOM,
+        }
+        margin_h = int(geom["box_margin_h"])
+        box.set_margin_start(margin_h)
+        box.set_margin_end(margin_h)
+        wrap["width"] = int(geom["wrap_width"])
         box.set_size_request(wrap["width"], -1)
-        side = max(0, (mon_w - target_w) // 2)
-        rel_y = ry - mon_y
-        if anchor == "above":
-            for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.BOTTOM):
-                GtkLayerShell.set_anchor(win, edge, True)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.BOTTOM,
-                                     max(12, mon_h - rel_y + 12 + oy))
-        elif anchor == "below":
-            for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP):
-                GtkLayerShell.set_anchor(win, edge, True)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP,
-                                     max(12, rel_y + rh + 12 + oy))
-        elif anchor == "top":
-            for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP):
-                GtkLayerShell.set_anchor(win, edge, True)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, max(12, 24 + oy))
-        elif anchor == "bottom":
-            for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.BOTTOM):
-                GtkLayerShell.set_anchor(win, edge, True)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, side)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.BOTTOM, max(12, 24 + oy))
-        else:
-            GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.LEFT, True)
-            GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, max(0, rx - mon_x + ox))
-            GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, max(0, rel_y + oy))
+        for edge_name, active in geom["anchors"].items():
+            if active:
+                GtkLayerShell.set_anchor(win, edge_map[edge_name], True)
+        for edge_name, margin in geom["margins"].items():
+            GtkLayerShell.set_margin(win, edge_map[edge_name], int(margin))
         relayout()
 
     _warned: list[bool] = []
@@ -902,8 +948,6 @@ def _run_child() -> int:
                 pass
             win.hide()
             return True
-        if not win.get_visible():
-            win.show_all()
         state["opacity"] = float(msg.get("opacity", state["opacity"]))
         state["plate_opacity"] = float(msg.get("plate_opacity", state["opacity"]))
         state["text_opacity"] = float(msg.get("text_opacity", state["text_opacity"]))
@@ -917,7 +961,7 @@ def _run_child() -> int:
         state["max_lines"] = int(msg.get("max_lines", state["max_lines"]))
         state["click_through"] = bool(msg.get("click_through", state["click_through"]))
         state["show_edges"] = bool(msg.get("show_edges", state.get("show_edges", False)))
-        state["show_provider"] = bool(msg.get("show_provider", state.get("show_provider", True)))
+        state["show_provider"] = bool(msg.get("show_provider", state.get("show_provider", False)))
         state["monitor"] = str(msg.get("monitor", state["monitor"]))
         state["fade_ms"] = int(msg.get("fade_ms", state["fade_ms"]))
         for _k in ("text_color", "plate_color", "src_color", "edge_color",
@@ -946,13 +990,17 @@ def _run_child() -> int:
         apply_mode()
         apply_max_lines()
         apply_geometry()
-        make_click_through()
         src_label.set_text(str(msg.get("src", "")))
         provider = str(msg.get("provider", ""))
         dst = str(msg.get("dst", ""))
-        show_prov = bool(state.get("show_provider", True))
-        dst_label.set_text(f"[{provider}] {dst}" if (provider and show_prov) else dst)
+        show_prov = bool(state.get("show_provider", False))
+        dst_label.set_text(format_overlay_dst(dst, provider, show_prov))
         relayout()
+        if not win.get_visible():
+            win.show_all()
+            apply_mode()
+            relayout()
+        make_click_through()
         # Never re-map here: show_all() on an already mapped layer surface
         # recreates it and drops the anchors (overlay jumps to the top).
         return True
@@ -970,7 +1018,8 @@ def _run_child() -> int:
 
     def on_size_allocate(_widget, alloc) -> None:
         """Track the real surface width (multi-monitor) and re-wrap."""
-        width = max(200, int(alloc.width) - 80)
+        margin_h = int(box.get_margin_start()) * 2
+        width = max(200, int(alloc.width) - margin_h)
         if abs(wrap["width"] - width) > 1:
             wrap["width"] = width
             box.set_size_request(width, -1)

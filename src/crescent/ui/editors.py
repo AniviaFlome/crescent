@@ -78,24 +78,29 @@ class SettingsEditor(QObject):
         if changed:
             self.valuesChanged.emit()
 
+    @staticmethod
+    def _coerce(current, value):
+        if isinstance(current, bool):
+            return bool(value)
+        if isinstance(current, int):
+            return int(value)
+        if isinstance(current, float):
+            return float(value)
+        if isinstance(current, list):
+            if isinstance(value, str):
+                value = [s.strip() for s in value.split(",") if s.strip()]
+            return [str(v) for v in value]
+        if isinstance(current, str):
+            return str(value)
+        return value
+
     @Slot(str, "QVariant")
     def setValue(self, key: str, value) -> None:
         if key not in self._values or key in ("active_profile", "onboarding_done"):
             return
         current = getattr(self._cfg, key)
         try:
-            if isinstance(current, bool):
-                value = bool(value)
-            elif isinstance(current, int):
-                value = int(value)
-            elif isinstance(current, float):
-                value = float(value)
-            elif isinstance(current, list):
-                if isinstance(value, str):
-                    value = [s.strip() for s in value.split(",") if s.strip()]
-                value = [str(v) for v in value]
-            elif isinstance(current, str):
-                value = str(value)
+            value = self._coerce(current, value)
         except (TypeError, ValueError):
             return
         if self._values[key] == value:
@@ -103,6 +108,26 @@ class SettingsEditor(QObject):
         self._values[key] = value
         self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
+
+    def commitValues(self, updates: dict) -> None:
+        """Apply targeted fields to cfg, baseline, and draft without flushing unrelated edits."""
+        changed = False
+        for key, raw in (updates or {}).items():
+            if key not in self._values or key in ("active_profile", "onboarding_done"):
+                continue
+            current = getattr(self._cfg, key)
+            try:
+                value = self._coerce(current, raw)
+            except (TypeError, ValueError):
+                continue
+            if getattr(self._cfg, key) != value or self._values.get(key) != value:
+                changed = True
+            setattr(self._cfg, key, value)
+            self._baseline[key] = list(value) if isinstance(value, list) else value
+            self._values[key] = list(value) if isinstance(value, list) else value
+        self._set_dirty(self._values != self._baseline)
+        if changed:
+            self.valuesChanged.emit()
 
     @Slot()
     def save(self) -> None:

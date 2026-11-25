@@ -378,3 +378,250 @@ def test_layer_overlay_batch_skips_unchanged(monkeypatch):
         ov.set_font(ov._font_pt)
 
     assert sent == []
+
+
+def test_layer_overlay_batch_flushes_capture_regions_before_first_show(monkeypatch):
+    sent = []
+    ov = LayerOverlay()
+    monkeypatch.setattr(ov, "_send", sent.append)
+
+    with ov.batch():
+        ov.set_capture_regions([{"x": 10, "y": 20, "w": 100, "h": 50}], True, "#cba6f7", 2)
+
+    assert len(sent) == 1
+    assert sent[0]["hide"] is True
+    assert sent[0]["capture_show_edges"] is True
+    assert sent[0]["capture_regions"] == [{"x": 10, "y": 20, "w": 100, "h": 50}]
+
+
+def test_format_overlay_dst_and_compute_layer_geometry():
+    from crescent.ui.overlay_layer import compute_layer_geometry, format_overlay_dst
+
+    assert format_overlay_dst("Merhaba", "ollama-translategemma:translategemma:4b", False) == "Merhaba"
+    assert format_overlay_dst("Merhaba", "ollama-translategemma:translategemma:4b", True) == (
+        "[ollama-translategemma:translategemma:4b] Merhaba"
+    )
+    assert format_overlay_dst("Merhaba", "", True) == "Merhaba"
+
+    manual = compute_layer_geometry(
+        {"anchor": "manual", "region": {"x": 2000, "y": 100, "w": 300, "h": 80},
+         "offset_x": 120, "offset_y": 250, "max_width_pct": 60},
+        mon_x=1920, mon_y=0, mon_w=1920, mon_h=1080,
+    )
+    assert manual["anchors"] == {"left": True, "top": True}
+    assert manual["margins"] == {"left": 200, "top": 350}
+    assert manual["box_margin_h"] == 0
+    assert manual["wrap_width"] == int(1920 * 0.6)
+
+    above = compute_layer_geometry(
+        {"anchor": "above", "region": {"x": 100, "y": 500, "w": 300, "h": 80},
+         "offset_x": 0, "offset_y": -12, "max_width_pct": 50},
+        mon_x=0, mon_y=0, mon_w=1920, mon_h=1080,
+    )
+    assert above["anchors"] == {"left": True, "right": True, "bottom": True}
+    assert above["box_margin_h"] == 40
+    assert above["wrap_width"] == int(1920 * 0.5) - 80
+
+
+def test_pick_monitor_uses_manual_target_point(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from crescent.ui import overlay_layer as layer
+
+    seen_points = []
+    mon = NS(get_geometry=lambda: NS(x=1920, y=0, width=1920, height=1080))
+    display = NS(
+        get_monitor_at_point=lambda x, y: seen_points.append((x, y)) or mon,
+        get_primary_monitor=lambda: mon,
+        get_monitor=lambda _i: mon,
+    )
+    repository = NS(Gdk=NS(Display=NS(get_default=lambda: display)))
+    monkeypatch.setitem(sys.modules, "gi.repository", repository)
+
+    layer._pick_monitor({
+        "anchor": "manual",
+        "monitor": "auto",
+        "region": {"x": 10, "y": 20, "w": 100, "h": 50},
+        "offset_x": 2000,
+        "offset_y": 500,
+    })
+    assert seen_points[-1] == (2010, 520)
+
+    layer._pick_monitor({
+        "anchor": "above",
+        "monitor": "auto",
+        "region": {"x": 10, "y": 20, "w": 100, "h": 50},
+        "offset_x": 2000,
+        "offset_y": 500,
+    })
+    assert seen_points[-1] == (60, 45)
+
+
+def test_gtk_child_handle_line_sets_geometry_before_show_and_hides_provider(monkeypatch):
+    import io
+    from types import ModuleType
+    from types import SimpleNamespace as NS
+
+    from crescent.ui import overlay_layer as layer
+
+    events = []
+    watches = []
+
+    class FakeWindow:
+        def __init__(self):
+            self.visible = False
+            self.anchors = {}
+            self.margins = {}
+
+        def set_decorated(self, *_a): pass
+        def set_app_paintable(self, *_a): pass
+        def get_screen(self): return NS(get_rgba_visual=lambda: None)
+        def set_skip_taskbar_hint(self, *_a): pass
+        def set_skip_pager_hint(self, *_a): pass
+        def set_sensitive(self, *_a): pass
+        def get_window(self): return object()
+        def connect(self, *_a): pass
+        def add(self, *_a): pass
+        def set_size_request(self, w, h): events.append(("win_size", w, h))
+        def get_visible(self): return self.visible
+        def show_all(self):
+            self.visible = True
+            events.append(("show_all", dict(self.anchors), dict(self.margins)))
+        def hide(self):
+            self.visible = False
+            events.append(("hide",))
+        def destroy(self): pass
+
+    class FakeBox:
+        def __init__(self, **_kw):
+            self.margin_start = 0
+        def set_margin_start(self, v):
+            self.margin_start = v
+            events.append(("box_margin_start", v))
+        def set_margin_end(self, v):
+            events.append(("box_margin_end", v))
+        def get_margin_start(self): return self.margin_start
+        def set_size_request(self, *_a): pass
+        def pack_start(self, *_a): pass
+        def get_preferred_height_for_width(self, _w): return (20, 40)
+
+    class FakeLabel:
+        def __init__(self, label=""):
+            self.text = label
+            self.visible = True
+            self.lines = 0
+        def set_name(self, name): self.name = name
+        def set_line_wrap(self, *_a): pass
+        def set_xalign(self, *_a): pass
+        def set_justify(self, *_a): pass
+        def set_selectable(self, *_a): pass
+        def set_ellipsize(self, *_a): pass
+        def set_attributes(self, *_a): pass
+        def set_lines(self, n): self.lines = n
+        def set_visible(self, v): self.visible = bool(v)
+        def set_text(self, t):
+            self.text = t
+            events.append(("label_text", getattr(self, "name", ""), t))
+
+    class FakeRevealer:
+        def set_transition_type(self, *_a): pass
+        def set_transition_duration(self, *_a): pass
+        def add(self, *_a): pass
+        def set_reveal_child(self, *_a): pass
+
+    labels = []
+
+    def make_label(label=""):
+        lab = FakeLabel(label)
+        labels.append(lab)
+        return lab
+
+    def main_loop():
+        assert watches
+        cb = watches[-1]
+        while cb(0, None):
+            pass
+
+    shell = NS(
+        is_supported=lambda: True,
+        Edge=NS(LEFT="left", RIGHT="right", TOP="top", BOTTOM="bottom"),
+        Layer=NS(OVERLAY="overlay"),
+        KeyboardMode=NS(NONE="none"),
+        init_for_window=lambda _w: None,
+        set_namespace=lambda _w, _n: None,
+        set_layer=lambda _w, _l: None,
+        set_keyboard_mode=lambda _w, _m: None,
+        set_monitor=lambda _w, _m: None,
+        set_anchor=lambda w, e, v: w.anchors.__setitem__(e, v),
+        set_margin=lambda w, e, v: w.margins.__setitem__(e, v),
+    )
+    mon = NS(get_geometry=lambda: NS(x=0, y=0, width=1920, height=1080))
+    gdk = NS(Display=NS(get_default=lambda: NS(
+        get_n_monitors=lambda: 1, get_monitor=lambda _i: mon,
+        get_primary_monitor=lambda: mon, get_monitor_at_point=lambda _x, _y: mon)))
+    gtk = NS(
+        init_check=lambda: (True, []),
+        Window=FakeWindow, Box=FakeBox, Label=make_label, Revealer=FakeRevealer,
+        Orientation=NS(VERTICAL=1), Justification=NS(CENTER=1, LEFT=0),
+        RevealerTransitionType=NS(CROSSFADE=1),
+        CssProvider=lambda: NS(load_from_data=lambda _d: None),
+        StyleContext=NS(add_provider_for_screen=lambda *_a: None),
+        STYLE_PROVIDER_PRIORITY_APPLICATION=600,
+        main=main_loop, main_quit=lambda: None,
+    )
+    glib = NS(
+        IO_IN=1,
+        io_add_watch=lambda _fd, _cond, cb: watches.append(cb) or 1,
+        idle_add=lambda cb: cb(),
+    )
+    pango = NS(EllipsizeMode=NS(END=1), AttrList=lambda: NS(insert=lambda _a: None),
+               attr_line_height_new=lambda v: v)
+
+    gi_mod = ModuleType("gi")
+    gi_mod.require_version = lambda *_a: None
+    repo = ModuleType("gi.repository")
+    repo.Gdk = gdk
+    repo.GLib = glib
+    repo.Gtk = gtk
+    repo.GtkLayerShell = shell
+    repo.Pango = pango
+    monkeypatch.setitem(sys.modules, "gi", gi_mod)
+    monkeypatch.setitem(sys.modules, "gi.repository", repo)
+    monkeypatch.setattr(layer, "apply_input_shape", lambda *_a: True)
+
+    payloads = [
+        json.dumps({
+            "src": "Hello", "dst": "Merhaba",
+            "provider": "ollama-translategemma:translategemma:4b",
+            "show_provider": False, "anchor": "manual", "max_lines": 2,
+            "region": {"x": 100, "y": 150, "w": 200, "h": 50},
+            "offset_x": 300, "offset_y": 400, "hide": False,
+        }),
+        json.dumps({
+            "src": "Hello 2", "dst": "Merhaba 2",
+            "provider": "ollama-translategemma:translategemma:4b",
+            "show_provider": False, "anchor": "manual", "max_lines": 2,
+            "region": {"x": 100, "y": 150, "w": 200, "h": 50},
+            "offset_x": 300, "offset_y": 400, "hide": False,
+        }),
+    ]
+    fake_stdin = io.StringIO("\n".join(payloads) + "\n")
+    fake_stdin.fileno = lambda: 0
+    monkeypatch.setattr(sys, "stdin", fake_stdin)
+
+    assert layer._run_child() == 0
+    show_events = [e for e in events if e[0] == "show_all"]
+    assert len(show_events) == 1, "must show once, never re-map while visible"
+    _tag, anchors, margins = show_events[0]
+    assert anchors.get("left") is True and anchors.get("top") is True
+    assert margins.get("left") == 400 and margins.get("top") == 550
+    show_idx = next(i for i, e in enumerate(events) if e[0] == "show_all")
+    text_idx = next(i for i, e in enumerate(events) if e[:2] == ("label_text", "dst"))
+    assert text_idx < show_idx
+    assert ("box_margin_start", 0) in events
+    dst_lab = next(l for l in labels if getattr(l, "name", "") == "dst")
+    src_lab = next(l for l in labels if getattr(l, "name", "") == "src")
+    assert dst_lab.text == "Merhaba 2"
+    assert src_lab.visible is False
+    assert dst_lab.visible is True
+    assert dst_lab.lines == 2

@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import tempfile
-from pathlib import Path
 
 
 def list_mss_monitors() -> list[dict]:
@@ -39,12 +37,11 @@ def grab_region_grim(x: int, y: int, w: int, h: int) -> bytes | None:
         return None
     geom = f"{int(x)},{int(y)} {int(w)}x{int(h)}"
     try:
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-            tmp = f.name
-        subprocess.run(["grim", "-g", geom, tmp], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-        data = Path(tmp).read_bytes()
-        Path(tmp).unlink(missing_ok=True)
-        return data
+        res = subprocess.run(
+            ["grim", "-l", "0", "-g", geom, "-"],
+            capture_output=True, check=False, timeout=10)
+        if res.returncode != 0 or not res.stdout:
+            return None
+        return res.stdout
     except Exception:
         return None

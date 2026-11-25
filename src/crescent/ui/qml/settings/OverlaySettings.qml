@@ -497,18 +497,58 @@ ScrollView {
             subtitle: "Approximate; per-profile overrides apply on top of these"
 
             Rectangle {
+                id: previewStage
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(180, previewContent.implicitHeight + 2 * App.settings.values.overlay_pad_y + 24)
+                Layout.preferredHeight: Math.max(180, previewPlate.height + 24)
                 clip: true
                 color: Colors.colors.base
                 radius: Colors.metrics.radiusSm
                 border.width: 1
                 border.color: Colors.colors.border
 
+                readonly property real padX: Number(App.settings.values.overlay_pad_x) || 0
+                readonly property real padY: Number(App.settings.values.overlay_pad_y) || 0
+                readonly property real maxPlateWidth: Math.max(1, Math.min(width - 40, 440))
+                readonly property real maxTextWidth: Math.max(1, maxPlateWidth - 2 * padX)
+                readonly property string previewSrcString: App.lastSrc || "異議あり！"
+                readonly property string previewDstString: (App.settings.values.overlay_show_provider
+                    ? "[" + (App.lastProvider || "google") + "] " : "")
+                    + (App.lastDst || "Objection!")
+                readonly property real measuredTextWidth: Math.max(
+                    App.settings.values.overlay_mode !== "translation" ? previewSrcMeasure.implicitWidth : 0,
+                    App.settings.values.overlay_mode !== "source" ? previewDstMeasure.implicitWidth : 0)
+                readonly property real contentWidth: Math.max(1, Math.min(maxTextWidth, Math.ceil(measuredTextWidth)))
+
+                Text {
+                    id: previewSrcMeasure
+                    visible: false
+                    wrapMode: Text.NoWrap
+                    text: previewStage.previewSrcString
+                    font.family: App.settings.values.overlay_font_family || Colors.fontFamily
+                    font.pointSize: App.settings.values.overlay_mode === "source"
+                        ? App.settings.values.overlay_font_pt
+                        : Math.max(8, App.settings.values.overlay_font_pt * 0.75)
+                    font.weight: App.settings.values.overlay_font_weight === "bold"
+                        ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
+                }
+
+                Text {
+                    id: previewDstMeasure
+                    visible: false
+                    wrapMode: Text.NoWrap
+                    text: previewStage.previewDstString
+                    font.family: App.settings.values.overlay_font_family || Colors.fontFamily
+                    font.pointSize: App.settings.values.overlay_font_pt
+                    font.weight: App.settings.values.overlay_font_weight === "bold"
+                        ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
+                }
+
                 Item {
+                    id: previewPlate
+                    objectName: "overlayPreviewPlate"
                     anchors.centerIn: parent
-                    width: Math.max(1, Math.min(parent.width - 40, 440))
-                    height: previewContent.implicitHeight + 2 * App.settings.values.overlay_pad_y
+                    width: previewStage.contentWidth + 2 * previewStage.padX
+                    height: previewContent.implicitHeight + 2 * previewStage.padY
 
                     Rectangle {
                         anchors.fill: parent
@@ -518,19 +558,19 @@ ScrollView {
                         border.width: App.settings.values.overlay_show_edges ? 1 : 0
                         border.color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_edge_color)
                     }
-                    ColumnLayout {
+                    Column {
                         id: previewContent
-                        anchors.fill: parent
-                        anchors.leftMargin: App.settings.values.overlay_pad_x
-                        anchors.rightMargin: App.settings.values.overlay_pad_x
-                        anchors.topMargin: App.settings.values.overlay_pad_y
-                        anchors.bottomMargin: App.settings.values.overlay_pad_y
+                        x: previewStage.padX
+                        y: previewStage.padY
+                        width: previewStage.contentWidth
                         spacing: 2
 
                         Text {
+                            objectName: "overlayPreviewSrc"
+                            width: parent.width
                             visible: App.settings.values.overlay_mode !== "translation"
                             horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
-                            text: App.lastSrc || "異議あり！"
+                            text: previewStage.previewSrcString
                             color: root.colorOr(Colors.colors.textSecondary, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_src_opacity
                             font.family: App.settings.values.overlay_font_family || Colors.fontFamily
@@ -540,12 +580,13 @@ ScrollView {
                             lineHeight: Number(App.settings.values.overlay_line_height)
                             font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                             elide: Text.ElideRight
-                            Layout.fillWidth: true
                         }
                         Text {
+                            objectName: "overlayPreviewDst"
+                            width: parent.width
                             visible: App.settings.values.overlay_mode !== "source"
                             horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
-                            text: (App.settings.values.overlay_show_provider && App.lastProvider ? "[" + App.lastProvider + "] " : "") + (App.lastDst || "Objection!")
+                            text: previewStage.previewDstString
                             color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_text_opacity
                             font.family: App.settings.values.overlay_font_family || Colors.fontFamily
@@ -555,7 +596,6 @@ ScrollView {
                             lineHeight: Number(App.settings.values.overlay_line_height)
                             font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                             elide: Text.ElideRight
-                            Layout.fillWidth: true
                         }
                     }
                 }

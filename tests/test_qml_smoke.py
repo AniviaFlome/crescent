@@ -313,6 +313,40 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
             controller.setAccent(accent)
             qapp.processEvents()
 
+        # Overlay Settings Preview: tight fit around short text, no provider
+        # tag by default, and live toggle preview even while paused.
+        controller.setCurrentPage(3)
+        controller.setSettingsPage(4)
+        QTest.qWait(40)
+        preview_plate = item("overlayPreviewPlate")
+        preview_dst = item("overlayPreviewDst")
+        assert preview_dst.property("text") == "Objection!"
+        short_w = preview_plate.width()
+        assert 40 < short_w < 240, f"Preview plate too wide for 'Objection!': {short_w}"
+
+        controller.settings.setValue("overlay_show_provider", True)
+        QTest.qWait(30)
+        assert preview_dst.property("text") == "[google] Objection!"
+        assert preview_plate.width() > short_w
+
+        controller.settings.setValue("overlay_show_provider", False)
+        QTest.qWait(30)
+        assert preview_dst.property("text") == "Objection!"
+
+        short_h = preview_plate.height()
+        controller._last_dst = (
+            "A much longer preview translation that should wrap inside the "
+            "maximum preview width without leaving blank trailing space."
+        )
+        controller.stateChanged.emit()
+        QTest.qWait(30)
+        assert preview_plate.width() <= 440
+        assert preview_plate.height() > short_h
+        controller._last_dst = ""
+        controller.stateChanged.emit()
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+
         # A translation result drives the Live page bindings.
         from crescent.pipeline import PipelineResult
 

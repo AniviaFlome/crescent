@@ -178,6 +178,15 @@ class HistoryModel(QAbstractListModel):
         return len(self._entries)
 
 
+def _provider_matches(entry_provider: str, wanted: str) -> bool:
+    """Match configured chain names (e.g. 'ollama') to stored provider labels."""
+    if wanted == "all":
+        return True
+    ep = (entry_provider or "").lower()
+    w = wanted.lower()
+    return ep == w or ep.startswith(w + ":") or ep.startswith(w + "-")
+
+
 class HistoryFilterModel(QSortFilterProxyModel):
     changed = Signal()
 
@@ -214,7 +223,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
         if self._session_only and (
                 entry.t < self._session_start or id(entry) in self._session_excluded):
             return False
-        if self._provider != "all" and entry.provider != self._provider:
+        if not _provider_matches(entry.provider, self._provider):
             return False
         if self._search:
             needle = self._search.lower()
@@ -240,6 +249,17 @@ class HistoryFilterModel(QSortFilterProxyModel):
     def newestFirst(self) -> bool:
         return self._newest_first
 
+    def _refresh_filter(self) -> None:
+        if hasattr(self, "beginFilterChange") and hasattr(self, "endFilterChange"):
+            direction = getattr(getattr(QSortFilterProxyModel, "Direction", None), "Rows", None)
+            self.beginFilterChange()
+            if direction is not None:
+                self.endFilterChange(direction)
+            else:
+                self.endFilterChange()
+        else:
+            self.invalidateFilter()
+
     @Slot(bool)
     def setNewestFirst(self, value: bool) -> None:
         newest = bool(value)
@@ -250,7 +270,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
             from PySide6.QtCore import Qt as _Qt
             self.sort(0, _Qt.DescendingOrder if newest else _Qt.AscendingOrder)
         except Exception:
-            self.invalidateRowsFilter()
+            self._refresh_filter()
         self.changed.emit()
 
     def data(self, index, role=Qt.DisplayRole):
@@ -267,7 +287,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
     @Slot(str)
     def setSearchText(self, text: str) -> None:
         self._search = text or ""
-        self.invalidateRowsFilter()
+        self._refresh_filter()
         self.changed.emit()
 
     @Property(str, notify=changed)
@@ -277,7 +297,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
     @Slot(str)
     def setProviderFilter(self, provider: str) -> None:
         self._provider = provider or "all"
-        self.invalidateRowsFilter()
+        self._refresh_filter()
         self.changed.emit()
 
     @Property(bool, notify=changed)
@@ -287,7 +307,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
     @Slot(bool)
     def setSessionOnly(self, value: bool) -> None:
         self._session_only = bool(value)
-        self.invalidateRowsFilter()
+        self._refresh_filter()
         self.changed.emit()
 
     @Slot()
@@ -304,7 +324,7 @@ class HistoryFilterModel(QSortFilterProxyModel):
 
     @Slot()
     def refresh(self) -> None:
-        self.invalidateRowsFilter()
+        self._refresh_filter()
         self.changed.emit()
 
     @Slot(int, result="QVariantMap")

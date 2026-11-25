@@ -10,10 +10,8 @@ from __future__ import annotations
 import io
 import re
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from .capture.fallback import grab_region_grim, grab_region_mss, list_mss_monitors
 from .capture.region import RegionSelector, detect_textbox
@@ -65,7 +63,7 @@ def _png_from_bgrx(raw: bytes, w: int, h: int) -> bytes:
     # raw "BGRX" decoder only exists for RGB targets; RGBA rejects it.
     img = Image.frombytes("RGB", (w, h), raw, "raw", "BGRX")
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="PNG", compress_level=0)
     return buf.getvalue()
 
 
@@ -212,6 +210,26 @@ class CaptureService:
 
     # -- helpers -----------------------------------------------------------
     @staticmethod
+    def _crop_bgrx_rows(raw: bytes, fw: int, fh: int,
+                        x: int, y: int, w: int, h: int) -> tuple[bytes, int, int] | None:
+        """Slice tightly packed BGRx rows for a clamped rect."""
+        left, top = max(0, x), max(0, y)
+        right, bottom = min(fw, x + w), min(fh, y + h)
+        if right <= left or bottom <= top:
+            return None
+        row_bytes = fw * 4
+        if len(raw) < bottom * row_bytes:
+            return None
+        if left == 0 and right == fw:
+            data = raw[top * row_bytes:bottom * row_bytes]
+        else:
+            data = b"".join(
+                raw[top * row_bytes + r * row_bytes + left * 4:
+                    top * row_bytes + r * row_bytes + right * 4]
+                for r in range(bottom - top))
+        return data, right - left, bottom - top
+
+    @staticmethod
     def _crop_bgrx(raw: bytes, fw: int, fh: int,
                    x: int, y: int, w: int, h: int) -> bytes | None:
         """Crop tightly packed BGRx pixels and PNG-encode only the crop.
@@ -221,29 +239,97 @@ class CaptureService:
         poll interval meaningless. Slicing rows out of the raw buffer keeps
         the expensive work proportional to the region, not the screen.
         """
-        left, top = max(0, x), max(0, y)
-        right, bottom = min(fw, x + w), min(fh, y + h)
-        if right <= left or bottom <= top:
+        sliced = CaptureService._crop_bgrx_rows(raw, fw, fh, x, y, w, h)
+        if sliced is None:
             return None
+        data, cw, ch = sliced
         try:
             import io
 
             from PIL import Image
-            row_bytes = fw * 4
-            if left == 0 and right == fw:
-                data = raw[top * row_bytes:bottom * row_bytes]
-            else:
-                data = b"".join(
-                    raw[top * row_bytes + r * row_bytes + left * 4:
-                        top * row_bytes + r * row_bytes + right * 4]
-                    for r in range(bottom - top))
-            img = Image.frombytes("RGB", (right - left, bottom - top), data,
-                                  "raw", "BGRX")
+            img = Image.frombytes("RGB", (cw, ch), data, "raw", "BGRX")
             buf = io.BytesIO()
-            img.save(buf, format="PNG")
+            img.save(buf, format="PNG", compress_level=0)
             return buf.getvalue()
         except Exception:
             return None
+
+    @staticmethod
+    def _crop_bgrx_gray(raw: bytes, fw: int, fh: int,
+                        x: int, y: int, w: int, h: int, side: int = 48):
+        """Downscaled grayscale MSSIM array straight from raw BGRx (no PNG roundtrip)."""
+        sliced = CaptureService._crop_bgrx_rows(raw, fw, fh, x, y, w, h)
+        if sliced is None:
+            return None
+        data, cw, ch = sliced
+        try:
+            import numpy as np
+            from PIL import Image
+            img = Image.frombytes("RGB", (cw, ch), data, "raw", "BGRX")
+            small = img.convert("L").resize((side, side))
+            return np.asarray(small, dtype=np.float64)
+        except Exception:
+            return None
+
+    def portal_gray_signatures(self, profile: Profile, portal_frame):
+        """Compute combined 48x48 grayscale MSSIM array directly from BGRx portal frames.
+
+        Returns None when portal_frame cannot be used directly so callers fall
+        back to grab_all().
+        """
+        if not isinstance(portal_frame, dict):
+            return None
+        mode = (self.backend or "auto").strip().lower()
+        allow_portal = mode in ("auto", "portal") or bool(portal_frame.get("required", False))
+        if not allow_portal:
+            return None
+        frame = portal_frame.get("frame")
+        if frame is None:
+            return None
+        source = portal_frame.get("source_type")
+        if source not in ("window", "monitor"):
+            return None
+        position = portal_frame.get("position")
+        if source == "monitor" and position is None:
+            return None
+        try:
+            raw, fw, fh = frame
+            fw, fh = int(fw), int(fh)
+        except Exception:
+            return None
+        if fw <= 0 or fh <= 0:
+            return None
+
+        from .config import Region as _R
+        regions = [profile.region]
+        for r in (getattr(profile, "extra_regions", None) or []):
+            try:
+                tmp = _R(x=int(r.get("x", 0)), y=int(r.get("y", 0)),
+                         w=int(r.get("w", 0)), h=int(r.get("h", 0)))
+                if tmp.valid():
+                    regions.append(tmp)
+            except Exception:
+                continue
+
+        sigs = []
+        for reg in regions:
+            x, y, w, h = reg.as_tuple()
+            if source == "window":
+                if not reg.valid():
+                    x, y, w, h = 0, 0, fw, fh
+            else:
+                px, py = position
+                x, y = x - px, y - py
+            gray = self._crop_bgrx_gray(raw, fw, fh, x, y, w, h)
+            if gray is None and source == "window":
+                gray = self._crop_bgrx_gray(raw, fw, fh, 0, 0, fw, fh)
+            if gray is not None:
+                sigs.append(gray)
+        if not sigs:
+            return None
+        if len(sigs) == 1:
+            return sigs[0]
+        return tuple(sigs)
 
     @staticmethod
     def _portal_png(portal_frame, profile: Profile | None = None) -> bytes | None:
@@ -295,13 +381,12 @@ class CaptureService:
         if shutil.which("grim") is None:
             return None
         try:
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
-                tmp = f.name
-            subprocess.run(["grim", tmp], check=True, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=10)
-            data = Path(tmp).read_bytes()
-            Path(tmp).unlink(missing_ok=True)
-            return data
+            res = subprocess.run(
+                ["grim", "-l", "0", "-"],
+                capture_output=True, check=False, timeout=10)
+            if res.returncode != 0 or not res.stdout:
+                return None
+            return res.stdout
         except Exception:
             return None
 
@@ -325,6 +410,50 @@ class TranslationPipeline:
         self.chain = chain or self._build_chain()
         self._english_ocr: OcrPipeline | None = None  # lazy retry engine
         self._last: tuple[str, str, str] | None = None  # (src, dst, provider)
+        self._ocr_key = self.ocr_config_key(cfg, profile)
+        self._chain_key = self.chain_config_key(cfg, profile)
+
+    @staticmethod
+    def ocr_config_key(cfg: AppConfig, profile: Profile) -> tuple:
+        mode = cfg.ocr_engine if cfg.ocr_engine in (
+            "rapid", "manga", "tesseract", "ocrspace", "gvision") else "auto"
+        src_lang = cfg.src_for(profile)
+        preset = select_preset(getattr(cfg, "ocr_rec_model", ""), src_lang)
+        return (
+            mode,
+            preset,
+            bool(getattr(cfg, "ocr_cls_enabled", False)),
+            int(getattr(cfg, "ocr_threads", 0) or 0),
+            int(getattr(cfg, "ocr_det_limit", 0) or 960),
+            bool(getattr(cfg, "ocr_use_cuda", False)),
+            int(getattr(cfg, "ocr_max_side", 0) or 1280),
+            cfg.ocr_color_mode_for(profile),
+            cfg.ocr_vertical_for(profile),
+            src_lang if mode in ("tesseract", "auto", "ocrspace") else "",
+            str(getattr(cfg, "ocrspace_api_key", "") or "") if mode == "ocrspace" else "",
+            str(getattr(cfg, "gvision_api_key", "") or "") if mode == "gvision" else "",
+        )
+
+    @staticmethod
+    def chain_config_key(cfg: AppConfig, profile: Profile) -> tuple:
+        game_ctx, glossary = cfg.effective_game_context(profile)
+        return (
+            tuple(cfg.translators or []),
+            cfg.ollama_host,
+            cfg.ollama_model,
+            int(getattr(cfg, "ollama_num_predict", 512) or 512),
+            cfg.deepl_api_key,
+            getattr(cfg, "openai_endpoint", ""),
+            getattr(cfg, "openai_api_key", ""),
+            getattr(cfg, "openai_model", ""),
+            getattr(cfg, "libre_host", ""),
+            getattr(cfg, "lingva_host", ""),
+            str(getattr(cfg, "llm_system_prompt", "") or ""),
+            game_ctx,
+            tuple((g.get("src", ""), g.get("dst", ""), g.get("note", "")) for g in glossary),
+            bool(getattr(cfg, "use_trans_cache", True)),
+            float(getattr(cfg, "request_interval", 0.0) or 0.0),
+        )
 
     def configure(self, cfg: AppConfig, profile: Profile) -> None:
         self.cfg = cfg
@@ -333,6 +462,29 @@ class TranslationPipeline:
         self.chain = self._build_chain()
         self._english_ocr = None
         self._last = None
+        self._ocr_key = self.ocr_config_key(cfg, profile)
+        self._chain_key = self.chain_config_key(cfg, profile)
+
+    def reconfigure(self, cfg: AppConfig, profile: Profile) -> bool:
+        """Update cfg/profile in place; rebuild OCR/chain only when their keys change.
+
+        Returns True when the OCR engine was rebuilt and needs warmup.
+        """
+        self.cfg = cfg
+        self.profile = profile
+        self._last = None
+        new_ocr_key = self.ocr_config_key(cfg, profile)
+        new_chain_key = self.chain_config_key(cfg, profile)
+        rebuilt_ocr = False
+        if new_ocr_key != getattr(self, "_ocr_key", None):
+            self.ocr = self._build_ocr()
+            self._english_ocr = None
+            self._ocr_key = new_ocr_key
+            rebuilt_ocr = True
+        if new_chain_key != getattr(self, "_chain_key", None):
+            self.chain = self._build_chain()
+            self._chain_key = new_chain_key
+        return rebuilt_ocr
 
     def warmup(self) -> bool:
         """Pre-load the OCR engine so the first real pass isn't cold."""

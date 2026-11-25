@@ -214,7 +214,7 @@ class AppConfig:
     overlay_monitor: str = "auto"
     overlay_fade_ms: int = 120
     overlay_auto_hide_s: float = 0.0  # 0 = sticky
-    overlay_show_provider: bool = True
+    overlay_show_provider: bool = False
     overlay_text_color: str = ""  # empty = theme default
     overlay_plate_color: str = ""
     overlay_src_color: str = ""
