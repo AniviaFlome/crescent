@@ -2,37 +2,55 @@ import QtQuick
 import QtQuick.Controls
 import Crescent 1.0
 
-Rectangle {
+AbstractButton {
     id: root
     property string swatchColor: "#ffffff"
     property string label: ""
     property bool selected: false
-    signal clicked()
 
-    implicitWidth: 24
-    implicitHeight: 24
-    radius: 12
-    color: root.swatchColor
-    border.width: root.selected ? 2 : 1
-    border.color: root.selected ? Colors.colors.textPrimary : Colors.colors.border
+    implicitWidth: 28
+    implicitHeight: 28
+    padding: 0
+    hoverEnabled: true
+    Accessible.name: root.label !== "" ? ("Accent color " + root.label) : "Accent color"
+    Accessible.checkable: true
+    Accessible.checked: root.selected
 
-    IconImage {
-        visible: root.selected
-        name: "check"
-        color: Colors.colors.base
-        size: 12
-        anchors.centerIn: parent
+    background: Item {
+        Rectangle {
+            anchors.centerIn: parent
+            width: 24
+            height: 24
+            radius: 12
+            color: root.swatchColor
+            border.width: root.selected ? 2 : 1
+            border.color: root.selected ? Colors.colors.textPrimary : Colors.colors.border
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: 14
+            color: "transparent"
+            border.width: 2
+            border.color: Colors.colors.accent
+            visible: root.visualFocus
+        }
     }
 
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        hoverEnabled: true
+    contentItem: Item {
+        IconImage {
+            visible: root.selected
+            name: "check"
+            color: Colors.colors.onAccent
+            size: 12
+            anchors.centerIn: parent
+        }
+    }
+
+    HoverHandler {
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
     }
 
-    ToolTip.visible: area.containsMouse && root.label !== ""
+    ToolTip.visible: root.hovered && root.label !== ""
     ToolTip.text: root.label
     ToolTip.delay: 400
 }

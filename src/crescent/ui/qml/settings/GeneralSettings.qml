@@ -26,12 +26,13 @@ ScrollView {
                 label: "Theme"
                 description: Colors.flavorLabel(App.settings.defaults["theme"])
                              + " is the default. System follows the desktop."
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 180
+                    configKey: "theme"
                     model: Colors.availableFlavors
                     displayFor: function(name) { return Colors.flavorLabel(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.theme))
-                    onActivated: App.setTheme(model[currentIndex])
+                    Accessible.name: "Theme"
+                    onSettingActivated: function(val) { App.setTheme(val) }
                 }
             }
 
@@ -40,7 +41,7 @@ ScrollView {
                 description: "Selection, focus rings and the live indicator"
                 Flow {
                     Layout.preferredWidth: 280
-                    spacing: 8
+                    spacing: 6
 
                     Repeater {
                         model: Colors.availableAccents
@@ -64,11 +65,11 @@ ScrollView {
                 resetKey: "live_translation_pt"
                 label: "Translation size"
                 description: "Big translated line, in points"
-                AppSpinBox {
-                    from: 10; to: 48
+                SettingSpinBox {
+                    configKey: "live_translation_pt"
+                    from: 10; to: 40
                     suffix: " pt"
-                    value: App.settings.values.live_translation_pt
-                    onValueModified: App.settings.setValue("live_translation_pt", value)
+                    Accessible.name: "Translation size"
                 }
             }
 
@@ -76,11 +77,11 @@ ScrollView {
                 resetKey: "live_src_pt"
                 label: "Source size"
                 description: "Original line above it, in points"
-                AppSpinBox {
-                    from: 8; to: 32
+                SettingSpinBox {
+                    configKey: "live_src_pt"
+                    from: 9; to: 32
                     suffix: " pt"
-                    value: App.settings.values.live_src_pt
-                    onValueModified: App.settings.setValue("live_src_pt", value)
+                    Accessible.name: "Source size"
                 }
             }
 
@@ -88,9 +89,9 @@ ScrollView {
                 resetKey: "live_show_source"
                 label: "Show source text"
                 description: "Original line above the translation"
-                AppSwitch {
-                    checked: App.settings.values.live_show_source
-                    onToggled: App.settings.setValue("live_show_source", checked)
+                SettingSwitch {
+                    configKey: "live_show_source"
+                    Accessible.name: "Show source text"
                 }
             }
 
@@ -98,9 +99,9 @@ ScrollView {
                 resetKey: "live_show_meta"
                 label: "Show details line"
                 description: "Provider · latency · OCR confidence"
-                AppSwitch {
-                    checked: App.settings.values.live_show_meta
-                    onToggled: App.settings.setValue("live_show_meta", checked)
+                SettingSwitch {
+                    configKey: "live_show_meta"
+                    Accessible.name: "Show details line"
                 }
             }
 
@@ -108,9 +109,9 @@ ScrollView {
                 resetKey: "live_show_pipeline"
                 label: "Show signal chain"
                 description: "Capture / OCR / translate latency row"
-                AppSwitch {
-                    checked: App.settings.values.live_show_pipeline
-                    onToggled: App.settings.setValue("live_show_pipeline", checked)
+                SettingSwitch {
+                    configKey: "live_show_pipeline"
+                    Accessible.name: "Show signal chain"
                 }
             }
         }
@@ -123,9 +124,9 @@ ScrollView {
                 resetKey: "start_minimized"
                 label: "Start minimized"
                 description: "Open in the background"
-                AppSwitch {
-                    checked: App.settings.values.start_minimized
-                    onToggled: App.settings.setValue("start_minimized", checked)
+                SettingSwitch {
+                    configKey: "start_minimized"
+                    Accessible.name: "Start minimized"
                 }
             }
 
@@ -133,9 +134,9 @@ ScrollView {
                 resetKey: "close_to_tray"
                 label: "Close to tray"
                 description: "Closing the window keeps Crescent running in the tray"
-                AppSwitch {
-                    checked: App.settings.values.close_to_tray
-                    onToggled: App.settings.setValue("close_to_tray", checked)
+                SettingSwitch {
+                    configKey: "close_to_tray"
+                    Accessible.name: "Close to tray"
                 }
             }
 
@@ -154,12 +155,12 @@ ScrollView {
                 resetKey: "clipboard_auto_output"
                 label: "Auto-output to clipboard"
                 description: "Luna-style: copy results as you translate"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 160
+                    configKey: "clipboard_auto_output"
                     model: ["off", "translation", "original", "both"]
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.clipboard_auto_output))
-                    onActivated: App.settings.setValue("clipboard_auto_output", model[currentIndex])
+                    Accessible.name: "Auto-output to clipboard"
                 }
             }
 
@@ -167,18 +168,18 @@ ScrollView {
                 resetKey: "history_autosave"
                 label: "History autosave"
                 description: "Append every line to history/YYYY-MM-DD.txt"
-                AppSwitch {
-                    checked: App.settings.values.history_autosave
-                    onToggled: App.settings.setValue("history_autosave", checked)
+                SettingSwitch {
+                    configKey: "history_autosave"
+                    Accessible.name: "History autosave"
                 }
             }
             SettingRow {
                 resetKey: "network_enabled"
                 label: "Local API"
-                description: "127.0.0.1:45727 /api/translate + /api/dictionary"
-                AppSwitch {
-                    checked: App.settings.values.network_enabled
-                    onToggled: { App.settings.setValue("network_enabled", checked); App.setNetworkEnabled(checked) }
+                description: "127.0.0.1:45727 /api/translate + /api/dictionary" + (App.networkRunning ? " · running" : "")
+                SettingSwitch {
+                    configKey: "network_enabled"
+                    Accessible.name: "Local API"
                 }
             }
 
@@ -186,16 +187,16 @@ ScrollView {
                 resetKey: "history_limit"
                 label: "History limit"
                 description: "Lines kept in memory and in history.jsonl"
-                AppSpinBox {
-                    from: 20; to: 2000; stepSize: 20
-                    value: App.settings.values.history_limit
-                    onValueModified: App.settings.setValue("history_limit", value)
+                SettingSpinBox {
+                    configKey: "history_limit"
+                    from: 20; to: 10000; stepSize: 20
+                    Accessible.name: "History limit"
                 }
             }
 
             SettingRow {
                 label: "Config folder"
-                description: "~/.config/crescent"
+                description: "Stores config.json, profiles, and history.jsonl"
                 AppButton {
                     text: "Open"
                     iconName: "folder-open"
@@ -213,32 +214,33 @@ ScrollView {
                 resetKey: "tts_auto_read"
                 label: "Auto-read"
                 description: "Speak every line · Save before testing"
-                AppSwitch {
-                    checked: App.settings.values.tts_auto_read
-                    onToggled: App.settings.setValue("tts_auto_read", checked)
+                SettingSwitch {
+                    configKey: "tts_auto_read"
+                    Accessible.name: "Auto-read"
                 }
             }
             SettingRow {
                 resetKey: "tts_target"
                 label: "Speak text"
                 description: "Read the translated line or the original source"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 160
+                    configKey: "tts_target"
+                    fallbackValue: "translation"
                     model: ["translation", "source"]
                     displayFor: function(name) { return name === "source" ? "Source" : "Translation" }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.tts_target || "translation"))
-                    onActivated: App.settings.setValue("tts_target", model[currentIndex])
+                    Accessible.name: "Speak text"
                 }
             }
             SettingRow {
                 resetKey: "tts_engine"
                 label: "Engine"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 160
+                    configKey: "tts_engine"
                     model: ["auto", "espeak-ng", "espeak", "spd-say", "piper"]
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.tts_engine))
-                    onActivated: App.settings.setValue("tts_engine", model[currentIndex])
+                    Accessible.name: "TTS engine"
                 }
             }
             SettingRow {

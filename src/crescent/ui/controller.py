@@ -70,6 +70,8 @@ class AppController(QObject):
     _WORKER_SHUTDOWN_WAIT_MS = 3000
     # UI state
     stateChanged = Signal()
+    activeProfileChanged = Signal()
+    hotkeyCaptureChanged = Signal()
     translationReady = Signal()
     errorRaised = Signal(str, str)
     toastRequested = Signal(str)
@@ -92,7 +94,7 @@ class AppController(QObject):
     processRequested = Signal(int, object, object, bool)
     providerCheckRequested = Signal(str, str, str, str)
     ollamaModelsRequested = Signal(str)
-    selfTestRequested = Signal()
+    selfTestRequested = Signal(object)
     compareRequested = Signal(int, str, str, str, object)
     resetStateRequested = Signal()
     triggerResetRequested = Signal()
@@ -139,12 +141,16 @@ class AppController(QObject):
         # Trigger mode: a burst is polling the region until the frame
         # settles (Luna's trigger + wait-for-stable method).
         self._trigger_active = False
+        self._trigger_seq = 0
         self._missed_tick = False
         self._pending_trigger = False
         # GlobalShortcuts portal binding (opt-in global hotkey).
         self._global_portal = None
         self._global_binding = False
+        self._global_bind_seq = 0
         self._global_trigger_seq = ""
+        self._global_hotkey_status = ""
+        self._hotkey_capture_active = False
         self._input_cancel: InputCancellation | None = None
         self._shutdown_done = False
 
@@ -155,7 +161,9 @@ class AppController(QObject):
         self._last_conf = 0.0
         self._last_latency = 0
         self._last_capture_png = b""
+        self._pending_capture: tuple[bytes, int, int] | None = None
         self._capture_image = None
+        self._capture_image_rev = -1
         self._capture_revision = 0
         self._capture_w = 0
         self._capture_h = 0
@@ -176,6 +184,7 @@ class AppController(QObject):
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
         self._self_test: dict[str, dict] = {}
+        self._self_test_running = False
         self._capabilities: list[dict] = []
         self._diagnostics_report = ""
         self._portal_available = portal_available()
@@ -184,6 +193,7 @@ class AppController(QObject):
         self._overlay_overlap = False
         self._app_overlap = False
         self._overlap_muted = False
+        self._app_overlap_muted = False
         self._all_results: list[dict] = []
         self._compare_id = 0
         self._hook = None
@@ -376,15 +386,34 @@ class AppController(QObject):
 
     @Property("QStringList", notify=stateChanged)
     def monitorNames(self) -> list[str]:
-        try:
-            names = ["auto"]
-            for m in list_mss_monitors():
-                label = str(m.get("name") or m.get("model") or "").strip()
-                if label and label not in names:
-                    names.append(label)
-            return names
-        except Exception:
-            return ["auto"]
+        names = ["auto"]
+        for label in self._monitors_cache:
+            if label and label not in names:
+                names.append(label)
+        return names
+
+    @Property(bool, notify=hotkeyCaptureChanged)
+    def hotkeyCaptureActive(self) -> bool:
+        return self._hotkey_capture_active
+
+    @Slot(bool)
+    def setHotkeyCaptureActive(self, active: bool) -> None:
+        val = bool(active)
+        if self._hotkey_capture_active != val:
+            self._hotkey_capture_active = val
+            self.hotkeyCaptureChanged.emit()
+
+    @Property(str, notify=stateChanged)
+    def globalHotkeyStatus(self) -> str:
+        return self._global_hotkey_status
+
+    @Property(bool, notify=stateChanged)
+    def selfTestRunning(self) -> bool:
+        return self._self_test_running
+
+    @Property(str, notify=stateChanged)
+    def ttsTarget(self) -> str:
+        return str(getattr(self.cfg, "tts_target", "translation") or "translation").lower()
 
     @Property(bool, notify=stateChanged)
     def portalAvailable(self) -> bool:
@@ -460,7 +489,7 @@ class AppController(QObject):
         the wrong pair silently crops the wrong pixels (often our own window).
         """
         try:
-            if not self.profile.region.valid():
+            if not self.profile.region.valid() and not self.profile.all_regions():
                 return False
         except Exception:
             return False
@@ -631,6 +660,7 @@ class AppController(QObject):
         if self.headless or self.overlay is not None:
             return
         self._create_overlay()
+        self._refresh_capabilities()
         self._configure_worker()
         self._apply_overlay()
         self._resume_portal()
@@ -649,6 +679,8 @@ class AppController(QObject):
         self._busy = False
         self._pending_once = False
         self._trigger_active = False
+        self._trigger_seq += 1
+        self._global_bind_seq += 1
         self._missed_tick = False
         self._pending_trigger = False
         self._stage = "idle"
@@ -796,7 +828,9 @@ class AppController(QObject):
         # overlay, history or context after a save/profile/region change.
         self._request_id += 1
         self._compare_id += 1
+        self._trigger_seq += 1
         self._busy = False
+        self._trigger_active = False
         self._pending_once = False
         self._missed_tick = False
         self._pending_trigger = False
@@ -838,10 +872,13 @@ class AppController(QObject):
 
             QTimer.singleShot(0, dispatch_missed)
 
-    @Slot(str)
-    def _on_stage(self, stage: str) -> None:
-        if self._shutdown_done or self._input_cancel is not None:
+    @Slot(int, str)
+    def _on_stage(self, request_id: int, stage: str) -> None:
+        if (self._shutdown_done or self._input_cancel is not None
+                or request_id != self._request_id):
             return
+        if stage == "idle" and self._trigger_active:
+            stage = "settling"
         if stage != self._stage:
             self._stage = stage
             self.stateChanged.emit()
@@ -855,21 +892,24 @@ class AppController(QObject):
         # A completed capture ends any trigger burst; the next one starts
         # from a fresh settle wait (Luna's trigger + wait-for-stable).
         self._trigger_active = False
-        # The capture preview only exists on the Profiles page (index 1).
-        # Decoding a PNG on the GUI thread every poll tick is wasted work,
-        # so refresh the image only where it can be seen (or while paused).
-        if (getattr(result, "png", b"")
-                and (self._current_page == 1 or not self._running)):
-            self._last_capture_png = result.png
-            self._capture_w = int(getattr(result, "capture_width", 0) or 0)
-            self._capture_h = int(getattr(result, "capture_height", 0) or 0)
-            try:
-                from PySide6.QtGui import QImage
-                self._capture_image = QImage.fromData(result.png)
-            except Exception:
+        # Always store raw capture bytes + dimensions cheaply and decode
+        # QImage lazily inside capture_image(). Only bump lastCaptureRevision
+        # while the Profiles preview is visible (or paused) so Live doesn't
+        # pay QML image reloads; entering page 1 flushes pending frames.
+        if getattr(result, "png", b""):
+            w = int(getattr(result, "capture_width", 0) or 0)
+            h = int(getattr(result, "capture_height", 0) or 0)
+            if self._current_page == 1 or not self._running:
+                self._pending_capture = None
+                self._last_capture_png = result.png
+                self._capture_w = w
+                self._capture_h = h
                 self._capture_image = None
-            self._capture_revision += 1
-            self.captureImageChanged.emit()
+                self._capture_image_rev = -1
+                self._capture_revision += 1
+                self.captureImageChanged.emit()
+            else:
+                self._pending_capture = (result.png, w, h)
         if getattr(result, "skipped", False):
             self.stateChanged.emit()
             self._maybe_pending()
@@ -945,12 +985,15 @@ class AppController(QObject):
         if request_id != self._request_id:
             return
         self._busy = False
-        self._stage = "idle"
+        self._stage = "settling" if self._trigger_active else "idle"
         # Trigger mode: an unsettled poll — keep sampling at the fast tick
         # until the frame stops changing (Luna's wait-for-stable).
         if self._trigger_active:
-            QTimer.singleShot(self.cfg.fast_tick_for(self.profile),
-                              self._trigger_poll)
+            seq = self._trigger_seq
+            QTimer.singleShot(
+                self.cfg.fast_tick_for(self.profile),
+                lambda s=seq: self._trigger_poll(s),
+            )
         self.stateChanged.emit()
         self._maybe_pending()
 
@@ -959,6 +1002,7 @@ class AppController(QObject):
         self._providers.setStatus(name, "ok" if ok else "down", detail)
         if name.lower().startswith("ollama"):
             self._ollama_status = "ready" if ok else detail
+        self._diagnostics_report = self._build_report()
         self.providersChanged.emit()
         self.stateChanged.emit()
 
@@ -969,8 +1013,18 @@ class AppController(QObject):
 
     @Slot(str, bool, int, str)
     def _on_self_test(self, stage: str, ok: bool, ms: int, detail: str) -> None:
-        self._self_test[stage] = {"ok": ok, "ms": ms, "detail": detail}
-        self.selfTestStage.emit(stage, ok, ms, detail)
+        skipped = str(detail or "").startswith("__skipped__")
+        clean_detail = detail[len("__skipped__"):] if skipped else detail
+        self._self_test[stage] = {
+            "ok": ok,
+            "skipped": skipped,
+            "ms": ms,
+            "detail": clean_detail,
+        }
+        if stage in ("pipeline", "translate"):
+            self._self_test_running = False
+        self._diagnostics_report = self._build_report()
+        self.selfTestStage.emit(stage, ok, ms, clean_detail)
         self.stateChanged.emit()
 
     @Slot(int, object)
@@ -1001,8 +1055,11 @@ class AppController(QObject):
             return
         self._running = False
         self._trigger_active = False
+        self._trigger_seq += 1
         self._cancel_input()
         self._compare_id += 1
+        self._dict_req_id += 1
+        self._anki_req_id += 1
         # Drop any in-flight capture: its result must not pop the
         # overlay back on after pausing.
         self._request_id += 1
@@ -1019,6 +1076,20 @@ class AppController(QObject):
         self._apply_overlay()
         self.stateChanged.emit()
 
+    def _clear_capture_preview(self) -> None:
+        self._last_capture_png = b""
+        self._pending_capture = None
+        self._capture_image = None
+        self._capture_image_rev = -1
+        self._capture_w = 0
+        self._capture_h = 0
+        self._ocr_boxes = []
+        self._capture_revision += 1
+        try:
+            self.captureImageChanged.emit()
+        except Exception:
+            pass
+
     def _clear_live_display(self) -> None:
         """Paused means off: drop the Live card, boxes and session list.
 
@@ -1032,19 +1103,13 @@ class AppController(QObject):
         self._last_src_lang = ""
         self._last_conf = 0.0
         self._last_latency = 0
-        self._ocr_boxes = []
         self._all_results = []
+        self._dict_results = []
+        self._dict_query = ""
         self._error_text = ""
-        self._last_capture_png = b""
-        self._capture_image = None
-        self._capture_w = 0
-        self._capture_h = 0
+        self._clear_capture_preview()
         try:
             self.recent_history.resetSession()
-        except Exception:
-            pass
-        try:
-            self.captureImageChanged.emit()
         except Exception:
             pass
 
@@ -1091,6 +1156,7 @@ class AppController(QObject):
                 "Region does not match the capture source — pick it again")
             return
         self._running = True
+        self._stats.set_running(True)
         # A fresh start must OCR the current frame even when it is identical
         # to the one paused on: the worker's frame gate otherwise treats it
         # as "already translated" forever.
@@ -1102,10 +1168,13 @@ class AppController(QObject):
             self._timer.start(self._poll_interval())
         self._apply_overlay()
         self.stateChanged.emit()
-        QTimer.singleShot(0, self._resume_tick)
+        req_id = self._request_id
+        QTimer.singleShot(0, lambda r=req_id: self._resume_tick(0, r))
 
-    def _resume_tick(self, attempt: int = 0) -> None:
+    def _resume_tick(self, attempt: int = 0, req_id: int | None = None) -> None:
         if not self._running or self._shutdown_done:
+            return
+        if req_id is not None and req_id != self._request_id:
             return
         # A portal paused by pause() needs a moment to deliver its first
         # buffer. Prefer waiting over silently capturing the desktop.
@@ -1114,7 +1183,8 @@ class AppController(QObject):
                 (frame is None or (isinstance(frame, dict)
                                    and frame.get("frame") is None)) and
                 attempt < 6):
-            QTimer.singleShot(70, lambda: self._resume_tick(attempt + 1))
+            cur = self._request_id if req_id is None else req_id
+            QTimer.singleShot(70, lambda a=attempt + 1, r=cur: self._resume_tick(a, r))
             return
         if self._auto_mode() == "trigger":
             # Start still shows a translation immediately: one settle burst.
@@ -1150,21 +1220,30 @@ class AppController(QObject):
         # stability on every trigger instead of trusting the last frame).
         self._pending_trigger = False
         self.triggerResetRequested.emit()
+        self._trigger_seq += 1
+        seq = self._trigger_seq
         self._trigger_active = True
+        self._stage = "settling"
+        self.stateChanged.emit()
         try:
             delay = self.cfg.trigger_delay_for(self.profile)
         except Exception:
             delay = 0
-        QTimer.singleShot(delay, self._trigger_poll)
+        QTimer.singleShot(delay, lambda s=seq: self._trigger_poll(s))
 
-    def _trigger_poll(self) -> None:
+    def _trigger_poll(self, seq: int | None = None) -> None:
         if (self._shutdown_done or not self._running
                 or not self._trigger_active):
             return
+        if seq is not None and seq != self._trigger_seq:
+            return
         if self._busy:
             # A manual capture (or the previous poll) is in flight; retry.
-            QTimer.singleShot(self.cfg.fast_tick_for(self.profile),
-                              self._trigger_poll)
+            cur = self._trigger_seq if seq is None else seq
+            QTimer.singleShot(
+                self.cfg.fast_tick_for(self.profile),
+                lambda s=cur: self._trigger_poll(s),
+            )
             return
         self._dispatch(force=False)
 
@@ -1195,7 +1274,8 @@ class AppController(QObject):
         self.profile.region_window_local = bool(window_local)
         self._region_stale_muted = False
         self.profile.save()
-        self._profile_editor.reload(self.profile)
+        self._profile_editor.commitField("region", self.profile.region)
+        self._clear_capture_preview()
         self._configure_worker()
         self._apply_overlay()
         self._unmute_overlap()
@@ -1275,7 +1355,9 @@ class AppController(QObject):
             self.toastRequested.emit("Pin a window first, then pick its part")
             return
         try:
-            full = CaptureService(self._wayland).grab_full(self._live_portal_frame())
+            svc = CaptureService(self._wayland)
+            svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
+            full = svc.grab_full(self._live_portal_frame())
         except Exception as e:
             self.toastRequested.emit(f"Window capture failed: {e}")
             return
@@ -1296,7 +1378,9 @@ class AppController(QObject):
     def autoDetectRegion(self) -> None:
         try:
             portal_frame = self._live_portal_frame() if self.portalPinned else None
-            box = CaptureService(self._wayland).detect(self.profile, portal_frame)
+            svc = CaptureService(self._wayland)
+            svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
+            box = svc.detect(self.profile, portal_frame)
         except Exception as e:
             self.toastRequested.emit(f"Auto-detect failed: {e}")
             return
@@ -1377,10 +1461,14 @@ class AppController(QObject):
                 self.portal.close()
         except Exception:
             pass
+        was_running = self._running
         stale = self._region_stale_now()
         self._after_source_change()
         if not stale:
             self.toastRequested.emit("Portal source cleared — using desktop capture")
+        elif not was_running:
+            self.toastRequested.emit(
+                "Portal source cleared — saved region is window-local, pick a screen region")
 
     def _after_source_change(self) -> None:
         """A new source invalidates the frame gate and maybe the region.
@@ -1390,6 +1478,11 @@ class AppController(QObject):
         silently OCR the wrong pixels.
         """
         self._region_stale_muted = False
+        self._request_id += 1
+        self._trigger_seq += 1
+        self._trigger_active = False
+        self._busy = False
+        self._stage = "idle"
         self.resetStateRequested.emit()
         if self._running and self._region_stale_now():
             self.pause()
@@ -1398,7 +1491,8 @@ class AppController(QObject):
         self._sync_poll_interval()
         self.stateChanged.emit()
         if self._running:
-            QTimer.singleShot(120, self._resume_tick)
+            req_id = self._request_id
+            QTimer.singleShot(120, lambda r=req_id: self._resume_tick(0, r))
 
     @Slot()
     def testCapture(self) -> None:
@@ -1421,6 +1515,7 @@ class AppController(QObject):
         self._profile_editor.reload(self.profile)
         self._ensure_profile_order()
         self.profiles_model.setActive(name)
+        self._clear_capture_preview()
         self._configure_worker()
         self._apply_overlay()
         self._unmute_overlap()
@@ -1432,6 +1527,7 @@ class AppController(QObject):
             self.toastRequested.emit(
                 "This profile's region belongs to a pinned window — pick it again")
         self._sync_poll_interval()
+        self.activeProfileChanged.emit()
         self.stateChanged.emit()
 
     @Slot(str, str)
@@ -1448,7 +1544,7 @@ class AppController(QObject):
             self.profile.save()
         except Exception:
             pass
-        self._profile_editor.reload(self.profile)
+        self._profile_editor.commitField(field, v)
         self.profiles_model.setActive(self.profile.name)
         self._configure_worker()
         self._apply_overlay()
@@ -1457,7 +1553,7 @@ class AppController(QObject):
 
     def _ensure_profile_order(self) -> None:
         try:
-            names = list(self.profiles_model.names)
+            names = list(Profile.list_names())
             order = list(getattr(self.cfg, "profile_order", None) or [])
             # Drop deleted, append new in current (creation) order.
             order = [n for n in order if n in names]
@@ -1483,13 +1579,23 @@ class AppController(QObject):
         name = _safe_name(name)
         if not name:
             return
-        if (config_dir() / "profiles" / f"{name}.json").exists():
+        if self._existing_profile(name) or (config_dir() / "profiles" / f"{name}.json").exists():
             self.toastRequested.emit(f"Profile '{name}' already exists")
             return
+        # Ensure the current profile (e.g. default on a fresh install) exists on
+        # disk first so it keeps its leading slot in profile_order.
+        cur_path = config_dir() / "profiles" / f"{self.profile.name}.json"
+        if not cur_path.exists():
+            try:
+                self.profile.save()
+            except Exception:
+                pass
         p = Profile(name=name, created_at=time.time())
         p.save()
         try:
-            order = list(getattr(self.cfg, "profile_order", None) or list(self.profiles_model.names))
+            order = list(getattr(self.cfg, "profile_order", None) or list(Profile.list_names()))
+            if self.profile.name not in order:
+                order.insert(0, self.profile.name)
             if name not in order:
                 order.append(name)
             self.cfg.profile_order = order
@@ -1544,7 +1650,10 @@ class AppController(QObject):
     @Slot(str, str)
     def renameProfile(self, old: str, new: str) -> None:
         new = _safe_name(new)
-        if not new or new == old or not self._existing_profile(old):
+        if not new:
+            self.toastRequested.emit("Profile name cannot be empty")
+            return
+        if new == old or not self._existing_profile(old):
             return
         old_path = config_dir() / "profiles" / f"{old}.json"
         new_path = config_dir() / "profiles" / f"{new}.json"
@@ -1563,7 +1672,7 @@ class AppController(QObject):
             self.cfg.save()
             self.profile.name = new
             self.profile.save()
-            self._profile_editor.reload(self.profile)
+            self._profile_editor.commitField("name", new)
             self._settings.refresh()
             self._configure_worker()
             self._reset_context()
@@ -1580,6 +1689,8 @@ class AppController(QObject):
             pass
         self.profiles_model.reload(self.cfg.profile_order)
         self.profiles_model.setActive(self.cfg.active_profile)
+        self.toastRequested.emit(f"Renamed profile to '{new}'")
+        self.activeProfileChanged.emit()
         self.stateChanged.emit()
 
     @Slot(str)
@@ -1611,6 +1722,12 @@ class AppController(QObject):
         self.profiles_model.reload(self.cfg.profile_order)
         self.profiles_model.setActive(self.cfg.active_profile)
         self.toastRequested.emit(f"Deleted profile '{name}'")
+
+    @Slot()
+    def discardProfile(self) -> None:
+        self._profile_editor.discard()
+        self.toastRequested.emit("Profile changes discarded")
+        self.stateChanged.emit()
 
     @Slot()
     def saveProfile(self) -> None:
@@ -1649,6 +1766,7 @@ class AppController(QObject):
         self._reset_context()
         self._apply_network()
         self._apply_global_hotkeys()
+        self._refresh_capabilities()
         self.settingsSaved.emit()
         self._unmute_overlap()
         self._update_overlay_overlap()
@@ -1671,7 +1789,7 @@ class AppController(QObject):
         self._reset_context()
         self._apply_network()
         self._apply_global_hotkeys()
-        self.settingsSaved.emit()
+        self._refresh_capabilities()
         self._unmute_overlap()
         self._update_overlay_overlap()
         self.toastRequested.emit("Settings reverted")
@@ -1693,7 +1811,6 @@ class AppController(QObject):
             pass
         self._profile_editor.refreshGlobals()
         self.providersChanged.emit()
-        self.settingsSaved.emit()
         self.toastRequested.emit("Settings reset to defaults — Save to apply")
         self.stateChanged.emit()
 
@@ -1770,22 +1887,47 @@ class AppController(QObject):
         self.ollamaModelsRequested.emit(self._settings.values["ollama_host"])
 
     # -- history -------------------------------------------------------
-    @Slot()
-    def exportHistoryDialog(self) -> None:
+    @staticmethod
+    def _resolve_export_target(path: str, selected_filter: str) -> tuple[str, str]:
+        low = path.lower()
+        for ext in (".json", ".srt", ".txt", ".csv"):
+            if low.endswith(ext):
+                return path, ext[1:]
+        flt = (selected_filter or "").lower()
+        if "json" in flt:
+            return path + ".json", "json"
+        if "srt" in flt:
+            return path + ".srt", "srt"
+        if "txt" in flt:
+            return path + ".txt", "txt"
+        return path + ".csv", "csv"
+
+    def _export_history_prompt(self, title: str, default_name: str, entries=None) -> None:
         try:
             from PySide6.QtWidgets import QFileDialog
-            path, _ = QFileDialog.getSaveFileName(
-                None, "Export history",
-                str(Path.home() / "crescent-history.csv"),
+            path, selected_filter = QFileDialog.getSaveFileName(
+                None, title,
+                str(Path.home() / default_name),
                 "CSV (*.csv);;JSON (*.json);;SRT (*.srt);;TXT (*.txt)")
         except Exception as e:
             self.toastRequested.emit(f"Export failed: {e}")
             return
         if not path:
             return
-        low = path.lower()
-        fmt = "json" if low.endswith(".json") else "srt" if low.endswith(".srt") else "txt" if low.endswith(".txt") else "csv"
-        self._write_history(path, fmt)
+        resolved_path, fmt = self._resolve_export_target(path, selected_filter)
+        self._write_history(resolved_path, fmt, entries=entries)
+
+    @Slot()
+    def exportHistoryDialog(self) -> None:
+        self._export_history_prompt("Export history", "crescent-history.csv")
+
+    @Slot()
+    def exportFilteredHistoryDialog(self) -> None:
+        self._export_history_prompt(
+            "Export filtered history",
+            "crescent-history-filtered.csv",
+            entries=self.history_filter.filteredEntries(),
+        )
 
     @staticmethod
     def _srt_ts(seconds: float) -> str:
@@ -1795,21 +1937,34 @@ class AppController(QObject):
         s, ms = divmod(ms, 1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
-    def _write_history(self, path: str, fmt: str) -> None:
+    @staticmethod
+    def _srt_clean(text: str) -> str:
+        return "\n".join(line for line in str(text or "").splitlines() if line.strip())
+
+    def _write_history(self, path: str, fmt: str, entries=None) -> None:
         try:
-            entries = self.history.entries
+            entries = self.history.entries if entries is None else list(entries)
             if fmt == "json":
                 data = [asdict(e) for e in entries]
                 Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
             elif fmt == "srt":
                 lines: list[str] = []
                 origin = entries[0].t if entries else 0.0
-                for i, e in enumerate(entries, 1):
+                for i, e in enumerate(entries):
                     start = max(0.0, e.t - origin)
-                    lines.append(str(i))
-                    lines.append(f"{self._srt_ts(start)} --> {self._srt_ts(start + 2.0)}")
-                    lines.append(e.src)
-                    lines.append(e.dst)
+                    end = start + 2.0
+                    if i + 1 < len(entries):
+                        next_start = max(0.0, entries[i + 1].t - origin)
+                        if next_start > start:
+                            end = min(end, max(start + 0.05, next_start - 0.01))
+                    lines.append(str(i + 1))
+                    lines.append(f"{self._srt_ts(start)} --> {self._srt_ts(end)}")
+                    src_clean = self._srt_clean(e.src)
+                    dst_clean = self._srt_clean(e.dst)
+                    if src_clean:
+                        lines.append(src_clean)
+                    if dst_clean:
+                        lines.append(dst_clean)
                     lines.append("")
                 Path(path).write_text("\n".join(lines), encoding="utf-8")
             elif fmt == "txt":
@@ -1818,10 +1973,11 @@ class AppController(QObject):
             else:
                 with open(path, "w", encoding="utf-8", newline="") as f:
                     w = csv.writer(f)
-                    w.writerow(["time", "src", "dst", "provider", "ocr_engine"])
+                    w.writerow(["time", "src", "dst", "provider", "ocr_engine", "latency_ms"])
                     for e in entries:
                         w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e.t)),
-                                    e.src, e.dst, e.provider, e.ocr_engine])
+                                    e.src, e.dst, e.provider, e.ocr_engine,
+                                    int(getattr(e, "latency_ms", 0) or 0)])
             self.toastRequested.emit(f"Exported {len(entries)} lines")
         except Exception as e:
             self.toastRequested.emit(f"Export failed: {e}")
@@ -2014,10 +2170,16 @@ class AppController(QObject):
     @Slot()
     def addExtraRegion(self) -> None:
         window_local = self.portalPinned and self._portal_source() == "window"
+        if self.profile.region.valid() and bool(self.profile.region_window_local) != bool(window_local):
+            self.toastRequested.emit(
+                "Extra regions must match the main region's coordinate space — pick the main region again first")
+            return
         try:
             from .selector import RegionDialog
             if window_local:
-                full = CaptureService(self._wayland).grab_full(self._live_portal_frame())
+                svc = CaptureService(self._wayland)
+                svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
+                full = svc.grab_full(self._live_portal_frame())
                 if full is None:
                     self.toastRequested.emit("No window frame yet — wait a second and retry")
                     return
@@ -2032,6 +2194,8 @@ class AppController(QObject):
         x, y, w, h = rect
         if w <= 10 or h <= 10:
             return
+        if not self.profile.region.valid():
+            self.profile.region_window_local = bool(window_local)
         regs = list(getattr(self.profile, "extra_regions", None) or [])
         regs.append({"x": int(x), "y": int(y), "w": int(w), "h": int(h)})
         self.profile.extra_regions = regs[:8]
@@ -2274,6 +2438,15 @@ class AppController(QObject):
                 self._api = None
 
     # -- global trigger shortcut (portal GlobalShortcuts) ------------------
+    @Slot(str, str)
+    def _finish_global_hotkey_ui(self, status: str, toast: str) -> None:
+        if self._shutdown_done:
+            return
+        self._global_hotkey_status = status
+        if toast:
+            self.toastRequested.emit(toast)
+        self.stateChanged.emit()
+
     def _apply_global_hotkeys(self) -> None:
         """Bind the capture shortcut system-wide when global_hotkey is on.
 
@@ -2282,19 +2455,21 @@ class AppController(QObject):
         so it runs on a background thread and reports back via a toast.
         """
         want = bool(getattr(self.cfg, "global_hotkey", False))
-        seq = (getattr(self.cfg, "hotkey_trigger", "") or "F8").strip()
-        if not want:
+        seq = str(getattr(self.cfg, "hotkey_trigger", "") or "").strip()
+        if not want or not seq:
+            self._global_bind_seq += 1
             if self._global_portal is not None:
                 portal, self._global_portal = self._global_portal, None
                 self._global_trigger_seq = ""
                 Thread(target=_safe_portal_close, args=(portal,),
                        name="crescent-globalhotkey-close", daemon=True).start()
+            self._global_hotkey_status = (
+                "No trigger key set — enter a shortcut to bind" if (want and not seq) else ""
+            )
             return
-        if self._global_binding:
+        if self._global_portal is not None and self._global_trigger_seq == seq:
             return
         if self._global_portal is not None:
-            if self._global_trigger_seq == seq:
-                return
             portal, self._global_portal = self._global_portal, None
             self._global_trigger_seq = ""
             Thread(target=_safe_portal_close, args=(portal,),
@@ -2302,29 +2477,57 @@ class AppController(QObject):
         try:
             from ..hotkeys import GlobalShortcutsPortal, Shortcut, portal_available
         except Exception as e:
-            self.toastRequested.emit(f"Global shortcuts unavailable: {e}")
+            self._global_hotkey_status = f"Global shortcuts unavailable: {e}"
+            self.toastRequested.emit(self._global_hotkey_status)
             return
         if not portal_available():
+            self._global_hotkey_status = "Global shortcuts unavailable (needs PyGObject)"
             self.toastRequested.emit(
                 "Global shortcuts need PyGObject — the in-app trigger still works")
             return
+        self._global_bind_seq += 1
+        bind_seq = self._global_bind_seq
         self._global_binding = True
+        self._global_hotkey_status = f"Waiting for portal confirmation ({seq})…"
         ctrl = self
 
+        def _post_ui(status: str, toast: str) -> None:
+            try:
+                from PySide6.QtCore import Q_ARG, QMetaObject, Qt
+                QMetaObject.invokeMethod(
+                    ctrl, "_finish_global_hotkey_ui",
+                    Qt.ConnectionType.QueuedConnection,
+                    Q_ARG(str, status), Q_ARG(str, toast),
+                )
+            except Exception:
+                pass
+
         def bind():
+            portal = None
             try:
                 portal = GlobalShortcutsPortal()
                 portal.bind_many(
                     [Shortcut("capture", "Crescent capture / trigger", seq)],
                     ctrl._on_global_shortcut)
+                if (ctrl._shutdown_done
+                        or bind_seq != ctrl._global_bind_seq
+                        or not bool(getattr(ctrl.cfg, "global_hotkey", False))):
+                    _safe_portal_close(portal)
+                    return
                 ctrl._global_portal = portal
                 ctrl._global_trigger_seq = seq
-                ctrl.toastRequested.emit(
-                    f"Global trigger bound ({seq}) — works while the game is focused")
+                _post_ui(
+                    f"Bound ({seq})",
+                    f"Global trigger bound ({seq}) — works while the game is focused",
+                )
             except Exception as e:
-                ctrl.toastRequested.emit(f"Global trigger failed: {e}")
+                if portal is not None:
+                    _safe_portal_close(portal)
+                if not ctrl._shutdown_done and bind_seq == ctrl._global_bind_seq:
+                    _post_ui(f"Bind failed: {e}", f"Global trigger failed: {e}")
             finally:
-                ctrl._global_binding = False
+                if bind_seq == ctrl._global_bind_seq:
+                    ctrl._global_binding = False
 
         Thread(target=bind, name="crescent-globalhotkey", daemon=True).start()
 
@@ -2366,14 +2569,24 @@ class AppController(QObject):
 
     @Slot()
     def runSelfTest(self) -> None:
+        if self._self_test_running:
+            return
         self._self_test.clear()
+        self._self_test_running = True
         self.stateChanged.emit()
-        self.selfTestRequested.emit()
+        portal_frame = self._live_portal_frame() if self.portalPinned else None
+        self.selfTestRequested.emit(portal_frame)
         self.toastRequested.emit("Running self-test…")
+
+    @Slot()
+    def refreshDiagnostics(self) -> None:
+        self._refresh_capabilities()
+        self.stateChanged.emit()
 
     @Slot()
     def copyDiagnostics(self) -> None:
         self._refresh_capabilities()
+        self.stateChanged.emit()
         self.copyText(self._diagnostics_report)
 
     @Slot()
@@ -2390,6 +2603,10 @@ class AppController(QObject):
         self.cfg.onboarding_done = False
         self.cfg.save()
         self._settings.refresh()
+        if self.onboardingVisible:
+            self.toastRequested.emit("Setup checklist restored on the Console page")
+        else:
+            self.toastRequested.emit("Setup is already complete (region, OCR, and provider ready)")
         self.stateChanged.emit()
 
     @Slot()
@@ -2411,8 +2628,13 @@ class AppController(QObject):
     @Slot()
     def dismissOverlap(self) -> None:
         self._overlay_overlap = False
-        self._app_overlap = False
         self._overlap_muted = True
+        self.stateChanged.emit()
+
+    @Slot()
+    def dismissAppOverlap(self) -> None:
+        self._app_overlap = False
+        self._app_overlap_muted = True
         self.stateChanged.emit()
 
     @Slot()
@@ -2425,6 +2647,18 @@ class AppController(QObject):
         page = max(0, min(4, int(page)))
         if page != self._current_page:
             self._current_page = page
+            if page == 1 and self._pending_capture is not None:
+                png, w, h = self._pending_capture
+                self._pending_capture = None
+                self._last_capture_png = png
+                self._capture_w = w
+                self._capture_h = h
+                self._capture_image = None
+                self._capture_image_rev = -1
+                self._capture_revision += 1
+                self.captureImageChanged.emit()
+            if page == 4:
+                self._refresh_capabilities()
             self.stateChanged.emit()
 
     @Slot(int)
@@ -2505,13 +2739,49 @@ class AppController(QObject):
         except Exception:
             pass
 
+    def _recover_overlay(self) -> bool:
+        """Restart a crashed LayerOverlay once, or fall back to Qt OverlayWindow."""
+        if self.headless:
+            return False
+        ov = self.overlay
+        if ov is not None and type(ov).__name__ == "LayerOverlay":
+            try:
+                ov.close()
+                if ov.start():
+                    self._apply_overlay()
+                    return True
+            except Exception:
+                pass
+            try:
+                from .overlay import OverlayWindow
+                fallback = OverlayWindow(
+                    opacity=float(self._ov("overlay_plate_opacity", 0.72)),
+                    font_pt=int(self._ov("overlay_font_pt", 14) or 14),
+                )
+                fallback.start()
+                self.overlay = fallback
+                self._overlay_backend = "qt"
+                self._overlay_visible = False
+                self._apply_overlay()
+                self.toastRequested.emit(
+                    "Layer-shell overlay exited — switched to Qt fallback overlay")
+                self.stateChanged.emit()
+                return True
+            except Exception:
+                self.overlay = None
+                self._overlay_backend = "none"
+                self._overlay_visible = False
+                self.stateChanged.emit()
+                return False
+        return False
+
     @Slot(object)
     def _on_focus_window(self, _win=None) -> None:
         """Hide overlay while the user works in Crescent (game lost focus)."""
         try:
             if not bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
                 return
-            if self.overlay is None or not self._shown[1]:
+            if self.overlay is None or (not self._shown[1] and not self._overlay_visible):
                 return
             from PySide6.QtGui import QGuiApplication
             app = QGuiApplication.instance()
@@ -2526,7 +2796,12 @@ class AppController(QObject):
                     self.overlay.show_text(*self._shown)
                     self._overlay_visible = True
                 except Exception:
-                    pass
+                    if self._recover_overlay():
+                        try:
+                            self.overlay.show_text(*self._shown)
+                            self._overlay_visible = True
+                        except Exception:
+                            pass
                 self.stateChanged.emit()
         except Exception:
             pass
@@ -2626,26 +2901,41 @@ class AppController(QObject):
     def _overlay_text(self, src: str, dst: str, provider: str) -> None:
         if self.overlay is None:
             return
-        try:
-            # Style/region geometry is batched inside _apply_overlay and only
-            # sends when something actually changed; show_text carries the
-            # line in a single update.
-            self._apply_overlay()
-            self.overlay.show_text(src, dst, provider)
-            self._overlay_visible = True
-            self._shown = (src, dst, provider)
+        self._shown = (src, dst, provider)
+        if self._running and bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
             try:
-                secs = self._ov("overlay_auto_hide_s", 0.0)
-                secs_f = float(secs or 0.0)
-            except (TypeError, ValueError):
-                secs_f = 0.0
-            if secs_f > 0:
-                self._auto_hide_seq = getattr(self, "_auto_hide_seq", 0) + 1
-                seq = self._auto_hide_seq
-                shown = (src, dst, provider)
-                QTimer.singleShot(int(secs_f * 1000), lambda: self._maybe_auto_hide(seq, shown))
-        except Exception:
-            pass
+                app = QGuiApplication.instance()
+                if app is not None and app.focusWindow() is not None:
+                    return
+            except Exception:
+                pass
+        for attempt in range(2):
+            try:
+                # Style/region geometry is batched inside _apply_overlay and only
+                # sends when something actually changed; show_text carries the
+                # line in a single update.
+                self._apply_overlay()
+                self.overlay.show_text(src, dst, provider)
+                self._overlay_visible = True
+                try:
+                    secs = self._ov("overlay_auto_hide_s", 0.0)
+                    secs_f = float(secs or 0.0)
+                except (TypeError, ValueError):
+                    secs_f = 0.0
+                if secs_f > 0:
+                    self._auto_hide_seq = getattr(self, "_auto_hide_seq", 0) + 1
+                    seq = self._auto_hide_seq
+                    shown = (src, dst, provider)
+                    QTimer.singleShot(
+                        int(secs_f * 1000),
+                        lambda s=seq, sh=shown: self._maybe_auto_hide(s, sh),
+                    )
+                return
+            except Exception:
+                self._overlay_visible = False
+                if attempt == 0 and self._recover_overlay():
+                    continue
+                return
 
     def _maybe_auto_hide(self, seq: int, shown: tuple) -> None:
         try:
@@ -2662,11 +2952,17 @@ class AppController(QObject):
     def _overlay_error(self, src: str, message: str) -> None:
         if self.overlay is None:
             return
-        try:
-            self.overlay.show_error(src, message)
-            self._overlay_visible = True
-        except Exception:
-            pass
+        self._shown = (src, message, "err")
+        for attempt in range(2):
+            try:
+                self.overlay.show_error(src, message)
+                self._overlay_visible = True
+                return
+            except Exception:
+                self._overlay_visible = False
+                if attempt == 0 and self._recover_overlay():
+                    continue
+                return
 
     def _hide_overlay(self, silent: bool = False) -> None:
         if self.overlay is None:
@@ -2680,7 +2976,7 @@ class AppController(QObject):
                 hide()
             self._overlay_visible = False
         except Exception:
-            pass
+            self._overlay_visible = False
 
     @Slot()
     def toggleOverlay(self) -> None:
@@ -2688,11 +2984,16 @@ class AppController(QObject):
         if self._overlay_visible:
             self._hide_overlay()
         elif self.overlay is not None and self._shown[1]:
-            try:
-                self.overlay.show_text(*self._shown)
-                self._overlay_visible = True
-            except Exception:
-                pass
+            for attempt in range(2):
+                try:
+                    self.overlay.show_text(*self._shown)
+                    self._overlay_visible = True
+                    break
+                except Exception:
+                    self._overlay_visible = False
+                    if attempt == 0 and self._recover_overlay():
+                        continue
+                    break
         else:
             self.toastRequested.emit("Overlay hidden — translate something first to show it")
         self.stateChanged.emit()
@@ -2761,17 +3062,13 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     def _update_overlay_overlap(self) -> None:
-        if getattr(self, "_overlap_muted", False):
-            self._overlay_overlap = False
-            self._app_overlap = False
-            self.stateChanged.emit()
-            return
-        self._overlay_overlap = self._compute_overlap()
-        self._app_overlap = self._compute_app_overlap()
+        self._overlay_overlap = False if getattr(self, "_overlap_muted", False) else self._compute_overlap()
+        self._app_overlap = False if getattr(self, "_app_overlap_muted", False) else self._compute_app_overlap()
         self.stateChanged.emit()
 
     def _unmute_overlap(self) -> None:
         self._overlap_muted = False
+        self._app_overlap_muted = False
 
     def _overlay_screen(self, *, anchor: str | None = None,
                         ox: int | None = None, oy: int | None = None):
@@ -2967,6 +3264,20 @@ class AppController(QObject):
             tess_ok = False
         self._ocr_available = bool(rapid_ok or manga_ok or tess_ok)
         monitors = list_mss_monitors()
+        monitor_labels: list[str] = []
+        for m in monitors:
+            label = str(m.get("name") or m.get("model") or "").strip()
+            if label and label not in monitor_labels:
+                monitor_labels.append(label)
+        if not monitor_labels:
+            try:
+                for s in QGuiApplication.screens() or []:
+                    label = str(s.model() or s.name() or "").strip()
+                    if label and label not in monitor_labels:
+                        monitor_labels.append(label)
+            except Exception:
+                pass
+        self._monitors_cache = monitor_labels
         try:
             import importlib.util
 
@@ -2992,29 +3303,41 @@ class AppController(QObject):
             portal_detail = str(portal_info.get("error") or "not installed")
         self._capabilities = [
             {"name": "ScreenCast portal", "ok": self._portal_available,
-             "detail": portal_detail},
+             "detail": portal_detail,
+             "hint": "Run 'crescent --help-engines' to check PyGObject, GStreamer, and pipewiresrc." if not self._portal_available else ""},
             {"name": "Screenshot portal", "ok": screenshot_available(),
-             "detail": "one-shot stills" if screenshot_available() else "not installed"},
+             "detail": "one-shot stills" if screenshot_available() else "not installed",
+             "hint": "Install xdg-desktop-portal and dbus-next for portal stills, or rely on grim/mss." if not screenshot_available() else ""},
             {"name": "grim", "ok": shutil.which("grim") is not None,
-             "detail": shutil.which("grim") or "missing"},
+             "detail": shutil.which("grim") or "missing",
+             "hint": "Install grim for wlroots/Wayland desktop screenshot fallback." if shutil.which("grim") is None else ""},
             {"name": "slurp", "ok": shutil.which("slurp") is not None,
-             "detail": shutil.which("slurp") or "missing"},
+             "detail": shutil.which("slurp") or "missing",
+             "hint": "Install slurp for native Wayland region selection (otherwise Qt fallback is used)." if shutil.which("slurp") is None else ""},
             {"name": "GTK layer-shell", "ok": self._layer_shell,
-             "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback"},
-            {"name": "RapidOCR", "ok": rapid_ok, "detail": "primary engine" if rapid_ok else "not installed"},
+             "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback",
+             "hint": "Ensure PyGObject, gtk3, and gtk-layer-shell are available on Wayland." if not self._layer_shell else ""},
+            {"name": "RapidOCR", "ok": rapid_ok,
+             "detail": "primary engine" if rapid_ok else "not installed",
+             "hint": "Install with: pip install -e '.[ocr]' (or run inside nix develop)." if not rapid_ok else ""},
             {"name": "onnxruntime", "ok": rapid_ok,
-             "detail": ", ".join(runtime_providers()) if rapid_ok else "not installed"},
-            {"name": "MangaOCR", "ok": manga_ok, "detail": "fallback engine" if manga_ok else
-             "not installed (pip extra 'ocr' includes it; nix: .#with-manga)"},
-            {"name": "Tesseract", "ok": tess_ok, "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing"},
+             "detail": ", ".join(runtime_providers()) if rapid_ok else "not installed",
+             "hint": "Install onnxruntime or onnxruntime-gpu for RapidOCR inference." if not rapid_ok else ""},
+            {"name": "MangaOCR", "ok": manga_ok,
+             "detail": "fallback engine" if manga_ok else "not installed (pip extra 'ocr' includes it; nix: .#with-manga)",
+             "hint": "Optional Japanese fallback; build with nix build .#with-manga if needed." if not manga_ok else ""},
+            {"name": "Tesseract", "ok": tess_ok,
+             "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing",
+             "hint": "Optional CLI fallback; install tesseract + language packs." if not tess_ok else ""},
             {"name": "OCR.space", "ok": bool(getattr(self.cfg, "ocrspace_api_key", "")),
-             "detail": "online engine (key set)" if getattr(self.cfg, "ocrspace_api_key", "")
-             else "online engine (no API key)"},
+             "detail": "online engine (key set)" if getattr(self.cfg, "ocrspace_api_key", "") else "online engine (no API key)",
+             "hint": "Optional: add a free API key in Settings → OCR." if not getattr(self.cfg, "ocrspace_api_key", "") else ""},
             {"name": "Google Vision", "ok": bool(getattr(self.cfg, "gvision_api_key", "")),
-             "detail": "online engine (key set)" if getattr(self.cfg, "gvision_api_key", "")
-             else "online engine (no API key)"},
+             "detail": "online engine (key set)" if getattr(self.cfg, "gvision_api_key", "") else "online engine (no API key)",
+             "hint": "Optional: add a Cloud Vision key in Settings → OCR." if not getattr(self.cfg, "gvision_api_key", "") else ""},
             {"name": "X11 monitors (mss)", "ok": bool(monitors),
-             "detail": mss_detail},
+             "detail": mss_detail,
+             "hint": "Expected on Wayland; Qt/GDK monitor detection is used instead." if (not monitors and self._wayland) else ""},
         ]
         self._diagnostics_report = self._build_report()
 
@@ -3023,6 +3346,7 @@ class AppController(QObject):
             qt_platform = QGuiApplication.platformName()
         except Exception:
             qt_platform = "unknown"
+        r = self.profile.region
         lines = [
             f"Crescent {__version__} (build {os.environ.get('CRESCENT_BUILD_ID', 'dev')})",
             f"Platform: {platform.platform()}",
@@ -3030,9 +3354,13 @@ class AppController(QObject):
             f"Qt platform: {qt_platform}",
             f"Session: {'wayland' if self._wayland else 'x11'}",
             f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')}",
+            f"Active profile: {self.profile.name} (region={r.x},{r.y} {r.w}x{r.h}, valid={r.valid()}, window_local={bool(getattr(self.profile, 'region_window_local', False))})",
+            f"Portal pin: {self.portalSourceType or 'none'}" + (f" ({self.portalSourceTitle})" if self.portalSourceTitle else ""),
+            f"Configured: capture={self.cfg.capture_backend}, ocr={self.cfg.ocr_engine}, mode={self._auto_mode()}",
             f"Capture backend: {self._capture_backend or 'not run'}",
             f"OCR engine: {self._ocr_engine or 'not run'}",
             f"Overlay: {self._overlay_backend}",
+            f"Local API: {'running' if self.networkRunning else 'stopped'}",
             f"Ollama: {self.cfg.ollama_host} · {self.cfg.ollama_model} ({self._ollama_status})",
             "",
             "Capabilities:",
@@ -3041,6 +3369,15 @@ class AppController(QObject):
             lines.append(f"  [{'ok' if cap['ok'] else '--'}] {cap['name']}: {cap['detail']}")
         lines.append("")
         lines.append("Translators: " + ", ".join(self._providers.enabledNames))
+        if self._self_test:
+            lines.append("")
+            lines.append("Last self-test:")
+            for stage_name in ("pipeline", "capture", "ocr", "translate"):
+                res = self._self_test.get(stage_name)
+                if not res:
+                    continue
+                status = "skipped" if res.get("skipped") else ("ok" if res.get("ok") else "fail")
+                lines.append(f"  [{status}] {stage_name} ({res.get('ms', 0)} ms): {res.get('detail', '')}")
         if self._error_log:
             lines.append("")
             lines.append("Recent errors:")
@@ -3053,6 +3390,7 @@ class AppController(QObject):
         if message:
             self._error_log.append((time.time(), self._stage, message))
             del self._error_log[:-50]
+            self._diagnostics_report = self._build_report()
 
     def _reset_context(self) -> None:
         self._context = []
@@ -3060,6 +3398,19 @@ class AppController(QObject):
 
     # -- provider for the QML image provider ---------------------------
     def capture_image(self):
+        if self._pending_capture is not None and self._capture_image is None:
+            png, w, h = self._pending_capture
+            self._pending_capture = None
+            self._last_capture_png = png
+            self._capture_w = w
+            self._capture_h = h
+        if self._capture_image is None and self._last_capture_png:
+            try:
+                from PySide6.QtGui import QImage
+                self._capture_image = QImage.fromData(self._last_capture_png)
+                self._capture_image_rev = self._capture_revision
+            except Exception:
+                self._capture_image = None
         return self._capture_image
 
 

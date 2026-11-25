@@ -9,6 +9,8 @@ Item {
     id: page
 
     property int selectionRevision: 0
+    property real selectedTimestamp: -1
+    property string selectedSrc: ""
     readonly property var selected: {
         // Proxy rows can change without either the count or current index changing.
         var revision = page.selectionRevision
@@ -17,19 +19,56 @@ Item {
         return App.historyFilter.entryAt(historyList.currentIndex)
     }
     readonly property bool hasSelection: selected.src !== undefined
+    readonly property bool filterActive: (App.historyFilter.searchText || "") !== ""
+        || App.historyFilter.providerFilter !== "all"
+        || App.historyFilter.sessionOnly
+
+    function rememberSelection() {
+        var e = App.historyFilter.entryAt(historyList.currentIndex)
+        if (e && e.src !== undefined) {
+            page.selectedTimestamp = Number(e.timestamp || 0)
+            page.selectedSrc = String(e.src)
+        } else {
+            page.selectedTimestamp = -1
+            page.selectedSrc = ""
+        }
+    }
 
     Connections {
         target: App.historyFilter
         function onChanged() {
-            // Newest-first: index 0 is the latest line.
-            historyList.currentIndex = historyList.count === 0 ? -1
-                : (followNewest.checked ? 0 : Math.max(0, Math.min(historyList.currentIndex, historyList.count - 1)))
+            if (historyList.count === 0) {
+                historyList.currentIndex = -1
+            } else if (followNewest.checked) {
+                historyList.currentIndex = 0
+                historyList.positionViewAtBeginning()
+                page.rememberSelection()
+            } else {
+                var kept = page.selectedTimestamp >= 0
+                    ? App.historyFilter.findEntry(page.selectedTimestamp, page.selectedSrc)
+                    : -1
+                if (kept >= 0) {
+                    historyList.currentIndex = kept
+                } else {
+                    historyList.currentIndex = Math.max(0, Math.min(historyList.currentIndex, historyList.count - 1))
+                    page.rememberSelection()
+                }
+            }
             page.selectionRevision++
         }
     }
     Connections {
         target: App.historyModel
         function onChanged() { page.selectionRevision++ }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: App.currentPage === 2 && !App.hotkeyCaptureActive
+        onActivated: {
+            historySearchField.forceActiveFocus()
+            historySearchField.selectAll()
+        }
     }
 
     ColumnLayout {
@@ -40,6 +79,14 @@ Item {
         PageHeader {
             title: "History"
             subtitle: "Search the transcript or select a line to copy it."
+            AppButton {
+                visible: page.filterActive
+                text: "Export filtered"
+                iconName: "download"
+                variant: "ghost"
+                enabled: historyList.count > 0
+                onClicked: App.exportFilteredHistoryDialog()
+            }
             AppButton {
                 text: "Export all"
                 iconName: "download"
@@ -61,22 +108,66 @@ Item {
             Layout.rightMargin: Colors.metrics.spacing12
             spacing: Colors.metrics.spacing8
             AppTextField {
-                Layout.preferredWidth: 230
-                placeholderText: "Search source or translation…"
+                id: historySearchField
+                Layout.fillWidth: true
+                Layout.minimumWidth: 160
+                Layout.maximumWidth: 360
+                rightPadding: historySearchField.text.length > 0 ? 32 : 12
+                placeholderText: "Search source or translation… (Ctrl+F)"
                 text: App.historyFilter.searchText
                 onTextEdited: App.historyFilter.setSearchText(text)
                 Accessible.name: "Search history"
+                Connections {
+                    target: App.historyFilter
+                    function onChanged() {
+                        if (!historySearchField.activeFocus && historySearchField.text !== App.historyFilter.searchText)
+                            historySearchField.text = App.historyFilter.searchText
+                    }
+                }
+                IconButton {
+                    visible: historySearchField.text.length > 0
+                    iconName: "x"
+                    iconSize: 13
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    tooltip: "Clear search"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: {
+                        App.historyFilter.setSearchText("")
+                        historySearchField.text = ""
+                        historySearchField.forceActiveFocus()
+                    }
+                }
             }
             AppComboBox {
-                Layout.preferredWidth: 150
+                id: providerFilterCombo
+                Layout.preferredWidth: 160
                 model: {
-                    var names = ["all"].concat(App.providerNames)
+                    var names = ["all"]
+                    var sources = [App.providerNames, App.historyModel.providerNames]
+                    for (var s = 0; s < sources.length; s++) {
+                        var arr = sources[s] || []
+                        for (var i = 0; i < arr.length; i++) {
+                            if (names.indexOf(arr[i]) < 0)
+                                names.push(arr[i])
+                        }
+                    }
                     var active = App.historyFilter.providerFilter
-                    if (names.indexOf(active) < 0)
+                    if (active && names.indexOf(active) < 0)
                         names.push(active)
                     return names
                 }
-                currentIndex: Math.max(0, model.indexOf(App.historyFilter.providerFilter))
+                function syncIndex() {
+                    currentIndex = Math.max(0, model.indexOf(App.historyFilter.providerFilter))
+                }
+                Component.onCompleted: syncIndex()
+                onModelChanged: syncIndex()
+                Connections {
+                    target: App.historyFilter
+                    function onChanged() { providerFilterCombo.syncIndex() }
+                }
                 displayFor: function(name) {
                     return name === "all" ? "All providers" : Labels.option(name)
                 }
@@ -84,10 +175,15 @@ Item {
                 onActivated: App.historyFilter.setProviderFilter(model[currentIndex])
             }
             AppSwitch {
+                id: sessionOnlySwitch
                 Layout.alignment: Qt.AlignVCenter
                 text: "This session"
                 checked: App.historyFilter.sessionOnly
                 onToggled: App.historyFilter.setSessionOnly(checked)
+                Connections {
+                    target: App.historyFilter
+                    function onChanged() { sessionOnlySwitch.checked = App.historyFilter.sessionOnly }
+                }
             }
             AppSwitch {
                 id: followNewest
@@ -98,8 +194,15 @@ Item {
                     if (checked && historyList.count > 0) {
                         historyList.currentIndex = 0
                         historyList.positionViewAtBeginning()
+                        page.rememberSelection()
                     }
                 }
+            }
+            Item { Layout.fillWidth: true }
+            Badge {
+                text: historyList.count + " / " + App.historyModel.count
+                tone: page.filterActive ? "accent" : "muted"
+                Layout.alignment: Qt.AlignVCenter
             }
         }
 
@@ -109,7 +212,8 @@ Item {
             spacing: Colors.metrics.spacing16
 
             Rectangle {
-                Layout.preferredWidth: Math.min(340, page.width * 0.4)
+                Layout.minimumWidth: 240
+                Layout.preferredWidth: Math.max(240, Math.min(340, page.width * 0.4))
                 Layout.fillHeight: true
                 color: Colors.colors.mantle
                 radius: Colors.metrics.radiusMd
@@ -122,12 +226,31 @@ Item {
                     anchors.margins: 8
                     clip: true
                     spacing: 0
+                    focus: true
+                    activeFocusOnTab: true
+                    keyNavigationEnabled: true
                     model: App.historyFilter
                     ScrollBar.vertical: AppScrollBar {}
+                    Keys.onUpPressed: {
+                        if (currentIndex > 0) {
+                            currentIndex--
+                            page.rememberSelection()
+                        }
+                    }
+                    Keys.onDownPressed: {
+                        if (currentIndex < count - 1) {
+                            currentIndex++
+                            page.rememberSelection()
+                        }
+                    }
+                    Keys.onDeletePressed: {
+                        if (currentIndex >= 0)
+                            App.historyFilter.removeAt(currentIndex)
+                    }
                     delegate: HistoryDelegate {
                         onClicked: {
                             historyList.currentIndex = index
-                            followNewest.checked = index === 0
+                            page.rememberSelection()
                         }
                     }
                     onCountChanged: {
@@ -136,12 +259,13 @@ Item {
                         else if (followNewest.checked) {
                             currentIndex = 0
                             positionViewAtBeginning()
+                            page.rememberSelection()
                         }
                     }
                 }
                 EmptyState {
                     anchors.centerIn: parent
-                    width: parent.width - 24
+                    width: Math.max(0, parent.width - 24)
                     visible: historyList.count === 0
                     iconName: "history"
                     title: App.historyModel.count > 0 ? "No matching lines" : "No lines yet"
@@ -184,14 +308,18 @@ Item {
                               + (page.selected.latency > 0 ? " · " + page.selected.latency + " ms" : "")
                             : "Select a line from the transcript"
                         TextArea {
+                            id: historySourceArea
                             Layout.fillWidth: true
                             implicitHeight: contentHeight + topPadding + bottomPadding
                             visible: page.hasSelection
                             readOnly: true
                             selectByMouse: true
+                            padding: 0
                             textFormat: TextEdit.PlainText
                             text: page.selected.src || ""
                             color: Colors.colors.textSecondary
+                            selectionColor: Colors.colors.accent
+                            selectedTextColor: Colors.colors.onAccent
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBody
                             wrapMode: TextEdit.Wrap
@@ -203,9 +331,12 @@ Item {
                             visible: page.hasSelection
                             readOnly: true
                             selectByMouse: true
+                            padding: 0
                             textFormat: TextEdit.PlainText
                             text: page.selected.dst || ""
                             color: Colors.colors.textPrimary
+                            selectionColor: Colors.colors.accent
+                            selectedTextColor: Colors.colors.onAccent
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontTitle2
                             font.weight: Font.Medium
@@ -230,6 +361,13 @@ Item {
                                 onClicked: App.copyText(page.selected.dst)
                             }
                             AppButton {
+                                text: "Copy both"
+                                iconName: "copy"
+                                variant: "ghost"
+                                enabled: page.hasSelection
+                                onClicked: App.copyText((page.selected.src || "") + "\n" + (page.selected.dst || ""))
+                            }
+                            AppButton {
                                 text: "Re-translate"
                                 iconName: "refresh-cw"
                                 variant: "ghost"
@@ -242,7 +380,7 @@ Item {
                                 variant: "ghost"
                                 enabled: page.hasSelection
                                 onClicked: App.speakText(
-                                    App.settings.values.tts_target === "source"
+                                    App.ttsTarget === "source"
                                     ? page.selected.src : page.selected.dst)
                             }
                             AppButton {
@@ -251,7 +389,8 @@ Item {
                                 variant: "ghost"
                                 enabled: page.hasSelection
                                 onClicked: {
-                                    App.lookupWord(page.selected.src)
+                                    var sel = (historySourceArea.selectedText || "").trim()
+                                    App.lookupWord(sel || page.selected.src)
                                     App.setCurrentPage(0)
                                 }
                             }
@@ -262,12 +401,19 @@ Item {
                                 enabled: page.hasSelection
                                 onClicked: App.sendLineToAnki(page.selected.src, page.selected.dst)
                             }
+                            AppButton {
+                                text: "Delete line"
+                                iconName: "trash-2"
+                                variant: "ghost"
+                                enabled: page.hasSelection && historyList.currentIndex >= 0
+                                onClicked: App.historyFilter.removeAt(historyList.currentIndex)
+                            }
                         }
                     }
                     Card {
                         Layout.fillWidth: true
                         title: "Transcript"
-                        subtitle: "Stored in the config folder as history.jsonl. Export and Clear apply to all lines, not just filtered results."
+                        subtitle: "Stored in the config folder as history.jsonl. Export saves the visible lines; Clear removes all lines."
                         Flow {
                             Layout.fillWidth: true
                             spacing: 8

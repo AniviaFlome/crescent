@@ -12,6 +12,15 @@ RowLayout {
     property bool revealed: false
 
     spacing: 6
+    onVisibleChanged: {
+        if (!visible)
+            root.revealed = false
+    }
+
+    Connections {
+        target: App
+        function onSettingsSaved() { root.revealed = false }
+    }
 
     // Reveal toggle sits left of the field so the field itself stays flush
     // with the card's right edge (same rule as SettingRow's reset slot).

@@ -11,19 +11,32 @@ Canvas {
     // Optional dashed reference line (e.g. p95) drawn across the chart.
     property real refLine: -1
 
+    property color emptyColor: Colors.colors.borderStrong
+
     onPointsChanged: requestPaint()
     onRefLineChanged: requestPaint()
+    onLineColorChanged: requestPaint()
+    onEmptyColorChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
 
     onPaint: {
         var ctx = getContext("2d")
         ctx.reset()
-        var n = points.length
-        if (n < 1)
-            return
         var W = Math.max(1, width)
         var H = Math.max(1, height)
+        var n = points.length
+        if (n < 1) {
+            ctx.setLineDash([4, 4])
+            ctx.strokeStyle = Qt.rgba(emptyColor.r, emptyColor.g, emptyColor.b, 0.7)
+            ctx.lineWidth = 1
+            ctx.beginPath()
+            ctx.moveTo(0, Math.round(H * 0.65) + 0.5)
+            ctx.lineTo(W, Math.round(H * 0.65) + 0.5)
+            ctx.stroke()
+            ctx.setLineDash([])
+            return
+        }
         var maxV = 1
         for (var i = 0; i < n; i++)
             maxV = Math.max(maxV, points[i])

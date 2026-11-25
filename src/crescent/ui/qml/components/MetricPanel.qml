@@ -72,6 +72,10 @@ Item {
             }
         }
 
+        Item {
+            Layout.fillHeight: true
+        }
+
         Text {
             visible: root.caption !== ""
             text: root.caption

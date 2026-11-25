@@ -38,22 +38,49 @@ class TrayIcon(QObject):
 
         menu = QMenu()
         self._menu = menu
+        self._status_action = menu.addAction("Crescent")
+        self._status_action.setEnabled(False)
+        menu.addSeparator()
         toggle = menu.addAction("Show / hide window")
         toggle.triggered.connect(lambda: controller.toggleWindow())
         menu.addSeparator()
         menu.addAction("Capture once").triggered.connect(
             lambda: controller.ocrOnce())
-        menu.addAction("Pause / resume").triggered.connect(
-            lambda: controller.togglePause())
-        menu.addAction("Show / hide overlay").triggered.connect(
-            lambda: controller.toggleOverlay())
+        self._pause_action = menu.addAction("Start translating")
+        self._pause_action.triggered.connect(lambda: controller.togglePause())
+        self._overlay_action = menu.addAction("Show overlay")
+        self._overlay_action.triggered.connect(lambda: controller.toggleOverlay())
         menu.addSeparator()
         menu.addAction("Quit Crescent").triggered.connect(self._quit)
 
+        menu.aboutToShow.connect(self._sync_menu)
+        try:
+            controller.stateChanged.connect(self._sync_menu)
+        except Exception:
+            pass
+
         tray.setContextMenu(menu)
         tray.activated.connect(self._on_activated)
-        tray.show()
         self._tray = tray
+        self._sync_menu()
+        tray.show()
+
+    def _sync_menu(self) -> None:
+        ctrl = self.controller
+        try:
+            running = bool(ctrl.running)
+            profile = str(getattr(ctrl, "activeProfile", "default") or "default")
+            state_str = "Running" if running else "Paused"
+            self._status_action.setText(f"Profile: {profile} · {state_str}")
+            self._pause_action.setText("Pause" if running else "Start translating")
+            ov_vis = bool(getattr(ctrl, "overlayVisible", False))
+            has_line = bool(getattr(ctrl, "lastDst", "") or getattr(ctrl, "lastSrc", ""))
+            self._overlay_action.setText("Hide overlay" if ov_vis else "Show overlay")
+            self._overlay_action.setEnabled(ov_vis or has_line)
+            if self._tray is not None:
+                self._tray.setToolTip(f"Crescent — {profile} ({state_str})")
+        except Exception:
+            pass
 
     def _on_activated(self, reason) -> None:
         if reason in (QSystemTrayIcon.ActivationReason.Trigger,
@@ -61,6 +88,9 @@ class TrayIcon(QObject):
             self.controller.toggleWindow()
 
     def _quit(self) -> None:
+        if hasattr(self.controller, "quitApp"):
+            self.controller.quitApp()
+            return
         app = QApplication.instance()
         if app is not None:
             app.quit()

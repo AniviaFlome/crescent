@@ -71,17 +71,30 @@ class StatsTracker(QObject):
         self._reads = 0
         self._dropped = 0
         self._errors = 0
+        self._running = False
         self._session_start = 0.0
 
-        # Uptime ticks without pipeline activity; cheap 1 s heartbeat.
+        # Uptime ticks only while a session is running; cheap 1 s heartbeat.
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick)
-        self._timer.start()
 
     # -- feeding ----------------------------------------------------------
+    def set_running(self, running: bool) -> None:
+        running = bool(running)
+        if self._running == running:
+            return
+        self._running = running
+        if running:
+            self._session_start = self._session_start or time.monotonic()
+            self._timer.start()
+        else:
+            self._timer.stop()
+        self.changed.emit()
+
     def record_result(self, timings: dict, confidence: float = 0.0) -> None:
         """A completed pipeline pass. Unknown/absent stages stay at 0."""
+        del confidence
         try:
             total = int(timings.get("total", 0) or 0)
         except Exception:
@@ -89,12 +102,14 @@ class StatsTracker(QObject):
         if total <= 0:
             # Clipboard/file input has no capture timing story to tell.
             return
-        self._session_start = self._session_start or time.monotonic()
+        if self._running:
+            self._session_start = self._session_start or time.monotonic()
+            if not self._timer.isActive():
+                self._timer.start()
         self._reads += 1
         for stage in ("capture", "ocr", "translate"):
             self._rings[stage].push(int(timings.get(stage, 0) or 0))
         self._rings["total"].push(total)
-        self._conf_last = float(confidence or 0.0)
         self.changed.emit()
 
     def record_failure(self) -> None:
@@ -110,14 +125,23 @@ class StatsTracker(QObject):
         self._reads = 0
         self._dropped = 0
         self._errors = 0
+        self._running = False
         self._session_start = 0.0
+        self._timer.stop()
         self.changed.emit()
 
     def _tick(self) -> None:
-        if self._session_start:
+        if self._running and self._session_start:
             self.changed.emit()
 
     # -- properties -------------------------------------------------------
+    @staticmethod
+    def _percentile(sorted_vals: list[int], p: float) -> int:
+        if not sorted_vals:
+            return 0
+        k = min(len(sorted_vals) - 1, max(0, round(p / 100.0 * (len(sorted_vals) - 1))))
+        return sorted_vals[k]
+
     @Property("QVariantMap", notify=changed)
     def stageStats(self) -> dict:
         out = {}
@@ -127,13 +151,15 @@ class StatsTracker(QObject):
                 # Overlay timing is vsync-gated on the GTK side; no data yet.
                 out[stage] = {"last": 0, "p50": 0, "max": 0, "count": 0}
                 continue
+            vals = ring.values()
+            sorted_vals = sorted(vals)
             out[stage] = {
-                "last": ring.last(),
-                "p50": ring.percentile(50),
-                "p95": ring.percentile(95),
-                "p99": ring.percentile(99),
-                "max": max(ring.values() or [0]),
-                "count": len(ring.values()),
+                "last": vals[-1] if vals else 0,
+                "p50": self._percentile(sorted_vals, 50),
+                "p95": self._percentile(sorted_vals, 95),
+                "p99": self._percentile(sorted_vals, 99),
+                "max": sorted_vals[-1] if sorted_vals else 0,
+                "count": len(vals),
             }
         return out
 

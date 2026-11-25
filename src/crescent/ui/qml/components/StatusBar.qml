@@ -47,15 +47,31 @@ Rectangle {
             font.pixelSize: Colors.metrics.fontChip
             renderType: Text.NativeRendering
             elide: Text.ElideRight
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.alignment: Qt.AlignVCenter
         }
 
-        Item { Layout.fillWidth: true }
-
-        KeycapChip { key: "F8"; label: "capture" }
-        KeycapChip { key: "F9"; label: "pause" }
-        KeycapChip { key: "F10"; label: "overlay" }
-        KeycapChip { key: "Ctrl+K"; label: "commands" }
+        KeycapChip {
+            key: App.shortcuts.capture || ""
+            label: "capture"
+            visible: key !== ""
+        }
+        KeycapChip {
+            key: App.shortcuts.pause || ""
+            label: "pause"
+            visible: key !== ""
+        }
+        KeycapChip {
+            key: App.shortcuts.overlay || ""
+            label: "overlay"
+            visible: key !== ""
+        }
+        KeycapChip {
+            key: App.shortcuts.palette || ""
+            label: "commands"
+            visible: key !== ""
+        }
         Text {
             text: "v" + App.version
             color: Colors.colors.textMuted

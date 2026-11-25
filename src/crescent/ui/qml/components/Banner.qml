@@ -11,7 +11,7 @@ Rectangle {
     signal actionClicked()
     signal dismissed()
 
-    implicitHeight: 44
+    implicitHeight: Math.max(44, contentRow.implicitHeight + 16)
     radius: Colors.metrics.radiusSm
     color: {
         if (tone === "danger") return Colors.colors.dangerSoft
@@ -26,8 +26,12 @@ Rectangle {
     }
 
     RowLayout {
+        id: contentRow
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        anchors.topMargin: 8
+        anchors.bottomMargin: 8
         spacing: 8
 
         IconImage {
@@ -43,16 +47,16 @@ Rectangle {
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontSmall
             wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
             horizontalAlignment: root.textAlign
             Layout.alignment: Qt.AlignVCenter
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
         }
         AppButton {
             visible: root.actionText !== ""
             text: root.actionText
             variant: "ghost"
+            compact: true
             onClicked: root.actionClicked()
         }
         IconButton {

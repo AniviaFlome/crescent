@@ -188,7 +188,8 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     families = load_fonts()
     if families:
         try:
-            controller.colors.setFontFamily(families[0])
+            ui_font = next((f for f in families if f == "Inter"), families[0])
+            controller.colors.setFontFamily(ui_font)
         except Exception:
             pass
 

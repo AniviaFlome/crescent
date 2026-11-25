@@ -39,6 +39,7 @@ RowLayout {
             font.pixelSize: Colors.metrics.fontBody
             font.weight: Font.Medium
             renderType: Text.NativeRendering
+            wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
         Text {

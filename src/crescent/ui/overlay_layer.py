@@ -386,6 +386,7 @@ class LayerOverlay:
             if self._proc.stdout is not None:
                 self._proc.stdout.close()
         self._proc = None
+        self._started = False
 
 
 # --------------------------------------------------------------------------
@@ -408,9 +409,10 @@ def _monitor_width() -> int:
     return _monitor_geometry()[0]
 
 
-def _max_height() -> int:
+def _max_height(mon_h: int | None = None) -> int:
     """Cap for the overlay surface: at most ~45% of the monitor height."""
-    return max(120, int(_monitor_geometry()[1] * 0.45))
+    h = int(mon_h) if mon_h is not None else _monitor_geometry()[1]
+    return max(120, int(h * 0.45))
 
 
 def _pick_monitor(state: dict):
@@ -661,16 +663,21 @@ class _GtkCaptureEdges:
 
                 def input_shape(window, *_args):
                     if not apply_input_shape(window.get_window(), True):
-                        # Insensitivity does NOT make a Wayland surface click-through.
-                        window.hide()
-                        raise RuntimeError("Cannot make capture edges click-through")
+                        # Insensitivity does NOT make a Wayland surface click-through:
+                        # drop capture edge windows locally without killing the subtitle child.
+                        print("crescent overlay: capture edges click-through unavailable; disabling edges",
+                              file=sys.stderr, flush=True)
+                        self.close()
                     return False
 
                 win.connect("realize", input_shape)
                 win.connect("map-event", input_shape)
                 win.realize()
                 if not apply_input_shape(win.get_window(), True):
-                    raise RuntimeError("Cannot make capture edges click-through")
+                    print("crescent overlay: capture edges click-through unavailable; disabling edges",
+                          file=sys.stderr, flush=True)
+                    self.close()
+                    return
                 win.show()
 
     def close(self) -> None:
@@ -701,11 +708,13 @@ def compute_layer_geometry(state: dict, mon_x: int, mon_y: int,
     target_w = max(320, int(mon_w * pct / 100))
     side = max(0, (mon_w - target_w) // 2)
     rel_y = ry - mon_y
+    max_v = max(12, mon_h - 40)
+    max_x = max(0, mon_w - 80)
     if anchor == "above":
         return {
             "anchors": {"left": True, "right": True, "bottom": True},
             "margins": {"left": side, "right": side,
-                        "bottom": max(12, mon_h - rel_y + 12 + oy)},
+                        "bottom": max(12, min(max_v, mon_h - rel_y + 12 + oy))},
             "box_margin_h": 40,
             "wrap_width": max(200, target_w - 80),
         }
@@ -713,7 +722,7 @@ def compute_layer_geometry(state: dict, mon_x: int, mon_y: int,
         return {
             "anchors": {"left": True, "right": True, "top": True},
             "margins": {"left": side, "right": side,
-                        "top": max(12, rel_y + rh + 12 + oy)},
+                        "top": max(12, min(max_v, rel_y + rh + 12 + oy))},
             "box_margin_h": 40,
             "wrap_width": max(200, target_w - 80),
         }
@@ -721,7 +730,7 @@ def compute_layer_geometry(state: dict, mon_x: int, mon_y: int,
         return {
             "anchors": {"left": True, "right": True, "top": True},
             "margins": {"left": side, "right": side,
-                        "top": max(12, 24 + oy)},
+                        "top": max(12, min(max_v, 24 + oy))},
             "box_margin_h": 40,
             "wrap_width": max(200, target_w - 80),
         }
@@ -729,13 +738,14 @@ def compute_layer_geometry(state: dict, mon_x: int, mon_y: int,
         return {
             "anchors": {"left": True, "right": True, "bottom": True},
             "margins": {"left": side, "right": side,
-                        "bottom": max(12, 24 + oy)},
+                        "bottom": max(12, min(max_v, 24 + oy))},
             "box_margin_h": 40,
             "wrap_width": max(200, target_w - 80),
         }
     return {
         "anchors": {"left": True, "top": True},
-        "margins": {"left": max(0, rx - mon_x + ox), "top": max(0, rel_y + oy)},
+        "margins": {"left": max(0, min(max_x, rx - mon_x + ox)),
+                    "top": max(0, min(max_v, rel_y + oy))},
         "box_margin_h": 0,
         "wrap_width": max(200, target_w),
     }
@@ -811,7 +821,7 @@ def _run_child() -> int:
     # Pin the wrap width. Without this GTK lays the wrapped label out at width
     # 0 before the first configure, so the natural height explodes (~one line
     # per character) and the surface grows to the full screen height.
-    wrap = {"width": max(200, _monitor_width() - 80)}
+    wrap = {"width": max(200, _monitor_width() - 80), "mon_h": _monitor_geometry()[1]}
     box.set_size_request(wrap["width"], -1)
 
     src_label = Gtk.Label(label="")
@@ -873,6 +883,7 @@ def _run_child() -> int:
         mon_y = int(getattr(geo, "y", 0)) if geo is not None else 0
         mon_w = int(getattr(geo, "width", _monitor_width())) if geo is not None else _monitor_width()
         mon_h = int(getattr(geo, "height", _monitor_geometry()[1])) if geo is not None else _monitor_geometry()[1]
+        wrap["mon_h"] = mon_h
         geom = compute_layer_geometry(state, mon_x, mon_y, mon_w, mon_h)
         edge_map = {
             "left": GtkLayerShell.Edge.LEFT,
@@ -1014,7 +1025,7 @@ def _run_child() -> int:
         width is the whole text).
         """
         _min_h, natural_h = box.get_preferred_height_for_width(wrap["width"])
-        win.set_size_request(-1, min(int(natural_h), _max_height()))
+        win.set_size_request(-1, min(int(natural_h), _max_height(wrap["mon_h"])))
 
     def on_size_allocate(_widget, alloc) -> None:
         """Track the real surface width (multi-monitor) and re-wrap."""

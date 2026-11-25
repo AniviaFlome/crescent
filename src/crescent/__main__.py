@@ -144,6 +144,14 @@ def _ocr_once() -> int:
     cfg = AppConfig.load()
     profile = Profile.load(cfg.active_profile)
 
+    if getattr(profile, "region_window_local", False):
+        print(
+            "crescent: active profile uses a window-local region — run the GUI "
+            "(with the window pinned) or pick a screen region for standalone --ocr-once",
+            file=sys.stderr,
+        )
+        return 1
+
     cap = CaptureService(backend=cfg.capture_backend).grab(profile)
     if cap is None:
         print("crescent: capture failed (grim/portal/mss unavailable)", file=sys.stderr)

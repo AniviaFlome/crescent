@@ -126,15 +126,17 @@ def test_capture_image_decoded_only_where_the_preview_is_visible(
             "no decode while the Live page runs"
         assert ctrl.captureWidth == 0
 
-        ctrl.setCurrentPage(1)  # Profiles: the still region preview
-        ctrl._on_result(ctrl._request_id, result())
+        ctrl.setCurrentPage(1)  # Profiles: flushes the pending capture lazily
         assert ctrl.lastCaptureRevision == before + 1
+        assert (ctrl.captureWidth, ctrl.captureHeight) == (8, 6)
+        ctrl._on_result(ctrl._request_id, result())
+        assert ctrl.lastCaptureRevision == before + 2
         assert (ctrl.captureWidth, ctrl.captureHeight) == (8, 6)
 
         ctrl._running = False
         ctrl.setCurrentPage(0)
         ctrl._on_result(ctrl._request_id, result())
-        assert ctrl.lastCaptureRevision == before + 2, \
+        assert ctrl.lastCaptureRevision == before + 3, \
             "paused captures stay preview-able"
     finally:
         ctrl.shutdown()

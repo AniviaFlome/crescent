@@ -8,13 +8,14 @@ Button {
     property string variant: "secondary"
     property string iconName: ""
     property bool loading: false
-    property int iconSize: 16
+    property bool compact: false
+    property int iconSize: compact ? 14 : 16
 
     // Reference spec: chunky rectangular key-like buttons, uppercase
     // letterspaced labels, 1px border, 4px radius.
-    implicitHeight: 38
-    leftPadding: 16
-    rightPadding: 16
+    implicitHeight: compact ? 32 : 38
+    leftPadding: compact ? 12 : 16
+    rightPadding: compact ? 12 : 16
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontCaption
     font.weight: Font.DemiBold
@@ -26,7 +27,7 @@ Button {
     readonly property color tint: {
         if (!root.enabled) return Colors.colors.textMuted
         if (variant === "primary") return Colors.colors.onAccent
-        if (variant === "danger") return Colors.colors.crust
+        if (variant === "danger") return Colors.colors.onDanger
         return Colors.colors.textPrimary
     }
 
@@ -42,8 +43,10 @@ Button {
                 return root.down ? Colors.colors.dangerPressed
                                  : (root.hovered ? Colors.colors.dangerHover : Colors.colors.danger)
             if (root.variant === "ghost")
-                return root.hovered ? Colors.colors.cardHover : "transparent"
-            return root.hovered ? Colors.colors.cardHover : Colors.colors.inputBg
+                return root.down ? Colors.colors.surface1
+                                 : (root.hovered ? Colors.colors.cardHover : "transparent")
+            return root.down ? Colors.colors.surface1
+                             : (root.hovered ? Colors.colors.cardHover : Colors.colors.inputBg)
         }
         Behavior on color {
             ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
@@ -60,7 +63,7 @@ Button {
         spacing: 8
 
         IconImage {
-            visible: root.iconName !== ""
+            visible: root.iconName !== "" && !root.loading
             name: root.iconName
             color: root.tint
             size: root.iconSize

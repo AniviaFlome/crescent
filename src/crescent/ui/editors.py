@@ -6,11 +6,54 @@ re-evaluates the bindings, which keeps the QML side small.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import asdict, fields
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..config import AppConfig, Profile, _canon_mode
+
+_PROTECTED_SETTINGS = ("active_profile", "onboarding_done", "profile_order")
+
+_SETTING_BOUNDS: dict[str, tuple[float, float]] = {
+    "interval_ms": (100, 100000),
+    "fast_tick_ms": (100, 2000),
+    "image_stability_threshold": (0.0, 1.0),
+    "image_consistency_threshold": (0.0, 1.0),
+    "ocr_trigger_delay_ms": (0, 10000),
+    "ocr_trigger_stable_similarity": (0.0, 1.0),
+    "ocr_text_diff": (0, 100000),
+    "history_limit": (10, 10000),
+    "overlay_offset_x": (-2000, 2000),
+    "overlay_offset_y": (-2000, 2000),
+    "overlay_font_pt": (8, 64),
+    "overlay_max_width_pct": (10, 100),
+    "overlay_max_lines": (1, 8),
+    "overlay_plate_opacity": (0.0, 1.0),
+    "overlay_text_opacity": (0.1, 1.0),
+    "overlay_src_opacity": (0.1, 1.0),
+    "overlay_fade_ms": (0, 1000),
+    "overlay_auto_hide_s": (0.0, 60.0),
+    "overlay_radius": (0, 24),
+    "overlay_pad_x": (0, 48),
+    "overlay_pad_y": (0, 48),
+    "overlay_line_height": (1.0, 2.0),
+    "overlay_region_edge_width": (1, 20),
+    "live_src_pt": (9, 32),
+    "live_translation_pt": (10, 40),
+}
+
+
+def _clamp_setting(key: str, value):
+    bounds = _SETTING_BOUNDS.get(key)
+    if bounds is None or isinstance(value, bool):
+        return value
+    lo, hi = bounds
+    if isinstance(value, int):
+        return max(int(lo), min(int(hi), value))
+    if isinstance(value, float):
+        return max(float(lo), min(float(hi), value))
+    return value
 
 
 class SettingsEditor(QObject):
@@ -55,7 +98,7 @@ class SettingsEditor(QObject):
 
     @Slot(str)
     def resetValue(self, key: str) -> None:
-        if key not in self._values or key in ("active_profile", "onboarding_done"):
+        if key not in self._values or key in _PROTECTED_SETTINGS:
             return
         default = self._defaults.get(key)
         if self._values.get(key) == default:
@@ -68,7 +111,7 @@ class SettingsEditor(QObject):
     def resetAll(self) -> None:
         changed = False
         for k, v in self._defaults.items():
-            if k in ("active_profile", "onboarding_done"):
+            if k in _PROTECTED_SETTINGS:
                 continue
             if self._values.get(k) != v:
                 self._values[k] = v
@@ -96,11 +139,11 @@ class SettingsEditor(QObject):
 
     @Slot(str, "QVariant")
     def setValue(self, key: str, value) -> None:
-        if key not in self._values or key in ("active_profile", "onboarding_done"):
+        if key not in self._values or key in _PROTECTED_SETTINGS:
             return
         current = getattr(self._cfg, key)
         try:
-            value = self._coerce(current, value)
+            value = _clamp_setting(key, self._coerce(current, value))
         except (TypeError, ValueError):
             return
         if self._values[key] == value:
@@ -113,11 +156,11 @@ class SettingsEditor(QObject):
         """Apply targeted fields to cfg, baseline, and draft without flushing unrelated edits."""
         changed = False
         for key, raw in (updates or {}).items():
-            if key not in self._values or key in ("active_profile", "onboarding_done"):
+            if key not in self._values or key in _PROTECTED_SETTINGS:
                 continue
             current = getattr(self._cfg, key)
             try:
-                value = self._coerce(current, raw)
+                value = _clamp_setting(key, self._coerce(current, raw))
             except (TypeError, ValueError):
                 continue
             if getattr(self._cfg, key) != value or self._values.get(key) != value:
@@ -144,7 +187,7 @@ class SettingsEditor(QObject):
     def revert(self) -> None:
         fresh = AppConfig.load()
         for f in fields(AppConfig):
-            if f.name not in ("active_profile", "onboarding_done"):
+            if f.name not in _PROTECTED_SETTINGS:
                 setattr(self._cfg, f.name, getattr(fresh, f.name))
         self._values = asdict(self._cfg)
         self._baseline = asdict(self._cfg)
@@ -191,13 +234,20 @@ class ProfileEditor(QObject):
     # These store 0 instead of ""/None when they follow the global value.
     _ZERO_INHERIT_KEYS = ("interval_ms", "fast_tick_ms")
 
+    _EDITOR_ATTRS = tuple(
+        k for k in _KEYS if k != "name" and not k.startswith("region_")
+    )
+
     def __init__(self, profile: Profile, cfg: AppConfig | None = None, parent=None):
         super().__init__(parent)
-        self._profile = profile
+        self._live_profile = profile
+        self._profile = copy.deepcopy(profile)
         self._cfg = cfg or AppConfig()
         self._values: dict = {}
+        self._baseline: dict = {}
         self._dirty = False
         self._rebuild()
+        self._baseline = dict(self._values)
 
     def _eff(self, name: str, empty: str | float | None = ""):
         return getattr(self._profile, name, empty)
@@ -431,14 +481,56 @@ class ProfileEditor(QObject):
         except (TypeError, ValueError):
             return
         self._rebuild()
-        self._set_dirty(True)
+        self._set_dirty(self._values != self._baseline)
+        self.valuesChanged.emit()
+
+    def commitField(self, key: str, value) -> None:
+        """Apply one field to both live profile and draft without flushing unrelated drafts."""
+        if key == "name":
+            self._live_profile.name = str(value)
+            self._profile.name = str(value)
+        elif key in self._EDITOR_ATTRS:
+            setattr(self._live_profile, key, value)
+            setattr(self._profile, key, value)
+        elif key == "region":
+            self._live_profile.region = copy.deepcopy(value)
+            self._profile.region = copy.deepcopy(value)
+        else:
+            return
+        self._rebuild()
+        if key == "region":
+            for rk in ("region_x", "region_y", "region_w", "region_h"):
+                self._baseline[rk] = self._values[rk]
+        elif key in self._values:
+            self._baseline[key] = self._values[key]
+        self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 
     @Slot()
     def save(self) -> None:
-        self._profile.save()
+        live = self._live_profile
+        draft = self._profile
+        live.region.x = draft.region.x
+        live.region.y = draft.region.y
+        live.region.w = draft.region.w
+        live.region.h = draft.region.h
+        for attr in self._EDITOR_ATTRS:
+            setattr(live, attr, copy.deepcopy(getattr(draft, attr)))
+        live.save()
+        self._profile = copy.deepcopy(live)
+        self._rebuild()
+        self._baseline = dict(self._values)
         self._set_dirty(False)
+        self.valuesChanged.emit()
         self.saved.emit()
+
+    @Slot()
+    def discard(self) -> None:
+        self._profile = copy.deepcopy(self._live_profile)
+        self._rebuild()
+        self._baseline = dict(self._values)
+        self._set_dirty(False)
+        self.valuesChanged.emit()
 
     @Slot(str, result=bool)
     def isInherited(self, key: str) -> bool:
@@ -450,7 +542,7 @@ class ProfileEditor(QObject):
         if key not in self._KEYS or key in ("name", "region_x", "region_y", "region_w", "region_h"):
             return
         # Inherit-global is the default for every override.
-        if key == "interval_ms":
+        if key in self._ZERO_INHERIT_KEYS:
             self.setValue(key, 0)
         elif key in ("overlay_anchor", "overlay_mode", "overlay_font_weight", "overlay_text_align",
                      "ocr_auto_mode", "ocr_color_mode"):
@@ -459,8 +551,10 @@ class ProfileEditor(QObject):
             self.setValue(key, "")
 
     def reload(self, profile: Profile) -> None:
-        self._profile = profile
+        self._live_profile = profile
+        self._profile = copy.deepcopy(profile)
         self._rebuild()
+        self._baseline = dict(self._values)
         self._set_dirty(False)
         self.valuesChanged.emit()
 

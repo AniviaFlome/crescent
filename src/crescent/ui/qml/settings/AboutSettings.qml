@@ -47,7 +47,7 @@ ScrollView {
 
             Text {
                 text: "Catppuccin palette · MIT\n"
-                      + "Inter and JetBrains Mono · SIL Open Font License\n"
+                      + "Inter, JetBrains Mono, and Space Grotesk · SIL Open Font License\n"
                       + "Lucide icons · ISC\n"
                       + "PySide6 / Qt · LGPL-3.0"
                 color: Colors.colors.textSecondary

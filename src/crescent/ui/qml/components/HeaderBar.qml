@@ -93,20 +93,31 @@ Rectangle {
         }
 
         AppComboBox {
+            id: profileSelector
             objectName: "liveProfileSelector"
             implicitHeight: 28
             Layout.preferredWidth: 168
             font.pixelSize: Colors.metrics.fontSmall
             model: App.profiles.names
-            currentIndex: Math.max(0, model.indexOf(App.activeProfile))
+            function syncIndex() {
+                var idx = model ? model.indexOf(App.activeProfile) : -1
+                currentIndex = Math.max(0, idx)
+            }
+            Component.onCompleted: syncIndex()
+            onModelChanged: syncIndex()
             onActivated: App.switchProfile(model[currentIndex])
             Accessible.name: "Active profile"
+            Connections {
+                target: App
+                function onStateChanged() { profileSelector.syncIndex() }
+            }
         }
 
         LanguageChip {
             id: languageChip
             objectName: "languageChip"
             text: root.srcLang + " → " + root.dstLang
+            Layout.maximumWidth: 220
             onClicked: languagePopup.open()
         }
 
@@ -147,7 +158,9 @@ Rectangle {
                     font.pixelSize: Colors.metrics.fontCaption
                 }
                 AppComboBox {
+                    id: headerSrcLangCombo
                     Layout.fillWidth: true
+                    Accessible.name: "Source language"
                     model: {
                         var list = ["Auto"].concat(App.languages)
                         var v = root.srcLangValue
@@ -155,12 +168,18 @@ Rectangle {
                             list.push(v)
                         return list
                     }
-                    currentIndex: {
-                        if (root.srcLangValue === "auto") return 0
-                        return Math.max(0, model.indexOf(root.srcLangValue))
+                    function syncIndex() {
+                        currentIndex = root.srcLangValue === "auto"
+                                       ? 0 : Math.max(0, model.indexOf(root.srcLangValue))
                     }
+                    Component.onCompleted: syncIndex()
+                    onModelChanged: syncIndex()
                     onActivated: App.setActiveLanguage("src_lang",
                         currentIndex === 0 ? "auto" : model[currentIndex])
+                    Connections {
+                        target: App.profileEditor
+                        function onValuesChanged() { headerSrcLangCombo.syncIndex() }
+                    }
                 }
                 Text {
                     Layout.fillWidth: true
@@ -170,7 +189,9 @@ Rectangle {
                     font.pixelSize: Colors.metrics.fontCaption
                 }
                 AppComboBox {
+                    id: headerDstLangCombo
                     Layout.fillWidth: true
+                    Accessible.name: "Target language"
                     model: {
                         var list = App.languages.slice()
                         var v = root.dstLangValue
@@ -178,8 +199,16 @@ Rectangle {
                             list.push(v)
                         return list
                     }
-                    currentIndex: Math.max(0, model.indexOf(root.dstLangValue))
+                    function syncIndex() {
+                        currentIndex = Math.max(0, model.indexOf(root.dstLangValue))
+                    }
+                    Component.onCompleted: syncIndex()
+                    onModelChanged: syncIndex()
                     onActivated: App.setActiveLanguage("dst_lang", model[currentIndex])
+                    Connections {
+                        target: App.profileEditor
+                        function onValuesChanged() { headerDstLangCombo.syncIndex() }
+                    }
                 }
                 Text {
                     Layout.fillWidth: true

@@ -8,7 +8,7 @@ import "pages"
 ApplicationWindow {
     id: window
 
-    visible: true
+    visible: !App.startMinimized
     width: 1180
     height: 780
     minimumWidth: 960
@@ -63,7 +63,9 @@ ApplicationWindow {
 
     ToastHost {
         id: toastHost
+        parent: Overlay.overlay
         anchors.fill: parent
+        z: 100
     }
 
     CommandPalette { id: commandPalette }
@@ -83,19 +85,26 @@ ApplicationWindow {
             if (window.visible && window.visibility !== Window.Minimized) {
                 window.hide()
             } else {
-                window.show()
+                if (window.visibility === Window.Minimized)
+                    window.showNormal()
+                else
+                    window.show()
                 window.raise()
                 window.requestActivate()
             }
         }
     }
 
-    Shortcut { sequence: App.shortcuts.capture; onActivated: App.triggerCapture() }
-    Shortcut { sequence: App.shortcuts.pause; onActivated: App.togglePause() }
-    Shortcut { sequence: App.shortcuts.overlay; onActivated: App.toggleOverlay() }
-    Shortcut { sequence: App.shortcuts.region; onActivated: App.pickRegion() }
-    Shortcut { sequence: App.shortcuts.palette; onActivated: commandPalette.open() }
-    Shortcut { sequence: App.shortcuts.minimize; onActivated: App.minimizeWindow() }
+    Shortcut { sequence: App.shortcuts.capture; enabled: !App.hotkeyCaptureActive; onActivated: App.triggerCapture() }
+    Shortcut { sequence: App.shortcuts.pause; enabled: !App.hotkeyCaptureActive; onActivated: App.togglePause() }
+    Shortcut { sequence: App.shortcuts.overlay; enabled: !App.hotkeyCaptureActive; onActivated: App.toggleOverlay() }
+    Shortcut { sequence: App.shortcuts.region; enabled: !App.hotkeyCaptureActive; onActivated: App.pickRegion() }
+    Shortcut {
+        sequence: App.shortcuts.palette
+        enabled: !App.hotkeyCaptureActive
+        onActivated: commandPalette.visible ? commandPalette.close() : commandPalette.open()
+    }
+    Shortcut { sequence: App.shortcuts.minimize; enabled: !App.hotkeyCaptureActive; onActivated: App.minimizeWindow() }
 
     onClosing: function(close) {
         if (App.closeToTray && App.trayAvailable) {

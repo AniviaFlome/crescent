@@ -31,12 +31,12 @@ Popup {
             { label: "Minimize window", run: function() { App.minimizeWindow() } },
             { label: "Auto-detect textbox", run: function() { App.autoDetectRegion() } },
             { label: "Clear context", run: function() { App.clearContext() } },
-            { label: "Compare all providers", run: function() { App.compareAllProviders() } },
+            { label: "Compare all providers", run: function() { App.setCurrentPage(0); App.compareAllProviders() } },
             { label: "Re-translate current line", run: function() { App.retranslateText(App.lastSrc) } },
             { label: "Speak current line", run: function() { App.speakCurrent() } },
-            { label: "Look up word (Jisho)", run: function() { App.lookupWord(App.lastSrc) } },
+            { label: "Look up word (Jisho)", run: function() { App.setCurrentPage(0); App.lookupWord(App.lastSrc) } },
             { label: "Send to Anki", run: function() { App.sendToAnki() } },
-            { label: "Run diagnostics self-test", run: function() { App.runSelfTest() } }
+            { label: "Run diagnostics self-test", run: function() { App.setCurrentPage(4); App.runSelfTest() } }
         ]
         var names = App.profiles.names
         for (var i = 0; i < names.length; i++) {
@@ -50,25 +50,36 @@ Popup {
         filtered = allActions
     }
 
+    function runSelected() {
+        if (!list || list.currentIndex < 0 || list.currentIndex >= root.filtered.length)
+            return
+        var action = root.filtered[list.currentIndex]
+        if (action) {
+            action.run()
+            root.close()
+        }
+    }
+
     function refresh() {
-        var needle = search.text.toLowerCase()
+        var needle = search.text.toLowerCase().trim()
         if (needle === "") {
             filtered = allActions
-            return
+        } else {
+            var out = []
+            for (var i = 0; i < allActions.length; i++) {
+                if (allActions[i].label.toLowerCase().indexOf(needle) >= 0)
+                    out.push(allActions[i])
+            }
+            filtered = out
         }
-        var out = []
-        for (var i = 0; i < allActions.length; i++) {
-            if (allActions[i].label.toLowerCase().indexOf(needle) >= 0)
-                out.push(allActions[i])
-        }
-        filtered = out
+        if (list)
+            list.currentIndex = filtered.length > 0 ? 0 : -1
     }
 
     onAboutToShow: {
         buildActions()
         search.text = ""
         refresh()
-        list.currentIndex = 0
     }
     onOpened: search.forceActiveFocus()
 
@@ -81,6 +92,10 @@ Popup {
 
     contentItem: ColumnLayout {
         spacing: 8
+        Keys.onDownPressed: if (list && list.count > 0) list.incrementCurrentIndex()
+        Keys.onUpPressed: if (list && list.count > 0) list.decrementCurrentIndex()
+        Keys.onReturnPressed: root.runSelected()
+        Keys.onEnterPressed: root.runSelected()
 
         AppTextField {
             id: search
@@ -88,15 +103,10 @@ Popup {
             Layout.fillWidth: true
             placeholderText: "Search pages, actions, profiles…"
             onTextChanged: root.refresh()
-            Keys.onDownPressed: if (list) list.incrementCurrentIndex()
-            Keys.onUpPressed: if (list) list.decrementCurrentIndex()
-            Keys.onReturnPressed: {
-                var action = root.filtered[list ? list.currentIndex : 0]
-                if (action) {
-                    action.run()
-                    root.close()
-                }
-            }
+            Keys.onDownPressed: if (list && list.count > 0) list.incrementCurrentIndex()
+            Keys.onUpPressed: if (list && list.count > 0) list.decrementCurrentIndex()
+            Keys.onReturnPressed: root.runSelected()
+            Keys.onEnterPressed: root.runSelected()
         }
 
         ListView {
@@ -109,11 +119,24 @@ Popup {
             currentIndex: 0
             spacing: 0
 
+            Text {
+                anchors.centerIn: parent
+                visible: list.count === 0
+                text: "No matching commands"
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontBody
+            }
+
             delegate: ItemDelegate {
                 id: paletteDelegate
-                width: ListView.view.width
+                width: ListView.view ? ListView.view.width : 0
                 height: 34
                 hoverEnabled: true
+                onHoveredChanged: {
+                    if (hovered && ListView.view)
+                        ListView.view.currentIndex = index
+                }
 
                 contentItem: Text {
                     text: modelData.label
@@ -126,8 +149,7 @@ Popup {
                 }
                 background: Rectangle {
                     radius: 4
-                    color: paletteDelegate.hovered
-                           || (ListView.view ? ListView.view.currentIndex === index : false)
+                    color: (ListView.view ? ListView.view.currentIndex === index : false)
                            ? Colors.colors.cardHover : "transparent"
                     Behavior on color {
                         ColorAnimation { duration: 120; easing.type: Easing.OutCubic }

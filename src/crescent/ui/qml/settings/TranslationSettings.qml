@@ -94,22 +94,27 @@ ScrollView {
                 resetKey: "src_lang"
                 label: "Source language"
                 description: "Auto guesses from the OCR text"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 200
-                    model: ["Auto"].concat(App.languages)
-                    currentIndex: {
+                    configKey: "src_lang"
+                    firstItemIsAuto: true
+                    model: {
+                        var list = ["Auto"].concat(App.languages)
                         var v = App.settings.values.src_lang
-                        if (!v || v.toLowerCase() === "auto") return 0
-                        return Math.max(0, model.indexOf(v))
+                        if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
+                            list.push(v)
+                        return list
                     }
-                    onActivated: App.settings.setValue("src_lang", currentIndex === 0 ? "auto" : model[currentIndex])
+                    Accessible.name: "Source language"
                 }
             }
             SettingRow {
                 resetKey: "dst_lang"
                 label: "Target language"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 200
+                    configKey: "dst_lang"
+                    fallbackValue: "English"
                     model: {
                         var list = App.languages.slice()
                         var v = App.settings.values.dst_lang
@@ -117,27 +122,26 @@ ScrollView {
                             list.push(v)
                         return list
                     }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.dst_lang || "English"))
-                    onActivated: App.settings.setValue("dst_lang", model[currentIndex])
+                    Accessible.name: "Target language"
                 }
             }
             SettingRow {
                 resetKey: "auto_detect_lang"
                 label: "Auto-detect language"
                 description: "Guess the source language from the OCR text"
-                AppSwitch {
-                    checked: App.settings.values.auto_detect_lang
-                    onToggled: App.settings.setValue("auto_detect_lang", checked)
+                SettingSwitch {
+                    configKey: "auto_detect_lang"
+                    Accessible.name: "Auto-detect language"
                 }
             }
             SettingRow {
                 resetKey: "context_lines"
                 label: "Context lines"
                 description: "Previous source lines sent to local models"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "context_lines"
                     from: 0; to: 20
-                    value: App.settings.values.context_lines
-                    onValueModified: App.settings.setValue("context_lines", value)
+                    Accessible.name: "Context lines"
                 }
             }
         }
@@ -145,7 +149,9 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Google (free)"
-            subtitle: "No setup required"
+            subtitle: App.providerNames.indexOf("google") >= 0
+                      ? "Active in provider chain · no setup required"
+                      : "Not in provider chain · no setup required"
 
             RowLayout {
                 Layout.fillWidth: true
@@ -162,13 +168,15 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "DeepL"
-            subtitle: "Requires an API key"
+            subtitle: App.providerNames.indexOf("deepl") >= 0
+                      ? "Active in provider chain · requires an API key"
+                      : "Not in provider chain · requires an API key"
 
             SettingRow {
                 resetKey: "deepl_api_key"
                 label: "API key"
                 description: App.secretsEncrypted
-                             ? "Encrypted at rest in ~/.config/crescent/config.json"
+                             ? "Encrypted at rest in config.json (config folder)"
                              : "Stored in config.json (install 'cryptography' to encrypt)"
                 SecretField {
                     fieldWidth: 240
@@ -195,21 +203,26 @@ ScrollView {
             SettingRow {
                 resetKey: "use_trans_cache"
                 label: "Use translation cache"
-                AppSwitch {
-                    checked: App.settings.values.use_trans_cache
-                    onToggled: App.settings.setValue("use_trans_cache", checked)
+                SettingSwitch {
+                    configKey: "use_trans_cache"
+                    Accessible.name: "Use translation cache"
                 }
             }
             SettingRow {
                 resetKey: "request_interval"
                 label: "Request interval"
                 description: "Seconds to wait between translator calls"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "request_interval"
                     from: 0; to: 50
+                    scaleFactor: 10
+                    Accessible.name: "Request interval"
                     textFromValue: function(value, locale) { return (value / 10).toFixed(1) + " s" }
-                    valueFromText: function(text, locale) { return Math.round(parseFloat(text) * 10) }
-                    value: Math.round(Number(App.settings.values.request_interval) * 10)
-                    onValueModified: App.settings.setValue("request_interval", value / 10.0)
+                    valueFromText: function(text, locale) {
+                        var cleaned = String(text).replace(/[^\d.-]/g, "")
+                        var parsed = parseFloat(cleaned)
+                        return isFinite(parsed) ? Math.round(parsed * 10) : value
+                    }
                 }
             }
         }
@@ -267,9 +280,9 @@ ScrollView {
                 resetKey: "game_context_enabled"
                 label: "Enable context & glossary"
                 description: "Off by default. Turn on to send the context note and glossary below to Ollama / OpenAI-compatible models"
-                AppSwitch {
-                    checked: App.settings.values.game_context_enabled
-                    onToggled: App.settings.setValue("game_context_enabled", checked)
+                SettingSwitch {
+                    configKey: "game_context_enabled"
+                    Accessible.name: "Enable context and glossary"
                 }
             }
             SettingRow {
@@ -292,54 +305,49 @@ ScrollView {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
-            TextArea {
+            AppTextArea {
                 id: globalGlossaryField
                 visible: App.settings.values.game_context_enabled
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
-                text: App.settings.values.glossary_text || ""
                 placeholderText: "Character Name = Translated Name"
-                wrapMode: TextArea.Wrap
-                color: Colors.colors.textPrimary
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontSmall
-                background: Rectangle {
-                    radius: Colors.metrics.radiusSm
-                    color: Colors.colors.inputBg
-                    border.width: 1
-                    border.color: globalGlossaryField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                Component.onCompleted: syncText(App.settings.values.glossary_text || "", true)
+                Connections {
+                    target: App.settings
+                    function onValuesChanged() {
+                        globalGlossaryField.syncText(App.settings.values.glossary_text || "", false)
+                    }
                 }
                 onTextChanged: {
-                    if (text !== (App.settings.values.glossary_text || ""))
+                    if (activeFocus && text !== (App.settings.values.glossary_text || ""))
                         App.settings.setValue("glossary_text", text)
                 }
             }
-            Text {
-                text: "Custom LLM system prompt (optional · empty uses built-in prompt)"
-                color: Colors.colors.textSecondary
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontCaption
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-            TextArea {
+        }
+
+        Card {
+            Layout.fillWidth: true
+            title: "LLM system prompt"
+            subtitle: "Applies to Ollama and OpenAI-compatible translators even when Context & glossary is off"
+
+            AppTextArea {
                 id: llmPromptField
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(64, contentHeight + topPadding + bottomPadding)
-                text: App.settings.values.llm_system_prompt || ""
                 placeholderText: "Leave empty for the default game translator prompt"
-                wrapMode: TextArea.Wrap
-                color: Colors.colors.textPrimary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
-                background: Rectangle {
-                    radius: Colors.metrics.radiusSm
-                    color: Colors.colors.inputBg
-                    border.width: 1
-                    border.color: llmPromptField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                Component.onCompleted: syncText(App.settings.values.llm_system_prompt || "", true)
+                Connections {
+                    target: App.settings
+                    function onValuesChanged() {
+                        llmPromptField.syncText(App.settings.values.llm_system_prompt || "", false)
+                    }
                 }
                 onTextChanged: {
-                    if (text !== (App.settings.values.llm_system_prompt || ""))
+                    if (activeFocus && text !== (App.settings.values.llm_system_prompt || ""))
                         App.settings.setValue("llm_system_prompt", text)
                 }
             }
@@ -418,7 +426,7 @@ ScrollView {
                     model: App.ollamaModels
                     value: App.settings.values.ollama_model
                     onValueEdited: function(text) {
-                        App.settings.setValue("ollama_model", text.trim())
+                        App.settings.setValue("ollama_model", text)
                     }
                     onActivated: App.settings.setValue("ollama_model", model[currentIndex])
                     onAccepted: App.settings.setValue("ollama_model", editText.trim())
@@ -439,6 +447,7 @@ ScrollView {
                 }
                 Item { Layout.fillWidth: true }
                 Badge {
+                    Layout.maximumWidth: 220
                     text: App.ollamaStatus
                     tone: App.ollamaStatus === "ready" ? "success" : "muted"
                 }
@@ -447,10 +456,10 @@ ScrollView {
                 resetKey: "ollama_num_predict"
                 label: "num_predict"
                 description: "Maximum tokens generated per line"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "ollama_num_predict"
                     from: 64; to: 4096; stepSize: 64
-                    value: App.settings.values.ollama_num_predict
-                    onValueModified: App.settings.setValue("ollama_num_predict", value)
+                    Accessible.name: "Ollama num_predict"
                 }
             }
         }

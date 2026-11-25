@@ -116,6 +116,23 @@ def _alpha(hex_color: str, alpha: int) -> str:
     return f"#{max(0, min(255, alpha)):02x}{hex_color.lstrip('#')}"
 
 
+def _luminance(hex_color: str) -> float:
+    r, g, b = (c / 255.0 for c in _hex_to_rgb(hex_color))
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    la, lb = _luminance(a), _luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _pick_on_color(bg: str, dark_fg: str, light_fg: str) -> str:
+    """Return whichever foreground gives stronger WCAG contrast against bg."""
+    return dark_fg if _contrast(bg, dark_fg) >= _contrast(bg, light_fg) else light_fg
+
+
 class Colors(QObject):
     changed = Signal()
 
@@ -255,13 +272,18 @@ class Colors(QObject):
         p = dict(_PALETTES[self._flavor])
         accent = p.get(self._accent, p["mauve"])
         dark = self._flavor != "latte"
+        dark_fg = p["crust"] if dark else "#1e1e2e"
+        light_fg = p["text"] if dark else "#ffffff"
+        on_accent = _pick_on_color(accent, dark_fg, light_fg)
+        on_danger = _pick_on_color(p["red"], dark_fg, light_fg)
         p.update({
             "accent": accent,
             "accentHover": _mix(accent, "#ffffff" if dark else "#000000", 0.12),
             "accentPressed": _mix(accent, "#000000", 0.14),
             "accentSoft": _alpha(accent, 0x28),
             "accentFaint": _alpha(accent, 0x14),
-            "onAccent": p["crust"] if dark else p["base"],
+            "onAccent": on_accent,
+            "onDanger": on_danger,
             "windowBg": p["base"],
             "sidebarBg": p["mantle"],
             "cardBg": _mix(p["base"], p["surface0"], 0.45),
@@ -274,7 +296,7 @@ class Colors(QObject):
             "borderStrong": p["surface1"],
             "textPrimary": p["text"],
             "textSecondary": p["subtext0"],
-            "textMuted": p["overlay1"],
+            "textMuted": p["overlay1"] if dark else p["subtext0"],
             "success": p["green"],
             "warning": p["peach"],
             "danger": p["red"],

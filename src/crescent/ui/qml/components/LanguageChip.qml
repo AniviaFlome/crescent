@@ -1,55 +1,61 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import Crescent 1.0
 
 // Header language control: reads like the profile selector (28 px, input
 // chrome) and opens the language popup instead of pretending to be a badge.
-Rectangle {
+AbstractButton {
     id: root
 
-    property string text: ""
-    signal clicked()
-
-    implicitWidth: row.implicitWidth + 20
+    implicitWidth: Math.min(220, row.implicitWidth + 20)
     implicitHeight: 28
-    radius: Colors.metrics.radiusSm
-    color: Colors.colors.inputBg
-    border.width: 1
-    border.color: area.containsMouse || root.activeFocus
-                  ? Colors.colors.accent : Colors.colors.inputBorder
+    leftPadding: 10
+    rightPadding: 10
+    topPadding: 0
+    bottomPadding: 0
+    hoverEnabled: true
+    Accessible.name: "Change languages: " + root.text
 
-    Row {
+    background: Rectangle {
+        radius: Colors.metrics.radiusSm
+        color: root.down ? Colors.colors.surface1
+               : (root.hovered ? Colors.colors.cardHover : Colors.colors.inputBg)
+        border.width: root.visualFocus ? 2 : 1
+        border.color: (root.hovered || root.visualFocus || root.activeFocus)
+                      ? Colors.colors.accent : Colors.colors.inputBorder
+    }
+
+    contentItem: RowLayout {
         id: row
-        anchors.centerIn: parent
         spacing: 6
 
         IconImage {
             name: "languages"
             color: Colors.colors.textSecondary
             size: 14
-            anchors.verticalCenter: parent.verticalCenter
+            Layout.alignment: Qt.AlignVCenter
         }
         Text {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             text: root.text
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontSmall
             font.weight: Font.DemiBold
             font.letterSpacing: 0.8
+            elide: Text.ElideRight
             renderType: Text.NativeRendering
-            anchors.verticalCenter: parent.verticalCenter
+            Layout.alignment: Qt.AlignVCenter
         }
     }
 
-    MouseArea {
-        id: area
-        anchors.fill: parent
-        hoverEnabled: true
+    HoverHandler {
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
     }
 
-    ToolTip.visible: area.containsMouse
-    ToolTip.text: "Change languages"
+    ToolTip.visible: root.hovered
+    ToolTip.text: "Change languages (" + root.text + ")"
     ToolTip.delay: 500
 }

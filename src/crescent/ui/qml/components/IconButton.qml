@@ -17,9 +17,10 @@ Button {
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
-        color: root.hovered ? Colors.colors.cardHover : "transparent"
-                border.width: root.visualFocus ? 1 : 0
-                border.color: Colors.colors.accent
+        color: root.down ? Colors.colors.surface1
+               : (root.hovered ? Colors.colors.cardHover : "transparent")
+        border.width: root.visualFocus ? 1 : 0
+        border.color: Colors.colors.accent
     }
 
     contentItem: Item {

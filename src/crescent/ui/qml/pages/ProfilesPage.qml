@@ -22,18 +22,32 @@ Item {
         description: unit
 
         AppSpinBox {
+            id: overrideSpin
             editable: true
             from: overrideRow.minimum
             to: overrideRow.maximum
             stepSize: overrideRow.increment
-            value: Math.round(Number(App.profileEditor.effectiveValues[overrideRow.fieldKey])
-                              * overrideRow.scaleFactor)
+            Accessible.name: overrideRow.label
+            function syncValue() {
+                var raw = Number(App.profileEditor.effectiveValues[overrideRow.fieldKey])
+                if (isFinite(raw))
+                    value = Math.round(raw * overrideRow.scaleFactor)
+            }
+            Component.onCompleted: syncValue()
+            Connections {
+                target: App.profileEditor
+                function onValuesChanged() { overrideSpin.syncValue() }
+            }
             textFromValue: function(value, locale) {
                 return overrideRow.scaleFactor === 1 ? String(value)
                     : (value / overrideRow.scaleFactor).toFixed(overrideRow.scaleFactor === 100 ? 2 : 1)
             }
             valueFromText: function(text, locale) {
-                return Math.round(Number(text) * overrideRow.scaleFactor)
+                var cleaned = String(text).replace(/[^\d.-]/g, "")
+                if (cleaned === "" || cleaned === "-" || cleaned === "." || cleaned === "-.")
+                    return value
+                var n = Number(cleaned)
+                return isFinite(n) ? Math.round(n * overrideRow.scaleFactor) : value
             }
             onValueModified: App.profileEditor.setValue(overrideRow.fieldKey, value / overrideRow.scaleFactor)
         }
@@ -52,6 +66,12 @@ Item {
                 text: "New profile"
                 iconName: "plus"
                 onClicked: newDialog.open()
+            }
+            AppButton {
+                text: "Discard"
+                variant: "ghost"
+                visible: App.profileEditor.dirty
+                onClicked: App.discardProfile()
             }
             AppButton {
                 text: "Save profile"
@@ -81,10 +101,41 @@ Item {
                     anchors.margins: 8
                     clip: true
                     spacing: 0
+                    focus: true
+                    activeFocusOnTab: true
                     model: App.profiles
                     ScrollBar.vertical: AppScrollBar {}
                     property int dragFrom: -1
-                    property bool suppressClick: false
+
+                    function syncCurrentToActive() {
+                        var names = App.profiles.names || []
+                        var idx = names.indexOf(App.activeProfile)
+                        if (idx >= 0)
+                            currentIndex = idx
+                    }
+                    Component.onCompleted: syncCurrentToActive()
+                    Connections {
+                        target: App
+                        function onStateChanged() { profilesList.syncCurrentToActive() }
+                    }
+                    Keys.onUpPressed: {
+                        if (currentIndex > 0)
+                            currentIndex--
+                    }
+                    Keys.onDownPressed: {
+                        if (currentIndex < count - 1)
+                            currentIndex++
+                    }
+                    Keys.onReturnPressed: {
+                        var names = App.profiles.names || []
+                        if (currentIndex >= 0 && currentIndex < names.length)
+                            App.switchProfile(names[currentIndex])
+                    }
+                    Keys.onEnterPressed: {
+                        var names = App.profiles.names || []
+                        if (currentIndex >= 0 && currentIndex < names.length)
+                            App.switchProfile(names[currentIndex])
+                    }
 
                     delegate: ItemDelegate {
                         id: profileDelegate
@@ -94,19 +145,14 @@ Item {
                         leftPadding: 6
                         rightPadding: 12
                         hoverEnabled: true
-                        onClicked: {
-                            if (profilesList.suppressClick) {
-                                profilesList.suppressClick = false
-                                return
-                            }
-                            App.switchProfile(model.name)
-                        }
+                        onClicked: App.switchProfile(model.name)
                         Accessible.name: model.name + (model.active ? ", active profile" : "")
 
                         background: Rectangle {
                             radius: Colors.metrics.radiusSm
                             color: model.active ? Colors.colors.accentFaint
-                                : (profileDelegate.hovered ? Colors.colors.cardHover : "transparent")
+                                : (profileDelegate.hovered || (ListView.view && ListView.view.currentIndex === index)
+                                   ? Colors.colors.cardHover : "transparent")
                             border.width: profileDelegate.activeFocus ? 1 : 0
                             border.color: Colors.colors.accent
                             Behavior on color {
@@ -147,23 +193,25 @@ Item {
                                 }
                                 MouseArea {
                                     anchors.fill: parent
-                                    cursorShape: Qt.OpenHandCursor
+                                    cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                     preventStealing: true
-                                    ToolTip.visible: containsMouse
+                                    ToolTip.visible: containsMouse && !held
                                     ToolTip.text: "Drag to reorder"
                                     ToolTip.delay: 500
                                     property bool held: false
                                     property bool moved: false
+                                    property real startY: 0
                                     onPressed: function(mouse) {
                                         held = true
                                         moved = false
+                                        startY = mouse.y
                                         profilesList.interactive = false
                                         profilesList.dragFrom = index
                                         mouse.accepted = true
                                     }
                                     onPositionChanged: function(mouse) {
                                         if (!held) return
-                                        if (Math.abs(mouse.y) > 40 || Math.abs(mouse.x) > 40)
+                                        if (Math.abs(mouse.y - startY) > 6)
                                             moved = true
                                     }
                                     onReleased: function(mouse) {
@@ -171,20 +219,15 @@ Item {
                                         held = false
                                         moved = false
                                         profilesList.interactive = true
-                                        if (!wasMoved) {
-                                            profilesList.dragFrom = -1
-                                            return
-                                        }
-                                        // Suppress the delegate click that would switch profile.
-                                        profilesList.suppressClick = true
                                         var from = profilesList.dragFrom
                                         profilesList.dragFrom = -1
-                                        if (from < 0) return
+                                        if (!wasMoved || from < 0)
+                                            return
                                         var p = mapToItem(profilesList, mouse.x, mouse.y)
-                                        var target = profilesList.indexAt(p.x, p.y)
+                                        var cx = Math.max(1, Math.min(profilesList.width - 1, profilesList.width / 2))
+                                        var target = profilesList.indexAt(cx, p.y + profilesList.contentY)
                                         if (target < 0) {
-                                            // indexAt misses the 2px spacing gaps: estimate from row height.
-                                            var est = Math.floor((p.y - 8) / 68)
+                                            var est = Math.floor((p.y + profilesList.contentY) / 56)
                                             target = Math.max(0, Math.min(profilesList.count - 1, est))
                                         }
                                         if (target >= 0 && target !== from)
@@ -215,10 +258,16 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
                                     }
+                                    Badge {
+                                        visible: !model.valid
+                                        text: "No region"
+                                        tone: "warning"
+                                    }
                                     StatusDot { state: model.active ? "active" : "idle" }
                                 }
                                 Text {
                                     text: model.regionText + " · " + model.langText
+                                          + (model.lastUsedText && model.lastUsedText !== "never" ? " · " + model.lastUsedText : "")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -264,13 +313,32 @@ Item {
                                 }
                             }
                         }
-                        Text {
-                            text: "Region · " + App.profileEditor.regionText
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontSmall
-                            wrapMode: Text.Wrap
+                        RowLayout {
                             Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                text: "Region · " + App.profileEditor.regionText
+                                color: Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontSmall
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+                            Badge {
+                                visible: App.regionWindowLocal
+                                text: "Window-local"
+                                tone: "info"
+                            }
+                            Badge {
+                                visible: App.regionStale
+                                text: "Stale"
+                                tone: "warning"
+                            }
+                            Badge {
+                                visible: App.extraRegionCount > 0
+                                text: "+" + App.extraRegionCount + " extra"
+                                tone: "muted"
+                            }
                         }
                         GridLayout {
                             Layout.fillWidth: true
@@ -294,12 +362,20 @@ Item {
                                         font.pixelSize: Colors.metrics.fontCaption
                                     }
                                     AppSpinBox {
+                                        id: regionSpin
                                         Layout.fillWidth: true
                                         editable: true
                                         from: modelData.min
                                         to: 16384
-                                        value: App.profileEditor.values[modelData.key]
                                         Accessible.name: modelData.label
+                                        function syncValue() {
+                                            value = Number(App.profileEditor.values[modelData.key] || 0)
+                                        }
+                                        Component.onCompleted: syncValue()
+                                        Connections {
+                                            target: App.profileEditor
+                                            function onValuesChanged() { regionSpin.syncValue() }
+                                        }
                                         onValueModified: App.profileEditor.setValue(modelData.key, value)
                                     }
                                 }
@@ -309,8 +385,9 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             AppButton {
-                                text: "Pick region"
+                                text: App.regionStale ? "Fix region" : "Pick region"
                                 iconName: "crop"
+                                variant: App.regionStale ? "primary" : "secondary"
                                 onClicked: App.pickRegion()
                             }
                             AppButton {
@@ -325,7 +402,9 @@ Item {
                             label: "Source language"
                             description: "Auto guesses the language from the OCR text"
                             AppComboBox {
+                                id: profileSrcLangCombo
                                 Layout.preferredWidth: 200
+                                Accessible.name: "Source language"
                                 model: {
                                     var list = ["Auto"].concat(App.languages)
                                     var v = App.profileEditor.effectiveValues.src_lang
@@ -333,11 +412,15 @@ Item {
                                         list.push(v)
                                     return list
                                 }
-                                currentIndex: {
+                                function syncIndex() {
                                     var v = App.profileEditor.effectiveValues.src_lang || "auto"
-                                    if (v === "auto") return 0
-                                    var i = model.indexOf(v)
-                                    return i >= 0 ? i : 0
+                                    currentIndex = v === "auto" ? 0 : Math.max(0, model.indexOf(v))
+                                }
+                                Component.onCompleted: syncIndex()
+                                onModelChanged: syncIndex()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileSrcLangCombo.syncIndex() }
                                 }
                                 onActivated: App.profileEditor.setValue("src_lang",
                                     currentIndex === 0 ? "auto" : model[currentIndex])
@@ -349,7 +432,9 @@ Item {
                             label: "Target language"
                             description: "Language shown on the overlay"
                             AppComboBox {
+                                id: profileDstLangCombo
                                 Layout.preferredWidth: 200
+                                Accessible.name: "Target language"
                                 model: {
                                     var list = App.languages.slice()
                                     var v = App.profileEditor.effectiveValues.dst_lang
@@ -357,8 +442,15 @@ Item {
                                         list.push(v)
                                     return list
                                 }
-                                currentIndex: Math.max(0,
-                                    model.indexOf(App.profileEditor.effectiveValues.dst_lang || "English"))
+                                function syncIndex() {
+                                    currentIndex = Math.max(0, model.indexOf(App.profileEditor.effectiveValues.dst_lang || "English"))
+                                }
+                                Component.onCompleted: syncIndex()
+                                onModelChanged: syncIndex()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileDstLangCombo.syncIndex() }
+                                }
                                 onActivated: App.profileEditor.setValue("dst_lang", model[currentIndex])
                             }
                         }
@@ -366,13 +458,21 @@ Item {
                             resetKey: "interval_ms"
                             resetTarget: "profile"
                             label: "Poll interval"
-                            description: "Milliseconds between captures (Periodic mode)"
+                            description: "Milliseconds between captures (Periodic mode, or Analysis without pinned portal)"
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "period"
+                                     || (App.profileEditor.effectiveValues.ocr_auto_mode === "analysis" && !App.portalPinned)
                             AppSpinBox {
+                                id: profileIntervalSpin
                                 editable: true
                                 from: 100; to: 100000; stepSize: 100
                                 suffix: " ms"
-                                value: App.profileEditor.effectiveValues.interval_ms
+                                Accessible.name: "Poll interval"
+                                function syncValue() { value = Number(App.profileEditor.effectiveValues.interval_ms || 1000) }
+                                Component.onCompleted: syncValue()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileIntervalSpin.syncValue() }
+                                }
                                 onValueModified: App.profileEditor.setValue("interval_ms", value)
                             }
                         }
@@ -382,11 +482,19 @@ Item {
                             label: "OCR trigger"
                             description: "Periodic polls the interval; analysis polls faster on change; trigger OCRs after a trigger once the frame settles"
                             AppComboBox {
+                                id: profileAutoModeCombo
                                 Layout.preferredWidth: 180
+                                Accessible.name: "OCR trigger"
                                 model: ["period", "analysis", "trigger"]
                                 displayFor: function(name) { return Labels.option(name) }
-                                currentIndex: Math.max(0,
-                                    model.indexOf(App.profileEditor.effectiveValues.ocr_auto_mode || "trigger"))
+                                function syncIndex() {
+                                    currentIndex = Math.max(0, model.indexOf(App.profileEditor.effectiveValues.ocr_auto_mode || "trigger"))
+                                }
+                                Component.onCompleted: syncIndex()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileAutoModeCombo.syncIndex() }
+                                }
                                 onActivated: App.profileEditor.setValue("ocr_auto_mode", model[currentIndex])
                             }
                         }
@@ -397,10 +505,17 @@ Item {
                             description: "Milliseconds between frame checks in analysis and trigger modes"
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode !== "period"
                             AppSpinBox {
+                                id: profileFastTickSpin
                                 editable: true
-                                from: 100; to: 1000; stepSize: 50
+                                from: 100; to: 2000; stepSize: 50
                                 suffix: " ms"
-                                value: App.profileEditor.effectiveValues.fast_tick_ms
+                                Accessible.name: "Settle poll"
+                                function syncValue() { value = Number(App.profileEditor.effectiveValues.fast_tick_ms || 200) }
+                                Component.onCompleted: syncValue()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileFastTickSpin.syncValue() }
+                                }
                                 onValueModified: App.profileEditor.setValue("fast_tick_ms", value)
                             }
                         }
@@ -411,10 +526,17 @@ Item {
                             description: "Wait after the trigger before stability checks"
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "trigger"
                             AppSpinBox {
+                                id: profileTriggerDelaySpin
                                 editable: true
                                 from: 0; to: 10000; stepSize: 100
                                 suffix: " ms"
-                                value: App.profileEditor.effectiveValues.ocr_trigger_delay_ms
+                                Accessible.name: "Trigger delay"
+                                function syncValue() { value = Number(App.profileEditor.effectiveValues.ocr_trigger_delay_ms || 0) }
+                                Component.onCompleted: syncValue()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileTriggerDelaySpin.syncValue() }
+                                }
                                 onValueModified: App.profileEditor.setValue("ocr_trigger_delay_ms", value)
                             }
                         }
@@ -425,9 +547,20 @@ Item {
                             description: "How alike two frames must be to count as stopped changing"
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "trigger"
                             AppSpinBox {
+                                id: profileStableSimSpin
                                 editable: true
                                 from: 50; to: 100; stepSize: 1
-                                value: Math.round((App.profileEditor.effectiveValues.ocr_trigger_stable_similarity || 0.95) * 100)
+                                suffix: "%"
+                                Accessible.name: "Stable threshold"
+                                function syncValue() {
+                                    var raw = App.profileEditor.effectiveValues.ocr_trigger_stable_similarity
+                                    value = Math.round((raw !== undefined ? Number(raw) : 0.95) * 100)
+                                }
+                                Component.onCompleted: syncValue()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileStableSimSpin.syncValue() }
+                                }
                                 onValueModified: App.profileEditor.setValue("ocr_trigger_stable_similarity", value / 100)
                             }
                         }
@@ -437,9 +570,16 @@ Item {
                             label: "Text difference"
                             description: "Skip results within this edit distance of the last line (0 = off)"
                             AppSpinBox {
+                                id: profileTextDiffSpin
                                 editable: true
                                 from: 0; to: 100000; stepSize: 1
-                                value: App.profileEditor.effectiveValues.ocr_text_diff
+                                Accessible.name: "Text difference"
+                                function syncValue() { value = Number(App.profileEditor.effectiveValues.ocr_text_diff || 0) }
+                                Component.onCompleted: syncValue()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileTextDiffSpin.syncValue() }
+                                }
                                 onValueModified: App.profileEditor.setValue("ocr_text_diff", value)
                             }
                         }
@@ -479,11 +619,19 @@ Item {
                                 resetTarget: "profile"
                                 label: modelData.label
                                 AppComboBox {
+                                    id: ovCombo
                                     Layout.preferredWidth: 200
+                                    Accessible.name: modelData.label
                                     model: modelData.options
                                     displayFor: function(name) { return Labels.option(name) }
-                                    currentIndex: Math.max(0,
-                                        model.indexOf(App.profileEditor.effectiveValues[modelData.key]))
+                                    function syncIndex() {
+                                        currentIndex = Math.max(0, model.indexOf(App.profileEditor.effectiveValues[modelData.key]))
+                                    }
+                                    Component.onCompleted: syncIndex()
+                                    Connections {
+                                        target: App.profileEditor
+                                        function onValuesChanged() { ovCombo.syncIndex() }
+                                    }
                                     onActivated: App.profileEditor.setValue(modelData.key, model[currentIndex])
                                 }
                             }
@@ -545,7 +693,14 @@ Item {
                                 resetTarget: "profile"
                                 label: modelData.label
                                 AppSwitch {
-                                    checked: !!App.profileEditor.effectiveValues[modelData.key]
+                                    id: ovSwitch
+                                    Accessible.name: modelData.label
+                                    function syncChecked() { checked = !!App.profileEditor.effectiveValues[modelData.key] }
+                                    Component.onCompleted: syncChecked()
+                                    Connections {
+                                        target: App.profileEditor
+                                        function onValuesChanged() { ovSwitch.syncChecked() }
+                                    }
                                     onToggled: App.profileEditor.setValue(modelData.key, checked)
                                 }
                             }
@@ -562,11 +717,20 @@ Item {
                             resetTarget: "profile"
                             label: "OCR color filter"
                             AppComboBox {
+                                id: profileOcrColorCombo
                                 Layout.preferredWidth: 200
+                                Accessible.name: "OCR color filter"
                                 model: ["gray", "color", "bright"]
                                 displayFor: function(name) { return Labels.option(name) }
-                                currentIndex: Math.max(0, model.indexOf(
-                                    App.profileEditor.effectiveValues.ocr_color_mode || "gray"))
+                                function syncIndex() {
+                                    currentIndex = Math.max(0, model.indexOf(
+                                        App.profileEditor.effectiveValues.ocr_color_mode || "gray"))
+                                }
+                                Component.onCompleted: syncIndex()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileOcrColorCombo.syncIndex() }
+                                }
                                 onActivated: App.profileEditor.setValue("ocr_color_mode", model[currentIndex])
                             }
                         }
@@ -575,7 +739,14 @@ Item {
                             resetTarget: "profile"
                             label: "Vertical text (RTL)"
                             AppSwitch {
-                                checked: !!App.profileEditor.effectiveValues.ocr_vertical_text
+                                id: profileVertSwitch
+                                Accessible.name: "Vertical text (RTL)"
+                                function syncChecked() { checked = !!App.profileEditor.effectiveValues.ocr_vertical_text }
+                                Component.onCompleted: syncChecked()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileVertSwitch.syncChecked() }
+                                }
                                 onToggled: App.profileEditor.setValue("ocr_vertical_text", checked)
                             }
                         }
@@ -585,7 +756,14 @@ Item {
                             label: "Enable context & glossary"
                             description: "Opt-in LLM hint and terminology table for this profile"
                             AppSwitch {
-                                checked: !!App.profileEditor.effectiveValues.game_context_enabled
+                                id: profileCtxSwitch
+                                Accessible.name: "Enable context & glossary"
+                                function syncChecked() { checked = !!App.profileEditor.effectiveValues.game_context_enabled }
+                                Component.onCompleted: syncChecked()
+                                Connections {
+                                    target: App.profileEditor
+                                    function onValuesChanged() { profileCtxSwitch.syncChecked() }
+                                }
                                 onToggled: App.profileEditor.setValue("game_context_enabled", checked)
                             }
                         }
@@ -609,25 +787,29 @@ Item {
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
                         }
-                        TextArea {
+                        AppTextArea {
                             id: profileGlossaryField
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
-                            text: App.profileEditor.values.glossary_text || ""
                             placeholderText: "Term = Translation"
-                            wrapMode: TextArea.Wrap
-                            color: Colors.colors.textPrimary
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontSmall
-                            background: Rectangle {
-                                radius: Colors.metrics.radiusSm
-                                color: Colors.colors.inputBg
-                                border.width: 1
-                                border.color: profileGlossaryField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+                            Component.onCompleted: syncText(App.profileEditor.values.glossary_text || "", true)
+                            Connections {
+                                target: App.profileEditor
+                                function onValuesChanged() {
+                                    profileGlossaryField.syncText(App.profileEditor.values.glossary_text || "", false)
+                                }
+                            }
+                            Connections {
+                                target: App
+                                function onActiveProfileChanged() {
+                                    profileGlossaryField.syncText(App.profileEditor.values.glossary_text || "", true)
+                                }
                             }
                             onTextChanged: {
-                                if (text !== (App.profileEditor.values.glossary_text || ""))
+                                if (activeFocus && text !== (App.profileEditor.values.glossary_text || ""))
                                     App.profileEditor.setValue("glossary_text", text)
                             }
                         }
@@ -638,13 +820,28 @@ Item {
                         title: "Game & hooks"
                         subtitle: "Game info is saved separately from the profile controls above."
 
+                        Connections {
+                            target: App
+                            function onActiveProfileChanged() {
+                                gameExeField.text = App.gameExe
+                                gameNotesField.syncText(App.gameNotes, true)
+                                hookCodesField.syncText(App.hookCodesText, true)
+                            }
+                            function onStateChanged() {
+                                if (!gameExeField.activeFocus && gameExeField.text !== App.gameExe)
+                                    gameExeField.text = App.gameExe
+                                gameNotesField.syncText(App.gameNotes, false)
+                                hookCodesField.syncText(App.hookCodesText, false)
+                            }
+                        }
+
                         SettingRow {
                             label: "Game exe"
                             AppTextField {
                                 id: gameExeField
                                 Layout.preferredWidth: 220
-                                text: App.gameExe
                                 placeholderText: "/path/to/game.exe or name"
+                                Component.onCompleted: text = App.gameExe
                             }
                         }
                         Text {
@@ -653,22 +850,12 @@ Item {
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBody
                         }
-                        TextArea {
+                        AppTextArea {
                             id: gameNotesField
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
-                            text: App.gameNotes
                             placeholderText: "Memo for this profile"
-                            wrapMode: TextArea.Wrap
-                            color: Colors.colors.textPrimary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBody
-                            background: Rectangle {
-                                radius: Colors.metrics.radiusSm
-                                color: Colors.colors.inputBg
-                                border.width: 1
-                                border.color: gameNotesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
-                            }
+                            Component.onCompleted: syncText(App.gameNotes, true)
                         }
                         Text {
                             text: "Hook codes · one H/R/E code per line (Textractor-style)"
@@ -678,22 +865,14 @@ Item {
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
                         }
-                        TextArea {
+                        AppTextArea {
                             id: hookCodesField
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
-                            text: App.hookCodesText
                             placeholderText: "H1234..."
-                            wrapMode: TextArea.Wrap
-                            color: Colors.colors.textPrimary
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontSmall
-                            background: Rectangle {
-                                radius: Colors.metrics.radiusSm
-                                color: Colors.colors.inputBg
-                                border.width: 1
-                                border.color: hookCodesField.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
-                            }
+                            Component.onCompleted: syncText(App.hookCodesText, true)
                         }
                         Flow {
                             Layout.fillWidth: true
@@ -704,9 +883,13 @@ Item {
                                 onClicked: App.saveGameInfo(gameExeField.text, gameNotesField.text, hookCodesField.text)
                             }
                             AppButton {
+                                id: processesButton
                                 text: "Processes"
                                 variant: "ghost"
-                                onClicked: App.refreshHookProcesses()
+                                onClicked: {
+                                    App.refreshHookProcesses()
+                                    processPickerPopup.open()
+                                }
                             }
                             AppButton {
                                 text: "Attach"
@@ -719,6 +902,81 @@ Item {
                                 variant: "ghost"
                                 enabled: App.hookAttached
                                 onClicked: App.hookDetach()
+                            }
+                        }
+                        Popup {
+                            id: processPickerPopup
+                            parent: processesButton
+                            x: 0
+                            y: processesButton.height + 6
+                            width: 340
+                            padding: 8
+                            modal: false
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                            background: Rectangle {
+                                color: Colors.colors.mantle
+                                radius: Colors.metrics.radiusMd
+                                border.width: 1
+                                border.color: Colors.colors.border
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 6
+                                Text {
+                                    text: App.hookProcesses.length > 0
+                                          ? ("Running processes (" + App.hookProcesses.length + ") — click to fill Game exe")
+                                          : "No running processes found"
+                                    color: Colors.colors.textSecondary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                }
+                                ListView {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(220, contentHeight)
+                                    visible: App.hookProcesses.length > 0
+                                    clip: true
+                                    model: App.hookProcesses
+                                    ScrollBar.vertical: AppScrollBar {}
+                                    delegate: ItemDelegate {
+                                        width: ListView.view ? ListView.view.width : 0
+                                        height: 30
+                                        topPadding: 0
+                                        bottomPadding: 0
+                                        leftPadding: 8
+                                        rightPadding: 8
+                                        hoverEnabled: true
+                                        contentItem: RowLayout {
+                                            spacing: 8
+                                            Text {
+                                                text: String(modelData.pid || "")
+                                                color: Colors.colors.textMuted
+                                                font.family: Colors.monoFamily
+                                                font.pixelSize: Colors.metrics.fontMicro
+                                                Layout.preferredWidth: 52
+                                            }
+                                            Text {
+                                                text: String(modelData.name || modelData)
+                                                color: Colors.colors.textPrimary
+                                                font.family: Colors.fontFamily
+                                                font.pixelSize: Colors.metrics.fontSmall
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+                                        background: Rectangle {
+                                            radius: 4
+                                            color: parent.hovered ? Colors.colors.cardHover : "transparent"
+                                        }
+                                        onClicked: {
+                                            var val = modelData.name ? String(modelData.name) : String(modelData)
+                                            gameExeField.text = val
+                                            processPickerPopup.close()
+                                        }
+                                    }
+                                }
                             }
                         }
                         Text {
@@ -757,21 +1015,37 @@ Item {
         anchors.centerIn: Overlay.overlay
         width: Math.min(380, page.width - 32)
         standardButtons: Dialog.Ok | Dialog.Cancel
+        readonly property string trimmedName: newName.text.trim()
+        readonly property bool isDuplicate: (App.profiles.names || []).indexOf(trimmedName) >= 0
+        readonly property bool canCreate: trimmedName.length > 0 && !isDuplicate
         onOpened: {
             newName.clear()
             newName.forceActiveFocus()
             standardButton(Dialog.Ok).enabled = false
         }
-        contentItem: AppTextField {
-            id: newName
-            placeholderText: "Profile name"
-            onTextChanged: {
-                if (newDialog.visible)
-                    newDialog.standardButton(Dialog.Ok).enabled = text.trim().length > 0
+        contentItem: ColumnLayout {
+            spacing: 6
+            AppTextField {
+                id: newName
+                Layout.fillWidth: true
+                placeholderText: "Profile name"
+                onTextChanged: {
+                    if (newDialog.visible)
+                        newDialog.standardButton(Dialog.Ok).enabled = newDialog.canCreate
+                }
+                onAccepted: {
+                    if (newDialog.canCreate)
+                        newDialog.accept()
+                }
             }
-            onAccepted: {
-                if (text.trim().length > 0)
-                    newDialog.accept()
+            Text {
+                visible: newDialog.isDuplicate
+                text: "A profile named '" + newDialog.trimmedName + "' already exists."
+                color: Colors.colors.warning
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
             }
         }
         background: Rectangle {
@@ -790,6 +1064,7 @@ Item {
         width: Math.min(380, page.width - 32)
         standardButtons: Dialog.Ok | Dialog.Cancel
         contentItem: Text {
+            width: deleteDialog.availableWidth
             text: "Delete '" + App.activeProfile + "'? This cannot be undone."
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily

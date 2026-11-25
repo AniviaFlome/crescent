@@ -42,6 +42,7 @@ class OverlayWindow:
     def __init__(self, opacity: float = 0.72, font_pt: int = 20):
         self._w = None
         self._capture_edges = []
+        self._capture_edges_sig = None
         self._last_src = ""
         self._last_key: tuple[str, str, str, bool] | None = None
         self._last_dst = ""
@@ -112,33 +113,35 @@ class OverlayWindow:
             window.hide()
             window.deleteLater()
         self._capture_edges.clear()
+        self._capture_edges_sig = None
 
     def set_capture_regions(self, regions: list[dict], visible: bool,
                             color: str = "#cba6f7", width: int = 2) -> None:
         """Screen-space, always click-through edges, independent of subtitles."""
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QWidget
-        self._clear_capture_edges()
-        if not visible:
-            return
-        # A plain toplevel cannot be placed or made click-through on a
-        # Wayland compositor — niri tiles it into a full column, which is how
-        # giant solid-color panels used to appear over the game. Region
-        # edges need the layer-shell child; refuse to spawn tiled windows.
+        norm = _normalize_regions(regions)
+        safe_color = _safe_color(color, "#cba6f7")
+        safe_width = max(1, min(20, int(width)))
         try:
             from ..session import is_wayland_session
-            if is_wayland_session():
-                return
+            wayland = bool(is_wayland_session())
         except Exception:
-            pass
-        color = _safe_color(color, "#cba6f7")
-        width = max(1, min(20, int(width)))
-        for x, y, w, h in _capture_edge_rects(_normalize_regions(regions), width):
+            wayland = False
+        sig = (tuple((r["x"], r["y"], r["w"], r["h"]) for r in norm),
+               bool(visible), safe_color, safe_width, wayland)
+        if sig == self._capture_edges_sig:
+            return
+        self._clear_capture_edges()
+        self._capture_edges_sig = sig
+        if not visible or wayland:
+            return
+        for x, y, w, h in _capture_edge_rects(norm, safe_width):
             edge = QWidget(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
                            Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
             edge.setAttribute(Qt.WA_ShowWithoutActivating, True)
             edge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-            edge.setStyleSheet(f"background-color: {color};")
+            edge.setStyleSheet(f"background-color: {safe_color};")
             edge.setGeometry(x, y, w, h)
             self._capture_edges.append(edge)
             edge.show()
@@ -376,7 +379,16 @@ class OverlayWindow:
             from PySide6.QtCore import QPoint
             from PySide6.QtGui import QGuiApplication
             rx, ry, rw, rh = self._region
-            screen = QGuiApplication.screenAt(QPoint(rx + rw // 2, ry + rh // 2))
+            screen = None
+            wanted = (self._monitor or "auto").strip()
+            if wanted and wanted.lower() != "auto":
+                for s in (QGuiApplication.screens() or []):
+                    label = f"{s.name() or ''} {s.model() or ''} {s.manufacturer() or ''}".lower()
+                    if wanted.lower() in label:
+                        screen = s
+                        break
+            if screen is None:
+                screen = QGuiApplication.screenAt(QPoint(rx + rw // 2, ry + rh // 2))
             if screen is None:
                 screen = QGuiApplication.primaryScreen()
             if screen is None:
@@ -386,16 +398,21 @@ class OverlayWindow:
             self._w.setFixedWidth(width)
             self._w.adjustSize()
             height = self._w.sizeHint().height()
-            x = rx + self._offset_x
+            centered_x = geo.left() + max(0, (geo.width() - width) // 2)
             if self._anchor == "above":
-                y = ry - height - 12 + self._offset_y
+                x = centered_x
+                y = ry - height - 12 - self._offset_y
             elif self._anchor == "below":
+                x = centered_x
                 y = ry + rh + 12 + self._offset_y
             elif self._anchor == "top":
+                x = centered_x
                 y = geo.top() + 24 + self._offset_y
             elif self._anchor == "bottom":
-                y = geo.bottom() - height - 24 + self._offset_y
+                x = centered_x
+                y = geo.bottom() - height - 24 - self._offset_y
             else:
+                x = rx + self._offset_x
                 y = ry + self._offset_y
             x = max(geo.left() + 12, min(x, geo.right() - width - 12))
             y = max(geo.top() + 12, min(y, geo.bottom() - height - 12))
@@ -442,7 +459,8 @@ class OverlayWindow:
         # Qt rich text uses paragraph line spacing, not QWidget CSS.
         align = "center" if self._text_align == "center" else "left"
         label.setText(f'<p style="line-height:{self._line_height * 100:.0f}%; '
-                      f'text-align:{align};">{escape(text).replace(chr(10), "<br>")}</p>')
+                      f'text-align:{align}; white-space: pre-wrap;">'
+                      f'{escape(text).replace(chr(10), "<br>")}</p>')
 
     def _refresh_text(self) -> None:
         if self.label_dst is None:

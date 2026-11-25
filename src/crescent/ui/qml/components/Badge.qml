@@ -9,6 +9,7 @@ Rectangle {
     implicitHeight: 20
     implicitWidth: label.implicitWidth + 14
     radius: 4
+    clip: true
     color: {
         if (tone === "accent") return Colors.colors.accentSoft
         if (tone === "success") return Colors.colors.successSoft
@@ -20,7 +21,13 @@ Rectangle {
 
     Text {
         id: label
-        anchors.centerIn: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 7
+        anchors.rightMargin: 7
+        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
         text: root.text
         color: {
             if (root.tone === "accent") return Colors.colors.accent

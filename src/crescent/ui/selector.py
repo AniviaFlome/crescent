@@ -154,9 +154,11 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
             p.setBrush(QColor(17, 17, 27, 160))
             p.drawRoundedRect(self._plate_rect, 10, 10)
             p.setPen(QColor(205, 214, 244))
+            gx = int(self._plate_rect.x() + vx)
+            gy = int(self._plate_rect.y() + vy)
             p.drawText(self._plate_rect.adjusted(12, 8, -12, -8),
                        Qt.AlignCenter | Qt.TextWordWrap,
-                       "Drag to move the whole overlay — release to place · Esc cancels")
+                       f"Drag to move the overlay — release to place · Esc cancels\n({gx}, {gy})")
             p.end()
 
         def mousePressEvent(self, e: QMouseEvent):
@@ -164,8 +166,14 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
                 self._drag_off = e.pos() - self._plate_rect.topLeft()
                 self.setCursor(Qt.ClosedHandCursor)
             elif e.button() == Qt.LeftButton:
-                # Click outside jumps the whole rect there (centered).
+                # Click outside jumps the whole rect there (centered), clamped on-screen.
                 self._plate_rect.moveCenter(e.pos())
+                cx, cy, cw, ch = clamp_overlay_rect(
+                    (self._plate_rect.x(), self._plate_rect.y(),
+                     self._plate_rect.width(), self._plate_rect.height()),
+                    (0, 0, self.width(), self.height()),
+                )
+                self._plate_rect = QRect(cx, cy, cw, ch)
                 self._drag_off = QPoint(self._plate_rect.width() // 2, self._plate_rect.height() // 2)
                 self.setCursor(Qt.ClosedHandCursor)
                 self.update()
@@ -192,6 +200,10 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
             if e.key() == _Qt.Key_Escape:
                 self.close()
                 self._loop.quit()
+
+        def closeEvent(self, e):
+            self._loop.quit()
+            e.accept()
 
         def resizeEvent(self, e):
             super().resizeEvent(e)
@@ -262,6 +274,12 @@ class RegionDialog:
         dlg = QDialog()
         dlg.setWindowTitle(title)
         dlg.setModal(True)
+        hint_bar = QLabel("Drag a box over the dialogue text · Esc cancels", dlg)
+        hint_bar.setAlignment(Qt.AlignCenter)
+        hint_bar.setStyleSheet(
+            "padding: 6px 10px; background: #181825; color: #cdd6f4; "
+            "font-size: 12px; border-radius: 4px;"
+        )
         label = QLabel(dlg)
         band = QRubberBand(QRubberBand.Rectangle, label)
         origin: dict = {}
@@ -273,7 +291,7 @@ class RegionDialog:
             avail = QGuiApplication.primaryScreen().availableGeometry() \
                 if QGuiApplication.primaryScreen() is not None else None
             max_w = max(640, (avail.width() - 80) if avail is not None else 1100)
-            max_h = max(480, (avail.height() - 120) if avail is not None else 750)
+            max_h = max(480, (avail.height() - 160) if avail is not None else 750)
         except Exception:
             max_w, max_h = 1100, 750
         shown = QPixmap.fromImage(image).scaled(
@@ -305,12 +323,14 @@ class RegionDialog:
             else:
                 origin.clear()
                 band.hide()
+                hint_bar.setText("Selection too small (<10 px) — drag a larger box · Esc cancels")
 
         label.mousePressEvent = press
         label.mouseMoveEvent = move
         label.mouseReleaseEvent = release
 
         layout = QVBoxLayout(dlg)
+        layout.addWidget(hint_bar)
         layout.addWidget(label)
         dlg._picked = None
         rc = dlg.exec()
@@ -320,8 +340,27 @@ class RegionDialog:
 
     def _pick_qt(self) -> tuple[int, int, int, int] | None:
         from PySide6.QtCore import QEventLoop, QRect, Qt
-        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent, QPainter
         from PySide6.QtWidgets import QApplication, QRubberBand, QWidget
+
+        app = QApplication.instance()
+        if app is None:
+            import sys
+            app = QApplication(sys.argv)
+
+        try:
+            screens = QGuiApplication.screens() or []
+            if screens:
+                geos = [s.geometry() for s in screens]
+                vx = min(g.x() for g in geos)
+                vy = min(g.y() for g in geos)
+                vr = max(g.x() + g.width() for g in geos)
+                vb = max(g.y() + g.height() for g in geos)
+                vw, vh = vr - vx, vb - vy
+            else:
+                vx, vy, vw, vh = 0, 0, 1280, 720
+        except Exception:
+            vx, vy, vw, vh = 0, 0, 1280, 720
 
         result: dict = {}
 
@@ -329,12 +368,17 @@ class RegionDialog:
             def __init__(self, loop: QEventLoop):
                 super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
                 self._loop = loop
+                self.setAttribute(Qt.WA_TranslucentBackground, True)
+                self.setGeometry(vx, vy, vw, vh)
                 self.setWindowState(Qt.WindowFullScreen)
-                self.setWindowOpacity(0.25)
-                self.setStyleSheet("background:black;")
                 self.setCursor(Qt.CrossCursor)
                 self.band = QRubberBand(QRubberBand.Rectangle, self)
                 self.origin = None
+
+            def paintEvent(self, _e):
+                p = QPainter(self)
+                p.fillRect(self.rect(), QColor(0, 0, 0, 90))
+                p.end()
 
             def mousePressEvent(self, e: QMouseEvent):
                 self.origin = e.pos()
@@ -351,7 +395,7 @@ class RegionDialog:
                     self._loop.quit()
                     return
                 r = QRect(self.origin, e.pos()).normalized()
-                result["rect"] = (r.x(), r.y(), r.width(), r.height())
+                result["rect"] = (r.x() + vx, r.y() + vy, r.width(), r.height())
                 self.close()
                 self._loop.quit()
 
@@ -361,10 +405,10 @@ class RegionDialog:
                     self.close()
                     self._loop.quit()
 
-        app = QApplication.instance()
-        if app is None:
-            import sys
-            app = QApplication(sys.argv)
+            def closeEvent(self, e):
+                self._loop.quit()
+                e.accept()
+
         loop = QEventLoop()
         dlg = Picker(loop)
         dlg.show()

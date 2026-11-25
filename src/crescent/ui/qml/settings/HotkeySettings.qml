@@ -74,9 +74,31 @@ ScrollView {
                 resetKey: "global_hotkey"
                 label: "Enable portal shortcut"
                 description: "Shows a compositor confirmation dialog the first time"
-                AppSwitch {
-                    checked: App.settings.values.global_hotkey
-                    onToggled: App.settings.setValue("global_hotkey", checked)
+                SettingSwitch {
+                    configKey: "global_hotkey"
+                    Accessible.name: "Enable portal shortcut"
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: App.globalHotkeyStatus !== ""
+                spacing: 8
+                Badge {
+                    text: App.globalHotkeyStatus.indexOf("failed") >= 0
+                          || App.globalHotkeyStatus.indexOf("unavailable") >= 0
+                          ? "Portal error" : "Portal"
+                    tone: App.globalHotkeyStatus.indexOf("failed") >= 0
+                          || App.globalHotkeyStatus.indexOf("unavailable") >= 0
+                          ? "warning" : "success"
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: App.globalHotkeyStatus
+                    color: Colors.colors.textSecondary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                    wrapMode: Text.Wrap
                 }
             }
 
@@ -115,6 +137,7 @@ ScrollView {
                     model: ["niri", "Hyprland", "sway", "KDE", "GNOME"]
                     currentIndex: Math.max(0, model.indexOf(root.compositor))
                     onActivated: root.compositor = model[currentIndex]
+                    Accessible.name: "Compositor preset"
                 }
                 AppButton {
                     text: "Copy snippet"
@@ -125,24 +148,14 @@ ScrollView {
                 Item { Layout.fillWidth: true }
             }
 
-            TextArea {
+            AppTextArea {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(110, contentHeight + topPadding + bottomPadding)
-                selectByMouse: true
                 textFormat: TextEdit.PlainText
                 readOnly: true
-                wrapMode: TextArea.Wrap
                 text: root.snippetFor(root.compositor)
-                color: Colors.colors.textPrimary
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontCaption
-
-                background: Rectangle {
-                    radius: Colors.metrics.radiusSm
-                    color: Colors.colors.inputBg
-                    border.width: 1
-                    border.color: Colors.colors.inputBorder
-                }
             }
         }
 

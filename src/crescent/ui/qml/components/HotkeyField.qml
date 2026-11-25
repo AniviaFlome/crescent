@@ -21,6 +21,11 @@ TextField {
     font.pixelSize: Colors.metrics.fontBody
     selectByMouse: true
     onSequenceChanged: root.captured(root.sequence)
+    onActiveFocusChanged: App.setHotkeyCaptureActive(root.activeFocus)
+    Component.onDestruction: {
+        if (root.activeFocus)
+            App.setHotkeyCaptureActive(false)
+    }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
@@ -30,12 +35,19 @@ TextField {
     }
 
     function keyName(key) {
+        if (key >= Qt.Key_A && key <= Qt.Key_Z)
+            return String.fromCharCode(65 + (key - Qt.Key_A))
+        if (key >= Qt.Key_0 && key <= Qt.Key_9)
+            return String.fromCharCode(48 + (key - Qt.Key_0))
+        if (key >= Qt.Key_F1 && key <= Qt.Key_F35)
+            return "F" + (key - Qt.Key_F1 + 1)
         if (key === Qt.Key_Space) return "Space"
-        if (key === Qt.Key_Tab) return "Tab"
         if (key === Qt.Key_Return) return "Return"
         if (key === Qt.Key_Enter) return "Enter"
-        if (key === Qt.Key_Backspace) return "Backspace"
         if (key === Qt.Key_Delete) return "Delete"
+        if (key === Qt.Key_Insert) return "Insert"
+        if (key === Qt.Key_Pause) return "Pause"
+        if (key === Qt.Key_Print) return "Print"
         if (key === Qt.Key_Home) return "Home"
         if (key === Qt.Key_End) return "End"
         if (key === Qt.Key_PageUp) return "PageUp"
@@ -44,12 +56,34 @@ TextField {
         if (key === Qt.Key_Right) return "Right"
         if (key === Qt.Key_Up) return "Up"
         if (key === Qt.Key_Down) return "Down"
+        if (key === Qt.Key_Minus) return "-"
+        if (key === Qt.Key_Equal) return "="
+        if (key === Qt.Key_BracketLeft) return "["
+        if (key === Qt.Key_BracketRight) return "]"
+        if (key === Qt.Key_Backslash) return "\\"
+        if (key === Qt.Key_Semicolon) return ";"
+        if (key === Qt.Key_Apostrophe) return "'"
+        if (key === Qt.Key_Comma) return ","
+        if (key === Qt.Key_Period) return "."
+        if (key === Qt.Key_Slash) return "/"
+        if (key === Qt.Key_QuoteLeft) return "`"
         return ""
     }
 
     Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            event.accepted = false
+            return
+        }
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace) {
             root.sequence = ""
+            event.accepted = true
+            return
+        }
+        // Ignore bare modifier presses until a non-modifier key completes the combo.
+        if (event.key === Qt.Key_Control || event.key === Qt.Key_Shift
+                || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta
+                || event.key === Qt.Key_Super_L || event.key === Qt.Key_Super_R) {
             event.accepted = true
             return
         }
@@ -58,15 +92,14 @@ TextField {
         if (event.modifiers & Qt.ControlModifier) parts.push("Ctrl")
         if (event.modifiers & Qt.AltModifier) parts.push("Alt")
         if (event.modifiers & Qt.ShiftModifier) parts.push("Shift")
-        if (event.modifiers & Qt.MetaModifier) parts.push("Super")
+        if (event.modifiers & Qt.MetaModifier) parts.push("Meta")
 
-        var key = ""
-        if (event.key >= Qt.Key_F1 && event.key <= Qt.Key_F35)
-            key = "F" + (event.key - Qt.Key_F1 + 1)
-        else if (event.text.length > 0 && event.text !== " ")
-            key = event.text.toUpperCase()
-        else
-            key = root.keyName(event.key)
+        var key = root.keyName(event.key)
+        if (key === "" && event.text.length === 1) {
+            var code = event.text.charCodeAt(0)
+            if (code >= 33 && code <= 126)
+                key = event.text.toUpperCase()
+        }
 
         if (key !== "") {
             parts.push(key)

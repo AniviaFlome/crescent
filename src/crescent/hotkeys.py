@@ -74,6 +74,7 @@ class GlobalShortcutsPortal:
         self._callback = None
         self._pump_thread: threading.Thread | None = None
         self._pump_stop = threading.Event()
+        self._ctx = None
 
     def _require(self):
         try:
@@ -142,7 +143,7 @@ class GlobalShortcutsPortal:
         def run():
             try:
                 from gi.repository import GLib  # type: ignore
-                ctx = GLib.MainContext.default()
+                ctx = self._ctx or GLib.MainContext.default()
                 while not self._pump_stop.is_set():
                     while ctx.pending():
                         ctx.iteration(False)
@@ -154,7 +155,7 @@ class GlobalShortcutsPortal:
         self._pump_thread.start()
 
     def _subscribe_activated(self, bus) -> None:
-        from gi.repository import Gio  # type: ignore
+        from gi.repository import Gio, GLib  # type: ignore
 
         def on_activated(conn, sender, path, iface, sig, params, user=None):
             try:
@@ -166,21 +167,30 @@ class GlobalShortcutsPortal:
             except Exception:
                 pass
 
-        # GlobalShortcuts emits Activated on /org/freedesktop/portal/desktop
-        # (with the session path as the first argument), not on the session
-        # object path. Gio.DBusSignalFlags.NONE adds the D-Bus match rule.
-        self._sub = bus.signal_subscribe(
-            "org.freedesktop.portal.Desktop",
-            "org.freedesktop.portal.GlobalShortcuts", "Activated",
-            "/org/freedesktop/portal/desktop", None,
-            Gio.DBusSignalFlags.NONE, on_activated)
+        # Bind signal delivery to a dedicated GLib MainContext so the pump
+        # thread never contends with PortalCapture on the default context.
+        ctx = GLib.MainContext.new()
+        self._ctx = ctx
+        ctx.push_thread_default()
+        try:
+            # GlobalShortcuts emits Activated on /org/freedesktop/portal/desktop
+            # (with the session path as the first argument), not on the session
+            # object path. Gio.DBusSignalFlags.NONE adds the D-Bus match rule.
+            self._sub = bus.signal_subscribe(
+                "org.freedesktop.portal.Desktop",
+                "org.freedesktop.portal.GlobalShortcuts", "Activated",
+                "/org/freedesktop/portal/desktop", None,
+                Gio.DBusSignalFlags.NONE, on_activated)
+        finally:
+            ctx.pop_thread_default()
 
     def _request(self, bus, method: str, params, timeout_s: int = 120) -> dict:
         from gi.repository import Gio, GLib  # type: ignore
-        loop = GLib.MainLoop()
+        ctx = GLib.MainContext.new()
+        loop = GLib.MainLoop(ctx)
         responses: dict = {}
         req_path = None
-        timer = None
+        timeout_source = None
         expired = False
         deadline = time.monotonic() + timeout_s
         options = params.unpack()[-1]
@@ -195,12 +205,12 @@ class GlobalShortcutsPortal:
                 loop.quit()
 
         def on_timeout():
-            nonlocal expired, timer
-            timer = None
+            nonlocal expired
             expired = True
             loop.quit()
             return False
 
+        ctx.push_thread_default()
         sub = bus.signal_subscribe("org.freedesktop.portal.Desktop",
                                    "org.freedesktop.portal.Request", "Response",
                                    None, None, Gio.DBusSignalFlags.NONE,
@@ -216,7 +226,9 @@ class GlobalShortcutsPortal:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise GlobalShortcutError(f"portal {method} timed out")
-                timer = GLib.timeout_add(max(1, int(remaining * 1000)), on_timeout)
+                timeout_source = GLib.timeout_source_new(max(1, int(remaining * 1000)))
+                timeout_source.set_callback(on_timeout)
+                timeout_source.attach(ctx)
                 loop.run()
             if expired or req_path not in responses:
                 raise GlobalShortcutError(f"portal {method} timed out")
@@ -232,8 +244,12 @@ class GlobalShortcutsPortal:
                 bus.signal_unsubscribe(sub)
             except Exception:
                 pass
-            if timer is not None:
-                GLib.source_remove(timer)
+            if timeout_source is not None:
+                try:
+                    timeout_source.destroy()
+                except Exception:
+                    pass
+            ctx.pop_thread_default()
 
     @staticmethod
     def _close_remote(bus, path: str, kind: str) -> None:

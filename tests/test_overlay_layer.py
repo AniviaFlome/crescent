@@ -625,3 +625,65 @@ def test_gtk_child_handle_line_sets_geometry_before_show_and_hides_provider(monk
     assert src_lab.visible is False
     assert dst_lab.visible is True
     assert dst_lab.lines == 2
+
+
+def test_gtk_capture_edges_input_shape_failure_is_non_fatal(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from crescent.ui import overlay_layer as layer
+
+    destroyed = []
+
+    class Window:
+        def set_decorated(self, *_a): pass
+        def set_accept_focus(self, *_a): pass
+        def get_style_context(self): return NS(add_provider=lambda *_a: None)
+        def set_size_request(self, *_a): pass
+        def connect(self, *_a): pass
+        def realize(self): pass
+        def get_window(self): return self
+        def show(self): raise AssertionError("must not show non-click-through edge")
+        def destroy(self): destroyed.append(self)
+
+    mon = NS(get_geometry=lambda: NS(x=0, y=0, width=100, height=100))
+    shell = NS(
+        Edge=NS(LEFT="left", TOP="top"), Layer=NS(OVERLAY="overlay"),
+        KeyboardMode=NS(NONE="none"), init_for_window=lambda _w: None,
+        set_namespace=lambda _w, _n: None, set_layer=lambda *_a: None,
+        set_keyboard_mode=lambda *_a: None, set_exclusive_zone=lambda *_a: None,
+        set_monitor=lambda *_a: None, set_anchor=lambda *_a: None,
+        set_margin=lambda *_a: None,
+    )
+    repo = NS(
+        Gdk=NS(Display=NS(get_default=lambda: NS(get_n_monitors=lambda: 1, get_monitor=lambda _i: mon))),
+        Gtk=NS(Window=Window, CssProvider=lambda: NS(load_from_data=lambda _d: None),
+               STYLE_PROVIDER_PRIORITY_APPLICATION=600),
+        GtkLayerShell=shell,
+    )
+    monkeypatch.setitem(sys.modules, "gi.repository", repo)
+    monkeypatch.setattr(layer, "apply_input_shape", lambda *_a: False)
+
+    edges = layer._GtkCaptureEdges()
+    edges.update({"capture_regions": [{"x": 10, "y": 10, "w": 40, "h": 20}], "capture_show_edges": True})
+    assert destroyed and not edges.windows
+
+
+def test_layer_overlay_close_resets_started(monkeypatch):
+    _spawn_script(monkeypatch, 'import sys; print(\'{"ready": true}\', flush=True); sys.stdin.read()')
+    ov = LayerOverlay()
+    assert ov.start()
+    assert ov._started is True
+    ov.close()
+    assert ov._started is False
+
+
+def test_compute_layer_geometry_clamps_to_monitor():
+    from crescent.ui.overlay_layer import compute_layer_geometry
+
+    clamped = compute_layer_geometry(
+        {"anchor": "manual", "region": {"x": 0, "y": 0, "w": 100, "h": 50},
+         "offset_x": 5000, "offset_y": 5000, "max_width_pct": 50},
+        mon_x=0, mon_y=0, mon_w=1920, mon_h=1080,
+    )
+    assert clamped["margins"]["left"] <= 1920 - 80
+    assert clamped["margins"]["top"] <= 1080 - 40

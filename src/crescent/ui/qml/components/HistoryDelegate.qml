@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
+import "Labels.js" as Labels
 
 ItemDelegate {
     id: root
@@ -78,7 +79,11 @@ ItemDelegate {
                 horizontalAlignment: Text.AlignRight
             }
             Item { Layout.fillWidth: model.latency <= 0; visible: model.latency <= 0 }
-            Badge { text: model.provider; tone: "muted" }
+            Badge {
+                text: Labels.option(model.provider)
+                tone: "muted"
+                Layout.maximumWidth: 110
+            }
         }
 
         Text {

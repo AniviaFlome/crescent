@@ -176,6 +176,9 @@ def test_profile_editor_region_edges(qapp, tmp_path, monkeypatch):
         ctrl.profileEditor.setValue("overlay_show_region_edges", True)
         ctrl.profileEditor.setValue("overlay_region_edge_color", "#00ff00")
         ctrl.profileEditor.setValue("overlay_region_edge_width", 4)
+        # Draft stays isolated until Save.
+        assert ctrl._ov("overlay_show_region_edges", False) is False
+        ctrl.saveProfile()
         assert ctrl._ov("overlay_show_region_edges", False) is True
         assert ctrl._ov_str("overlay_region_edge_color", "") == "#00ff00"
         assert ctrl._ov("overlay_region_edge_width", 2) == 4

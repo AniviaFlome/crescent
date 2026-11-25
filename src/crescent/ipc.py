@@ -123,9 +123,17 @@ class IpcServer:
         if c == "ping":
             return True, "pong"
         if c == "trigger":
+            if not getattr(ctrl, "regionValid", True):
+                return False, "no region set"
+            if getattr(ctrl, "regionStale", False):
+                return False, "region stale"
             ctrl.triggerCapture()
             return True, "triggered"
         if c == "ocr-once":
+            if not getattr(ctrl, "regionValid", True):
+                return False, "no region set"
+            if getattr(ctrl, "regionStale", False):
+                return False, "region stale"
             ctrl.ocrOnce()
             return True, "ocr-once"
         if c == "toggle-pause":

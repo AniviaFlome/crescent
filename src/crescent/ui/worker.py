@@ -62,7 +62,7 @@ class InputCancellation:
 
 
 class PipelineWorker(QObject):
-    stageChanged = Signal(str)
+    stageChanged = Signal(int, str)
     resultReady = Signal(int, object)
     failed = Signal(int, str)
     skipped = Signal(int)
@@ -197,7 +197,7 @@ class PipelineWorker(QObject):
                     and portal_frame.get("required", False)):
                 self.skipped.emit(request_id)
                 return
-            self.stageChanged.emit("capture")
+            self.stageChanged.emit(request_id, "capture")
             fast_sig = None
             if (not force and self._auto_mode in ("analysis", "trigger")
                     and isinstance(portal_frame, dict)
@@ -245,18 +245,18 @@ class PipelineWorker(QObject):
                 res = self.pipeline.run(
                     pngs[0], context,
                     capture_backend=cap0.backend, capture_ms=cap0.ms,
-                    on_stage=self.stageChanged.emit)
+                    on_stage=lambda s: self.stageChanged.emit(request_id, s))
             else:
                 res = self.pipeline.run_all(
                     pngs, context,
                     capture_backend="+".join(sorted({c.backend for c in caps})),
                     capture_ms=sum(c.ms for c in caps),
-                    on_stage=self.stageChanged.emit)
+                    on_stage=lambda s: self.stageChanged.emit(request_id, s))
             self.resultReady.emit(request_id, res)
         except Exception as e:  # pragma: no cover - defensive
             self.failed.emit(request_id, str(e))
         finally:
-            self.stageChanged.emit("idle")
+            self.stageChanged.emit(request_id, "idle")
 
     @Slot(int, object)
     def translateInput(self, request_id: int, job) -> None:
@@ -416,7 +416,7 @@ class PipelineWorker(QObject):
             self.failed.emit(request_id, "Pipeline not configured")
             return
         try:
-            self.stageChanged.emit("translate")
+            self.stageChanged.emit(request_id, "translate")
             chain = self.pipeline.chain
             out = chain.translate_all(text or "", src or "Japanese", dst or "English",
                                       list(context or []), timeout=30.0)
@@ -425,7 +425,7 @@ class PipelineWorker(QObject):
         except Exception as e:  # pragma: no cover - defensive
             self.failed.emit(request_id, str(e))
         finally:
-            self.stageChanged.emit("idle")
+            self.stageChanged.emit(request_id, "idle")
 
     @Slot(str)
     def listOllamaModels(self, host: str) -> None:
@@ -446,15 +446,22 @@ class PipelineWorker(QObject):
                     out.append(str(name))
         return sorted(out)
 
-    @Slot()
-    def selfTest(self) -> None:
+    @Slot(object)
+    def selfTest(self, portal_frame=None) -> None:
         if self.pipeline is None or self.profile is None:
             self.selfTestStage.emit("pipeline", False, 0, "Not configured")
             return
         t0 = time.perf_counter()
-        cap = self.capture.grab(self.profile)
+        if not self.profile.region.valid() and not self.profile.all_regions():
+            self.selfTestStage.emit("capture", False, 0, "No capture region set — pick a region first")
+            self.selfTestStage.emit("ocr", False, 0, "__skipped__Capture did not run")
+            self.selfTestStage.emit("translate", False, 0, "__skipped__Capture did not run")
+            return
+        cap = self.capture.grab(self.profile, portal_frame=portal_frame)
         if cap is None:
-            self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend")
+            self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend (check portal / grim / mss)")
+            self.selfTestStage.emit("ocr", False, 0, "__skipped__Capture failed")
+            self.selfTestStage.emit("translate", False, 0, "__skipped__Capture failed")
             return
         self.selfTestStage.emit("capture", True, _ms(t0), f"{cap.backend} · {cap.width}×{cap.height}")
 
@@ -462,10 +469,14 @@ class PipelineWorker(QObject):
         res = self.pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
         stage_detail = " · ".join(
             f"{k}={v}ms" for k, v in res.timings.items() if k.startswith("ocr_"))
+        ocr_text = res.src[:60] if res.src else "no text detected"
         self.selfTestStage.emit(
             "ocr", bool(res.src), _ms(t1),
-            f"{res.ocr_engine} · {len(res.boxes)} boxes · {res.src[:60]}"
+            f"{res.ocr_engine} · {len(res.boxes)} boxes · {ocr_text}"
             + (f" · {stage_detail}" if stage_detail else ""))
+        if not res.src:
+            self.selfTestStage.emit("translate", False, 0, "__skipped__OCR found no text to translate")
+            return
         self.selfTestStage.emit(
             "translate", bool(res.dst) and not res.error, int(res.timings.get("translate", 0)),
             f"{res.provider or 'none'} · {res.dst[:60] or res.error[:80]}")

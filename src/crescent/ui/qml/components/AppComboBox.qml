@@ -13,6 +13,7 @@ ComboBox {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+    opacity: root.enabled ? 1.0 : 0.55
 
     displayText: {
         var cur = currentText
@@ -21,16 +22,17 @@ ComboBox {
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
-        color: Colors.colors.inputBg
+        color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
         border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+        border.color: root.activeFocus ? Colors.colors.accent
+                      : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 
     contentItem: Text {
         leftPadding: 12
         rightPadding: 30
         text: root.displayText
-        color: Colors.colors.textPrimary
+        color: root.enabled ? Colors.colors.textPrimary : Colors.colors.textMuted
         font: root.font
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
@@ -46,7 +48,7 @@ ComboBox {
 
     delegate: ItemDelegate {
         id: itemDelegate
-        width: root.width
+        width: ListView.view ? ListView.view.width : Math.max(0, root.width - 8)
         height: 28
 
         contentItem: Text {
@@ -58,7 +60,8 @@ ComboBox {
         }
         background: Rectangle {
             radius: 4
-            color: itemDelegate.hovered ? Colors.colors.cardHover : "transparent"
+            color: (itemDelegate.highlighted || itemDelegate.hovered)
+                   ? Colors.colors.cardHover : "transparent"
         }
     }
 
@@ -76,7 +79,7 @@ ComboBox {
 
         contentItem: ListView {
             clip: true
-            implicitHeight: contentHeight
+            implicitHeight: Math.min(contentHeight, 280)
             model: root.popup.visible ? root.delegateModel : null
             currentIndex: root.highlightedIndex
             ScrollIndicator.vertical: ScrollIndicator {}

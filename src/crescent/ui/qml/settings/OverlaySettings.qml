@@ -18,10 +18,16 @@ ScrollView {
     property var fontWeights: ["regular", "medium", "bold"]
     property var textAligns: ["left", "center"]
 
+    // Real GTK/Qt overlays default to Mocha dark plate colors for game legibility.
+    readonly property string defaultPlateHex: "#11111b"
+    readonly property string defaultTextHex: "#cdd6f4"
+    readonly property string defaultSrcHex: "#a6adc8"
+    readonly property string defaultEdgeHex: "#cdd6f4"
+
     function colorOr(fallback, custom) {
         var c = (custom || "").toString().trim()
-        // Keep incomplete color edits from producing invalid-color QML warnings.
-        return /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : fallback
+        // Matches overlay_layer.py / overlay.py (#RRGGBB) so preview stays truthful.
+        return /^#[0-9a-f]{6}$/i.test(c) ? c : fallback
     }
 
     ColumnLayout {
@@ -37,12 +43,12 @@ ScrollView {
                 resetKey: "overlay_mode"
                 label: "Mode"
                 description: "Translation only is the least intrusive"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 170
+                    configKey: "overlay_mode"
                     model: root.overlayModes
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_mode))
-                    onActivated: App.settings.setValue("overlay_mode", model[currentIndex])
+                    Accessible.name: "Overlay mode"
                 }
             }
 
@@ -50,9 +56,9 @@ ScrollView {
                 resetKey: "overlay_show_provider"
                 label: "Show provider tag"
                 description: "Prefix lines with [google], [deepl], …"
-                AppSwitch {
-                    checked: App.settings.values.overlay_show_provider
-                    onToggled: App.settings.setValue("overlay_show_provider", checked)
+                SettingSwitch {
+                    configKey: "overlay_show_provider"
+                    Accessible.name: "Show provider tag"
                 }
             }
 
@@ -60,11 +66,17 @@ ScrollView {
                 resetKey: "overlay_auto_hide_s"
                 label: "Auto-hide"
                 description: "Hide again after N seconds · 0 keeps it visible"
-                AppSpinBox {
-                    from: 0; to: 60
-                    suffix: " s"
-                    value: Math.round(Number(App.settings.values.overlay_auto_hide_s) || 0)
-                    onValueModified: App.settings.setValue("overlay_auto_hide_s", value)
+                SettingSpinBox {
+                    configKey: "overlay_auto_hide_s"
+                    from: 0; to: 600
+                    scaleFactor: 10
+                    Accessible.name: "Auto-hide"
+                    textFromValue: function(value, locale) { return (value / 10).toFixed(1) + " s" }
+                    valueFromText: function(text, locale) {
+                        var cleaned = String(text).replace(/[^\d.-]/g, "")
+                        var parsed = parseFloat(cleaned)
+                        return isFinite(parsed) ? Math.round(parsed * 10) : value
+                    }
                 }
             }
         }
@@ -72,7 +84,11 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Position"
-            subtitle: "Where the subtitle sits relative to the region"
+            subtitle: (App.profileEditor.overrides.overlay_anchor
+                       || App.profileEditor.overrides.overlay_offset_x
+                       || App.profileEditor.overrides.overlay_offset_y)
+                      ? ("Profile '" + App.activeProfile + "' overrides position — Move overlay edits that profile.")
+                      : "Where the subtitle sits relative to the region"
 
             SettingRow {
                 label: "Move with mouse"
@@ -88,24 +104,27 @@ ScrollView {
                 resetKey: "overlay_anchor"
                 label: "Anchor"
                 description: "Above / below follow the capture region"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 170
+                    configKey: "overlay_anchor"
                     model: root.overlayAnchors
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_anchor))
-                    onActivated: App.settings.setValue("overlay_anchor", model[currentIndex])
+                    Accessible.name: "Overlay anchor"
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_offset_x"
                 label: "Offset X"
-                description: "Horizontal nudge in pixels"
-                AppSpinBox {
+                description: App.settings.values.overlay_anchor === "manual"
+                             ? "Horizontal position from left edge in pixels"
+                             : "Only used with Manual anchor (other anchors center horizontally)"
+                SettingSpinBox {
+                    configKey: "overlay_offset_x"
+                    enabled: App.settings.values.overlay_anchor === "manual"
                     from: -2000; to: 2000
                     suffix: " px"
-                    value: App.settings.values.overlay_offset_x
-                    onValueModified: App.settings.setValue("overlay_offset_x", value)
+                    Accessible.name: "Offset X"
                 }
             }
 
@@ -113,11 +132,11 @@ ScrollView {
                 resetKey: "overlay_offset_y"
                 label: "Offset Y"
                 description: "Vertical nudge in pixels"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "overlay_offset_y"
                     from: -2000; to: 2000
                     suffix: " px"
-                    value: App.settings.values.overlay_offset_y
-                    onValueModified: App.settings.setValue("overlay_offset_y", value)
+                    Accessible.name: "Offset Y"
                 }
             }
 
@@ -125,21 +144,21 @@ ScrollView {
                 resetKey: "overlay_max_width_pct"
                 label: "Max width"
                 description: "Percent of the monitor width"
-                AppSpinBox {
-                    from: 20; to: 100; stepSize: 5
+                SettingSpinBox {
+                    configKey: "overlay_max_width_pct"
+                    from: 10; to: 100; stepSize: 5
                     suffix: "%"
-                    value: App.settings.values.overlay_max_width_pct
-                    onValueModified: App.settings.setValue("overlay_max_width_pct", value)
+                    Accessible.name: "Maximum width"
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_max_lines"
                 label: "Max lines"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "overlay_max_lines"
                     from: 1; to: 8
-                    value: App.settings.values.overlay_max_lines
-                    onValueModified: App.settings.setValue("overlay_max_lines", value)
+                    Accessible.name: "Maximum lines"
                 }
             }
 
@@ -147,11 +166,18 @@ ScrollView {
                 resetKey: "overlay_monitor"
                 label: "Monitor"
                 description: "Auto follows the capture region"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 200
-                    model: App.monitorNames
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_monitor))
-                    onActivated: App.settings.setValue("overlay_monitor", model[currentIndex])
+                    configKey: "overlay_monitor"
+                    fallbackValue: "auto"
+                    model: {
+                        var list = (App.monitorNames || ["auto"]).slice()
+                        var v = App.settings.values.overlay_monitor
+                        if (v && list.indexOf(v) < 0)
+                            list.push(v)
+                        return list
+                    }
+                    Accessible.name: "Overlay monitor"
                 }
             }
 
@@ -161,11 +187,11 @@ ScrollView {
                 description: "Crossfade duration, 0 disables animation"
                 RowLayout {
                     spacing: 8
-                    AppSlider {
+                    SettingSlider {
                         Layout.preferredWidth: 180
-                        from: 0; to: 500; stepSize: 10
-                        value: App.settings.values.overlay_fade_ms
-                        onMoved: App.settings.setValue("overlay_fade_ms", Math.round(value))
+                        configKey: "overlay_fade_ms"
+                        from: 0; to: 1000; stepSize: 10
+                        Accessible.name: "Fade duration"
                     }
                     Text {
                         text: App.settings.values.overlay_fade_ms + " ms"
@@ -185,11 +211,11 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_font_pt"
                 label: "Font size"
-                AppSpinBox {
-                    from: 8; to: 48
+                SettingSpinBox {
+                    configKey: "overlay_font_pt"
+                    from: 8; to: 64
                     suffix: " pt"
-                    value: App.settings.values.overlay_font_pt
-                    onValueModified: App.settings.setValue("overlay_font_pt", value)
+                    Accessible.name: "Overlay font size"
                 }
             }
 
@@ -197,45 +223,48 @@ ScrollView {
                 resetKey: "overlay_font_family"
                 label: "Font family"
                 description: "Empty uses the UI font"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 200
-                    model: ["UI font (default)", "Inter", "Noto Sans", "DejaVu Sans", "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
+                    configKey: "overlay_font_family"
+                    firstItemIsEmpty: true
+                    model: {
+                        var list = ["UI font (default)", "Inter", "Noto Sans", "DejaVu Sans",
+                                    "JetBrains Mono", "Noto Sans Mono", "monospace", "serif"]
+                        var v = App.settings.values.overlay_font_family || ""
+                        if (v && list.indexOf(v) < 0)
+                            list.push(v)
+                        return list
+                    }
                     displayFor: function(name) {
                         if (name === "monospace") return "Monospace"
                         if (name === "serif") return "Serif"
                         return name
                     }
-                    currentIndex: {
-                        var v = App.settings.values.overlay_font_family || ""
-                        if (!v) return 0
-                        var i = model.indexOf(v)
-                        return i >= 0 ? i : 0
-                    }
-                    onActivated: App.settings.setValue("overlay_font_family", currentIndex === 0 ? "" : model[currentIndex])
+                    Accessible.name: "Overlay font family"
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_font_weight"
                 label: "Font weight"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 150
+                    configKey: "overlay_font_weight"
                     model: root.fontWeights
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_font_weight))
-                    onActivated: App.settings.setValue("overlay_font_weight", model[currentIndex])
+                    Accessible.name: "Overlay font weight"
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_text_align"
                 label: "Alignment"
-                AppComboBox {
+                SettingComboBox {
                     Layout.preferredWidth: 150
+                    configKey: "overlay_text_align"
                     model: root.textAligns
                     displayFor: function(name) { return Labels.option(name) }
-                    currentIndex: Math.max(0, model.indexOf(App.settings.values.overlay_text_align))
-                    onActivated: App.settings.setValue("overlay_text_align", model[currentIndex])
+                    Accessible.name: "Overlay text alignment"
                 }
             }
 
@@ -245,11 +274,13 @@ ScrollView {
                 description: "Spacing between wrapped lines"
                 RowLayout {
                     spacing: 8
-                    AppSlider {
+                    SettingSlider {
                         Layout.preferredWidth: 180
+                        configKey: "overlay_line_height"
+                        fallbackValue: 1.25
+                        decimals: 2
                         from: 1.0; to: 2.0; stepSize: 0.05
-                        value: Number(App.settings.values.overlay_line_height) || 1.25
-                        onMoved: App.settings.setValue("overlay_line_height", Math.round(value * 100) / 100)
+                        Accessible.name: "Line height"
                     }
                     Text {
                         text: Number(App.settings.values.overlay_line_height).toFixed(2)
@@ -266,11 +297,13 @@ ScrollView {
                 label: "Text opacity"
                 RowLayout {
                     spacing: 8
-                    AppSlider {
+                    SettingSlider {
                         Layout.preferredWidth: 180
+                        configKey: "overlay_text_opacity"
+                        fallbackValue: 1.0
+                        decimals: 2
                         from: 0.1; to: 1; stepSize: 0.01
-                        value: App.settings.values.overlay_text_opacity
-                        onMoved: App.settings.setValue("overlay_text_opacity", Math.round(value * 100) / 100)
+                        Accessible.name: "Text opacity"
                     }
                     Text {
                         text: Math.round(App.settings.values.overlay_text_opacity * 100) + "%"
@@ -288,11 +321,13 @@ ScrollView {
                 description: "Original line in bilingual mode"
                 RowLayout {
                     spacing: 8
-                    AppSlider {
+                    SettingSlider {
                         Layout.preferredWidth: 180
+                        configKey: "overlay_src_opacity"
+                        fallbackValue: 0.85
+                        decimals: 2
                         from: 0.1; to: 1; stepSize: 0.01
-                        value: App.settings.values.overlay_src_opacity
-                        onMoved: App.settings.setValue("overlay_src_opacity", Math.round(value * 100) / 100)
+                        Accessible.name: "Source opacity"
                     }
                     Text {
                         text: Math.round(App.settings.values.overlay_src_opacity * 100) + "%"
@@ -308,7 +343,7 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Colors"
-            subtitle: "Empty means theme default"
+            subtitle: "Empty uses dark Mocha subtitle defaults (#RRGGBB)"
 
             SettingRow {
                 resetKey: "overlay_text_color"
@@ -362,11 +397,13 @@ ScrollView {
                 label: "Plate opacity"
                 RowLayout {
                     spacing: 8
-                    AppSlider {
+                    SettingSlider {
                         Layout.preferredWidth: 180
+                        configKey: "overlay_plate_opacity"
+                        fallbackValue: 0.72
+                        decimals: 2
                         from: 0; to: 1; stepSize: 0.01
-                        value: App.settings.values.overlay_plate_opacity
-                        onMoved: App.settings.setValue("overlay_plate_opacity", Math.round(value * 100) / 100)
+                        Accessible.name: "Plate opacity"
                     }
                     Text {
                         text: Math.round(App.settings.values.overlay_plate_opacity * 100) + "%"
@@ -381,11 +418,11 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_radius"
                 label: "Corner radius"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "overlay_radius"
                     from: 0; to: 24
                     suffix: " px"
-                    value: App.settings.values.overlay_radius
-                    onValueModified: App.settings.setValue("overlay_radius", value)
+                    Accessible.name: "Corner radius"
                 }
             }
 
@@ -395,10 +432,11 @@ ScrollView {
                 description: "Horizontal × vertical"
                 RowLayout {
                     spacing: 6
-                    AppSpinBox {
+                    SettingSpinBox {
+                        configKey: "overlay_pad_x"
                         from: 0; to: 48
-                        value: App.settings.values.overlay_pad_x
-                        onValueModified: App.settings.setValue("overlay_pad_x", value)
+                        suffix: " px"
+                        Accessible.name: "Horizontal padding"
                     }
                     Text {
                         text: "×"
@@ -406,11 +444,11 @@ ScrollView {
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontBody
                     }
-                    AppSpinBox {
+                    SettingSpinBox {
+                        configKey: "overlay_pad_y"
                         from: 0; to: 48
                         suffix: " px"
-                        value: App.settings.values.overlay_pad_y
-                        onValueModified: App.settings.setValue("overlay_pad_y", value)
+                        Accessible.name: "Vertical padding"
                     }
                 }
             }
@@ -419,9 +457,9 @@ ScrollView {
                 resetKey: "overlay_show_edges"
                 label: "Show edges"
                 description: "Outline the subtitle plate"
-                AppSwitch {
-                    checked: App.settings.values.overlay_show_edges
-                    onToggled: App.settings.setValue("overlay_show_edges", checked)
+                SettingSwitch {
+                    configKey: "overlay_show_edges"
+                    Accessible.name: "Show plate edges"
                 }
             }
         }
@@ -435,9 +473,9 @@ ScrollView {
                 resetKey: "overlay_show_region_edges"
                 label: "Show picked area"
                 description: "Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)"
-                AppSwitch {
-                    checked: App.settings.values.overlay_show_region_edges
-                    onToggled: App.settings.setValue("overlay_show_region_edges", checked)
+                SettingSwitch {
+                    configKey: "overlay_show_region_edges"
+                    Accessible.name: "Show picked capture area"
                 }
             }
 
@@ -457,11 +495,12 @@ ScrollView {
                 resetKey: "overlay_region_edge_width"
                 label: "Edge width"
                 description: "Thickness in pixels"
-                AppSpinBox {
+                SettingSpinBox {
+                    configKey: "overlay_region_edge_width"
+                    fallbackValue: 2
                     from: 1; to: 20
                     suffix: " px"
-                    value: Number(App.settings.values.overlay_region_edge_width) || 2
-                    onValueModified: App.settings.setValue("overlay_region_edge_width", value)
+                    Accessible.name: "Region edge width"
                 }
             }
         }
@@ -474,9 +513,9 @@ ScrollView {
                 resetKey: "overlay_click_through"
                 label: "Click-through"
                 description: "Never swallow game clicks"
-                AppSwitch {
-                    checked: App.settings.values.overlay_click_through
-                    onToggled: App.settings.setValue("overlay_click_through", checked)
+                SettingSwitch {
+                    configKey: "overlay_click_through"
+                    Accessible.name: "Click-through"
                 }
             }
 
@@ -484,9 +523,9 @@ ScrollView {
                 resetKey: "overlay_hide_on_blur"
                 label: "Hide while configuring"
                 description: "Hide while Crescent itself is focused"
-                AppSwitch {
-                    checked: App.settings.values.overlay_hide_on_blur
-                    onToggled: App.settings.setValue("overlay_hide_on_blur", checked)
+                SettingSwitch {
+                    configKey: "overlay_hide_on_blur"
+                    Accessible.name: "Hide while configuring"
                 }
             }
         }
@@ -494,7 +533,7 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Preview"
-            subtitle: "Approximate; per-profile overrides apply on top of these"
+            subtitle: "Matches overlay styling; per-profile overrides apply on top of these"
 
             Rectangle {
                 id: previewStage
@@ -518,6 +557,9 @@ ScrollView {
                     App.settings.values.overlay_mode !== "translation" ? previewSrcMeasure.implicitWidth : 0,
                     App.settings.values.overlay_mode !== "source" ? previewDstMeasure.implicitWidth : 0)
                 readonly property real contentWidth: Math.max(1, Math.min(maxTextWidth, Math.ceil(measuredTextWidth)))
+                readonly property color edgeTint: root.colorOr(
+                    root.defaultEdgeHex,
+                    App.settings.values.overlay_edge_color || App.settings.values.overlay_text_color)
 
                 Text {
                     id: previewSrcMeasure
@@ -527,7 +569,7 @@ ScrollView {
                     font.family: App.settings.values.overlay_font_family || Colors.fontFamily
                     font.pointSize: App.settings.values.overlay_mode === "source"
                         ? App.settings.values.overlay_font_pt
-                        : Math.max(8, App.settings.values.overlay_font_pt * 0.75)
+                        : Math.max(9, App.settings.values.overlay_font_pt - 4)
                     font.weight: App.settings.values.overlay_font_weight === "bold"
                         ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
                 }
@@ -553,10 +595,10 @@ ScrollView {
                     Rectangle {
                         anchors.fill: parent
                         radius: App.settings.values.overlay_radius
-                        color: root.colorOr(Colors.colors.overlayPlate, App.settings.values.overlay_plate_color)
+                        color: root.colorOr(root.defaultPlateHex, App.settings.values.overlay_plate_color)
                         opacity: App.settings.values.overlay_plate_opacity
                         border.width: App.settings.values.overlay_show_edges ? 1 : 0
-                        border.color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_edge_color)
+                        border.color: Qt.rgba(previewStage.edgeTint.r, previewStage.edgeTint.g, previewStage.edgeTint.b, 0.35)
                     }
                     Column {
                         id: previewContent
@@ -571,10 +613,10 @@ ScrollView {
                             visible: App.settings.values.overlay_mode !== "translation"
                             horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
                             text: previewStage.previewSrcString
-                            color: root.colorOr(Colors.colors.textSecondary, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
+                            color: root.colorOr(root.defaultSrcHex, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_src_opacity
                             font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                            font.pointSize: App.settings.values.overlay_mode === "source" ? App.settings.values.overlay_font_pt : Math.max(8, App.settings.values.overlay_font_pt * 0.75)
+                            font.pointSize: App.settings.values.overlay_mode === "source" ? App.settings.values.overlay_font_pt : Math.max(9, App.settings.values.overlay_font_pt - 4)
                             wrapMode: Text.Wrap
                             maximumLineCount: App.settings.values.overlay_max_lines
                             lineHeight: Number(App.settings.values.overlay_line_height)
@@ -587,7 +629,7 @@ ScrollView {
                             visible: App.settings.values.overlay_mode !== "source"
                             horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
                             text: previewStage.previewDstString
-                            color: root.colorOr(Colors.colors.overlayText, App.settings.values.overlay_text_color)
+                            color: root.colorOr(root.defaultTextHex, App.settings.values.overlay_text_color)
                             opacity: App.settings.values.overlay_text_opacity
                             font.family: App.settings.values.overlay_font_family || Colors.fontFamily
                             font.pointSize: App.settings.values.overlay_font_pt

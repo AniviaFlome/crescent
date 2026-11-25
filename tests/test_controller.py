@@ -431,11 +431,25 @@ def test_rename_and_delete_profile(controller, tmp_path):
 
 
 def test_profile_editor_updates_region(controller):
+    orig_w = controller.profile.region.w
     controller.profileEditor.setValue("region_w", 512)
     controller.profileEditor.setValue("region_h", 0)  # clamped to 1
+    # Draft isolation: live profile stays untouched until saveProfile().
+    assert controller.profile.region.w == orig_w
+    assert controller.profileEditor.values["region_w"] == 512
+    assert controller.profileEditor.values["region_h"] == 1
+    assert controller.profileEditor.regionText == "0, 0 · 512×1"
+    controller.saveProfile()
     assert controller.profile.region.w == 512
     assert controller.profile.region.h == 1
-    assert controller.profileEditor.regionText == "0, 0 · 512×1"
+
+    # Discard reverts unsaved edits without touching live profile.
+    controller.profileEditor.setValue("region_w", 777)
+    assert controller.profileEditor.dirty is True
+    controller.discardProfile()
+    assert controller.profileEditor.dirty is False
+    assert controller.profileEditor.values["region_w"] == 512
+    assert controller.profile.region.w == 512
 
 
 def test_save_settings_applies_theme_and_providers(controller, tmp_path):
@@ -1216,3 +1230,93 @@ def test_controller_pending_trigger_while_busy_not_dropped_on_completion(control
     QTest.qWait(30)
     assert controller._trigger_active is True
     assert len(dispatched) == 2
+
+
+def test_settings_reset_all_preserves_profile_order_and_clamps(controller):
+    controller.createProfile("alpha")
+    controller.moveProfile(1, 0)
+    saved_order = list(controller.cfg.profile_order)
+    assert saved_order == ["alpha", "default"]
+
+    controller.resetSettingsToDefaults()
+    controller.saveSettings()
+    assert controller.cfg.profile_order == saved_order
+
+    controller.settings.setValue("overlay_font_pt", 999)
+    assert controller.settings.values["overlay_font_pt"] == 64
+    controller.settings.setValue("fast_tick_ms", 10)
+    assert controller.settings.values["fast_tick_ms"] == 100
+
+
+def test_create_profile_default_does_not_overwrite_and_keeps_order(controller):
+    toasts = []
+    controller.toastRequested.connect(toasts.append)
+    controller.createProfile("default")
+    assert any("already exists" in t for t in toasts)
+    assert controller.activeProfile == "default"
+
+    controller.createProfile("game1")
+    assert controller.profiles.names[0] == "default"
+    assert controller.profiles.names[1] == "game1"
+
+
+def test_stale_stage_changed_ignored_and_lazy_capture_syncs(controller):
+    import io
+
+    from PIL import Image
+
+    controller._request_id = 10
+    controller._stage = "idle"
+    controller._on_stage(9, "ocr")
+    assert controller.stage == "idle"
+    controller._on_stage(10, "ocr")
+    assert controller.stage == "ocr"
+
+    # Running on page 0 still captures raw png for lazy decode on page 1.
+    buf = io.BytesIO()
+    Image.new("RGB", (120, 40), (10, 20, 30)).save(buf, format="PNG")
+    controller._running = True
+    controller.setCurrentPage(0)
+    controller._on_result(10, PipelineResult(
+        src="hi", dst="yo", provider="google", ocr_engine="rapid",
+        confidence=0.9, boxes=[(1, 2, 20, 10)],
+        capture_backend="portal", capture_width=120, capture_height=40,
+        timings={"total": 25}, png=buf.getvalue(),
+    ))
+    assert controller._capture_image is None  # not decoded until viewed
+    img = controller.capture_image()
+    assert img is not None and not img.isNull()
+    assert img.width() == 120
+
+    # Switching profile clears preview and boxes.
+    controller.createProfile("other")
+    assert controller.capture_image() is None
+    assert controller.ocrBoxes == []
+
+
+def test_history_remove_and_provider_list_and_export_filter(controller, tmp_path):
+    controller.history_model.add("s1", "d1", "deepl", "rapid", latency_ms=42)
+    controller.history_model.add("s2", "d2", "ollama:qwen", "rapid", latency_ms=110)
+    assert "deepl" in controller.history_model.providerNames
+    assert "ollama" in controller.history_model.providerNames
+
+    # Selected filter appends extension when missing.
+    path, fmt = controller._resolve_export_target(str(tmp_path / "out"), "JSON (*.json)")
+    assert path.endswith(".json") and fmt == "json"
+
+    csv_path = tmp_path / "out.csv"
+    controller._write_history(str(csv_path), "csv")
+    csv_text = csv_path.read_text(encoding="utf-8")
+    assert "latency_ms" in csv_text and "42" in csv_text
+
+    assert controller.history_filter.removeAt(0) is True
+    assert controller.history_model.count == 1
+
+
+def test_diagnostics_refresh_and_skipped_self_test(controller):
+    controller._on_self_test("ocr", False, 0, "__skipped__Capture failed")
+    assert controller.selfTest["ocr"]["skipped"] is True
+    assert controller.selfTest["ocr"]["detail"] == "Capture failed"
+    controller.refreshDiagnostics()
+    assert "Active profile:" in controller.diagnosticsReport
+    assert "Last self-test:" in controller.diagnosticsReport

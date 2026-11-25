@@ -23,8 +23,6 @@ ComboBox {
         var v = (root.value === undefined || root.value === null) ? "" : String(root.value)
         if (root.editText !== v)
             root.editText = v
-        if (root.contentItem && root.contentItem.text !== v)
-            root.contentItem.text = v
     }
 
     onValueChanged: root.syncFromValue()
@@ -42,14 +40,16 @@ ComboBox {
         readOnly: root.down
         selectByMouse: root.selectTextByMouse
         verticalAlignment: Text.AlignVCenter
+        background: Item {}
         onTextEdited: root.valueEdited(text)
     }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
-        color: Colors.colors.inputBg
+        color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
         border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+        border.color: (root.activeFocus || editor.activeFocus) ? Colors.colors.accent
+                      : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 
     indicator: Item {
@@ -78,7 +78,7 @@ ComboBox {
 
     delegate: ItemDelegate {
         id: itemDelegate
-        width: root.width
+        width: ListView.view ? ListView.view.width : Math.max(0, root.width - 8)
         height: 28
 
         contentItem: Text {
@@ -90,7 +90,8 @@ ComboBox {
         }
         background: Rectangle {
             radius: 4
-            color: itemDelegate.hovered ? Colors.colors.cardHover : "transparent"
+            color: (itemDelegate.highlighted || itemDelegate.hovered)
+                   ? Colors.colors.cardHover : "transparent"
         }
     }
 

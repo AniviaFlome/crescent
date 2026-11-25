@@ -27,6 +27,7 @@ Rectangle {
         spacing: 4
 
         Repeater {
+            id: tabRepeater
             model: root.tabs
 
             AbstractButton {
@@ -42,9 +43,23 @@ Rectangle {
                 onClicked: App.setCurrentPage(index)
                 Accessible.name: modelData
 
+                Keys.onLeftPressed: {
+                    var prev = (index + root.tabs.length - 1) % root.tabs.length
+                    App.setCurrentPage(prev)
+                    tabRepeater.itemAt(prev).forceActiveFocus(Qt.TabFocusReason)
+                }
+                Keys.onRightPressed: {
+                    var next = (index + 1) % root.tabs.length
+                    App.setCurrentPage(next)
+                    tabRepeater.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+                }
+
                 background: Rectangle {
                     color: tab.hovered && !tab.checked
                            ? Colors.colors.cardHover : "transparent"
+                    border.width: tab.visualFocus ? 1 : 0
+                    border.color: Colors.colors.accent
+                    radius: Colors.metrics.radiusSm
                 }
 
                 contentItem: Item {

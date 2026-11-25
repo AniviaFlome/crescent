@@ -11,6 +11,7 @@ SpinBox {
 
     implicitHeight: 36
     implicitWidth: 140
+    hoverEnabled: true
     locale: Qt.locale("C")
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
@@ -23,27 +24,32 @@ SpinBox {
     }
     valueFromText: function(text, locale) {
         var digits = String(text).replace(/[^\d.-]/g, "")
-        return digits === "" ? root.value : Math.round(Number(digits))
+        if (digits === "" || digits === "-" || digits === "." || digits === "-.")
+            return root.value
+        var parsed = Math.round(Number(digits))
+        return isFinite(parsed) ? parsed : root.value
     }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
-        color: Colors.colors.inputBg
+        color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
         border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+        border.color: root.activeFocus ? Colors.colors.accent
+                      : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 
     contentItem: TextInput {
+        id: spinInput
         text: root.displayText
-        color: Colors.colors.textPrimary
+        color: root.enabled ? Colors.colors.textPrimary : Colors.colors.textMuted
         selectionColor: Colors.colors.accent
         selectedTextColor: Colors.colors.onAccent
         font: root.font
         horizontalAlignment: Qt.AlignHCenter
         verticalAlignment: Qt.AlignVCenter
-        readOnly: !root.editable
+        readOnly: !root.editable || !root.enabled
         validator: root.validator
-        inputMethodHints: Qt.ImhDigitsOnly
+        inputMethodHints: Qt.ImhFormattedNumbersOnly
         // Keep the text clear of the steppers.
         anchors.left: root.down.indicator.right
         anchors.right: root.up.indicator.left
@@ -52,23 +58,35 @@ SpinBox {
         anchors.margins: 2
         clip: true
         onEditingFinished: {
-            if (root.editable)
-                root.valueFromText(text, root.locale)
+            if (!root.editable || !root.enabled)
+                return
+            var parsed = root.valueFromText(text, root.locale)
+            if (isFinite(parsed)) {
+                var clamped = Math.max(root.from, Math.min(root.to, parsed))
+                if (clamped !== root.value) {
+                    root.value = clamped
+                    root.valueModified()
+                }
+            }
+            text = Qt.binding(function() { return root.displayText })
         }
     }
 
     up.indicator: Rectangle {
+        readonly property bool canStep: root.enabled && root.value < root.to
         implicitWidth: 32
         implicitHeight: 32
         x: parent.width - width - 2
         y: (parent.height - height) / 2
         radius: Colors.metrics.radiusSm
-        color: root.up.hovered ? Colors.colors.cardHover : "transparent"
+        color: !canStep ? "transparent"
+               : (root.up.pressed ? Colors.colors.surface1
+                  : (root.up.hovered ? Colors.colors.cardHover : "transparent"))
         border.width: 0
         Text {
             anchors.centerIn: parent
             text: "+"
-            color: root.enabled ? Colors.colors.textPrimary : Colors.colors.textMuted
+            color: parent.canStep ? Colors.colors.textPrimary : Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: 16
             font.weight: Font.Medium
@@ -76,17 +94,20 @@ SpinBox {
     }
 
     down.indicator: Rectangle {
+        readonly property bool canStep: root.enabled && root.value > root.from
         implicitWidth: 32
         implicitHeight: 32
         x: 2
         y: (parent.height - height) / 2
         radius: Colors.metrics.radiusSm
-        color: root.down.hovered ? Colors.colors.cardHover : "transparent"
+        color: !canStep ? "transparent"
+               : (root.down.pressed ? Colors.colors.surface1
+                  : (root.down.hovered ? Colors.colors.cardHover : "transparent"))
         border.width: 0
         Text {
             anchors.centerIn: parent
             text: "−"
-            color: root.enabled ? Colors.colors.textPrimary : Colors.colors.textMuted
+            color: parent.canStep ? Colors.colors.textPrimary : Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: 16
             font.weight: Font.Medium

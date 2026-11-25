@@ -144,6 +144,25 @@ class HistoryModel(QAbstractListModel):
         self._prune_view()
         self.changed.emit()
 
+    @Slot(int)
+    def removeAt(self, row: int) -> bool:
+        if not (0 <= row < len(self._entries)):
+            return False
+        entry = self._entries[row]
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self._entries.pop(row)
+        self.endRemoveRows()
+        try:
+            self.history.entries.remove(entry)
+        except ValueError:
+            pass
+        try:
+            self.history.save()
+        except Exception:
+            pass
+        self.changed.emit()
+        return True
+
     @Slot()
     def clear(self) -> None:
         self.beginResetModel()
@@ -177,6 +196,18 @@ class HistoryModel(QAbstractListModel):
     def count(self) -> int:
         return len(self._entries)
 
+    @Property("QStringList", notify=changed)
+    def providerNames(self) -> list[str]:
+        seen: list[str] = []
+        for e in self._entries:
+            raw = (e.provider or "").strip()
+            if not raw:
+                continue
+            prefix = raw.split(":", 1)[0].strip()
+            if prefix and prefix not in seen:
+                seen.append(prefix)
+        return seen
+
 
 def _provider_matches(entry_provider: str, wanted: str) -> bool:
     """Match configured chain names (e.g. 'ollama') to stored provider labels."""
@@ -184,7 +215,7 @@ def _provider_matches(entry_provider: str, wanted: str) -> bool:
         return True
     ep = (entry_provider or "").lower()
     w = wanted.lower()
-    return ep == w or ep.startswith(w + ":") or ep.startswith(w + "-")
+    return ep == w or ep.startswith((w + ":", w + "-"))
 
 
 class HistoryFilterModel(QSortFilterProxyModel):
@@ -347,6 +378,43 @@ class HistoryFilterModel(QSortFilterProxyModel):
             "time": format_history_time(entry.t),
             "timestamp": entry.t,
         }
+
+    @Slot(float, str, result=int)
+    def findEntry(self, timestamp: float, src: str) -> int:
+        model = self.sourceModel()
+        if model is None:
+            return -1
+        for row in range(self.rowCount()):
+            src_idx = self.mapToSource(self.index(row, 0))
+            entry = model.entryAt(src_idx.row())
+            if entry is not None and entry.t == timestamp and entry.src == src:
+                return row
+        return -1
+
+    @Slot(int, result=bool)
+    def removeAt(self, row: int) -> bool:
+        if row < 0 or row >= self.rowCount():
+            return False
+        idx = self.index(row, 0)
+        if not idx.isValid():
+            return False
+        src_idx = self.mapToSource(idx)
+        model = self.sourceModel()
+        if model is None:
+            return False
+        return model.removeAt(src_idx.row())
+
+    def filteredEntries(self) -> list:
+        model = self.sourceModel()
+        if model is None:
+            return []
+        out = []
+        for row in range(self.rowCount()):
+            src_idx = self.mapToSource(self.index(row, 0))
+            entry = model.entryAt(src_idx.row())
+            if entry is not None:
+                out.append(entry)
+        return list(reversed(out)) if self._newest_first else out
 
 
 class ProfileListModel(QAbstractListModel):

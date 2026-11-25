@@ -16,15 +16,23 @@ Item {
             title: "Diagnostics"
             subtitle: "Check capabilities and inspect complete error details."
             AppButton {
+                text: "Refresh"
+                iconName: "refresh-cw"
+                variant: "ghost"
+                onClicked: App.refreshDiagnostics()
+            }
+            AppButton {
                 text: "Copy report"
                 iconName: "copy"
                 variant: "secondary"
                 onClicked: App.copyDiagnostics()
             }
             AppButton {
-                text: "Run self-test"
+                text: App.selfTestRunning ? "Testing…" : "Run self-test"
                 iconName: "zap"
                 variant: "primary"
+                loading: App.selfTestRunning
+                enabled: !App.selfTestRunning
                 onClicked: App.runSelfTest()
             }
         }
@@ -47,27 +55,46 @@ Item {
                     title: "Capabilities"
                     Repeater {
                         model: App.capabilities
-                        RowLayout {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: Colors.metrics.spacing12
-                            StatusDot { state: modelData.ok ? "ok" : "down" }
-                            Text {
-                                text: modelData.name
-                                color: Colors.colors.textPrimary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontSmall
-                                Layout.preferredWidth: 160
-                                wrapMode: Text.Wrap
+                            spacing: 2
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Colors.metrics.spacing12
+                                StatusDot { state: modelData.ok ? "ok" : "down" }
+                                Text {
+                                    text: modelData.name
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    Layout.preferredWidth: 160
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    text: (modelData.ok ? "Available · " : "Unavailable · ") + modelData.detail
+                                    textFormat: Text.PlainText
+                                    color: modelData.ok ? Colors.colors.textSecondary : Colors.colors.warning
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    wrapMode: Text.WrapAnywhere
+                                }
+                                Badge {
+                                    text: modelData.ok ? "OK" : "Missing"
+                                    tone: modelData.ok ? "success" : "warning"
+                                }
                             }
                             Text {
-                                text: (modelData.ok ? "Available · " : "Unavailable · ") + modelData.detail
+                                visible: !modelData.ok && (modelData.hint || "") !== ""
+                                text: modelData.hint || ""
                                 textFormat: Text.PlainText
-                                color: modelData.ok ? Colors.colors.textSecondary : Colors.colors.warning
+                                color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontCaption
+                                font.pixelSize: Colors.metrics.fontMicro
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                wrapMode: Text.WrapAnywhere
+                                Layout.leftMargin: 20
+                                wrapMode: Text.Wrap
                             }
                         }
                     }
@@ -85,10 +112,14 @@ Item {
                         ]
                         RowLayout {
                             readonly property var result: App.selfTest[modelData.key]
+                            readonly property bool skipped: !!(result && result.skipped)
                             Layout.fillWidth: true
                             visible: modelData.key !== "pipeline" || result !== undefined
                             spacing: Colors.metrics.spacing12
-                            StatusDot { state: parent.result ? (parent.result.ok ? "ok" : "down") : "idle" }
+                            StatusDot {
+                                state: !parent.result ? "idle"
+                                       : (parent.skipped ? "idle" : (parent.result.ok ? "ok" : "down"))
+                            }
                             Text {
                                 text: modelData.label
                                 color: Colors.colors.textPrimary
@@ -98,17 +129,25 @@ Item {
                                 Layout.preferredWidth: 160
                             }
                             Text {
-                                text: parent.result ? (parent.result.ok ? "Passed · " : "Failed · ") + parent.result.detail : "Not run / waiting for the previous stage"
+                                text: !parent.result
+                                      ? "Not run / waiting for the previous stage"
+                                      : (parent.skipped ? "Skipped · " : (parent.result.ok ? "Passed · " : "Failed · ")) + parent.result.detail
                                 textFormat: Text.PlainText
-                                color: parent.result && !parent.result.ok ? Colors.colors.warning : Colors.colors.textSecondary
+                                color: parent.result && !parent.result.ok && !parent.skipped
+                                       ? Colors.colors.warning : Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontCaption
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 wrapMode: Text.WrapAnywhere
                             }
+                            Badge {
+                                visible: parent.result !== undefined
+                                text: !parent.result ? "" : (parent.skipped ? "Skipped" : (parent.result.ok ? "Passed" : "Failed"))
+                                tone: !parent.result ? "muted" : (parent.skipped ? "muted" : (parent.result.ok ? "success" : "danger"))
+                            }
                             Text {
-                                text: parent.result ? parent.result.ms + " ms" : ""
+                                text: parent.result && !parent.skipped ? parent.result.ms + " ms" : ""
                                 color: Colors.colors.textMuted
                                 font.family: Colors.monoFamily
                                 font.pixelSize: Colors.metrics.fontCaption
@@ -134,6 +173,20 @@ Item {
                                     detail: ""
                                 }
                                 Badge {
+                                    text: {
+                                        if (model.status === "ok") return "OK"
+                                        if (model.status === "error" || model.status === "down") return "Failed"
+                                        if (model.status === "checking") return "Testing"
+                                        return "Not tested"
+                                    }
+                                    tone: {
+                                        if (model.status === "ok") return "success"
+                                        if (model.status === "error" || model.status === "down") return "danger"
+                                        if (model.status === "checking") return "info"
+                                        return "muted"
+                                    }
+                                }
+                                Badge {
                                     text: model.enabled ? "enabled" : "disabled"
                                     tone: model.enabled ? "accent" : "muted"
                                 }
@@ -148,7 +201,8 @@ Item {
                                 visible: model.detail !== ""
                                 text: model.detail
                                 textFormat: Text.PlainText
-                                color: Colors.colors.textSecondary
+                                color: (model.status === "error" || model.status === "down")
+                                       ? Colors.colors.warning : Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontCaption
                                 Layout.fillWidth: true
@@ -160,7 +214,7 @@ Item {
                 Card {
                     Layout.fillWidth: true
                     title: "Report"
-                    subtitle: "Copy report refreshes capability checks before copying."
+                    subtitle: "Refresh or Copy report updates all capability checks and includes active profile & self-test details."
                     TextArea {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.max(260, contentHeight + topPadding + bottomPadding)

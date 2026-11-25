@@ -5,7 +5,9 @@ import Crescent 1.0
 Slider {
     id: root
 
-    implicitHeight: 24
+    implicitHeight: 28
+    hoverEnabled: true
+    opacity: root.enabled ? 1.0 : 0.45
 
     background: Rectangle {
         x: root.leftPadding
@@ -29,8 +31,19 @@ Slider {
         width: 16
         height: 16
         radius: 8
-        color: Colors.colors.accent
+        color: root.pressed ? Colors.colors.accentPressed
+               : (root.hovered ? Colors.colors.accentHover : Colors.colors.accent)
         border.width: 2
         border.color: Colors.colors.base
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: 11
+            color: "transparent"
+            border.width: 2
+            border.color: Colors.colors.accent
+            visible: root.visualFocus
+        }
     }
 }

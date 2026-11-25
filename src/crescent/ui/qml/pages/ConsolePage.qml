@@ -10,9 +10,7 @@ Item {
 
     readonly property bool wide: page.width >= 1150
     readonly property var chainStats: App.stats.stageStats
-    readonly property real chainTotal: Math.max(1,
-        page.chainStats.capture.last + page.chainStats.ocr.last
-        + page.chainStats.translate.last)
+    readonly property bool activeWork: App.busy && (App.stage === "ocr" || App.stage === "translate" || App.stage === "settling" || !App.running)
 
     ColumnLayout {
         anchors.fill: parent
@@ -45,10 +43,7 @@ Item {
 
                 AppButton {
                     objectName: "startCaptureButton"
-                    implicitHeight: 32
-                    leftPadding: 12
-                    rightPadding: 12
-                    iconSize: 14
+                    compact: true
                     text: App.running ? "Pause" : "Start translating"
                     iconName: App.running ? "pause" : "play"
                     variant: App.running ? "danger" : "primary"
@@ -56,10 +51,7 @@ Item {
                 }
                 AppButton {
                     objectName: "captureOnceButton"
-                    implicitHeight: 32
-                    leftPadding: 12
-                    rightPadding: 12
-                    iconSize: 14
+                    compact: true
                     // No busy label swap: the background poll flips it every
                     // tick and the whole bar flickers. ocrOnce() already
                     // queues via _pending_once while a request is in flight.
@@ -69,10 +61,7 @@ Item {
                 }
                 AppButton {
                     objectName: "pickRegionButton"
-                    implicitHeight: 32
-                    leftPadding: 12
-                    rightPadding: 12
-                    iconSize: 14
+                    compact: true
                     text: App.portalPinned && App.portalSourceType === "window"
                           ? "Pick window part" : "Pick region"
                     iconName: "crop"
@@ -118,10 +107,7 @@ Item {
                     text: App.overlayVisible ? "Hide overlay" : "Show overlay"
                     iconName: App.overlayVisible ? "eye-off" : "eye"
                     variant: "ghost"
-                    implicitHeight: 32
-                    leftPadding: 12
-                    rightPadding: 12
-                    iconSize: 14
+                    compact: true
                     onClicked: App.toggleOverlay()
                 }
             }
@@ -135,7 +121,7 @@ Item {
             Layout.topMargin: 12
             spacing: 12
             visible: App.onboardingVisible || App.errorText !== ""
-                     || App.overlayOverlapsRegion || App.regionStale
+                     || App.overlayOverlapsRegion || App.captureOverlapsApp || App.regionStale
 
             OnboardingCard {
                 Layout.fillWidth: true
@@ -147,15 +133,15 @@ Item {
                 visible: App.errorText !== ""
                 text: App.errorText
                 tone: "danger"
-                actionText: "Dismiss"
-                onActionClicked: App.clearError()
+                actionText: "Diagnostics"
+                onActionClicked: App.setCurrentPage(4)
+                onDismissed: App.clearError()
             }
 
             Banner {
                 objectName: "regionStaleBanner"
                 Layout.fillWidth: true
                 visible: App.regionStale
-                textAlign: Text.AlignHCenter
                 text: (App.portalPinned && App.portalSourceType === "window")
                       ? "The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again."
                       : "The saved region belongs to a pinned window. Pin a window, or pick a screen region again."
@@ -174,6 +160,17 @@ Item {
                 actionText: "Move overlay"
                 onActionClicked: App.pickOverlayPosition()
                 onDismissed: App.dismissOverlap()
+            }
+
+            Banner {
+                objectName: "captureOverlapAppBanner"
+                Layout.fillWidth: true
+                visible: App.captureOverlapsApp
+                text: "The capture region covers Crescent itself — you're OCR'ing the app's own text. Move it onto the game."
+                tone: "danger"
+                actionText: "Pick region"
+                onActionClicked: App.pickRegion()
+                onDismissed: App.dismissAppOverlap()
             }
         }
 
@@ -276,7 +273,7 @@ Item {
                     GridLayout {
                         Layout.fillWidth: true
                         visible: App.settings.values.live_show_pipeline
-                        columns: width >= 560 ? 4 : 2
+                        columns: 4
                         columnSpacing: 12
                         rowSpacing: 12
 
@@ -285,21 +282,21 @@ Item {
                             stage: "CAPTURE"
                             value: page.chainStats.capture.last
                             note: "p50 " + page.chainStats.capture.p50 + " · max " + page.chainStats.capture.max
-                            active: App.busy && !App.running && App.stage === "capture"
+                            active: page.activeWork && (App.stage === "capture" || App.stage === "settling")
                         }
                         SignalChainCard {
                             Layout.fillWidth: true
                             stage: "OCR"
                             value: page.chainStats.ocr.last
                             note: "p50 " + page.chainStats.ocr.p50 + " · max " + page.chainStats.ocr.max
-                            active: App.busy && !App.running && App.stage === "ocr"
+                            active: page.activeWork && App.stage === "ocr"
                         }
                         SignalChainCard {
                             Layout.fillWidth: true
                             stage: "TRANSLATE"
                             value: page.chainStats.translate.last
                             note: "p50 " + page.chainStats.translate.p50 + " · max " + page.chainStats.translate.max
-                            active: App.busy && !App.running && App.stage === "translate"
+                            active: page.activeWork && App.stage === "translate"
                         }
                         SignalChainCard {
                             Layout.fillWidth: true
@@ -311,6 +308,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: App.settings.values.live_show_pipeline
                         spacing: 8
 
                         Text {
@@ -334,6 +332,7 @@ Item {
                     // Band rule: separates the chain band from metrics.
                     Rectangle {
                         Layout.fillWidth: true
+                        visible: App.settings.values.live_show_pipeline
                         implicitHeight: 1
                         color: Colors.colors.border
                         opacity: 0.7
@@ -366,7 +365,6 @@ Item {
                                 }
                                 caption: "p50 " + page.chainStats.total.p50
                                          + " · p95 " + page.chainStats.total.p95
-                                         + " · p99 " + page.chainStats.total.p99
                             }
                             Rectangle {
                                 Layout.fillHeight: true
@@ -379,7 +377,7 @@ Item {
                                 valueColor: Colors.colors.success
                                 barValue: App.stats.readability
                                 barColor: Colors.colors.success
-                                caption: App.stats.reads + " reads · " + App.stats.dropped + " dropped"
+                                caption: App.stats.reads + " ok · " + App.stats.dropped + " drop"
                             }
                             Rectangle {
                                 Layout.fillHeight: true
@@ -450,14 +448,12 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             StatusDot {
-                                // Steady while the session runs; only a
-                                // user-initiated single capture shows work.
-                                state: App.busy && !App.running ? "active"
+                                state: page.activeWork ? "active"
                                        : (App.running || App.lastDst ? "ok" : "idle")
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: App.busy && !App.running
+                                text: page.activeWork
                                       ? "WORKING · " + App.stage.toUpperCase()
                                       : "LIVE TRANSLATION"
                                 color: Colors.colors.textSecondary
@@ -475,13 +471,13 @@ Item {
                             IconButton {
                                 tooltip: "Re-translate line"
                                 iconName: "refresh-cw"
-                                enabled: App.lastSrc !== "" && !App.busy
+                                enabled: App.lastSrc !== "" && !page.activeWork
                                 onClicked: App.retranslateText(App.lastSrc)
                             }
                             IconButton {
                                 tooltip: "Compare all enabled providers"
                                 iconName: "layers"
-                                enabled: App.lastSrc !== "" && !App.busy
+                                enabled: App.lastSrc !== "" && !page.activeWork
                                 onClicked: App.compareAllProviders()
                             }
                             IconButton {
@@ -511,7 +507,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.topMargin: 14
                             Layout.bottomMargin: 14
-                            visible: !App.lastSrc && !App.lastDst
+                            visible: (!App.lastSrc || !App.settings.values.live_show_source) && !App.lastDst
                             spacing: 8
                             IconImage {
                                 name: "languages"
@@ -529,8 +525,9 @@ Item {
                             }
                             Text {
                                 Layout.fillWidth: true
+                                readonly property string captureHint: App.shortcuts.capture || "Capture once"
                                 text: App.regionValid
-                                      ? "Capture a line with F8, or start translating automatically as dialogue changes."
+                                      ? ("Capture a line with " + captureHint + ", or start translating automatically as dialogue changes.")
                                       : "Pick the dialogue region on your screen, then capture a line."
                                 color: Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
@@ -592,8 +589,14 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             visible: App.lastProvider !== "" && App.settings.values.live_show_meta
-                            text: App.lastProvider + "  ·  " + App.lastLatencyMs + " ms"
-                                  + (App.ocrEngine ? "  ·  OCR " + Math.round(App.lastConfidence * 100) + "%" : "")
+                            text: {
+                                var parts = [App.lastProvider]
+                                if (App.lastLatencyMs > 0)
+                                    parts.push(App.lastLatencyMs + " ms")
+                                if (App.ocrEngine && App.lastLatencyMs > 0)
+                                    parts.push("OCR " + Math.round(App.lastConfidence * 100) + "%")
+                                return parts.join("  ·  ")
+                            }
                             color: Colors.colors.textMuted
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontChip
@@ -746,12 +749,18 @@ Item {
                     ListView {
                         id: recentList
                         objectName: "recentLinesList"
+                        property bool followEnd: true
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.min(340, contentHeight)
                         visible: count > 0
                         clip: true
                         spacing: 0
                         model: App.recentHistory
+                        onContentYChanged: {
+                            if (moving)
+                                followEnd = atYEnd
+                        }
+                        onMovementEnded: followEnd = atYEnd
                         ScrollBar.vertical: AppScrollBar {
                             thumbColor: Colors.colors.accent
                         }
@@ -759,9 +768,14 @@ Item {
                         delegate: ItemDelegate {
                             implicitWidth: recentList.width
                             implicitHeight: 26
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 8
+                            rightPadding: 12
                             onClicked: App.copyText(model.dst)
                             ToolTip.visible: hovered
-                            ToolTip.text: "Click to copy translation"
+                            ToolTip.delay: 350
+                            ToolTip.text: (model.src ? model.src + "\n" : "") + model.dst + "\n(Click to copy)"
 
                             contentItem: RowLayout {
                                 spacing: 8
@@ -776,6 +790,7 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: model.dst
                                     color: Colors.colors.textPrimary
                                     font.family: Colors.fontFamily
@@ -786,7 +801,7 @@ Item {
                                 Text {
                                     visible: model.latency > 0
                                     text: model.latency + " ms"
-                                    color: model.latency > 400 ? Colors.colors.warning : Colors.colors.success
+                                    color: model.latency > 2000 ? Colors.colors.warning : Colors.colors.success
                                     font.family: Colors.monoFamily
                                     font.pixelSize: Colors.metrics.fontMicro
                                     renderType: Text.NativeRendering
@@ -809,7 +824,10 @@ Item {
                             }
                         }
 
-                        onCountChanged: Qt.callLater(function() { recentList.positionViewAtEnd() })
+                        onCountChanged: {
+                            if (followEnd)
+                                Qt.callLater(function() { recentList.positionViewAtEnd() })
+                        }
                         Component.onCompleted: positionViewAtEnd()
                     }
 
@@ -823,21 +841,14 @@ Item {
                         }
                         Item { Layout.fillWidth: true }
                         AppButton {
-                            text: "Clear context"
+                            text: "Clear session"
                             variant: "ghost"
                             enabled: App.contextCount > 0 || recentList.count > 0
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 400
+                            ToolTip.text: "Clears the session log and resets LLM dialogue context"
                             onClicked: App.clearContext()
                         }
-                    }
-
-                    Banner {
-                        Layout.fillWidth: true
-                        visible: App.captureOverlapsApp
-                        text: "The capture region covers Crescent itself — you're OCR'ing the app's own text. Move it onto the game."
-                        tone: "danger"
-                        actionText: "Pick region"
-                        onActionClicked: App.pickRegion()
-                        onDismissed: App.dismissOverlap()
                     }
                 }
             }

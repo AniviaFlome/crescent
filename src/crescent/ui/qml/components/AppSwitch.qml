@@ -5,7 +5,7 @@ import Crescent 1.0
 Switch {
     id: root
 
-    implicitHeight: 24
+    implicitHeight: 28
     // The Basic style sizes the control from the content item only; the
     // absolutely positioned indicator contributes nothing. A label-less
     // switch therefore collapsed to zero width and hung off the row edge.
@@ -15,6 +15,7 @@ Switch {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+    opacity: root.enabled ? 1.0 : 0.45
     // Label-less switches are used as bare toggles in SettingRow. The default
     // style still reserves a label box on the left, which pushed the pill
     // ~20 px left of the control column. Only reserve text space when a label
@@ -25,8 +26,19 @@ Switch {
     indicator: Rectangle {
         implicitWidth: 40
         implicitHeight: 22
+        y: (root.height - height) / 2
         radius: 11
         color: root.checked ? Colors.colors.accent : Colors.colors.surface2
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: 14
+            color: "transparent"
+            border.width: 2
+            border.color: Colors.colors.accent
+            visible: root.visualFocus
+        }
 
         Rectangle {
             x: root.checked ? parent.width - width - 2 : 2
