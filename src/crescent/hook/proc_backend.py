@@ -96,9 +96,12 @@ def search_text_in_memory(
     *,
     max_regions: int = 400,
     max_hits: int = 30,
-    chunk: int = 0x40000,
+    chunk: int = 0x100000,
 ) -> list[dict]:
-    """Search readable /proc/PID/mem mappings for exact UTF-8 and UTF-16LE text."""
+    """Search readable /proc/PID/mem mappings for exact UTF-8 and UTF-16LE text.
+
+    Prioritizes writable heap/anonymous mappings where live game dialogue sits.
+    """
     q = (query or "").strip()
     if not q:
         return []
@@ -112,29 +115,40 @@ def search_text_in_memory(
     except (FileNotFoundError, PermissionError) as e:
         raise RuntimeError(f"cannot open mem of pid {pid}: {e}") from e
     try:
+        regions = _read_maps(pid)
+        # Prioritize writable anonymous / [heap] regions before .so code mappings.
+        regions.sort(key=lambda r: (
+            0 if ("w" in r[2] and (not r[3] or r[3] == "[heap]")) else (1 if "w" in r[2] else 2),
+        ))
         checked = 0
-        for start, end, _perms, _path in _read_maps(pid):
+        for start, end, _perms, _path in regions:
             size = end - start
-            if size < 0x1000 or size > 0x2000000:
+            if size < 0x1000 or size > 0x4000000:
                 continue
             if checked >= max_regions or len(hits) >= max_hits:
                 break
             checked += 1
-            try:
-                data = os.pread(mem, min(size, chunk), start)
-            except OSError:
-                continue
-            for enc, needle in needles:
-                pos = data.find(needle)
-                while pos != -1 and len(hits) < max_hits:
-                    addr = hex(start + pos)
-                    hits.append({
-                        "addr": addr,
-                        "encoding": enc,
-                        "hook_code": f"R@{addr}",
-                        "preview": q[:120],
-                    })
-                    pos = data.find(needle, pos + len(needle))
+            offset = 0
+            limit = min(size, 0x400000)
+            while offset < limit and len(hits) < max_hits:
+                try:
+                    data = os.pread(mem, min(limit - offset, chunk), start + offset)
+                except OSError:
+                    break
+                if not data:
+                    break
+                for enc, needle in needles:
+                    pos = data.find(needle)
+                    while pos != -1 and len(hits) < max_hits:
+                        addr = hex(start + offset + pos)
+                        hits.append({
+                            "addr": addr,
+                            "encoding": enc,
+                            "hook_code": f"R@{addr}",
+                            "preview": q[:120],
+                        })
+                        pos = data.find(needle, pos + len(needle))
+                offset += len(data)
     finally:
         try:
             os.close(mem)

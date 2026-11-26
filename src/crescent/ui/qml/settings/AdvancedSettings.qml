@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
+import "../components/Labels.js" as Labels
 
 ScrollView {
     id: root
@@ -63,17 +64,91 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Experimental"
+            title: "Text hooking (Wine/Proton & Native)"
+            subtitle: "Textractor / LunaHook behavior for offline single-player games. Configure per-game attach & threads in Profiles → Game & hooks."
 
-            Text {
-                text: "The experimental Textractor-style hook backend (Frida / /proc/PID/mem) "
-                      + "is available under Profiles → Game & hooks and on the CLI. "
-                      + "OCR remains the supported path."
-                color: Colors.colors.textSecondary
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontSmall
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
+            SettingRow {
+                resetKey: "input_mode"
+                label: "Default input mode"
+                description: "OCR captures screen regions; Text Hook reads strings from hooked game threads"
+                SettingComboBox {
+                    Layout.preferredWidth: 200
+                    configKey: "input_mode"
+                    model: ["ocr", "hook"]
+                    displayFor: function(name) { return Labels.option(name) }
+                    Accessible.name: "Default input mode"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_backend"
+                label: "Default hook backend"
+                description: "Auto chooses LunaHook/TextractorCLI for Wine/Proton and CDP/Frida for native games"
+                SettingComboBox {
+                    Layout.preferredWidth: 200
+                    configKey: "hook_backend"
+                    model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "procmem"]
+                    displayFor: function(name) { return Labels.option(name) }
+                    Accessible.name: "Default hook backend"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_flush_ms"
+                label: "Text flush delay"
+                description: "Milliseconds to coalesce character-by-character hook fragments"
+                SettingSpinBox {
+                    configKey: "hook_flush_ms"
+                    from: 0; to: 2000; stepSize: 20
+                    suffix: " ms"
+                    Accessible.name: "Text flush delay"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_skip_ocr_when_attached"
+                label: "Skip OCR while hook attached"
+                description: "Pause automatic screen OCR when a game hook is active (F8 still works)"
+                SettingSwitch {
+                    configKey: "hook_skip_ocr_when_attached"
+                    Accessible.name: "Skip OCR while hook attached"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_auto_reselect"
+                label: "Auto-reselect saved threads"
+                description: "Automatically select saved profile thread signatures on re-attach"
+                SettingSwitch {
+                    configKey: "hook_auto_reselect"
+                    Accessible.name: "Auto-reselect saved threads"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_lunahook_dir"
+                label: "LunaHook directory"
+                description: "Folder containing LunaHost32/64.dll and crescent-lunabridge32/64.exe"
+                SettingTextField {
+                    Layout.preferredWidth: 240
+                    configKey: "hook_lunahook_dir"
+                    placeholderText: "~/.local/share/crescent/hook-engines/lunahook"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_textractor_dir"
+                label: "Textractor directory"
+                description: "Folder containing x86/TextractorCLI.exe and x64/TextractorCLI.exe"
+                SettingTextField {
+                    Layout.preferredWidth: 240
+                    configKey: "hook_textractor_dir"
+                    placeholderText: "~/.local/share/crescent/hook-engines/textractor"
+                }
+            }
+            SettingRow {
+                label: "Native Steam launch option"
+                description: "Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)"
+                AppButton {
+                    text: "Copy: crescent --launch-hook %command%"
+                    iconName: "copy"
+                    variant: "secondary"
+                    onClicked: App.copyText("crescent --launch-hook %command%")
+                }
             }
         }
 

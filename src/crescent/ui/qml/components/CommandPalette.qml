@@ -36,6 +36,10 @@ Popup {
             { label: "Speak current line", run: function() { App.speakCurrent() } },
             { label: "Look up word (Jisho)", run: function() { App.setCurrentPage(0); App.lookupWord(App.lastSrc) } },
             { label: "Send to Anki", run: function() { App.sendToAnki() } },
+            { label: "Switch to OCR mode", run: function() { App.setInputMode("ocr") } },
+            { label: "Switch to Text Hook mode", run: function() { App.setInputMode("hook") } },
+            { label: "Listen for --launch-hook games", run: function() { App.hookListenPreload() } },
+            { label: "Detach hook", run: function() { App.hookDetach() } },
             { label: "Run diagnostics self-test", run: function() { App.setCurrentPage(4); App.runSelfTest() } }
         ]
         var names = App.profiles.names

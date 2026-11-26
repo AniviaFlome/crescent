@@ -145,6 +145,9 @@ class IpcServer:
         if c == "toggle-window":
             ctrl.toggleWindow()
             return True, "toggled"
+        if c == "hook-listen-preload":
+            ctrl.hookListenPreload()
+            return True, "listening"
         return False, f"unknown command: {cmd}"
 
     def close(self) -> None:

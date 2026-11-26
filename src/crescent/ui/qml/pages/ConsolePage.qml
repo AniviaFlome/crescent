@@ -80,6 +80,10 @@ Item {
 
                 AppMenu {
                     id: moreMenu
+                    AppMenuItem {
+                        text: App.inputMode === "hook" ? "Switch to OCR mode" : "Switch to Text Hook mode"
+                        onTriggered: App.setInputMode(App.inputMode === "hook" ? "ocr" : "hook")
+                    }
                     AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
                     AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
                     AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
@@ -204,9 +208,15 @@ Item {
                         Layout.fillWidth: true
                         text: "SOURCE MONITOR"
                         ChipLabel {
-                            text: App.regionValid ? "REGION LOCKED" : "NO REGION"
-                            tone: App.regionValid ? "accent" : "muted"
-                            iconName: App.regionValid ? "check" : "crosshair"
+                            text: (App.inputMode === "hook" || App.hookAttached)
+                                  ? (App.hookAttached ? "HOOK ATTACHED" : "HOOK READY")
+                                  : (App.regionValid ? "REGION LOCKED" : "NO REGION")
+                            tone: (App.inputMode === "hook" || App.hookAttached)
+                                  ? (App.hookAttached ? "accent" : "muted")
+                                  : (App.regionValid ? "accent" : "muted")
+                            iconName: (App.inputMode === "hook" || App.hookAttached)
+                                      ? (App.hookAttached ? "check" : "terminal")
+                                      : (App.regionValid ? "check" : "crosshair")
                         }
                     }
 
@@ -218,6 +228,14 @@ Item {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: {
+                                if (App.inputMode === "hook" || App.hookAttached) {
+                                    if (!App.hookAttached)
+                                        return "Hook mode active — attach a game in Profiles → Game & hooks or launch with --launch-hook"
+                                    var hp = [App.hookBackendActive || "hook", App.hookStatusText]
+                                    if (App.hookSelectedName) hp.push("thread: " + App.hookSelectedName)
+                                    if (App.hookThreadCount > 0) hp.push(App.hookThreadCount + " threads")
+                                    return hp.join("  ·  ")
+                                }
                                 if (!App.regionValid)
                                     return "No capture region selected"
                                 var parts = [App.regionText]
@@ -237,7 +255,101 @@ Item {
                         }
 
                         AppButton {
-                            visible: App.wayland && App.portalAvailable && !App.portalPinned
+                            id: liveThreadsButton
+                            visible: App.hookAttached && App.hookThreadCount > 0
+                            text: "Threads (" + App.hookThreadCount + ")"
+                            variant: "ghost"
+                            implicitHeight: 28
+                            leftPadding: 8
+                            rightPadding: 8
+                            onClicked: liveThreadsPopup.open()
+                        }
+
+                        Popup {
+                            id: liveThreadsPopup
+                            parent: liveThreadsButton
+                            x: -220
+                            y: liveThreadsButton.height + 6
+                            width: 360
+                            padding: 8
+                            modal: false
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                            background: Rectangle {
+                                color: Colors.colors.mantle
+                                radius: Colors.metrics.radiusMd
+                                border.width: 1
+                                border.color: Colors.colors.border
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 6
+                                Text {
+                                    text: "Select hook thread (click ●/○ to multi-select)"
+                                    color: Colors.colors.textSecondary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    Layout.fillWidth: true
+                                }
+                                ListView {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(240, contentHeight)
+                                    clip: true
+                                    model: App.hookThreads
+                                    ScrollBar.vertical: AppScrollBar {}
+                                    delegate: ItemDelegate {
+                                        width: ListView.view ? ListView.view.width : 0
+                                        height: 40
+                                        hoverEnabled: true
+                                        onClicked: App.selectHookThread(model.threadId, false)
+                                        background: Rectangle {
+                                            radius: 4
+                                            color: model.selected ? Colors.colors.accentFaint
+                                                 : (parent.hovered ? Colors.colors.cardHover : "transparent")
+                                        }
+                                        contentItem: ColumnLayout {
+                                            spacing: 1
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                AbstractButton {
+                                                    implicitWidth: 16
+                                                    implicitHeight: 16
+                                                    onClicked: App.selectHookThread(model.threadId, true)
+                                                    contentItem: Text {
+                                                        text: model.selected ? "●" : "○"
+                                                        color: model.selected ? Colors.colors.accent : Colors.colors.textMuted
+                                                        font.family: Colors.monoFamily
+                                                        font.pixelSize: Colors.metrics.fontMicro
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                    }
+                                                }
+                                                Text {
+                                                    text: model.name + "  ×" + model.count
+                                                    color: model.selected ? Colors.colors.accent : Colors.colors.textPrimary
+                                                    font.family: Colors.monoFamily
+                                                    font.pixelSize: Colors.metrics.fontMicro
+                                                    elide: Text.ElideRight
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+                                            Text {
+                                                text: model.preview || ""
+                                                color: Colors.colors.textSecondary
+                                                font.family: Colors.fontFamily
+                                                font.pixelSize: Colors.metrics.fontCaption
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        AppButton {
+                            visible: App.wayland && App.portalAvailable && !App.portalPinned && App.inputMode !== "hook" && !App.hookAttached
                             text: "Pin window"
                             iconName: "monitor"
                             variant: "ghost"

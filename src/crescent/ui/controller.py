@@ -2418,19 +2418,47 @@ class AppController(QObject):
     @Slot()
     def refreshHookProcesses(self) -> None:
         try:
-            from ..hook.frida_backend import FridaBackend
-            be = FridaBackend()
-            if not be.available():
-                self._hook_processes = []
-                self.toastRequested.emit("frida not installed (pip extra 'hook')")
-                self.stateChanged.emit()
-                return
-            procs = be.list_processes()[:60]
-            self._hook_processes = [{"pid": p.get("pid"), "name": p.get("name", "")}
-                                    for p in procs]
+            from ..hook.wine_env import list_processes
+            procs = list_processes()[:80]
+            rows = []
+            for p in procs:
+                if p.kind == "proton64":
+                    badge = "Proton 64"
+                elif p.kind == "proton32":
+                    badge = "Proton 32"
+                elif p.kind == "wine64":
+                    badge = "Wine 64"
+                elif p.kind == "wine32":
+                    badge = "Wine 32"
+                elif p.engine_hint:
+                    badge = f"Native · {p.engine_hint}"
+                else:
+                    badge = "Native"
+                d = p.to_dict()
+                d["badge"] = badge
+                rows.append(d)
+            self._hook_processes = rows
+            if not rows:
+                self.toastRequested.emit("No attachable processes found")
         except Exception as e:
             self._hook_processes = []
             self.toastRequested.emit(f"Process list failed: {e}")
+        self.stateChanged.emit()
+
+    @Slot()
+    def hookListenPreload(self) -> None:
+        """Start the LD_PRELOAD Unix-socket listener for --launch-hook games."""
+        try:
+            from ..hook.preload_backend import PreloadSocketBackend
+            if self._hook is not None and self.hookAttached and self.hookBackendActive == "ldpreload":
+                return
+            be = PreloadSocketBackend()
+            mgr = self._ensure_hook_manager(backend=be)
+            mgr.start("LD_PRELOAD")
+            self._sync_hook_threads()
+            self.toastRequested.emit("Hook listener ready for --launch-hook games")
+        except Exception as e:
+            self.toastRequested.emit(f"Preload listener failed: {e}")
         self.stateChanged.emit()
 
     @Slot(str)
@@ -2447,7 +2475,12 @@ class AppController(QObject):
             t = (target or "").strip()
             arg: int | str = int(t) if t.isdigit() else t
             chosen = (backend_name or "").strip().lower() or self.cfg.hook_backend_for(self.profile)
-            backend = HookManager.select_backend(arg, backend_name=chosen, cfg=self.cfg)
+            backend = HookManager.select_backend(
+                arg,
+                backend_name=chosen,
+                cfg=self.cfg,
+                wine_prefix=str(getattr(self.profile, "wine_prefix", "") or ""),
+            )
             mgr = self._ensure_hook_manager(backend=backend)
             st = mgr.start(arg)
             if self.profile.hook_codes:
@@ -2553,13 +2586,22 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     def _poll_hook(self) -> None:
-        """Poll poll-based hook backends (ProcMemBackend) when running."""
+        """Poll poll-based hook backends (ProcMemBackend) or legacy last_text hooks."""
         try:
             if self._hook is None:
                 return
-            poll_fn = getattr(self._hook.backend, "poll", None)
+            backend = getattr(self._hook, "backend", None)
+            poll_fn = getattr(backend, "poll", None) if backend is not None else None
             if callable(poll_fn) and self._running:
                 poll_fn()
+                return
+            if self._busy:
+                return
+            text = (getattr(self._hook, "last_text", "") or "").strip()
+            if not text or text == self._hook_last_translated:
+                return
+            self._hook_last_translated = text
+            self._translate_text(text, engine="hook")
         except Exception:
             pass
 
@@ -3615,6 +3657,45 @@ class AppController(QObject):
              "detail": mss_detail,
              "hint": "Expected on Wayland; Qt/GDK monitor detection is used instead." if (not monitors and self._wayland) else ""},
         ]
+        try:
+            from ..hook.frida_backend import FridaBackend, read_ptrace_scope
+            from ..hook.preload_backend import find_preload_library
+            from ..hook.wine_env import discover_wine_engines
+
+            preload_lib = find_preload_library()
+            frida_ok = FridaBackend().available()
+            wine_bin = shutil.which("wine") or shutil.which("wine64")
+            engines = discover_wine_engines(
+                str(getattr(self.cfg, "hook_lunahook_dir", "") or ""),
+                str(getattr(self.cfg, "hook_textractor_dir", "") or ""),
+            )
+            luna = engines["lunahook"]
+            luna_ok = bool((luna["host32"] and luna["bridge32"]) or (luna["host64"] and luna["bridge64"]))
+            tr = engines["textractor"]
+            tr_ok = bool(tr["cli32"] or tr["cli64"])
+            ptrace = read_ptrace_scope()
+            self._capabilities.extend([
+                {"name": "Hook: LD_PRELOAD", "ok": preload_lib is not None or bool(shutil.which("cc") or shutil.which("gcc")),
+                 "detail": str(preload_lib) if preload_lib else ("on-demand C compile ready" if (shutil.which("cc") or shutil.which("gcc")) else "missing"),
+                 "hint": "Use `crescent --launch-hook %command%` for native Linux games (works with ptrace_scope=1)."},
+                {"name": "Hook: Frida", "ok": frida_ok,
+                 "detail": "installed" if frida_ok else "not installed (pip extra 'hook')",
+                 "hint": "Optional for live native attach: pip install -e '.[hook]'." if not frida_ok else ""},
+                {"name": "Hook: Wine / Proton", "ok": bool(wine_bin),
+                 "detail": wine_bin or "wine not on PATH (Proton prefixes still auto-detected)",
+                 "hint": "Install wine or run games via Steam Proton / Lutris." if not wine_bin else ""},
+                {"name": "Hook: LunaHook", "ok": luna_ok,
+                 "detail": "32/64-bit host + bridge ready" if luna_ok else "not configured",
+                 "hint": "Place LunaHost32/64.dll + crescent-lunabridge32/64.exe in ~/.local/share/crescent/hook-engines/lunahook/ or set path in Settings → Advanced." if not luna_ok else ""},
+                {"name": "Hook: TextractorCLI", "ok": tr_ok,
+                 "detail": "TextractorCLI.exe found" if tr_ok else "not configured",
+                 "hint": "Place x86/x64 TextractorCLI.exe in ~/.local/share/crescent/hook-engines/textractor/ or set path in Settings → Advanced." if not tr_ok else ""},
+                {"name": "Linux ptrace_scope", "ok": ptrace in (None, 0),
+                 "detail": f"kernel.yama.ptrace_scope={ptrace}" if ptrace is not None else "unrestricted",
+                 "hint": "ptrace_scope>=1 blocks live Frida/procmem attach to running native processes. Wine hooking and `crescent --launch-hook` work without changing it." if (ptrace is not None and ptrace >= 1) else ""},
+            ])
+        except Exception:
+            pass
         self._diagnostics_report = self._build_report()
 
     def _build_report(self) -> str:

@@ -53,7 +53,15 @@ var OPTIONS = {
     "gray": "Grayscale (default)",
     "color": "Preserve color",
     "bright": "Bright text only",
-    "system": "System"
+    "system": "System",
+    "ocr": "OCR (screen capture)",
+    "hook": "Text Hook (Wine / Native)",
+    "lunahook": "Wine: LunaHook",
+    "textractor": "Wine: TextractorCLI",
+    "frida": "Native: Frida",
+    "ldpreload": "Native: LD_PRELOAD",
+    "cdp": "Native: RPG Maker / CDP",
+    "procmem": "Memory scan (/proc)"
 }
 
 function title(value) {

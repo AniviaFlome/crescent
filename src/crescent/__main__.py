@@ -6,9 +6,22 @@ import sys
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if "--launch-hook" in raw_argv:
+        idx = raw_argv.index("--launch-hook")
+        cmd = raw_argv[idx + 1:]
+        if cmd and cmd[0] == "--":
+            cmd = cmd[1:]
+        return _launch_hook(cmd)
+
     ap = argparse.ArgumentParser(prog="crescent", description="Linux LunaTranslator alternative (OCR-first)")
     ap.add_argument("--help-engines", action="store_true", help="list OCR/translator availability")
-    ap.add_argument("--hook-list", action="store_true", help="list attachable processes (needs frida)")
+    ap.add_argument("--hook-list", action="store_true", help="list attachable Wine/Proton and native processes")
+    ap.add_argument("--hook-attach", metavar="TARGET", help="headless CLI texthooker (PID or process name)")
+    ap.add_argument("--hook-backend", default="auto", help="hook backend: auto|lunahook|textractor|frida|ldpreload|cdp|procmem")
+    ap.add_argument("--hook-code", action="append", default=[], help="H/R/E hook code to insert (repeatable)")
+    ap.add_argument("--hook-json", action="store_true", help="emit JSON lines in --hook-attach mode")
+    ap.add_argument("--launch-hook", nargs=argparse.REMAINDER, help="launch a native game with LD_PRELOAD hook (e.g. Steam: crescent --launch-hook %%command%%)")
     ap.add_argument("--hook-scan", metavar="PID", help="one-shot procmem UTF-16LE scan of a process (no injection)")
     ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR+translate (triggers running GUI if open, else headless)")
     ap.add_argument("--trigger", action="store_true", help="trigger capture/settle on running Crescent GUI (for compositor keybinds)")
@@ -33,6 +46,13 @@ def main(argv: list[str] | None = None) -> int:
         return _engines()
     if args.hook_list:
         return _hook_list()
+    if args.hook_attach:
+        return _hook_attach(
+            args.hook_attach,
+            backend=args.hook_backend,
+            codes=list(args.hook_code or []),
+            as_json=bool(args.hook_json),
+        )
     if args.hook_scan:
         return _hook_scan(args.hook_scan)
     if args.toggle_pause:
@@ -77,22 +97,77 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _hook_list() -> int:
+    from .hook.wine_env import list_processes
     try:
-        from .hook.frida_backend import FridaBackend
-    except ImportError as e:
-        print(f"hook backend unavailable: {e}", file=sys.stderr)
-        return 2
-    be = FridaBackend()
-    if not be.available():
-        print("frida not installed (pip extra 'hook'); attach unavailable", file=sys.stderr)
-        return 2
-    try:
-        for p in be.list_processes()[:40]:
-            print(f"{p['pid']}\t{p['name']}")
+        procs = list_processes()[:60]
+        for p in procs:
+            eng = p.engine_hint or "-"
+            pfx = p.wine_prefix or "-"
+            print(f"{p.pid}\t{p.kind}\t{eng}\t{p.name}\t{pfx}")
     except Exception as e:
         print(f"hook list failed: {e}", file=sys.stderr)
         return 1
     return 0
+
+
+def _hook_attach(target: str, *, backend: str = "auto", codes: list[str] | None = None,
+                 as_json: bool = False) -> int:
+    import json
+    import time
+
+    from .config import AppConfig
+    from .hook.manager import HookManager
+
+    cfg = AppConfig.load()
+    arg: int | str = int(target) if str(target).strip().isdigit() else str(target).strip()
+    be = HookManager.select_backend(arg, backend_name=backend, cfg=cfg)
+    mgr = HookManager(backend=be, flush_ms=cfg.hook_flush_ms)
+
+    def _on_line(thread, text: str) -> None:
+        if as_json:
+            print(json.dumps({
+                "thread_id": thread.thread_id,
+                "name": thread.name,
+                "hook_code": thread.hook_code,
+                "text": text,
+            }, ensure_ascii=False), flush=True)
+        else:
+            print(f"[{thread.name}:{thread.thread_id}] {text}", flush=True)
+
+    mgr.set_callbacks(on_line=_on_line)
+    try:
+        st = mgr.start(arg)
+        print(f"attached: {st.process} (pid={st.pid}, backend={st.backend or be.name})", file=sys.stderr)
+        if codes:
+            mgr.apply_hook_codes(codes)
+        while True:
+            poll_fn = getattr(be, "poll", None)
+            if callable(poll_fn):
+                poll_fn()
+            time.sleep(0.25)
+    except KeyboardInterrupt:
+        return 0
+    except Exception as e:
+        print(f"hook attach failed: {e}", file=sys.stderr)
+        return 1
+    finally:
+        mgr.stop()
+
+
+def _launch_hook(cmd: list[str]) -> int:
+    if not cmd:
+        print("usage: crescent --launch-hook -- <game-command> [args...]", file=sys.stderr)
+        return 2
+    from .hook.preload_backend import launch_with_hook
+    from .ipc import send_command
+
+    # Best-effort wake a running Crescent GUI to listen on the preload socket.
+    send_command("hook-listen-preload")
+    try:
+        return launch_with_hook(cmd)
+    except Exception as e:
+        print(f"crescent --launch-hook failed: {e}", file=sys.stderr)
+        return 1
 
 
 def _hook_scan(target: str) -> int:

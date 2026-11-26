@@ -19,6 +19,9 @@ else
   mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons"
 fi
 cp -r src/crescent "$APPDIR/usr/lib/crescent/" 2>/dev/null || true
+if command -v cc >/dev/null 2>&1 && [ -f csrc/crescent_hook_preload.c ]; then
+  cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o "$APPDIR/usr/lib/crescent/libcrescent_hook.so" || true
+fi
 mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 cp assets/crescent.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/crescent.svg"
 cp assets/crescent.svg "$APPDIR/crescent.svg"
@@ -167,6 +170,7 @@ HERE="$(dirname "$(readlink -f "$0")")"
 LIB="$HERE/../lib"
 unset PYTHONHOME
 export PYTHONPATH="$LIB/crescent:${PYTHONPATH:-}"
+export CRESCENT_HOOK_PRELOAD_LIB="${CRESCENT_HOOK_PRELOAD_LIB:-$LIB/crescent/libcrescent_hook.so}"
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}"
 if [ -x "$LIB/ld-linux-x86-64.so.2" ] && [ -x "$HERE/python3.12" ]; then
   exec "$LIB/ld-linux-x86-64.so.2" --library-path "$LIB:$LIB/crescent" "$HERE/python3.12" -m crescent "$@"

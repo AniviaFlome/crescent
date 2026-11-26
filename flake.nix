@@ -132,6 +132,9 @@
             # Compiled binaries carry absolute rpaths, but mss loads libX11
             # through ctypes at runtime, which needs LD_LIBRARY_PATH.
             postInstall = ''
+              # Build zero-ptrace LD_PRELOAD text hook interposer for native Linux games.
+              mkdir -p $out/lib/crescent
+              ${pkgsStable.stdenv.cc}/bin/cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o $out/lib/crescent/libcrescent_hook.so
               # Lets the xdg-desktop-portal resolve app id 'crescent'
               # (quiets the qt.qpa.services "App info not found" warning).
               mkdir -p $out/share/applications $out/share/icons/hicolor/scalable/apps
@@ -152,6 +155,7 @@
               wrapProgram $out/bin/crescent \
                 --set-default QT_QPA_PLATFORM wayland \
                 --set-default QT_QUICK_CONTROLS_STYLE Basic \
+                --set-default CRESCENT_HOOK_PRELOAD_LIB $out/lib/crescent/libcrescent_hook.so \
                 --set CRESCENT_BUILD_ID ${(self.dirtyShortRev or self.shortRev or "nogit")} \
                 --unset QT_STYLE_OVERRIDE \
                 --set FONTCONFIG_FILE ${fontsConf} \
@@ -200,6 +204,14 @@
         packages.crescent = crescent;
         # MangaOCR fallback needs torch; opt in to keep the default closure small.
         packages.with-manga = mkCrescent { withManga = true; };
+        # Optional Windows MinGW bridge executables for Wine/Proton LunaHook.
+        packages.lunabridge = pkgsStable.runCommand "crescent-lunabridge" {
+          src = ./csrc/crescent_lunabridge.c;
+        } ''
+          mkdir -p $out/share/crescent/lunabridge
+          ${pkgsStable.pkgsCross.mingw32.stdenv.cc}/bin/i686-w64-mingw32-gcc -O2 -Wall -Wextra $src -o $out/share/crescent/lunabridge/crescent-lunabridge32.exe
+          ${pkgsStable.pkgsCross.mingwW64.stdenv.cc}/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra $src -o $out/share/crescent/lunabridge/crescent-lunabridge64.exe
+        '';
 
         checks.default = mkCrescent { runTests = true; };
 
