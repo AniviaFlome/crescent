@@ -90,6 +90,59 @@ def scan_process_memory(pid: int, min_len: int = 4, max_regions: int = 400,
     return hits
 
 
+def search_text_in_memory(
+    pid: int,
+    query: str,
+    *,
+    max_regions: int = 400,
+    max_hits: int = 30,
+    chunk: int = 0x40000,
+) -> list[dict]:
+    """Search readable /proc/PID/mem mappings for exact UTF-8 and UTF-16LE text."""
+    q = (query or "").strip()
+    if not q:
+        return []
+    needles = [
+        ("utf-8", q.encode("utf-8")),
+        ("utf-16le", q.encode("utf-16-le")),
+    ]
+    hits: list[dict] = []
+    try:
+        mem = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+    except (FileNotFoundError, PermissionError) as e:
+        raise RuntimeError(f"cannot open mem of pid {pid}: {e}") from e
+    try:
+        checked = 0
+        for start, end, _perms, _path in _read_maps(pid):
+            size = end - start
+            if size < 0x1000 or size > 0x2000000:
+                continue
+            if checked >= max_regions or len(hits) >= max_hits:
+                break
+            checked += 1
+            try:
+                data = os.pread(mem, min(size, chunk), start)
+            except OSError:
+                continue
+            for enc, needle in needles:
+                pos = data.find(needle)
+                while pos != -1 and len(hits) < max_hits:
+                    addr = hex(start + pos)
+                    hits.append({
+                        "addr": addr,
+                        "encoding": enc,
+                        "hook_code": f"R@{addr}",
+                        "preview": q[:120],
+                    })
+                    pos = data.find(needle, pos + len(needle))
+    finally:
+        try:
+            os.close(mem)
+        except OSError:
+            pass
+    return hits
+
+
 class ProcMemBackend(HookBackend):
     """Poll-based backend: scan on demand, emit new strings via callback."""
 
@@ -153,10 +206,19 @@ class ProcMemBackend(HookBackend):
         return out
 
     def detach(self) -> None:
-        self._status = HookStatus()
+        self._status = HookStatus(backend=self.name)
         # A detached backend must not keep scanning the old process:
         # poll() raises "not attached" until attach() runs again.
         self._poll_pid = None
+
+    def search_hooks(self, query: str, timeout_s: float = 10.0) -> list[dict]:
+        pid = getattr(self, "_poll_pid", None)
+        if pid is None:
+            return []
+        try:
+            return search_text_in_memory(pid, query)
+        except Exception:
+            return []
 
     @property
     def status(self) -> HookStatus:

@@ -1,0 +1,305 @@
+"""LD_PRELOAD Unix-socket hook backend for native Linux games. Stdlib only.
+
+Zero Frida, zero ptrace_scope issues: works with Steam Launch Options
+(`crescent --launch-hook %command%`) by setting LD_PRELOAD=libcrescent_hook.so
+and CRESCENT_HOOK_SOCK=<socket_path>.
+"""
+from __future__ import annotations
+
+import json
+import os
+import selectors
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+from .base import HookBackend, HookEvent, HookStatus
+from .frida_backend import _looks_like_game_text
+
+
+def hook_socket_path() -> Path:
+    base = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    candidate = Path(base) / f"crescent-hook-{uid}.sock"
+    if len(str(candidate).encode("utf-8")) >= 100:
+        return Path("/tmp") / f"crescent-hook-{uid}.sock"
+    return candidate
+
+
+def _csrc_path() -> Path:
+    return Path(__file__).resolve().parents[3] / "csrc" / "crescent_hook_preload.c"
+
+
+def find_preload_library() -> Path | None:
+    """Locate a prebuilt libcrescent_hook.so if present."""
+    env_path = (os.environ.get("CRESCENT_HOOK_PRELOAD_LIB") or "").strip()
+    if env_path:
+        p = Path(env_path)
+        if p.is_file():
+            return p
+    candidates = [
+        Path(__file__).resolve().parents[3] / "build" / "libcrescent_hook.so",
+        Path.home() / ".cache" / "crescent" / "libcrescent_hook.so",
+    ]
+    for c in candidates:
+        if c.is_file():
+            return c
+    return None
+
+
+def ensure_preload_library(compile_if_missing: bool = True) -> Path | None:
+    """Return path to libcrescent_hook.so, compiling into XDG cache in dev runs."""
+    found = find_preload_library()
+    src = _csrc_path()
+    if found is not None:
+        if src.is_file() and found == Path.home() / ".cache" / "crescent" / "libcrescent_hook.so":
+            try:
+                if found.stat().st_mtime >= src.stat().st_mtime:
+                    return found
+            except OSError:
+                return found
+        else:
+            return found
+    if not compile_if_missing or not src.is_file():
+        return None
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        return None
+    out_dir = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "crescent"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "libcrescent_hook.so"
+    tmp = out_dir / f".libcrescent_hook.{os.getpid()}.so"
+    res = subprocess.run(
+        [cc, "-shared", "-fPIC", "-O2", str(src), "-ldl", "-pthread", "-o", str(tmp)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if res.returncode != 0 or not tmp.is_file():
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+    tmp.replace(out)
+    return out
+
+
+class PreloadSocketBackend(HookBackend):
+    """Unix-socket listener receiving JSON-lines events from libcrescent_hook.so."""
+
+    name = "ldpreload"
+
+    def __init__(self, sock_path: Path | None = None, min_len: int = 2):
+        self.sock_path = sock_path or hook_socket_path()
+        self.min_len = min_len
+        self._srv: socket.socket | None = None
+        self._stop_ev = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._on_text = None
+        self._status = HookStatus(backend=self.name)
+        self._clients: dict[socket.socket, bytearray] = {}
+
+    def available(self) -> bool:
+        return find_preload_library() is not None or (
+            _csrc_path().is_file() and bool(shutil.which("cc") or shutil.which("gcc"))
+        )
+
+    def list_processes(self) -> list[dict]:
+        from .wine_env import list_processes
+        return [p.to_dict() for p in list_processes() if p.kind == "native"]
+
+    def attach(self, pid_or_name: int | str = "preload", on_text=None) -> HookStatus:
+        self.detach()
+        self._on_text = on_text
+        self._stop_ev.clear()
+        try:
+            self.sock_path.parent.mkdir(parents=True, exist_ok=True)
+            self.sock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(self.sock_path))
+        os.chmod(self.sock_path, 0o600)
+        srv.listen(16)
+        srv.setblocking(False)
+        self._srv = srv
+        self._thread = threading.Thread(
+            target=self._serve_loop, name="crescent-preload-hook", daemon=True
+        )
+        self._thread.start()
+        self._status = HookStatus(
+            attached=True,
+            process=str(pid_or_name or "LD_PRELOAD listener"),
+            pid=0,
+            detail=f"listening on {self.sock_path.name}",
+            backend=self.name,
+            kind="native",
+        )
+        return self._status
+
+    def _serve_loop(self) -> None:
+        srv = self._srv
+        if srv is None:
+            return
+        sel = selectors.DefaultSelector()
+        sel.register(srv, selectors.EVENT_READ, data="accept")
+        try:
+            while not self._stop_ev.is_set():
+                events = sel.select(timeout=0.1)
+                for key, _ in events:
+                    if key.data == "accept":
+                        try:
+                            conn, _ = srv.accept()
+                            conn.setblocking(False)
+                            self._clients[conn] = bytearray()
+                            sel.register(conn, selectors.EVENT_READ, data="client")
+                        except OSError:
+                            pass
+                    else:
+                        conn = key.fileobj
+                        assert isinstance(conn, socket.socket)
+                        try:
+                            chunk = conn.recv(16384)
+                        except OSError:
+                            chunk = b""
+                        if not chunk:
+                            try:
+                                sel.unregister(conn)
+                            except Exception:
+                                pass
+                            self._clients.pop(conn, None)
+                            try:
+                                conn.close()
+                            except OSError:
+                                pass
+                            continue
+                        buf = self._clients.get(conn)
+                        if buf is None:
+                            continue
+                        buf.extend(chunk)
+                        while b"\n" in buf:
+                            idx = buf.index(b"\n")
+                            raw = bytes(buf[:idx])
+                            del buf[: idx + 1]
+                            self._handle_line(raw.decode("utf-8", "replace"))
+        finally:
+            for conn in list(self._clients):
+                try:
+                    sel.unregister(conn)
+                    conn.close()
+                except Exception:
+                    pass
+            self._clients.clear()
+            try:
+                sel.close()
+            except Exception:
+                pass
+
+    def _handle_line(self, line: str) -> None:
+        s = line.strip()
+        if not s:
+            return
+        try:
+            msg = json.loads(s)
+        except ValueError:
+            return
+        if not isinstance(msg, dict):
+            return
+        text = str(msg.get("text") or "")
+        fragment = bool(msg.get("fragment", False))
+        if not fragment and not _looks_like_game_text(text, self.min_len):
+            return
+        sym = str(msg.get("sym") or "preload")
+        ctx_s = str(msg.get("ctx") or "0x0")
+        try:
+            ctx = int(ctx_s, 16)
+        except ValueError:
+            ctx = 0
+        pid = int(msg.get("pid") or 0)
+        if pid and not self._status.pid:
+            self._status.pid = pid
+        ev = HookEvent(
+            text=text,
+            address=ctx_s,
+            info=sym,
+            thread_name=sym,
+            hook_code=f"H@preload!{sym}",
+            ctx=ctx,
+            pid=pid,
+            fragment=fragment,
+        )
+        cb = self._on_text
+        if cb is not None:
+            try:
+                cb(ev)
+            except Exception:
+                pass
+
+    def detach(self) -> None:
+        self._stop_ev.set()
+        t = self._thread
+        self._thread = None
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=1.0)
+        srv = self._srv
+        self._srv = None
+        if srv is not None:
+            try:
+                srv.close()
+            except OSError:
+                pass
+            try:
+                self.sock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        self._status = HookStatus(backend=self.name)
+
+    @property
+    def status(self) -> HookStatus:
+        return self._status
+
+
+def _looks_like_nwjs_or_electron(argv: list[str]) -> bool:
+    if not argv:
+        return False
+    base = os.path.basename(argv[0]).lower()
+    if base in ("nw", "nwjs", "electron", "game"):
+        parent = Path(argv[0]).resolve().parent
+        if (parent / "package.json").is_file() or (parent / "www").is_dir():
+            return True
+    return base in ("nw", "nwjs")
+
+
+def launch_with_hook(
+    argv: list[str],
+    *,
+    sock_path: Path | None = None,
+    freetype: bool = False,
+    cdp_port: int = 9222,
+) -> int:
+    """Launch a native Linux game with LD_PRELOAD (or CDP for NW.js/RPG Maker)."""
+    if not argv:
+        raise ValueError("launch_with_hook requires a command to run")
+    cmd = list(argv)
+    env = dict(os.environ)
+
+    if _looks_like_nwjs_or_electron(cmd) and not any(
+        a.startswith("--remote-debugging-port") for a in cmd
+    ):
+        cmd.append(f"--remote-debugging-port={int(cdp_port)}")
+    else:
+        lib = ensure_preload_library(compile_if_missing=True)
+        if lib is None:
+            raise RuntimeError(
+                "libcrescent_hook.so unavailable (no prebuilt library and no C compiler found)"
+            )
+        prev = env.get("LD_PRELOAD", "").strip()
+        env["LD_PRELOAD"] = f"{lib}:{prev}" if prev else str(lib)
+        env["CRESCENT_HOOK_SOCK"] = str(sock_path or hook_socket_path())
+        if freetype:
+            env["CRESCENT_HOOK_FREETYPE"] = "1"
+
+    res = subprocess.run(cmd, env=env, check=False)
+    return int(res.returncode)

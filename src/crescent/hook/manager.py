@@ -155,6 +155,12 @@ class HookManager:
             return LunaHookBridgeBackend(lunahook_dir=luna_dir, wine_prefix=wine_prefix)
         if name == "textractor":
             return TextractorCliBackend(textractor_dir=tr_dir, wine_prefix=wine_prefix)
+        if name == "ldpreload":
+            from .preload_backend import PreloadSocketBackend
+            return PreloadSocketBackend()
+        if name == "cdp":
+            from .cdp_backend import CdpBackend
+            return CdpBackend()
         if name == "frida":
             return FridaBackend(kind="auto")
         if name == "procmem":
@@ -163,8 +169,8 @@ class HookManager:
 
         # Auto-select based on target classification (Wine/Proton vs native ELF).
         is_wine = False
+        info = None
         if target is not None:
-            info = None
             if isinstance(target, int):
                 info = inspect_process(target)
             elif str(target).strip().isdigit():
@@ -187,6 +193,12 @@ class HookManager:
             tr = TextractorCliBackend(textractor_dir=tr_dir, wine_prefix=wine_prefix)
             if tr.available():
                 return tr
+
+        if info is not None and (
+            info.engine_hint == "rpgmaker" or "--remote-debugging-port" in info.cmdline
+        ):
+            from .cdp_backend import CdpBackend
+            return CdpBackend()
 
         frida_be = FridaBackend(kind="auto")
         if frida_be.available():
