@@ -710,7 +710,7 @@ Item {
                     Card {
                         Layout.fillWidth: true
                         title: "Context, glossary & OCR overrides"
-                        subtitle: "Optional per-profile overrides; leave inherited to follow global settings."
+                        subtitle: "Per-profile overrides; leave inherited to follow global settings."
 
                         SettingRow {
                             resetKey: "ocr_color_mode"
@@ -754,7 +754,7 @@ Item {
                             resetKey: "game_context_enabled"
                             resetTarget: "profile"
                             label: "Enable context & glossary"
-                            description: "Opt-in LLM hint and terminology table for this profile"
+                            description: "LLM context and terminology for this profile"
                             AppSwitch {
                                 id: profileCtxSwitch
                                 Accessible.name: "Enable context & glossary"
@@ -765,6 +765,30 @@ Item {
                                     function onValuesChanged() { profileCtxSwitch.syncChecked() }
                                 }
                                 onToggled: App.profileEditor.setValue("game_context_enabled", checked)
+                            }
+                        }
+                        SettingRow {
+                            label: "Preset"
+                            description: "Fill profile context and glossary from a template"
+                            RowLayout {
+                                spacing: 8
+                                AppComboBox {
+                                    id: profilePresetCombo
+                                    Layout.preferredWidth: 190
+                                    Accessible.name: "Profile context preset"
+                                    model: App.contextPresets.map(function(p) { return p.name })
+                                }
+                                AppButton {
+                                    text: "Apply"
+                                    variant: "secondary"
+                                    enabled: profilePresetCombo.currentIndex >= 0
+                                             && profilePresetCombo.currentIndex < App.contextPresets.length
+                                    onClicked: {
+                                        var p = App.contextPresets[profilePresetCombo.currentIndex]
+                                        if (p)
+                                            App.applyContextPreset(p.id, "profile")
+                                    }
+                                }
                             }
                         }
                         SettingRow {
@@ -891,7 +915,7 @@ Item {
                             resetKey: "wine_prefix"
                             resetTarget: "profile"
                             label: "Wine prefix"
-                            description: "Optional override; auto-detected from running Wine/Proton process"
+                            description: "Auto-detected from running Wine/Proton process"
                             ProfileSettingField {
                                 Layout.preferredWidth: 220
                                 fieldKey: "wine_prefix"

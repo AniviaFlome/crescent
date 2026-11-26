@@ -148,7 +148,7 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Google (free)"
+            title: "Google"
             subtitle: App.providerNames.indexOf("google") >= 0
                       ? "Active in provider chain · no setup required"
                       : "Not in provider chain · no setup required"
@@ -198,7 +198,7 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Caching & throttling"
-            subtitle: "Luna-style: sqlite cache + delay between requests"
+            subtitle: "SQLite cache and delay between requests"
 
             SettingRow {
                 resetKey: "use_trans_cache"
@@ -273,23 +273,47 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Context & glossary (opt-in)"
-            subtitle: "Generic for any game or media — sent to LLM translators only when enabled; profiles can override"
+            title: "Context & glossary"
+            subtitle: "Sent to LLM translators; profiles can override"
 
             SettingRow {
                 resetKey: "game_context_enabled"
                 label: "Enable context & glossary"
-                description: "Off by default. Turn on to send the context note and glossary below to Ollama / OpenAI-compatible models"
+                description: "Send context and glossary to Ollama and OpenAI-compatible models"
                 SettingSwitch {
                     configKey: "game_context_enabled"
                     Accessible.name: "Enable context and glossary"
                 }
             }
             SettingRow {
+                label: "Preset"
+                description: "Fill context and glossary from a template"
+                RowLayout {
+                    spacing: 8
+                    AppComboBox {
+                        id: globalPresetCombo
+                        Layout.preferredWidth: 190
+                        Accessible.name: "Context preset"
+                        model: App.contextPresets.map(function(p) { return p.name })
+                    }
+                    AppButton {
+                        text: "Apply"
+                        variant: "secondary"
+                        enabled: globalPresetCombo.currentIndex >= 0
+                                 && globalPresetCombo.currentIndex < App.contextPresets.length
+                        onClicked: {
+                            var p = App.contextPresets[globalPresetCombo.currentIndex]
+                            if (p)
+                                App.applyContextPreset(p.id, "settings")
+                        }
+                    }
+                }
+            }
+            SettingRow {
                 visible: App.settings.values.game_context_enabled
                 resetKey: "game_context"
                 label: "Context"
-                description: "Genre, tone or setting hint for any game"
+                description: "Genre, tone, or setting hint"
                 SettingTextField {
                     Layout.preferredWidth: 280
                     configKey: "game_context"

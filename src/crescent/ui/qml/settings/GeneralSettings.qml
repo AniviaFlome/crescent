@@ -154,7 +154,7 @@ ScrollView {
             SettingRow {
                 resetKey: "clipboard_auto_output"
                 label: "Auto-output to clipboard"
-                description: "Luna-style: copy results as you translate"
+                description: "Copy results automatically as you translate"
                 SettingComboBox {
                     Layout.preferredWidth: 160
                     configKey: "clipboard_auto_output"

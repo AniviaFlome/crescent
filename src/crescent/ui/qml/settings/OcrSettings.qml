@@ -244,7 +244,7 @@ ScrollView {
                 SettingSwitch { configKey: "tp_dedup"; Accessible.name: "Deduplicate repeated streams" }
             }
             Text {
-                text: "Pre-translation replace rules (optional · one 'find => replace' per line, prefix 're:' for regex)"
+                text: "Pre-translation replace rules (one 'find => replace' per line, prefix 're:' for regex)"
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
