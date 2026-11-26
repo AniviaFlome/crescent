@@ -91,8 +91,8 @@ class PreloadSocketBackend(HookBackend):
 
     name = "ldpreload"
 
-    def __init__(self, sock_path: Path | None = None, min_len: int = 2):
-        self.sock_path = sock_path or hook_socket_path()
+    def __init__(self, sock_path: Path | str | None = None, min_len: int = 2):
+        self.sock_path = Path(sock_path) if sock_path else hook_socket_path()
         self.min_len = min_len
         self._srv: socket.socket | None = None
         self._stop_ev = threading.Event()
