@@ -18,7 +18,7 @@ def format_glossary_hint(glossary: list[dict] | None = None,
     parts: list[str] = []
     ctx = (game_context or "").strip()
     if ctx:
-        parts.append(f"Context: {ctx}")
+        parts.append(f"Context:\n{ctx}" if "\n" in ctx else f"Context: {ctx}")
     entries: list[str] = []
     for item in (glossary or []):
         if not isinstance(item, dict):

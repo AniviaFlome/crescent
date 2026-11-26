@@ -287,7 +287,7 @@ ScrollView {
             }
             SettingRow {
                 label: "Preset"
-                description: "Fill context and glossary from a template"
+                description: "Fill context from a template"
                 RowLayout {
                     spacing: 8
                     AppComboBox {
@@ -309,20 +309,45 @@ ScrollView {
                     }
                 }
             }
-            SettingRow {
+            RowLayout {
                 visible: App.settings.values.game_context_enabled
-                resetKey: "game_context"
-                label: "Context"
-                description: "Genre, tone, or setting hint"
-                SettingTextField {
-                    Layout.preferredWidth: 280
-                    configKey: "game_context"
-                    placeholderText: "e.g. Visual novel / RPG; keep tone and names consistent"
+                Layout.fillWidth: true
+                spacing: 6
+                Text {
+                    text: "Context"
+                    color: Colors.colors.textSecondary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                    Layout.fillWidth: true
+                }
+                ResetButton {
+                    visible: App.settings.values.game_context !== App.settings.defaults.game_context
+                    onClicked: App.settings.resetValue("game_context")
+                }
+            }
+            AppTextArea {
+                id: globalContextField
+                visible: App.settings.values.game_context_enabled
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(92, contentHeight + topPadding + bottomPadding)
+                placeholderText: "Genre, tone, setting, and translation rules for LLM models"
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                Component.onCompleted: syncText(App.settings.values.game_context || "", true)
+                Connections {
+                    target: App.settings
+                    function onValuesChanged() {
+                        globalContextField.syncText(App.settings.values.game_context || "", false)
+                    }
+                }
+                onTextChanged: {
+                    if (activeFocus && text !== (App.settings.values.game_context || ""))
+                        App.settings.setValue("game_context", text)
                 }
             }
             Text {
                 visible: App.settings.values.game_context_enabled
-                text: "Glossary (one 'Source = Target' or 'Source -> Target' pair per line)"
+                text: "Glossary"
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -334,7 +359,7 @@ ScrollView {
                 visible: App.settings.values.game_context_enabled
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
-                placeholderText: "Character Name = Translated Name"
+                placeholderText: "Source = Target"
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.glossary_text || "", true)

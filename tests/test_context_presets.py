@@ -1,14 +1,14 @@
-from crescent.config import AppConfig, Profile, parse_glossary
 from crescent.context_presets import (
     CONTEXT_PRESETS,
     get_context_preset,
     list_context_presets,
 )
+from crescent.translate.ollama import format_glossary_hint
 
 
-def test_context_presets_structure_and_glossaries():
+def test_context_presets_are_rich_and_glossary_free():
     presets = list_context_presets()
-    assert len(presets) == len(CONTEXT_PRESETS) >= 5
+    assert len(presets) == len(CONTEXT_PRESETS) >= 6
     ids = [p["id"] for p in presets]
     assert len(ids) == len(set(ids))
     assert "ace_attorney" in ids
@@ -16,43 +16,46 @@ def test_context_presets_structure_and_glossaries():
     for p in presets:
         assert p["id"].strip()
         assert p["name"].strip()
-        assert p["context"].strip()
-        if p["glossary"].strip():
-            pairs = parse_glossary(p["glossary"])
-            assert len(pairs) >= 1
-            for item in pairs:
-                assert item["src"] and item["dst"]
+        assert "\n" in p["context"]
+        assert len(p["context"]) >= 180
+        assert "glossary" not in p
 
 
-def test_ace_attorney_preset_content():
+def test_ace_attorney_special_preset_content():
     aa = get_context_preset("ace_attorney")
     assert aa is not None
     assert aa["name"] == "Ace Attorney"
-    assert "Courtroom" in aa["context"]
-    pairs = {item["src"]: item["dst"] for item in parse_glossary(aa["glossary"])}
-    assert pairs["成歩堂 龍一"] == "Phoenix Wright"
-    assert pairs["御剣 怜侍"] == "Miles Edgeworth"
-    assert pairs["異議あり！"] == "Objection!"
+    assert "Gyakuten Saiban" in aa["context"]
+    assert "cross-examinations" in aa["context"]
+    assert "contradictions" in aa["context"]
     assert get_context_preset("does_not_exist") is None
 
 
-def test_apply_context_preset_updates_editors(qapp, tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    from crescent.ui.editors import ProfileEditor, SettingsEditor
-
-    cfg = AppConfig()
-    prof = Profile(name="aa-test")
-    se = SettingsEditor(cfg)
-    pe = ProfileEditor(prof, cfg)
-
+def test_multiline_context_formatting_in_prompt():
     aa = get_context_preset("ace_attorney")
     assert aa is not None
+    hint = format_glossary_hint([], aa["context"])
+    assert hint.startswith("Context:\nGame: Ace Attorney")
+    assert format_glossary_hint([], "Single line") == "Context: Single line\n"
 
-    for ed in (se, pe):
-        ed.setValue("game_context_enabled", True)
-        ed.setValue("game_context", aa["context"])
-        ed.setValue("glossary_text", aa["glossary"])
-        assert ed.values["game_context_enabled"] is True
-        assert ed.values["game_context"] == aa["context"]
-        assert "Phoenix Wright" in ed.values["glossary_text"]
-        assert ed.dirty is True
+
+def test_apply_context_preset_preserves_existing_glossary(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    from crescent.ui.controller import AppController
+
+    ctrl = AppController(headless=True)
+    try:
+        ctrl.settings.setValue("glossary_text", "カスタム = Custom")
+        ctrl.profileEditor.setValue("glossary_text", "固有 = Unique")
+
+        ctrl.applyContextPreset("ace_attorney", "settings")
+        assert ctrl.settings.values["game_context_enabled"] is True
+        assert "Ace Attorney" in ctrl.settings.values["game_context"]
+        assert ctrl.settings.values["glossary_text"] == "カスタム = Custom"
+
+        ctrl.applyContextPreset("ace_attorney", "profile")
+        assert ctrl.profileEditor.values["game_context_enabled"] is True
+        assert "Ace Attorney" in ctrl.profileEditor.values["game_context"]
+        assert ctrl.profileEditor.values["glossary_text"] == "固有 = Unique"
+    finally:
+        ctrl.shutdown()

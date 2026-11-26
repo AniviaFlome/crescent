@@ -639,7 +639,6 @@ class AppController(QObject):
         editor = self._profile_editor if (target or "").strip().lower() == "profile" else self._settings
         editor.setValue("game_context_enabled", True)
         editor.setValue("game_context", preset["context"])
-        editor.setValue("glossary_text", preset["glossary"])
         self.toastRequested.emit(f"Applied preset: {preset['name']}")
 
     @Property(bool, constant=True)

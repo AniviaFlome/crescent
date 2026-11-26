@@ -769,7 +769,7 @@ Item {
                         }
                         SettingRow {
                             label: "Preset"
-                            description: "Fill profile context and glossary from a template"
+                            description: "Fill profile context from a template"
                             RowLayout {
                                 spacing: 8
                                 AppComboBox {
@@ -791,20 +791,51 @@ Item {
                                 }
                             }
                         }
-                        SettingRow {
+                        RowLayout {
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
-                            resetKey: "game_context"
-                            resetTarget: "profile"
-                            label: "Context"
-                            ProfileSettingField {
-                                Layout.preferredWidth: 260
-                                fieldKey: "game_context"
-                                placeholderText: App.profileEditor.effectiveValues.game_context || "e.g. Courtroom VN, RPG, action game…"
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                text: "Context"
+                                color: Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                Layout.fillWidth: true
+                            }
+                            ResetButton {
+                                visible: !App.profileEditor.isInherited("game_context")
+                                onClicked: App.profileEditor.resetValue("game_context")
+                            }
+                        }
+                        AppTextArea {
+                            id: profileContextField
+                            visible: !!App.profileEditor.effectiveValues.game_context_enabled
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.max(88, contentHeight + topPadding + bottomPadding)
+                            placeholderText: App.profileEditor.effectiveValues.game_context || "Genre, tone, setting, and translation rules for this profile"
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            Component.onCompleted: syncText(App.profileEditor.values.game_context || "", true)
+                            Connections {
+                                target: App.profileEditor
+                                function onValuesChanged() {
+                                    profileContextField.syncText(App.profileEditor.values.game_context || "", false)
+                                }
+                            }
+                            Connections {
+                                target: App
+                                function onActiveProfileChanged() {
+                                    profileContextField.syncText(App.profileEditor.values.game_context || "", true)
+                                }
+                            }
+                            onTextChanged: {
+                                if (activeFocus && text !== (App.profileEditor.values.game_context || ""))
+                                    App.profileEditor.setValue("game_context", text)
                             }
                         }
                         Text {
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
-                            text: "Profile glossary (merged with global glossary · one 'Source = Target' per line)"
+                            text: "Profile glossary"
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -816,7 +847,7 @@ Item {
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
-                            placeholderText: "Term = Translation"
+                            placeholderText: "Source = Target"
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontSmall
                             Component.onCompleted: syncText(App.profileEditor.values.glossary_text || "", true)
