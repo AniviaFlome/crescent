@@ -9,10 +9,14 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Colors.metrics.spacing16
+        anchors.leftMargin: Colors.metrics.spacing16
+        anchors.topMargin: Colors.metrics.spacing16
+        anchors.bottomMargin: Colors.metrics.spacing16
+        anchors.rightMargin: 0
         spacing: Colors.metrics.spacing16
 
         PageHeader {
+            Layout.rightMargin: Colors.metrics.spacing16
             title: "Diagnostics"
             subtitle: "Check capabilities and inspect complete error details."
             AppButton {
@@ -27,21 +31,13 @@ Item {
                 variant: "secondary"
                 onClicked: App.copyDiagnostics()
             }
-            AppButton {
-                text: App.selfTestRunning ? "Testing…" : "Run self-test"
-                iconName: "zap"
-                variant: "primary"
-                loading: App.selfTestRunning
-                enabled: !App.selfTestRunning
-                onClicked: App.runSelfTest()
-            }
         }
         ScrollView {
             id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            rightPadding: Colors.metrics.spacing12
+            rightPadding: Colors.metrics.spacing16
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ScrollBar.vertical: AppScrollBar {}
@@ -71,7 +67,7 @@ Item {
                                     wrapMode: Text.Wrap
                                 }
                                 Text {
-                                    text: (modelData.ok ? "Available · " : "Unavailable · ") + modelData.detail
+                                    text: modelData.detail
                                     textFormat: Text.PlainText
                                     color: modelData.ok ? Colors.colors.textSecondary : Colors.colors.warning
                                     font.family: Colors.fontFamily
@@ -95,62 +91,6 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 20
                                 wrapMode: Text.Wrap
-                            }
-                        }
-                    }
-                }
-                Card {
-                    Layout.fillWidth: true
-                    title: "Self-test"
-                    subtitle: "One capture → OCR → translation pass. This can contact your configured providers. Save settings before testing."
-                    Repeater {
-                        model: [
-                            { key: "pipeline", label: "Pipeline" },
-                            { key: "capture", label: "Capture" },
-                            { key: "ocr", label: "OCR" },
-                            { key: "translate", label: "Translate" }
-                        ]
-                        RowLayout {
-                            readonly property var result: App.selfTest[modelData.key]
-                            readonly property bool skipped: !!(result && result.skipped)
-                            Layout.fillWidth: true
-                            visible: modelData.key !== "pipeline" || result !== undefined
-                            spacing: Colors.metrics.spacing12
-                            StatusDot {
-                                state: !parent.result ? "idle"
-                                       : (parent.skipped ? "idle" : (parent.result.ok ? "ok" : "down"))
-                            }
-                            Text {
-                                text: modelData.label
-                                color: Colors.colors.textPrimary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontSmall
-                                // Same label column as the Capabilities list above.
-                                Layout.preferredWidth: 160
-                            }
-                            Text {
-                                text: !parent.result
-                                      ? "Not run / waiting for the previous stage"
-                                      : (parent.skipped ? "Skipped · " : (parent.result.ok ? "Passed · " : "Failed · ")) + parent.result.detail
-                                textFormat: Text.PlainText
-                                color: parent.result && !parent.result.ok && !parent.skipped
-                                       ? Colors.colors.warning : Colors.colors.textSecondary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontCaption
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                wrapMode: Text.WrapAnywhere
-                            }
-                            Badge {
-                                visible: parent.result !== undefined
-                                text: !parent.result ? "" : (parent.skipped ? "Skipped" : (parent.result.ok ? "Passed" : "Failed"))
-                                tone: !parent.result ? "muted" : (parent.skipped ? "muted" : (parent.result.ok ? "success" : "danger"))
-                            }
-                            Text {
-                                text: parent.result && !parent.skipped ? parent.result.ms + " ms" : ""
-                                color: Colors.colors.textMuted
-                                font.family: Colors.monoFamily
-                                font.pixelSize: Colors.metrics.fontCaption
                             }
                         }
                     }
@@ -214,7 +154,7 @@ Item {
                 Card {
                     Layout.fillWidth: true
                     title: "Report"
-                    subtitle: "Refresh or Copy report updates all capability checks and includes active profile & self-test details."
+                    subtitle: "Refresh or copy full diagnostic details."
                     TextArea {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.max(260, contentHeight + topPadding + bottomPadding)

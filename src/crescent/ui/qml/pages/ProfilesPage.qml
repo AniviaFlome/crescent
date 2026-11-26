@@ -55,10 +55,14 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Colors.metrics.spacing16
+        anchors.leftMargin: Colors.metrics.spacing16
+        anchors.topMargin: Colors.metrics.spacing16
+        anchors.bottomMargin: Colors.metrics.spacing16
+        anchors.rightMargin: 0
         spacing: Colors.metrics.spacing16
 
         PageHeader {
+            Layout.rightMargin: Colors.metrics.spacing16
             title: "Profiles"
             subtitle: App.profileEditor.dirty ? "Unsaved profile changes · Save to apply." : "Capture regions and per-game overrides."
 
@@ -287,7 +291,7 @@ Item {
                 Layout.fillHeight: true
                 Layout.minimumWidth: 0
                 clip: true
-                rightPadding: Colors.metrics.spacing12
+                rightPadding: Colors.metrics.spacing16
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: AppScrollBar {}

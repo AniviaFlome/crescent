@@ -195,6 +195,7 @@ class AppController(QObject):
         self._onboarding_done = bool(self.cfg.onboarding_done)
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
+        self._provider_test_results: dict[str, dict] = {}
         self._self_test: dict[str, dict] = {}
         self._self_test_running = False
         self._capabilities: list[dict] = []
@@ -611,6 +612,10 @@ class AppController(QObject):
     @Property("QStringList", notify=providersChanged)
     def providerNames(self):
         return self._providers.names
+
+    @Property("QVariantMap", notify=providersChanged)
+    def providerTestResults(self) -> dict:
+        return dict(self._provider_test_results)
 
     @Property(str, constant=True)
     def version(self) -> str:
@@ -1088,10 +1093,28 @@ class AppController(QObject):
 
     @Slot(str, bool, str)
     def _on_provider_status(self, name: str, ok: bool, detail: str) -> None:
+        nl = (name or "").strip().lower()
         self._providers.setStatus(name, "ok" if ok else "down", detail)
-        if name.lower().startswith("ollama"):
+        self._provider_test_results[nl] = {
+            "status": "ok" if ok else "down",
+            "detail": detail,
+        }
+        if nl.startswith("ollama"):
             self._ollama_status = "ready" if ok else detail
         self._diagnostics_report = self._build_report()
+        label = {
+            "google": "Google",
+            "deepl": "DeepL",
+            "openai-compat": "LLM",
+            "libre": "LibreTranslate",
+            "lingva": "Lingva",
+            "ollama": "Ollama",
+            "bing": "Bing",
+            "mymemory": "MyMemory",
+        }.get(nl, name)
+        self.toastRequested.emit(
+            f"{label}: {detail}" if ok else f"{label} test failed: {detail}"
+        )
         self.providersChanged.emit()
         self.stateChanged.emit()
 
@@ -1996,6 +2019,7 @@ class AppController(QObject):
         vals = self._settings.values
         nl = (name or "").strip().lower()
         self._providers.setStatus(name, "checking", "Testing…")
+        self._provider_test_results[nl] = {"status": "checking", "detail": "Testing…"}
         if nl == "openai-compat" or nl.startswith("llm:"):
             host = str(vals.get("openai_endpoint", "") or "")
             model = str(vals.get("openai_model", "") or "")
@@ -3704,57 +3728,43 @@ class AppController(QObject):
         if monitors:
             mss_detail = f"{max(0, len(monitors) - 1)} monitor(s)"
         elif mss_installed and self._wayland:
-            mss_detail = "mss installed; Wayland exposes no X11 monitor list"
+            mss_detail = "Not available on Wayland"
         elif mss_installed:
-            mss_detail = "mss installed; no X11 display"
+            mss_detail = "No X11 display"
         else:
-            mss_detail = "mss not installed"
+            mss_detail = "Not installed"
         try:
             from ..capture.portal import diagnose as portal_diagnose
             portal_info = portal_diagnose()
         except Exception as e:  # pragma: no cover - defensive
             portal_info = {"error": f"diagnose failed: {e}"}
         self._portal_diagnosis = portal_info
-        portal_detail = "PyGObject + GStreamer"
-        if not self._portal_available:
-            portal_detail = str(portal_info.get("error") or "not installed")
+        portal_detail = "PyGObject + GStreamer" if self._portal_available else "Not available"
         self._capabilities = [
             {"name": "ScreenCast portal", "ok": self._portal_available,
-             "detail": portal_detail,
-             "hint": "Run 'crescent --help-engines' to check PyGObject, GStreamer, and pipewiresrc." if not self._portal_available else ""},
+             "detail": portal_detail, "hint": ""},
             {"name": "Screenshot portal", "ok": screenshot_available(),
-             "detail": "one-shot stills" if screenshot_available() else "not installed",
-             "hint": "Install xdg-desktop-portal and dbus-next for portal stills, or rely on grim/mss." if not screenshot_available() else ""},
+             "detail": "Available" if screenshot_available() else "Not available", "hint": ""},
             {"name": "grim", "ok": shutil.which("grim") is not None,
-             "detail": shutil.which("grim") or "missing",
-             "hint": "Install grim for wlroots/Wayland desktop screenshot fallback." if shutil.which("grim") is None else ""},
+             "detail": shutil.which("grim") or "Not installed", "hint": ""},
             {"name": "slurp", "ok": shutil.which("slurp") is not None,
-             "detail": shutil.which("slurp") or "missing",
-             "hint": "Install slurp for native Wayland region selection (otherwise Qt fallback is used)." if shutil.which("slurp") is None else ""},
+             "detail": shutil.which("slurp") or "Not installed", "hint": ""},
             {"name": "GTK layer-shell", "ok": self._layer_shell,
-             "detail": "overlay above fullscreen" if self._layer_shell else "Qt fallback",
-             "hint": "Ensure PyGObject, gtk3, and gtk-layer-shell are available on Wayland." if not self._layer_shell else ""},
+             "detail": "Overlay above fullscreen" if self._layer_shell else "Qt fallback", "hint": ""},
             {"name": "RapidOCR", "ok": rapid_ok,
-             "detail": "primary engine" if rapid_ok else "not installed",
-             "hint": "Install with: pip install -e '.[ocr]' (or run inside nix develop)." if not rapid_ok else ""},
+             "detail": "Primary engine" if rapid_ok else "Not installed", "hint": ""},
             {"name": "onnxruntime", "ok": rapid_ok,
-             "detail": ", ".join(runtime_providers()) if rapid_ok else "not installed",
-             "hint": "Install onnxruntime or onnxruntime-gpu for RapidOCR inference." if not rapid_ok else ""},
+             "detail": ", ".join(runtime_providers()) if rapid_ok else "Not available", "hint": ""},
             {"name": "MangaOCR", "ok": manga_ok,
-             "detail": "fallback engine" if manga_ok else "not installed (pip extra 'ocr' includes it; nix: .#with-manga)",
-             "hint": "Optional Japanese fallback; build with nix build .#with-manga if needed." if not manga_ok else ""},
+             "detail": "Fallback engine" if manga_ok else "Not installed", "hint": ""},
             {"name": "Tesseract", "ok": tess_ok,
-             "detail": "CLI engine (jpn+eng)" if tess_ok else "tesseract binary missing",
-             "hint": "Optional CLI fallback; install tesseract + language packs." if not tess_ok else ""},
+             "detail": "Available" if tess_ok else "Not installed", "hint": ""},
             {"name": "OCR.space", "ok": bool(getattr(self.cfg, "ocrspace_api_key", "")),
-             "detail": "online engine (key set)" if getattr(self.cfg, "ocrspace_api_key", "") else "online engine (no API key)",
-             "hint": "Optional: add a free API key in Settings → OCR." if not getattr(self.cfg, "ocrspace_api_key", "") else ""},
+             "detail": "API key set" if getattr(self.cfg, "ocrspace_api_key", "") else "No API key", "hint": ""},
             {"name": "Google Vision", "ok": bool(getattr(self.cfg, "gvision_api_key", "")),
-             "detail": "online engine (key set)" if getattr(self.cfg, "gvision_api_key", "") else "online engine (no API key)",
-             "hint": "Optional: add a Cloud Vision key in Settings → OCR." if not getattr(self.cfg, "gvision_api_key", "") else ""},
+             "detail": "API key set" if getattr(self.cfg, "gvision_api_key", "") else "No API key", "hint": ""},
             {"name": "X11 monitors (mss)", "ok": bool(monitors),
-             "detail": mss_detail,
-             "hint": "Expected on Wayland; Qt/GDK monitor detection is used instead." if (not monitors and self._wayland) else ""},
+             "detail": mss_detail, "hint": ""},
         ]
         try:
             from ..hook.frida_backend import FridaBackend, read_ptrace_scope
@@ -3775,23 +3785,19 @@ class AppController(QObject):
             ptrace = read_ptrace_scope()
             self._capabilities.extend([
                 {"name": "Hook: LD_PRELOAD", "ok": preload_lib is not None or bool(shutil.which("cc") or shutil.which("gcc")),
-                 "detail": str(preload_lib) if preload_lib else ("on-demand C compile ready" if (shutil.which("cc") or shutil.which("gcc")) else "missing"),
-                 "hint": "Use `crescent --launch-hook %command%` for native Linux games (works with ptrace_scope=1)."},
+                 "detail": str(preload_lib) if preload_lib else ("Available" if (shutil.which("cc") or shutil.which("gcc")) else "Not available"),
+                 "hint": ""},
                 {"name": "Hook: Frida", "ok": frida_ok,
-                 "detail": "installed" if frida_ok else "not installed (pip extra 'hook')",
-                 "hint": "Optional for live native attach: pip install -e '.[hook]'." if not frida_ok else ""},
+                 "detail": "Installed" if frida_ok else "Not installed", "hint": ""},
                 {"name": "Hook: Wine / Proton", "ok": bool(wine_bin),
-                 "detail": wine_bin or "wine not on PATH (Proton prefixes still auto-detected)",
-                 "hint": "Install wine or run games via Steam Proton / Lutris." if not wine_bin else ""},
+                 "detail": wine_bin or "Not installed", "hint": ""},
                 {"name": "Hook: LunaHook", "ok": luna_ok,
-                 "detail": "32/64-bit host + bridge ready" if luna_ok else "not configured",
-                 "hint": "Place LunaHost32/64.dll + crescent-lunabridge32/64.exe in ~/.local/share/crescent/hook-engines/lunahook/ or set path in Settings → Advanced." if not luna_ok else ""},
+                 "detail": "Ready" if luna_ok else "Not configured", "hint": ""},
                 {"name": "Hook: TextractorCLI", "ok": tr_ok,
-                 "detail": "TextractorCLI.exe found" if tr_ok else "not configured",
-                 "hint": "Place x86/x64 TextractorCLI.exe in ~/.local/share/crescent/hook-engines/textractor/ or set path in Settings → Advanced." if not tr_ok else ""},
+                 "detail": "Ready" if tr_ok else "Not configured", "hint": ""},
                 {"name": "Linux ptrace_scope", "ok": ptrace in (None, 0),
-                 "detail": f"kernel.yama.ptrace_scope={ptrace}" if ptrace is not None else "unrestricted",
-                 "hint": "ptrace_scope>=1 blocks live Frida/procmem attach to running native processes. Wine hooking and `crescent --launch-hook` work without changing it." if (ptrace is not None and ptrace >= 1) else ""},
+                 "detail": f"Restricted (ptrace_scope={ptrace})" if (ptrace is not None and ptrace >= 1) else "Unrestricted",
+                 "hint": ""},
             ])
         except Exception:
             pass

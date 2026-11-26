@@ -8,7 +8,7 @@ ScrollView {
     id: root
     property string compositor: "niri"
     clip: true
-    rightPadding: Colors.metrics.spacing12
+    rightPadding: Colors.metrics.spacing16
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}

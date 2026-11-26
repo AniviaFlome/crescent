@@ -259,7 +259,7 @@ class TranslatorChain:
                 items.append(LibreTranslator(host=libre_host or "http://127.0.0.1:5000"))
             elif nl.startswith(("openai-compat", "llm:")):
                 # "llm:<model>" or "openai-compat" uses configured endpoint/key/model.
-                model = openai_model or "gpt-4o-mini"
+                model = (openai_model or "").strip()
                 if ":" in n:
                     _, maybe = n.split(":", 1)
                     if maybe.strip():

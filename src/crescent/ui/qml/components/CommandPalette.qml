@@ -40,8 +40,7 @@ Popup {
             { label: "Switch to Text Hook mode", run: function() { App.setInputMode("hook") } },
             { label: "Switch to Clipboard Watch mode", run: function() { App.setInputMode("clipboard") } },
             { label: "Listen for --launch-hook games", run: function() { App.hookListenPreload() } },
-            { label: "Detach hook", run: function() { App.hookDetach() } },
-            { label: "Run diagnostics self-test", run: function() { App.setCurrentPage(4); App.runSelfTest() } }
+            { label: "Detach hook", run: function() { App.hookDetach() } }
         ]
         var names = App.profiles.names
         for (var i = 0; i < names.length; i++) {

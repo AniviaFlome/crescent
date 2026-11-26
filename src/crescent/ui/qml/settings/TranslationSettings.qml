@@ -8,10 +8,48 @@ import "../components/Labels.js" as Labels
 ScrollView {
     id: root
     clip: true
-    rightPadding: Colors.metrics.spacing12
+    rightPadding: Colors.metrics.spacing16
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
+
+    component ProviderTestRow: RowLayout {
+        required property string providerKey
+        required property string buttonText
+        readonly property var probe: App.providerTestResults[providerKey] || null
+        readonly property bool testing: !!(probe && probe.status === "checking")
+        readonly property string detailText: probe ? String(probe.detail || "") : ""
+        Layout.fillWidth: true
+        spacing: 8
+
+        AppButton {
+            text: parent.testing ? "Testing…" : parent.buttonText
+            iconName: "zap"
+            loading: parent.testing
+            enabled: !parent.testing
+            onClicked: App.testProvider(parent.providerKey)
+        }
+        StatusDot {
+            visible: parent.probe !== null && !parent.testing
+            state: !parent.probe ? "idle" : (parent.probe.status === "ok" ? "ok" : "down")
+        }
+        Text {
+            visible: parent.detailText !== ""
+            text: parent.detailText
+            textFormat: Text.PlainText
+            color: (parent.probe && parent.probe.status === "down")
+                   ? Colors.colors.warning : Colors.colors.textSecondary
+            font.family: Colors.fontFamily
+            font.pixelSize: Colors.metrics.fontCaption
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+        }
+        Item {
+            visible: parent.detailText === ""
+            Layout.fillWidth: true
+        }
+    }
 
     ColumnLayout {
         width: root.availableWidth
@@ -153,15 +191,9 @@ ScrollView {
                       ? "Active in provider chain · no setup required"
                       : "Not in provider chain · no setup required"
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Test Google"
-                    iconName: "zap"
-                    onClicked: App.testProvider("google")
-                }
-                Item { Layout.fillWidth: true }
+            ProviderTestRow {
+                providerKey: "google"
+                buttonText: "Test Google"
             }
         }
 
@@ -183,15 +215,9 @@ ScrollView {
                     configKey: "deepl_api_key"
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Test DeepL"
-                    iconName: "zap"
-                    onClicked: App.testProvider("deepl")
-                }
-                Item { Layout.fillWidth: true }
+            ProviderTestRow {
+                providerKey: "deepl"
+                buttonText: "Test DeepL"
             }
         }
 
@@ -255,19 +281,14 @@ ScrollView {
                 resetKey: "openai_model"
                 label: "Model"
                 SettingTextField {
-                    Layout.preferredWidth: 200
+                    Layout.preferredWidth: 240
                     configKey: "openai_model"
+                    placeholderText: "e.g. deepseek-chat, gemini-2.5-flash"
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Test LLM"
-                    iconName: "zap"
-                    onClicked: App.testProvider("openai-compat")
-                }
-                Item { Layout.fillWidth: true }
+            ProviderTestRow {
+                providerKey: "openai-compat"
+                buttonText: "Test LLM"
             }
         }
 
@@ -415,15 +436,9 @@ ScrollView {
                     configKey: "libre_host"
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Test LibreTranslate"
-                    iconName: "zap"
-                    onClicked: App.testProvider("libre")
-                }
-                Item { Layout.fillWidth: true }
+            ProviderTestRow {
+                providerKey: "libre"
+                buttonText: "Test LibreTranslate"
             }
         }
 
@@ -440,15 +455,9 @@ ScrollView {
                     configKey: "lingva_host"
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Test Lingva"
-                    iconName: "zap"
-                    onClicked: App.testProvider("lingva")
-                }
-                Item { Layout.fillWidth: true }
+            ProviderTestRow {
+                providerKey: "lingva"
+                buttonText: "Test Lingva"
             }
         }
 
@@ -482,6 +491,8 @@ ScrollView {
                 }
             }
             RowLayout {
+                readonly property var probe: App.providerTestResults["ollama"] || null
+                readonly property bool testing: !!(probe && probe.status === "checking")
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
@@ -490,8 +501,10 @@ ScrollView {
                     onClicked: App.refreshOllamaModels()
                 }
                 AppButton {
-                    text: "Test Ollama"
+                    text: parent.testing ? "Testing…" : "Test Ollama"
                     iconName: "zap"
+                    loading: parent.testing
+                    enabled: !parent.testing
                     onClicked: App.testProvider("ollama")
                 }
                 Item { Layout.fillWidth: true }

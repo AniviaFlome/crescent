@@ -7,7 +7,7 @@ import "../components"
 ScrollView {
     id: root
     clip: true
-    rightPadding: Colors.metrics.spacing12
+    rightPadding: Colors.metrics.spacing16
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}

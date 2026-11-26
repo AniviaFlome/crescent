@@ -33,14 +33,14 @@ class OpenAICompatTranslator(Translator):
 
     def __init__(self, *, api_key: str = "", keys: list[str] | None = None,
                  endpoint: str = "https://api.openai.com/v1",
-                 model: str = "gpt-4o-mini", timeout: float = 60.0,
+                 model: str = "", timeout: float = 60.0,
                  temperature: float = 0.0, max_tokens: int = 1024,
                  system_prompt: str = "", prompt_template: str = "",
                  game_context: str = "", glossary: list[dict] | None = None):
         all_keys = [k for k in [*(keys or []), api_key] if k]
         self.keys = all_keys
-        self.endpoint = (endpoint or "https://api.openai.com/v1").rstrip("/")
-        self.model = model or "gpt-4o-mini"
+        self.endpoint = (endpoint or "").strip().rstrip("/")
+        self.model = (model or "").strip()
         self.timeout = timeout
         self.temperature = temperature
         self.max_tokens = max_tokens
@@ -59,6 +59,10 @@ class OpenAICompatTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
+        if not self.endpoint:
+            raise TranslateError("openai-compat: endpoint is not set")
+        if not self.model:
+            raise TranslateError("openai-compat: model is not set")
         ctx = ""
         if context:
             ctx = "\nPrevious lines:\n" + "\n".join(context[-5:])

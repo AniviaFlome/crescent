@@ -389,24 +389,35 @@ class PipelineWorker(QObject):
                 from ..translate.deepl import DeepLTranslator
                 out = DeepLTranslator(api_key=key).translate(
                     "hello", "English", "Japanese")
-                self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
+                sample = (out.text or "").strip().replace("\n", " ")[:40]
+                self.providerStatus.emit(
+                    name, bool(sample), f"OK · {sample}" if sample else "Empty reply")
                 return
             if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat") or nl.startswith("llm:"):
                 from ..translate.chain import TranslatorChain
                 is_openai = nl == "openai-compat" or nl.startswith("llm:")
                 is_libre = nl == "libre"
                 is_lingva = nl == "lingva"
+                resolved_endpoint = (ollama_host if is_openai and ollama_host
+                                     else getattr(self.cfg, "openai_endpoint", ""))
+                resolved_model = (ollama_model if is_openai and ollama_model
+                                  else getattr(self.cfg, "openai_model", ""))
+                if is_openai:
+                    if not (resolved_endpoint or "").strip():
+                        self.providerStatus.emit(name, False, "Endpoint missing")
+                        return
+                    if not (resolved_model or "").strip() and ":" not in nl:
+                        self.providerStatus.emit(name, False, "Model not set")
+                        return
                 chain = TranslatorChain.from_names(
                     [name],
                     ollama_host=self.cfg.ollama_host,
                     ollama_model=self.cfg.ollama_model,
                     deepl_key=self.cfg.deepl_api_key,
-                    openai_endpoint=(ollama_host if is_openai and ollama_host
-                                     else getattr(self.cfg, "openai_endpoint", "")),
+                    openai_endpoint=resolved_endpoint,
                     openai_key=(deepl_key if is_openai and deepl_key
                                 else getattr(self.cfg, "openai_api_key", "")),
-                    openai_model=(ollama_model if is_openai and ollama_model
-                                  else getattr(self.cfg, "openai_model", "")),
+                    openai_model=resolved_model,
                     libre_host=(ollama_host if is_libre and ollama_host
                                 else getattr(self.cfg, "libre_host", "")),
                     lingva_host=(ollama_host if is_lingva and ollama_host
@@ -416,11 +427,15 @@ class PipelineWorker(QObject):
                     self.providerStatus.emit(name, False, "Unknown provider")
                     return
                 out = chain.translators[0].translate("hello", "English", "Japanese")
-                self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
+                sample = (out.text or "").strip().replace("\n", " ")[:40]
+                self.providerStatus.emit(
+                    name, bool(sample), f"OK · {sample}" if sample else "Empty reply")
                 return
             from ..translate.google import GoogleFreeTranslator
             out = GoogleFreeTranslator().translate("hello", "English", "Japanese")
-            self.providerStatus.emit(name, bool(out.text), "OK" if out.text else "Empty reply")
+            sample = (out.text or "").strip().replace("\n", " ")[:40]
+            self.providerStatus.emit(
+                name, bool(sample), f"OK · {sample}" if sample else "Empty reply")
         except Exception as e:
             self.providerStatus.emit(name, False, str(e)[:160])
 

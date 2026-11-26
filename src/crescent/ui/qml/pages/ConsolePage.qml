@@ -189,7 +189,8 @@ Item {
             Layout.fillHeight: true
             Layout.topMargin: 12
             Layout.leftMargin: 16
-            Layout.rightMargin: 16
+            Layout.rightMargin: 0
+            rightPadding: 16
             clip: true
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

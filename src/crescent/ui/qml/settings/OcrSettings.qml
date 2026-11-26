@@ -8,7 +8,7 @@ import "../components/Labels.js" as Labels
 ScrollView {
     id: root
     clip: true
-    rightPadding: Colors.metrics.spacing12
+    rightPadding: Colors.metrics.spacing16
     contentWidth: availableWidth
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
@@ -95,7 +95,7 @@ ScrollView {
 
             Text {
                 visible: !App.ocrAvailable
-                text: "No OCR engine is installed. Run: pip install -e '.[ocr]'"
+                text: "No OCR engine is installed."
                 color: Colors.colors.warning
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption

@@ -30,10 +30,14 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Colors.metrics.spacing16
+        anchors.leftMargin: Colors.metrics.spacing16
+        anchors.topMargin: Colors.metrics.spacing16
+        anchors.bottomMargin: Colors.metrics.spacing16
+        anchors.rightMargin: 0
         spacing: Colors.metrics.spacing16
 
         PageHeader {
+            Layout.rightMargin: Colors.metrics.spacing16
             title: "Settings"
             subtitle: App.settings.dirty ? "Unsaved changes · Save to persist and apply settings." : "Configure capture, translation and subtitles."
 

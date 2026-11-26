@@ -150,7 +150,7 @@ class AppConfig:
     deepl_api_key: str = ""
     openai_endpoint: str = "https://api.openai.com/v1"
     openai_api_key: str = ""
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = ""
     libre_host: str = "http://127.0.0.1:5000"
     lingva_host: str = "https://lingva.ml"
     llm_system_prompt: str = ""  # optional custom LLM system prompt
