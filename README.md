@@ -56,8 +56,6 @@ On NixOS, run `nix develop` first.
 - **Ollama**: start `ollama serve` yourself and configure host/model in Settings -> Translation.
 - **Native text hook**: `crescent --launch-hook -- <game-command>` (or `crescent --help` for all CLI flags).
 
-## Development & License
+## License
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for dev setup, tests, and benchmarks, and [CHANGELOG.md](CHANGELOG.md) for release notes.
-
-Licensed under **GPL-3.0-only** ([LICENSE](LICENSE)).
+See [CHANGELOG.md](CHANGELOG.md) for release notes. Licensed under **GPL-3.0-only** ([LICENSE](LICENSE)).
