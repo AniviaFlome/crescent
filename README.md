@@ -35,7 +35,7 @@ nix run github:AniviaFlome/crescent
 nix profile install github:AniviaFlome/crescent
 ```
 
-Includes GTK layer-shell and portal/GStreamer support. Use `#with-manga` to include MangaOCR.
+Includes GTK layer-shell and portal/GStreamer support. Optional variants: `#with-cuda`, `#with-manga`, `#with-tesseract`, `#with-hook`, `#full` (or combine via `packages.default.override { withCuda = true; withManga = true; ... }`).
 
 ### From Source (Python 3.11–3.12)
 

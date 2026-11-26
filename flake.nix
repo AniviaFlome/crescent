@@ -2,10 +2,7 @@
   description = "crescent - OCR-first Linux game translator";
 
   inputs = {
-    # Dev shell: latest unstable (pip-based, no python source builds).
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # Package: stable channel, fully binary-cached (unstable would build
-    # qtwebengine/PySide6 from source, which takes hours).
     nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-25.11";
     flake-utils.url = "github:numtide/flake-utils";
   };
@@ -15,6 +12,14 @@
       let
         pkgs = import nixpkgs { inherit system; };
         pkgsStable = import nixpkgs-stable { inherit system; };
+        # Lazily evaluated only when withCuda = true (keeps default closure free & CPU-only).
+        pkgsStableCuda = import nixpkgs-stable {
+          inherit system;
+          config = {
+            allowUnfree = true;
+            cudaSupport = true;
+          };
+        };
         py = pkgs.python312;
         pyPkgs = py.pkgs;
         pyStable = pkgsStable.python312;
@@ -32,16 +37,12 @@
           qt6.qtwayland qt6.qtbase
         ];
         runtimeLibs = mkRuntimeLibs pkgs;
-        # Extra libraries the PySide6 wheel links against but does not bundle.
-        # linuxdeploy resolves them from LD_LIBRARY_PATH when building the
-        # AppImage, so the dev shell must expose them.
         appimageLibs = with pkgs; [
           brotli libpsl nghttp2 nghttp3 ngtcp2 libidn2 libssh2 libunistring
           libb2 pcre2 double-conversion systemd openssl curl util-linux.lib
           libselinux harfbuzz libpng wayland vulkan-loader
         ];
 
-        # Keep build inputs small: no venv/dist caches.
         src = pkgs.lib.cleanSourceWith {
           src = ./.;
           filter = path: type:
@@ -51,12 +52,20 @@
             ]);
         };
 
-        mkCrescent = { withManga ? false, runTests ? false }:
+        mkCrescent = pkgsStable.lib.makeOverridable (
+          {
+            withManga ? false,
+            withCuda ? false,
+            withTesseract ? false,
+            withHook ? false,
+            runTests ? false,
+          }:
           let
-            # Host /etc/fonts/conf.d uses newer syntax than the nixpkgs
-            # libfontconfig, which spams warnings on every launch. Point
-            # fontconfig at the version-matched nix conf.d plus the usual
-            # host font dirs instead of parsing the host conf.d.
+            pyCuda = pkgsStableCuda.python312.pkgs;
+            onnxruntimePkg = if withCuda then pyCuda.onnxruntime else pyStable.pkgs.onnxruntime;
+            mangaPkgs =
+              if withCuda then [ pyCuda.manga-ocr pyCuda.torch ]
+              else [ pyStable.pkgs.manga-ocr pyStable.pkgs.torch ];
             fontsConf = pkgsStable.writeText "crescent-fonts.conf" ''
               <?xml version="1.0"?>
               <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
@@ -79,42 +88,32 @@
 
             build-system = [ pyStable.pkgs.setuptools ];
 
-            dependencies = with pyStable.pkgs; [
+            dependencies = (with pyStable.pkgs; [
               pyside6
               pillow
               numpy
               mss
               cryptography
-              # OCR + portal backends (optional extras upstream, bundled here)
               rapidocr-onnxruntime
-              onnxruntime
+              onnxruntimePkg
               opencv4
               pygobject3
               pycairo
               gst-python
-              # QML modules live in qtdeclarative, not in the PySide6 wheel.
               pkgsStable.qt6.qtdeclarative
               pkgsStable.qt6.qtsvg
-              # ScreenCast portal needs the GStreamer runtime (pipewiresrc),
-              # not just the python bindings.
               pkgsStable.gst_all_1.gstreamer.out
               pkgsStable.gst_all_1.gst-plugins-base
               pkgsStable.pipewire
-            ] ++ pkgsStable.lib.optionals withManga [
-              manga-ocr
-              torch
-            ];
+            ]) ++ pkgsStable.lib.optionals withManga mangaPkgs
+               ++ pkgsStable.lib.optionals withHook [ pyStable.pkgs.frida-python ];
 
             nativeBuildInputs = [ pkgsStable.makeWrapper ];
             nativeCheckInputs = pkgsStable.lib.optionals runTests [
               pyStable.pkgs.pytestCheckHook
-              # CJK font for the VN-frame end-to-end OCR test
-              # (tests/test_vn_e2e.py renders JP textbox text with it).
               pkgsStable.noto-fonts-cjk-sans
             ];
             doCheck = runTests;
-            # The QML smoke test needs the Qt Quick modules and a headless
-            # platform in the build sandbox.
             preCheck = pkgsStable.lib.optionalString runTests ''
               export QT_QPA_PLATFORM=offscreen
               export QT_QUICK_BACKEND=software
@@ -126,17 +125,12 @@
               # sandbox, so hand the test the store path directly).
               export CRESCENT_TEST_CJK_FONT=${pkgsStable.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk
             '';
-            # We wrap manually below; qtPreHook would otherwise demand wrapQtAppsHook.
+
             dontWrapQtApps = true;
 
-            # Compiled binaries carry absolute rpaths, but mss loads libX11
-            # through ctypes at runtime, which needs LD_LIBRARY_PATH.
             postInstall = ''
-              # Build zero-ptrace LD_PRELOAD text hook interposer for native Linux games.
               mkdir -p $out/lib/crescent
               ${pkgsStable.stdenv.cc}/bin/cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o $out/lib/crescent/libcrescent_hook.so
-              # Lets the xdg-desktop-portal resolve app id 'crescent'
-              # (quiets the qt.qpa.services "App info not found" warning).
               mkdir -p $out/share/applications $out/share/icons/hicolor/scalable/apps
               cp ${./assets/crescent.svg} $out/share/icons/hicolor/scalable/apps/crescent.svg
               cat > $out/share/applications/crescent.desktop <<EOF
@@ -167,7 +161,7 @@
                   pkgsStable.gst_all_1.gst-plugins-base
                   pkgsStable.pipewire
                 ]} \
-                --prefix LD_LIBRARY_PATH : ${pkgsStable.lib.makeLibraryPath [
+                --prefix LD_LIBRARY_PATH : ${pkgsStable.lib.optionalString withCuda "/run/opengl-driver/lib:"}${pkgsStable.lib.makeLibraryPath [
                   pkgsStable.xorg.libX11 pkgsStable.xorg.libXext
                   pkgsStable.xorg.libXrandr pkgsStable.xorg.libXfixes
                   pkgsStable.xorg.libXxf86vm
@@ -187,7 +181,10 @@
                   pkgsStable.gst_all_1.gst-plugins-base
                 ]} \
                 --prefix XDG_DATA_DIRS : $out/share \
-                --prefix PATH : ${pkgsStable.lib.makeBinPath [ pkgsStable.grim pkgsStable.slurp pkgsStable.wl-clipboard pkgsStable.libnotify ]}
+                --prefix PATH : ${pkgsStable.lib.makeBinPath (
+                  [ pkgsStable.grim pkgsStable.slurp pkgsStable.wl-clipboard pkgsStable.libnotify ]
+                  ++ pkgsStable.lib.optionals withTesseract [ pkgsStable.tesseract ]
+                )}
             '';
 
             meta = with pkgsStable.lib; {
@@ -198,15 +195,22 @@
               mainProgram = "crescent";
               platforms = platforms.linux;
             };
-          };
+          });
 
         crescent = mkCrescent { };
       in {
         packages.default = crescent;
         packages.crescent = crescent;
-        # MangaOCR fallback needs torch; opt in to keep the default closure small.
+        packages.with-cuda = mkCrescent { withCuda = true; };
         packages.with-manga = mkCrescent { withManga = true; };
-        # Optional Windows MinGW bridge executables for Wine/Proton LunaHook.
+        packages.with-tesseract = mkCrescent { withTesseract = true; };
+        packages.with-hook = mkCrescent { withHook = true; };
+        packages.full = mkCrescent {
+          withCuda = true;
+          withManga = true;
+          withTesseract = true;
+          withHook = true;
+        };
         packages.lunabridge = pkgsStable.runCommand "crescent-lunabridge" {
           src = ./csrc/crescent_lunabridge.c;
         } ''
@@ -226,7 +230,6 @@
           program = "${crescent}/bin/crescent";
         };
 
-        # Plain python + pip wheels for development.
         devShells.default = pkgs.mkShell {
           buildInputs = [
             py
@@ -249,16 +252,9 @@
             pkgs.file
             pkgs.linuxdeploy
             pkgs.patchelf
-            # Ollama is runtime-only, user-managed. Do NOT add hard dep that auto-starts it.
-            # Uncomment if you want it in shell:
-            # pkgs.ollama
           ] ++ runtimeLibs;
           shellHook = ''
             export QT_QPA_PLATFORM=wayland
-            # PyGObject for the GTK layer-shell overlay child (and GStreamer
-            # portal capture): the venv python must see the same gi build the
-            # nix package installs as a dependency, or every run falls back
-            # to grim/mss + the Qt overlay (which cannot draw on Wayland).
             export PYTHONPATH=${pyPkgs.cryptography}/lib/python3.12/site-packages:${pyPkgs.cffi}/lib/python3.12/site-packages:${pkgs.python312Packages.pygobject3}/lib/python3.12/site-packages:$PYTHONPATH
             export QML2_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML2_IMPORT_PATH
             export QML_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML_IMPORT_PATH
