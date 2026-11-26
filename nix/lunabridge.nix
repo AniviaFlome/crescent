@@ -4,7 +4,7 @@
   pkgsCross,
 }:
 let
-  pyproject = builtins.fromTOML (builtins.readFile ../pyproject.toml);
+  pyproject = fromTOML (builtins.readFile ../pyproject.toml);
   src = lib.fileset.toSource {
     root = ../.;
     fileset = ../csrc/crescent_lunabridge.c;

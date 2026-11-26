@@ -5,7 +5,7 @@ import json
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
+from .base import TranslateError, TranslateResult, Translator, validate_http_url
 
 _LANG = {
     "Japanese": "ja",
@@ -40,9 +40,10 @@ class LibreTranslator(Translator):
         if self.api_key:
             payload["api_key"] = self.api_key
         try:
+            safe_host = validate_http_url(self.host, label="libre host").rstrip("/")
             body = json.dumps(payload).encode()
             req = urllib.request.Request(
-                self.host + "/translate", data=body,
+                safe_host + "/translate", data=body,
                 headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))

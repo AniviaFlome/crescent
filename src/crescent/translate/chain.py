@@ -11,12 +11,13 @@ Luna basetrans parity:
 from __future__ import annotations
 
 import concurrent.futures
+import os
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .base import TranslateResult, Translator
+from .base import TranslateError, TranslateResult, Translator
 
 
 def _ms(t0: float) -> int:
@@ -122,6 +123,8 @@ class TranslatorChain:
             self._throttle()
             try:
                 res = t.translate(text, src, dst, context)
+                if not (res and str(res.text or "").strip()):
+                    raise TranslateError(f"{name}: empty translation")
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
                 self._store(ckey, text, src, dst, res.text)
                 self._need_reinit.discard(name)
@@ -162,25 +165,47 @@ class TranslatorChain:
             except Exception as e:
                 return (name, False, _ms(a0), None, str(e))
 
-        with concurrent.futures.ThreadPoolExecutor(
-                max_workers=max(1, len(self.translators))) as ex:
-            futs = {ex.submit(_one, t): t for t in self.translators}
-            try:
-                for fut in concurrent.futures.as_completed(futs, timeout=timeout):
-                    name, ok, ms, res, err = fut.result()
-                    attempts.append(TranslationAttempt(name, ok, ms, err))
-                    if ok and res is not None:
-                        results.append(res)
-                    else:
-                        errors.append(f"{name}: {err}")
-            except Exception:
-                pass
-            # Preserve configured order for display stability.
-            order = {getattr(t, "name", str(i)): i for i, t in enumerate(self.translators)}
-            results.sort(key=lambda r: order.get(r.provider.split(":")[0], 999))
-            attempts.sort(key=lambda a: order.get(a.provider.split(":")[0], 999))
+        ex = concurrent.futures.ThreadPoolExecutor(
+            max_workers=max(1, len(self.translators)))
+        futs = {ex.submit(_one, t): t for t in self.translators}
+        done: set[concurrent.futures.Future] = set()
+        try:
+            for fut in concurrent.futures.as_completed(futs, timeout=timeout):
+                done.add(fut)
+                name, ok, ms, res, err = fut.result()
+                attempts.append(TranslationAttempt(name, ok, ms, err))
+                if ok and res is not None:
+                    results.append(res)
+                else:
+                    errors.append(f"{name}: {err}")
+        except concurrent.futures.TimeoutError:
+            elapsed_ms = _ms(t0)
+            for fut, t in futs.items():
+                if fut not in done:
+                    fut.cancel()
+                    name = getattr(t, "name", type(t).__name__)
+                    attempts.append(TranslationAttempt(name, False, elapsed_ms, "timeout"))
+                    errors.append(f"{name}: timeout")
+        except Exception:
+            pass
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+        # Preserve configured order for display stability.
+        order = {getattr(t, "name", str(i)): i for i, t in enumerate(self.translators)}
+        results.sort(key=lambda r: order.get(r.provider.split(":")[0], 999))
+        attempts.sort(key=lambda a: order.get(a.provider.split(":")[0], 999))
         first = results[0] if results else None
         return ChainResult(first, errors, attempts, _ms(t0), results)
+
+    def close(self) -> None:
+        """Close the underlying SQLite translation cache, if any."""
+        cache = self.cache
+        self.cache = None
+        if cache is not None:
+            try:
+                cache.close()
+            except Exception:
+                pass
 
     @classmethod
     def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
@@ -242,7 +267,8 @@ class TranslatorChain:
                         glossary=glossary))
             elif nl == "ollama-generic":
                 items.append(OllamaGenericTranslator(
-                    host=ollama_host, num_predict=num_predict,
+                    host=ollama_host, model=ollama_model or "qwen2.5:7b",
+                    num_predict=num_predict,
                     system_prompt=llm_system_prompt, game_context=game_context,
                     glossary=glossary))
             elif nl == "google":
@@ -275,7 +301,10 @@ class TranslatorChain:
         if use_cache:
             try:
                 from .cache import TranslationCache
-                base = cache_dir or (Path.home() / ".cache" / "crescent")
+                base = cache_dir or (
+                    Path(os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache"))
+                    / "crescent"
+                )
                 cache = TranslationCache(base)
             except Exception:
                 cache = None

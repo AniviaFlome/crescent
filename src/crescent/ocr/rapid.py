@@ -289,11 +289,7 @@ class RapidOcrEngine:
             # Stacked grayscale is channel-symmetric, so the old explicit
             # RGB->BGR flip is unnecessary; keep it for true-color inputs
             # (PaddleOCR models train on BGR).
-            if arr.ndim == 3 and arr.shape[2] == 3:
-                import numpy as _np
-                sample = _np.ascontiguousarray(arr).reshape(-1, 3)[:1024]
-                if not (sample[:, 0] == sample[:, 1]).all():
-                    arr = _np.ascontiguousarray(arr[:, :, ::-1])
+            arr = _maybe_bgr(arr)
             result, elapses = engine(arr)
             total_ms = (time.perf_counter() - t0) * 1000.0
             stages = _stage_ms(elapses, total_ms)
@@ -343,10 +339,15 @@ def _maybe_bgr(crop):
     """BGR-flip color crops (PaddleOCR trains on BGR); gray is symmetric."""
     try:
         import numpy as _np
-        if crop.ndim == 3 and crop.shape[2] == 3:
-            sample = _np.ascontiguousarray(crop).reshape(-1, 3)[:256]
-            if not (sample[:, 0] == sample[:, 1]).all():
-                return _np.ascontiguousarray(crop[:, :, ::-1])
+        if (
+            crop.ndim == 3
+            and crop.shape[2] == 3
+            and not (
+                (crop[:, :, 0] == crop[:, :, 1]).all()
+                and (crop[:, :, 0] == crop[:, :, 2]).all()
+            )
+        ):
+            return _np.ascontiguousarray(crop[:, :, ::-1])
     except Exception:
         pass
     return crop

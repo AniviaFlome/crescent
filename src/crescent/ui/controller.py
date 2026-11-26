@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 
 from PySide6.QtCore import Property, QObject, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
@@ -157,6 +157,7 @@ class AppController(QObject):
         self._missed_tick = False
         self._pending_trigger = False
         # GlobalShortcuts portal binding (opt-in global hotkey).
+        self._global_portal_lock = Lock()
         self._global_portal = None
         self._global_binding = False
         self._global_bind_seq = 0
@@ -172,6 +173,7 @@ class AppController(QObject):
         self._last_src_lang = ""
         self._last_conf = 0.0
         self._last_latency = 0
+        self._capture_lock = Lock()
         self._last_capture_png = b""
         self._pending_capture: tuple[bytes, int, int] | None = None
         self._capture_image = None
@@ -662,6 +664,7 @@ class AppController(QObject):
 
         return {
             "capture": pick("hotkey_capture", "F8"),
+            "trigger": pick("hotkey_trigger", "F8"),
             "pause": pick("hotkey_pause", "F9"),
             "overlay": pick("hotkey_overlay", "F10"),
             "region": pick("hotkey_region", "F7"),
@@ -776,7 +779,10 @@ class AppController(QObject):
                 self._api.stop()
         except Exception:
             pass
-        portal, self._global_portal = self._global_portal, None
+        with self._global_portal_lock:
+            self._global_bind_seq += 1
+            portal, self._global_portal = self._global_portal, None
+            self._global_trigger_seq = ""
         if portal is not None:
             Thread(target=_safe_portal_close, args=(portal,),
                    name="crescent-globalhotkey-close", daemon=True).start()
@@ -939,12 +945,14 @@ class AppController(QObject):
             return
         if self._pending_hook_text is not None and self._running:
             pending_hook = self._pending_hook_text
+            pending_engine = getattr(self, "_pending_hook_engine", "hook") or "hook"
             self._pending_hook_text = None
+            self._pending_hook_engine = "hook"
             if pending_hook and pending_hook != self._hook_last_translated:
                 def dispatch_hook():
                     if request_id == self._request_id and self._running:
                         self._hook_last_translated = pending_hook
-                        self._translate_text(pending_hook, engine="hook")
+                        self._translate_text(pending_hook, engine=pending_engine)
 
                 QTimer.singleShot(0, dispatch_hook)
                 return
@@ -993,17 +1001,21 @@ class AppController(QObject):
         if getattr(result, "png", b""):
             w = int(getattr(result, "capture_width", 0) or 0)
             h = int(getattr(result, "capture_height", 0) or 0)
-            if self._current_page == 1 or not self._running:
-                self._pending_capture = None
-                self._last_capture_png = result.png
-                self._capture_w = w
-                self._capture_h = h
-                self._capture_image = None
-                self._capture_image_rev = -1
-                self._capture_revision += 1
+            emit_capture = False
+            with self._capture_lock:
+                if self._current_page == 1 or not self._running:
+                    self._pending_capture = None
+                    self._last_capture_png = result.png
+                    self._capture_w = w
+                    self._capture_h = h
+                    self._capture_image = None
+                    self._capture_image_rev = -1
+                    self._capture_revision += 1
+                    emit_capture = True
+                else:
+                    self._pending_capture = (result.png, w, h)
+            if emit_capture:
                 self.captureImageChanged.emit()
-            else:
-                self._pending_capture = (result.png, w, h)
         if getattr(result, "skipped", False):
             self.stateChanged.emit()
             self._maybe_pending()
@@ -1192,14 +1204,15 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     def _clear_capture_preview(self) -> None:
-        self._last_capture_png = b""
-        self._pending_capture = None
-        self._capture_image = None
-        self._capture_image_rev = -1
-        self._capture_w = 0
-        self._capture_h = 0
-        self._ocr_boxes = []
-        self._capture_revision += 1
+        with self._capture_lock:
+            self._last_capture_png = b""
+            self._pending_capture = None
+            self._capture_image = None
+            self._capture_image_rev = -1
+            self._capture_w = 0
+            self._capture_h = 0
+            self._ocr_boxes = []
+            self._capture_revision += 1
         try:
             self.captureImageChanged.emit()
         except Exception:
@@ -2458,6 +2471,7 @@ class AppController(QObject):
             return
         if self._busy:
             self._pending_hook_text = clean
+            self._pending_hook_engine = "clipboard"
             return
         self._hook_last_translated = clean
         self._translate_text(clean, engine="clipboard")
@@ -2527,6 +2541,7 @@ class AppController(QObject):
             return
         if self._busy:
             self._pending_hook_text = clean
+            self._pending_hook_engine = "hook"
             return
         self._hook_last_translated = clean
         self._translate_text(clean, engine="hook")
@@ -2898,21 +2913,23 @@ class AppController(QObject):
         want = bool(getattr(self.cfg, "global_hotkey", False))
         seq = str(getattr(self.cfg, "hotkey_trigger", "") or "").strip()
         if not want or not seq:
-            self._global_bind_seq += 1
-            if self._global_portal is not None:
+            with self._global_portal_lock:
+                self._global_bind_seq += 1
                 portal, self._global_portal = self._global_portal, None
                 self._global_trigger_seq = ""
+            if portal is not None:
                 Thread(target=_safe_portal_close, args=(portal,),
                        name="crescent-globalhotkey-close", daemon=True).start()
             self._global_hotkey_status = (
                 "No trigger key set — enter a shortcut to bind" if (want and not seq) else ""
             )
             return
-        if self._global_portal is not None and self._global_trigger_seq == seq:
-            return
-        if self._global_portal is not None:
+        with self._global_portal_lock:
+            if self._global_portal is not None and self._global_trigger_seq == seq:
+                return
             portal, self._global_portal = self._global_portal, None
             self._global_trigger_seq = ""
+        if portal is not None:
             Thread(target=_safe_portal_close, args=(portal,),
                    name="crescent-globalhotkey-close", daemon=True).start()
         try:
@@ -2950,13 +2967,18 @@ class AppController(QObject):
                 portal.bind_many(
                     [Shortcut("capture", "Crescent capture / trigger", seq)],
                     ctrl._on_global_shortcut)
-                if (ctrl._shutdown_done
+                with ctrl._global_portal_lock:
+                    stale = (
+                        ctrl._shutdown_done
                         or bind_seq != ctrl._global_bind_seq
-                        or not bool(getattr(ctrl.cfg, "global_hotkey", False))):
+                        or not bool(getattr(ctrl.cfg, "global_hotkey", False))
+                    )
+                    if not stale:
+                        ctrl._global_portal = portal
+                        ctrl._global_trigger_seq = seq
+                if stale:
                     _safe_portal_close(portal)
                     return
-                ctrl._global_portal = portal
-                ctrl._global_trigger_seq = seq
                 _post_ui(
                     f"Bound ({seq})",
                     f"Global trigger bound ({seq}) — works while the game is focused",
@@ -3088,16 +3110,21 @@ class AppController(QObject):
         page = max(0, min(4, int(page)))
         if page != self._current_page:
             self._current_page = page
-            if page == 1 and self._pending_capture is not None:
-                png, w, h = self._pending_capture
-                self._pending_capture = None
-                self._last_capture_png = png
-                self._capture_w = w
-                self._capture_h = h
-                self._capture_image = None
-                self._capture_image_rev = -1
-                self._capture_revision += 1
-                self.captureImageChanged.emit()
+            if page == 1:
+                emit_capture = False
+                with self._capture_lock:
+                    if self._pending_capture is not None:
+                        png, w, h = self._pending_capture
+                        self._pending_capture = None
+                        self._last_capture_png = png
+                        self._capture_w = w
+                        self._capture_h = h
+                        self._capture_image = None
+                        self._capture_image_rev = -1
+                        self._capture_revision += 1
+                        emit_capture = True
+                if emit_capture:
+                    self.captureImageChanged.emit()
             if page == 4:
                 self._refresh_capabilities()
             self.stateChanged.emit()
@@ -3860,20 +3887,29 @@ class AppController(QObject):
 
     # -- provider for the QML image provider ---------------------------
     def capture_image(self):
-        if self._pending_capture is not None and self._capture_image is None:
-            png, w, h = self._pending_capture
-            self._pending_capture = None
-            self._last_capture_png = png
-            self._capture_w = w
-            self._capture_h = h
-        if self._capture_image is None and self._last_capture_png:
-            try:
-                from PySide6.QtGui import QImage
-                self._capture_image = QImage.fromData(self._last_capture_png)
-                self._capture_image_rev = self._capture_revision
-            except Exception:
-                self._capture_image = None
-        return self._capture_image
+        with self._capture_lock:
+            if self._pending_capture is not None and self._capture_image is None:
+                png, w, h = self._pending_capture
+                self._pending_capture = None
+                self._last_capture_png = png
+                self._capture_w = w
+                self._capture_h = h
+            if self._capture_image is not None:
+                return self._capture_image
+            png = self._last_capture_png
+            rev = self._capture_revision
+        if not png:
+            return None
+        try:
+            from PySide6.QtGui import QImage
+            img = QImage.fromData(png)
+        except Exception:
+            return None
+        with self._capture_lock:
+            if self._capture_revision == rev and self._capture_image is None:
+                self._capture_image = img
+                self._capture_image_rev = rev
+            return self._capture_image or img
 
 
 def _safe_name(name: str) -> str:

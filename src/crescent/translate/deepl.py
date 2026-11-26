@@ -12,7 +12,7 @@ _LANG = {
     "English": "EN",
     "Korean": "KO",
     "Chinese (Simplified)": "ZH",
-    "Chinese (Traditional)": "ZH",
+    "Chinese (Traditional)": "ZH-HANT",
     "French": "FR",
     "German": "DE",
     "Spanish": "ES",
@@ -38,15 +38,25 @@ class DeepLTranslator(Translator):
         if not text.strip():
             return TranslateResult("", self.name)
         host = "api-free.deepl.com" if self.free else "api.deepl.com"
-        body = urllib.parse.urlencode({
-            "text": text, "source_lang": _LANG.get(src, "JA"),
+        params = {
+            "text": text,
             "target_lang": _LANG.get(dst, "EN"),
-        }).encode()
+        }
+        src_code = _LANG.get(src)
+        if src_code:
+            # DeepL auto-detects source language when source_lang is omitted.
+            params["source_lang"] = "ZH" if src_code == "ZH-HANT" else src_code
+        body = urllib.parse.urlencode(params).encode()
         req = urllib.request.Request(f"https://{host}/v2/translate", data=body,
                                      headers={"Authorization": f"DeepL-Auth-Key {self.api_key}"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
-            return TranslateResult(data["translations"][0]["text"].strip(), self.name)
+            out = str(data["translations"][0]["text"] or "").strip()
+            if not out:
+                raise TranslateError("deepl: empty response")
+            return TranslateResult(out, self.name)
+        except TranslateError:
+            raise
         except Exception as e:
             raise TranslateError(f"deepl failed: {e}") from e

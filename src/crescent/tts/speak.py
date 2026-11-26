@@ -64,8 +64,12 @@ def _play_raw_pcm(pcm: bytes, timeout: float = 30.0) -> bool:
         ["aplay", "-r", "22050", "-f", "S16_LE", "-t", "raw", "-"],
     ):
         if shutil.which(cmd[0]):
-            res = _run_tracked(cmd, input_bytes=pcm, timeout=timeout)
-            return res.returncode == 0
+            try:
+                res = _run_tracked(cmd, input_bytes=pcm, timeout=timeout)
+                if res.returncode == 0:
+                    return True
+            except Exception:
+                continue
     return False
 
 
@@ -90,20 +94,25 @@ def speak(text: str, *, engine: str = "auto", voice: str = "",
                 )
                 if p.returncode != 0 or not p.stdout:
                     continue
-                return _play_raw_pcm(p.stdout, timeout=timeout)
+                if _play_raw_pcm(p.stdout, timeout=timeout):
+                    return True
+                continue
             if eng in ("espeak-ng", "espeak"):
                 cmd = [eng, "-v", voice] if voice else [eng]
-                cmd += ["-s", str(int(rate or 175)), text]
+                cmd += ["-s", str(int(rate or 175)), "--", text]
                 p = _run_tracked(cmd, timeout=timeout)
-                return p.returncode == 0
+                if p.returncode == 0:
+                    return True
+                continue
             if eng == "spd-say":
                 cmd = ["spd-say"]
                 if voice:
                     cmd += ["-o", voice]
-                cmd += ["-r", str(int((rate or 175) - 100))]
-                cmd.append(text)
+                cmd += ["-r", str(int((rate or 175) - 100)), "--", text]
                 p = _run_tracked(cmd, timeout=timeout)
-                return p.returncode == 0
+                if p.returncode == 0:
+                    return True
+                continue
         except Exception:
             continue
     return False

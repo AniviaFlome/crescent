@@ -33,7 +33,8 @@ class MyMemoryTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
-        sl, tl = _LANG.get(src, "auto"), _LANG.get(dst, "en")
+        sl = _LANG.get(src, "Autodetect")
+        tl = _LANG.get(dst, "en")
         q = {"q": text, "langpair": f"{sl}|{tl}"}
         if self.email:
             q["de"] = self.email
@@ -42,9 +43,20 @@ class MyMemoryTranslator(Translator):
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
+            try:
+                status = int(data.get("responseStatus", 200))
+            except (TypeError, ValueError):
+                status = 200
             out = str((data.get("responseData") or {}).get("translatedText") or "").strip()
-            if not out or out.upper() == "QUERY LENGTH LIMIT EXCEEDED":
-                raise TranslateError(f"mymemory quota/error: {out or data}")
+            if (
+                status != 200
+                or bool(data.get("quotaFinished"))
+                or not out
+                or out.upper() == "QUERY LENGTH LIMIT EXCEEDED"
+                or out.upper().startswith("MYMEMORY WARNING:")
+            ):
+                detail = data.get("responseDetails") or out or data
+                raise TranslateError(f"mymemory quota/error (status={status}): {detail}")
             return TranslateResult(out, self.name)
         except TranslateError:
             raise

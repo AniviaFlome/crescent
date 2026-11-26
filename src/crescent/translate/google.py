@@ -39,7 +39,11 @@ class GoogleFreeTranslator(Translator):
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
-            out = "".join(seg[0] for seg in data[0] if seg and seg[0])
-            return TranslateResult(out.strip(), self.name)
+            out = "".join(seg[0] for seg in data[0] if seg and seg[0]).strip()
+            if not out:
+                raise TranslateError("google: empty response")
+            return TranslateResult(out, self.name)
+        except TranslateError:
+            raise
         except Exception as e:
             raise TranslateError(f"google failed: {e}") from e

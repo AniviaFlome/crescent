@@ -27,6 +27,8 @@ def grab_screenshot() -> bytes | None:
     try:
         import gi
         gi.require_version("Gio", "2.0")
+        import uuid
+
         from gi.repository import Gio, GLib  # type: ignore
 
         glib = GLib
@@ -37,7 +39,7 @@ def grab_screenshot() -> bytes | None:
         req = None
         pending: dict = {}
         received = False
-        token = "crescent_shot1"
+        token = "crescent_shot_" + uuid.uuid4().hex[:8]
 
         def on_response(conn, sender, path, iface, sig, params, user=None):
             nonlocal received
@@ -82,6 +84,14 @@ def grab_screenshot() -> bytes | None:
         if not received:
             timer = GLib.timeout_add_seconds(60, on_timeout)
             loop.run()
+        if not received and req:
+            try:
+                bus.call_sync(
+                    "org.freedesktop.portal.Desktop", req,
+                    "org.freedesktop.portal.Request", "Close", None,
+                    None, Gio.DBusCallFlags.NONE, 1000, None)
+            except Exception:
+                pass
         if err or "uri" not in out:
             return None
         f = Gio.File.new_for_uri(str(out["uri"]))

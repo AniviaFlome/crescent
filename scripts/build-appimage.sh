@@ -244,18 +244,15 @@ fix_rpaths() {
 
 export ARCH="${ARCH:-x86_64}"
 if command -v linuxdeploy >/dev/null 2>&1; then
-  if linuxdeploy --list-plugins 2>/dev/null | grep -q appimage; then
+  linuxdeploy --appdir "$APPDIR"
+  fix_rpaths
+  if command -v linuxdeploy-plugin-appimage >/dev/null 2>&1; then
+    linuxdeploy-plugin-appimage --appdir "$APPDIR"
+  elif linuxdeploy --list-plugins 2>/dev/null | grep -q appimage; then
     linuxdeploy --appdir "$APPDIR" --output appimage
-    fix_rpaths
   else
-    linuxdeploy --appdir "$APPDIR"
-    fix_rpaths
-    if command -v linuxdeploy-plugin-appimage >/dev/null 2>&1; then
-      linuxdeploy-plugin-appimage --appdir "$APPDIR"
-    else
-      echo "appimage output plugin not on PATH; AppDir deployed at $APPDIR"
-      echo "Get it: curl -L -o linuxdeploy-plugin-appimage <release-url> && chmod +x"
-    fi
+    echo "appimage output plugin not on PATH; AppDir deployed at $APPDIR"
+    echo "Get it: curl -L -o linuxdeploy-plugin-appimage <release-url> && chmod +x"
   fi
   # linuxdeploy-plugin-appimage names the file from the desktop entry and
   # writes it to the current directory; collect it at $APP.

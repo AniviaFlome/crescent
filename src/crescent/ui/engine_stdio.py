@@ -153,7 +153,12 @@ class EngineStdio(QObject):
             print(f"crescent-engine: write failed: {exc}", file=sys.stderr)
 
     def _out_fd_write(self, payload: bytes) -> None:
-        os.write(self._out_fd, payload)
+        view = memoryview(payload)
+        while view:
+            n = os.write(self._out_fd, view)
+            if n <= 0:
+                raise OSError("short write to engine stdout")
+            view = view[n:]
 
     def _on_readable(self) -> None:
         try:
@@ -229,7 +234,7 @@ class EngineStdio(QObject):
             pid = int(message.get("pid") or 0)
         except (TypeError, ValueError):
             pid = 0
-        self._client_pid = pid
+        self._client_pid = max(0, pid)
         return [{"v": PROTOCOL_VERSION, "type": "pong", "id": message.get("id"),
                  "protocol": PROTOCOL_VERSION, "engine_pid": os.getpid()}]
 

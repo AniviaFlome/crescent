@@ -111,7 +111,8 @@ def test_gvision_parses_text_and_maps_block_box(monkeypatch):
     assert conf == 0.0
     assert b"TEXT_DETECTION" in captured["req"].data
     assert b"images:annotate" in captured["req"].full_url.encode()
-    assert b"KEY" in captured["req"].full_url.encode()
+    assert b"KEY" not in captured["req"].full_url.encode()
+    assert captured["req"].get_header("X-goog-api-key") == "KEY"
 
 
 def test_gvision_api_error_returns_empty(monkeypatch):

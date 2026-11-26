@@ -91,6 +91,29 @@ def profiles_dir() -> Path:
     return config_dir() / "profiles"
 
 
+def _safe_profile_name(name: str) -> str:
+    """Sanitize a profile name so its JSON path cannot escape profiles_dir()."""
+    raw = str(name or "").strip()
+    if (not raw or raw in (".", "..")
+            or "/" in raw or "\\" in raw or "\x00" in raw
+            or ".." in raw):
+        return "default"
+    return raw
+
+
+def _profile_path(name: str) -> Path:
+    base = profiles_dir()
+    safe = _safe_profile_name(name)
+    candidate = base / f"{safe}.json"
+    try:
+        resolved_base = base.resolve()
+        if candidate.resolve().parent != resolved_base:
+            return base / "default.json"
+    except OSError:
+        return base / "default.json"
+    return candidate
+
+
 def _clamp01(value, default: float) -> float:
     """Clamp a threshold to 0.0..1.0, falling back to `default` on garbage."""
     try:
@@ -558,7 +581,7 @@ class Profile:
     wine_prefix: str = ""
 
     def path(self) -> Path:
-        return profiles_dir() / f"{self.name}.json"
+        return _profile_path(self.name)
 
     def valid(self) -> bool:
         return self.region.valid()
@@ -663,15 +686,16 @@ class Profile:
 
     @classmethod
     def load(cls, name: str) -> Profile:
-        p = profiles_dir() / f"{name}.json"
+        safe_name = _safe_profile_name(name)
+        p = _profile_path(safe_name)
         if not p.exists():
-            return cls(name=name)
+            return cls(name=safe_name)
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
-            return cls(name=name)
+            return cls(name=safe_name)
         if not isinstance(data, dict):
-            return cls(name=name)
+            return cls(name=safe_name)
         r = data.get("region", {}) or {}
         try:
             region = Region(

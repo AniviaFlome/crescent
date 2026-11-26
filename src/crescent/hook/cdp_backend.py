@@ -85,35 +85,40 @@ class _WsClient:
         if parsed.query:
             path += "?" + parsed.query
         self._sock = socket.create_connection((host, port), timeout=timeout)
-        key = base64.b64encode(os.urandom(16)).decode("ascii")
-        req = (
-            f"GET {path} HTTP/1.1\r\n"
-            f"Host: {host}:{port}\r\n"
-            "Upgrade: websocket\r\n"
-            "Connection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\n"
-            "Sec-WebSocket-Version: 13\r\n\r\n"
-        )
-        self._sock.sendall(req.encode("ascii"))
-        resp = b""
-        while b"\r\n\r\n" not in resp:
-            chunk = self._sock.recv(4096)
-            if not chunk:
+        try:
+            key = base64.b64encode(os.urandom(16)).decode("ascii")
+            req = (
+                f"GET {path} HTTP/1.1\r\n"
+                f"Host: {host}:{port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            self._sock.sendall(req.encode("ascii"))
+            resp = b""
+            while b"\r\n\r\n" not in resp:
+                chunk = self._sock.recv(4096)
+                if not chunk:
+                    raise RuntimeError("CDP WebSocket handshake closed")
+                resp += chunk
+            header_raw, self._buf = resp.split(b"\r\n\r\n", 1)
+            header_text = header_raw.decode("latin1")
+            lines = header_text.splitlines()
+            if not lines or " 101 " not in lines[0]:
+                raise RuntimeError(f"CDP WebSocket rejected: {lines[0] if lines else 'empty'}")
+            expected = base64.b64encode(
+                hashlib.sha1((key + _WS_GUID).encode("ascii")).digest()
+            ).decode("ascii")
+            if expected not in header_text:
+                raise RuntimeError("CDP WebSocket accept key mismatch")
+            self._sock.settimeout(0.5)
+        except Exception:
+            try:
                 self._sock.close()
-                raise RuntimeError("CDP WebSocket handshake closed")
-            resp += chunk
-        header_raw, self._buf = resp.split(b"\r\n\r\n", 1)
-        header_text = header_raw.decode("latin1")
-        if " 101 " not in header_text.splitlines()[0]:
-            self._sock.close()
-            raise RuntimeError(f"CDP WebSocket rejected: {header_text.splitlines()[0]}")
-        expected = base64.b64encode(
-            hashlib.sha1((key + _WS_GUID).encode("ascii")).digest()
-        ).decode("ascii")
-        if expected not in header_text:
-            self._sock.close()
-            raise RuntimeError("CDP WebSocket accept key mismatch")
-        self._sock.settimeout(0.5)
+            except OSError:
+                pass
+            raise
 
     def send_text(self, text: str) -> None:
         payload = text.encode("utf-8")
@@ -132,9 +137,14 @@ class _WsClient:
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         self._sock.sendall(bytes(header) + masked)
 
-    def _recv_exact(self, n: int) -> bytes:
+    def _recv_exact(self, n: int, *, wait_after_first: bool = False) -> bytes:
         while len(self._buf) < n:
-            chunk = self._sock.recv(4096)
+            try:
+                chunk = self._sock.recv(4096)
+            except TimeoutError:
+                if wait_after_first:
+                    continue
+                raise
             if not chunk:
                 raise EOFError("WebSocket closed")
             self._buf += chunk
@@ -143,29 +153,37 @@ class _WsClient:
         return out
 
     def recv_text(self) -> str | None:
-        try:
-            hdr = self._recv_exact(2)
-        except TimeoutError:
+        fragments: list[bytes] = []
+        while True:
+            try:
+                hdr = self._recv_exact(2, wait_after_first=bool(fragments))
+            except TimeoutError:
+                return None
+            fin = bool(hdr[0] & 0x80)
+            opcode = hdr[0] & 0x0F
+            masked = bool(hdr[1] & 0x80)
+            length = hdr[1] & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", self._recv_exact(2, wait_after_first=True))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", self._recv_exact(8, wait_after_first=True))[0]
+            mask = self._recv_exact(4, wait_after_first=True) if masked else b""
+            data = self._recv_exact(length, wait_after_first=True)
+            if masked:
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            if opcode == 0x8:  # close
+                raise EOFError("WebSocket close frame")
+            if opcode == 0x9:  # ping -> pong
+                self._sock.sendall(b"\x8a\x80" + os.urandom(4))
+                if not fragments:
+                    return None
+                continue
+            if opcode == 0x1 or (opcode == 0x0 and fragments):
+                fragments.append(data)
+                if fin:
+                    return b"".join(fragments).decode("utf-8", errors="replace")
+                continue
             return None
-        opcode = hdr[0] & 0x0F
-        masked = bool(hdr[1] & 0x80)
-        length = hdr[1] & 0x7F
-        if length == 126:
-            length = struct.unpack("!H", self._recv_exact(2))[0]
-        elif length == 127:
-            length = struct.unpack("!Q", self._recv_exact(8))[0]
-        mask = self._recv_exact(4) if masked else b""
-        data = self._recv_exact(length)
-        if masked:
-            data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
-        if opcode == 0x8:  # close
-            raise EOFError("WebSocket close frame")
-        if opcode == 0x9:  # ping -> pong
-            self._sock.sendall(b"\x8a\x80" + os.urandom(4))
-            return None
-        if opcode == 0x1:
-            return data.decode("utf-8", errors="replace")
-        return None
 
     def close(self) -> None:
         try:
@@ -210,16 +228,23 @@ class CdpBackend(HookBackend):
     def _resolve_port(self, target: int | str) -> int:
         if isinstance(target, int):
             p = _port_from_pid(target, self._proc_root)
-            return p or self.port
+            if p is not None:
+                return p
+            if 1024 <= target <= 65535:
+                return target
+            return self.port
         s = str(target or "").strip()
         if s.startswith("http"):
             parsed = urllib.parse.urlparse(s)
             return parsed.port or self.port
         if s.isdigit():
             val = int(s)
+            p = _port_from_pid(val, self._proc_root)
+            if p is not None:
+                return p
             if 1024 <= val <= 65535:
                 return val
-            return _port_from_pid(val, self._proc_root) or self.port
+            return self.port
         return self.port
 
     def attach(self, pid_or_name: int | str = 9222, on_text=None) -> HookStatus:
@@ -249,9 +274,14 @@ class CdpBackend(HookBackend):
         self._ws = ws
         self._on_text = on_text
         self._stop_ev.clear()
-        self._send_cdp("Runtime.enable", {})
-        self._send_cdp("Runtime.addBinding", {"name": "__crescentHook"})
-        self._send_cdp("Runtime.evaluate", {"expression": _CDP_INJECT_JS})
+        try:
+            self._send_cdp("Runtime.enable", {})
+            self._send_cdp("Runtime.addBinding", {"name": "__crescentHook"})
+            self._send_cdp("Runtime.evaluate", {"expression": _CDP_INJECT_JS})
+        except Exception:
+            self._ws = None
+            ws.close()
+            raise
 
         self._thread = threading.Thread(target=self._read_loop, name="crescent-cdp-hook", daemon=True)
         self._thread.start()

@@ -487,29 +487,32 @@ class PipelineWorker(QObject):
             self.selfTestStage.emit("ocr", False, 0, "__skipped__Capture did not run")
             self.selfTestStage.emit("translate", False, 0, "__skipped__Capture did not run")
             return
-        cap = self.capture.grab(self.profile, portal_frame=portal_frame)
-        if cap is None:
-            self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend (check portal / grim / mss)")
-            self.selfTestStage.emit("ocr", False, 0, "__skipped__Capture failed")
-            self.selfTestStage.emit("translate", False, 0, "__skipped__Capture failed")
-            return
-        self.selfTestStage.emit("capture", True, _ms(t0), f"{cap.backend} · {cap.width}×{cap.height}")
+        try:
+            cap = self.capture.grab(self.profile, portal_frame=portal_frame)
+            if cap is None:
+                self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend (check portal / grim / mss)")
+                self.selfTestStage.emit("ocr", False, 0, "__skipped__Capture failed")
+                self.selfTestStage.emit("translate", False, 0, "__skipped__Capture failed")
+                return
+            self.selfTestStage.emit("capture", True, _ms(t0), f"{cap.backend} · {cap.width}×{cap.height}")
 
-        t1 = time.perf_counter()
-        res = self.pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
-        stage_detail = " · ".join(
-            f"{k}={v}ms" for k, v in res.timings.items() if k.startswith("ocr_"))
-        ocr_text = res.src[:60] if res.src else "no text detected"
-        self.selfTestStage.emit(
-            "ocr", bool(res.src), _ms(t1),
-            f"{res.ocr_engine} · {len(res.boxes)} boxes · {ocr_text}"
-            + (f" · {stage_detail}" if stage_detail else ""))
-        if not res.src:
-            self.selfTestStage.emit("translate", False, 0, "__skipped__OCR found no text to translate")
-            return
-        self.selfTestStage.emit(
-            "translate", bool(res.dst) and not res.error, int(res.timings.get("translate", 0)),
-            f"{res.provider or 'none'} · {res.dst[:60] or res.error[:80]}")
+            t1 = time.perf_counter()
+            res = self.pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
+            stage_detail = " · ".join(
+                f"{k}={v}ms" for k, v in res.timings.items() if k.startswith("ocr_"))
+            ocr_text = res.src[:60] if res.src else "no text detected"
+            self.selfTestStage.emit(
+                "ocr", bool(res.src), _ms(t1),
+                f"{res.ocr_engine} · {len(res.boxes)} boxes · {ocr_text}"
+                + (f" · {stage_detail}" if stage_detail else ""))
+            if not res.src:
+                self.selfTestStage.emit("translate", False, 0, "__skipped__OCR found no text to translate")
+                return
+            self.selfTestStage.emit(
+                "translate", bool(res.dst) and not res.error, int(res.timings.get("translate", 0)),
+                f"{res.provider or 'none'} · {res.dst[:60] or res.error[:80]}")
+        except Exception as exc:
+            self.selfTestStage.emit("pipeline", False, _ms(t0), f"Self-test error: {exc}")
 
     @Slot()
     def resetTranslationState(self) -> None:

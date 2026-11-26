@@ -198,7 +198,26 @@ rpc.exports = {
   searchText(query, maxHits) {
     const out = [];
     const cap = maxHits || 30;
-    const u8pat = Array.from(new TextEncoder().encode(query)).map(b => b.toString(16).padStart(2, '0')).join(' ');
+    const u8bytes = [];
+    for (let i = 0; i < query.length; i++) {
+      let cp = query.codePointAt(i);
+      if (cp > 0xffff) i++;
+      if (cp < 0x80) {
+        u8bytes.push(cp);
+      } else if (cp < 0x800) {
+        u8bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+      } else if (cp < 0x10000) {
+        u8bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      } else {
+        u8bytes.push(
+          0xf0 | (cp >> 18),
+          0x80 | ((cp >> 12) & 0x3f),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      }
+    }
+    const u8pat = u8bytes.map(b => b.toString(16).padStart(2, '0')).join(' ');
     const u16bytes = [];
     for (let i = 0; i < query.length; i++) {
       const c = query.charCodeAt(i);

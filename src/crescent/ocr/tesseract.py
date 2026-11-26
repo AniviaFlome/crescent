@@ -79,7 +79,7 @@ class TesseractEngine:
                             try:
                                 if len(cols) < 12:
                                     continue
-                                if int(cols[idx.get("level", 5)] or 0) != 5:
+                                if int(cols[idx.get("level", 0)] or 0) != 5:
                                     continue
                                 conf = float(cols[idx.get("conf", 10)] or -1)
                                 txt = cols[idx.get("text", 11)] if len(cols) > 11 else ""
@@ -112,11 +112,12 @@ class TesseractEngine:
         except Exception:
             return [], [], 0.0
         finally:
-            try:
-                if tmp:
-                    Path(tmp).unlink(missing_ok=True)
-            except Exception:
-                pass
+            if tmp:
+                for p in (Path(tmp), Path(tmp + ".tsv"), Path(tmp + ".txt")):
+                    try:
+                        p.unlink(missing_ok=True)
+                    except Exception:
+                        pass
 
     def warmup(self) -> bool:
         return available()

@@ -121,7 +121,8 @@ class TextractorCliBackend(HookBackend):
         self._win_pid: int = 0
         self._status = HookStatus(backend=self.name)
         self._on_text = None
-        self._console_lines: list[str] = []
+        self._console_lines: list[tuple[int, str]] = []
+        self._console_seq: int = 0
         self._lock = threading.Lock()
 
     def _binaries(self) -> dict[str, str]:
@@ -201,7 +202,7 @@ class TextractorCliBackend(HookBackend):
             argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             env=env,
         )
         self._reader = threading.Thread(
@@ -236,6 +237,7 @@ class TextractorCliBackend(HookBackend):
         p = self._proc
         if p is None or p.stdout is None:
             return
+        utf16_mode = False
         while not self._stop_ev.is_set():
             try:
                 raw = p.stdout.readline()
@@ -243,6 +245,19 @@ class TextractorCliBackend(HookBackend):
                 break
             if not raw:
                 break
+            # TextractorCLI emits UTF-16LE where '\n' is b'\x0a\x00'. readline()
+            # splits on b'\x0a', leaving the trailing b'\x00' as the first byte
+            # of the next readline() call. Consume/strip that stray leading NUL
+            # so every subsequent line stays 2-byte aligned.
+            if utf16_mode and raw.startswith(b"\x00"):
+                raw = raw[1:]
+            if not utf16_mode and (
+                raw.startswith(b"\xff\xfe")
+                or (len(raw) >= 4 and raw[1::2].count(0) > len(raw) // 6)
+            ):
+                utf16_mode = True
+            if utf16_mode and len(raw) % 2 == 1 and raw.endswith(b"\n"):
+                raw += b"\x00"
             line = decode_textractor_chunk(raw)
             for sub in line.splitlines():
                 ev = parse_textractor_line(sub)
@@ -255,7 +270,8 @@ class TextractorCliBackend(HookBackend):
                             pass
                 elif sub.strip():
                     with self._lock:
-                        self._console_lines.append(sub.strip())
+                        self._console_seq += 1
+                        self._console_lines.append((self._console_seq, sub.strip()))
                         del self._console_lines[:-100]
 
     def insert_hook_code(self, code: str) -> bool:
@@ -272,7 +288,7 @@ class TextractorCliBackend(HookBackend):
         if not q or not self._status.attached or not self._win_pid:
             return []
         with self._lock:
-            start_idx = len(self._console_lines)
+            start_seq = self._console_seq
         self._send(f"find -P{self._win_pid} {q}")
         deadline = time.monotonic() + max(0.2, min(15.0, float(timeout_s)))
         hits: list[dict] = []
@@ -280,7 +296,7 @@ class TextractorCliBackend(HookBackend):
         while time.monotonic() < deadline and not self._stop_ev.is_set():
             time.sleep(0.1)
             with self._lock:
-                new_lines = self._console_lines[start_idx:]
+                new_lines = [ln for seq, ln in self._console_lines if seq > start_seq]
             for ln in new_lines:
                 m = re.search(r"([HR][A-Za-z0-9#*:\-+]+@[0-9A-Fa-f:+!._-]+)", ln)
                 if m and m.group(1) not in seen:
@@ -310,6 +326,16 @@ class TextractorCliBackend(HookBackend):
                     p.kill()
                 except Exception:
                     pass
+            for pipe in (getattr(p, "stdout", None), getattr(p, "stderr", None)):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+        reader = self._reader
+        self._reader = None
+        if reader is not None and reader is not threading.current_thread():
+            reader.join(timeout=1.0)
         self._win_pid = 0
         self._status = HookStatus(backend=self.name)
 

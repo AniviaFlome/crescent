@@ -31,7 +31,7 @@
   buildId ? "nogit",
 }:
 let
-  pyproject = builtins.fromTOML (builtins.readFile ../pyproject.toml);
+  pyproject = fromTOML (builtins.readFile ../pyproject.toml);
 
   py = python312Packages;
   pyMl =

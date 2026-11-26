@@ -246,7 +246,7 @@ def _ocr_once() -> int:
     print(res.dst)
     if shutil.which("notify-send"):
         try:
-            subprocess.run(["notify-send", "-a", "crescent", res.src[:120],
+            subprocess.run(["notify-send", "-a", "crescent", "--", res.src[:120],
                             res.dst[:400]], timeout=5, check=False,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:

@@ -581,10 +581,10 @@ def _providers() -> list[tuple[str, object]]:
     if getattr(cfg, "deepl_api_key", ""):
         from crescent.translate.deepl import DeepLTranslator
         out.append(("deepl", DeepLTranslator(api_key=cfg.deepl_api_key)))
-    if getattr(cfg, "libre_url", ""):
+    if getattr(cfg, "libre_host", ""):
         from crescent.translate.libre import LibreTranslator
         out.append(("libre", LibreTranslator(
-            host=cfg.libre_url, api_key=getattr(cfg, "libre_api_key", ""))))
+            host=cfg.libre_host, api_key=getattr(cfg, "libre_api_key", ""))))
 
     # Local Ollama: include TranslateGemma if pulled, or configured ollama_model.
     try:

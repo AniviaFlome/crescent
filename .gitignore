@@ -9,5 +9,4 @@ dist/
 *.AppImage
 *.AppImage.sha256
 SHA256SUMS.txt
-# Real-footage OCR test asset (downloaded on demand, never committed).
 tests/fixtures/media/

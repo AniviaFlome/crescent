@@ -33,6 +33,11 @@ def _csrc_path() -> Path:
     return Path(__file__).resolve().parents[3] / "csrc" / "crescent_hook_preload.c"
 
 
+def _cache_preload_path() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "crescent" / "libcrescent_hook.so"
+
+
 def find_preload_library() -> Path | None:
     """Locate a prebuilt libcrescent_hook.so if present."""
     env_path = (os.environ.get("CRESCENT_HOOK_PRELOAD_LIB") or "").strip()
@@ -42,7 +47,7 @@ def find_preload_library() -> Path | None:
             return p
     candidates = [
         Path(__file__).resolve().parents[3] / "build" / "libcrescent_hook.so",
-        Path.home() / ".cache" / "crescent" / "libcrescent_hook.so",
+        _cache_preload_path(),
     ]
     for c in candidates:
         if c.is_file():
@@ -54,8 +59,9 @@ def ensure_preload_library(compile_if_missing: bool = True) -> Path | None:
     """Return path to libcrescent_hook.so, compiling into XDG cache in dev runs."""
     found = find_preload_library()
     src = _csrc_path()
+    cache_path = _cache_preload_path()
     if found is not None:
-        if src.is_file() and found == Path.home() / ".cache" / "crescent" / "libcrescent_hook.so":
+        if src.is_file() and found == cache_path:
             try:
                 if found.stat().st_mtime >= src.stat().st_mtime:
                     return found
@@ -68,9 +74,9 @@ def ensure_preload_library(compile_if_missing: bool = True) -> Path | None:
     cc = shutil.which("cc") or shutil.which("gcc")
     if not cc:
         return None
-    out_dir = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "crescent"
+    out_dir = cache_path.parent
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / "libcrescent_hook.so"
+    out = cache_path
     tmp = out_dir / f".libcrescent_hook.{os.getpid()}.so"
     res = subprocess.run(
         [cc, "-shared", "-fPIC", "-O2", str(src), "-ldl", "-pthread", "-o", str(tmp)],
@@ -120,10 +126,20 @@ class PreloadSocketBackend(HookBackend):
         except OSError:
             pass
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(self.sock_path))
-        os.chmod(self.sock_path, 0o600)
-        srv.listen(16)
-        srv.setblocking(False)
+        old_umask = os.umask(0o177)
+        try:
+            srv.bind(str(self.sock_path))
+            os.chmod(self.sock_path, 0o600)
+            srv.listen(16)
+            srv.setblocking(False)
+        except Exception:
+            try:
+                srv.close()
+            except OSError:
+                pass
+            raise
+        finally:
+            os.umask(old_umask)
         self._srv = srv
         self._thread = threading.Thread(
             target=self._serve_loop, name="crescent-preload-hook", daemon=True
@@ -179,6 +195,17 @@ class PreloadSocketBackend(HookBackend):
                         if buf is None:
                             continue
                         buf.extend(chunk)
+                        if len(buf) > 65536 and b"\n" not in buf:
+                            try:
+                                sel.unregister(conn)
+                            except Exception:
+                                pass
+                            self._clients.pop(conn, None)
+                            try:
+                                conn.close()
+                            except OSError:
+                                pass
+                            continue
                         while b"\n" in buf:
                             idx = buf.index(b"\n")
                             raw = bytes(buf[:idx])
@@ -217,7 +244,10 @@ class PreloadSocketBackend(HookBackend):
             ctx = int(ctx_s, 16)
         except ValueError:
             ctx = 0
-        pid = int(msg.get("pid") or 0)
+        try:
+            pid = int(msg.get("pid") or 0)
+        except (TypeError, ValueError):
+            pid = 0
         if pid and not self._status.pid:
             self._status.pid = pid
         ev = HookEvent(

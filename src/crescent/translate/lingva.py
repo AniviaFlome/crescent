@@ -6,7 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
+from .base import TranslateError, TranslateResult, Translator, validate_http_url
 
 DEFAULT_HOST = "https://lingva.ml"
 FALLBACK_HOSTS = (
@@ -52,8 +52,9 @@ class LingvaTranslator(Translator):
         hosts = (self.host,) if self._custom_host else FALLBACK_HOSTS
         errs: list[str] = []
         for host in hosts:
-            url = f"{host}/api/v1/{sl}/{tl}/{encoded}"
             try:
+                safe_host = validate_http_url(host, label="lingva host").rstrip("/")
+                url = f"{safe_host}/api/v1/{sl}/{tl}/{encoded}"
                 req = urllib.request.Request(
                     url,
                     headers={"User-Agent": _UA, "Accept": "application/json"},

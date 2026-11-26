@@ -42,8 +42,8 @@ def _dedup_repeat_lines(text: str) -> str:
     n = len(text)
     if n < 4:
         return text
-    # Try largest repeated unit first.
-    for size in range(n // 2, 1, -1):
+    # Try smallest repeated unit first so 4x/6x repeats collapse completely.
+    for size in range(2, n // 2 + 1):
         if n % size == 0:
             unit = text[:size]
             if unit * (n // size) == text:
@@ -138,8 +138,9 @@ class TextProcessor:
             t = _dedup_progressive(t)
         for r in self.rules:
             t = r.apply(t)
-        # Custom user hook: userconfig/mypost.py::POSTSOLVE
-        t = _run_mypost(t)
+        # Custom user hook: userconfig/mypost.py::POSTSOLVE (skipped in embed mode)
+        if not self.embed_mode:
+            t = _run_mypost(t)
         return t
 
 

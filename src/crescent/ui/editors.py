@@ -550,8 +550,7 @@ class ProfileEditor(QObject):
 
     @Slot(str, result=bool)
     def isInherited(self, key: str) -> bool:
-        v = self._values.get(key, "")
-        return v == "" or v == self._INHERIT_SENTINEL
+        return self._inherited(key)
 
     @Slot(str)
     def resetValue(self, key: str) -> None:

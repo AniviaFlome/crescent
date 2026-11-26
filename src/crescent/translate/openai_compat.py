@@ -10,7 +10,7 @@ import itertools
 import json
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
+from .base import TranslateError, TranslateResult, Translator, validate_http_url
 from .ollama import format_glossary_hint
 
 PRESETS = {
@@ -61,6 +61,7 @@ class OpenAICompatTranslator(Translator):
             return TranslateResult("", self.name)
         if not self.endpoint:
             raise TranslateError("openai-compat: endpoint is not set")
+        safe_endpoint = validate_http_url(self.endpoint, label="openai endpoint").rstrip("/")
         if not self.model:
             raise TranslateError("openai-compat: model is not set")
         ctx = ""
@@ -97,7 +98,7 @@ class OpenAICompatTranslator(Translator):
                 headers["Authorization"] = f"Bearer {key}"
             try:
                 req = urllib.request.Request(
-                    self.endpoint + "/chat/completions", data=body, headers=headers)
+                    safe_endpoint + "/chat/completions", data=body, headers=headers)
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = json.loads(r.read().decode("utf-8"))
                 choices = data.get("choices") or []

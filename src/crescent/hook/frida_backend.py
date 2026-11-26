@@ -79,6 +79,7 @@ class FridaBackend(HookBackend):
             raise RuntimeError(f"frida enumerate failed: {e}") from e
 
     def attach(self, pid_or_name: int | str, on_text) -> HookStatus:
+        self.detach()
         frida = self._mod()
         try:
             if isinstance(pid_or_name, int):
@@ -100,13 +101,13 @@ class FridaBackend(HookBackend):
             raise RuntimeError(f"frida attach failed ({pid_or_name}): {e}{hint}") from e
         agent_src = build_native_agent(self.kind, include_freetype=self.include_freetype)
         script = session.create_script(agent_src)
-        status = HookStatus(attached=False, process=label, pid=pid, backend=self.name)
+        self._thread_keys: dict[str, str] = {}
 
         def _on_message(message, data):
             try:
                 payload = (message or {}).get("payload", {})
                 if (message or {}).get("type") == "error":
-                    status.detail = str(payload)
+                    self._status.detail = str(payload or (message or {}).get("description", "script error"))
                     return
                 if not isinstance(payload, dict):
                     return
@@ -126,9 +127,14 @@ class FridaBackend(HookBackend):
                 except ValueError:
                     ctx_val = 0
                 fn_name = str(payload.get("from", self.kind))
+                addr_str = str(payload.get("addr", ""))
+                if addr_str:
+                    from .threads import compute_thread_id
+                    tid = compute_thread_id(pid, addr_str, ctx_val, 0, fn_name)
+                    self._thread_keys[tid] = addr_str
                 on_text(HookEvent(
                     text=text,
-                    address=str(payload.get("addr", "")),
+                    address=addr_str,
                     info=fn_name,
                     thread_name=fn_name,
                     hook_code=str(payload.get("hcode", "")),
@@ -185,7 +191,8 @@ class FridaBackend(HookBackend):
         exp = self._exports()
         if exp is None or not hasattr(exp, "remove_hook"):
             return False
-        return bool(exp.remove_hook(thread_id))
+        key = getattr(self, "_thread_keys", {}).get(thread_id, thread_id)
+        return bool(exp.remove_hook(key))
 
     def search_hooks(self, query: str, timeout_s: float = 10.0) -> list[dict]:
         q = (query or "").strip()

@@ -45,9 +45,11 @@ class LunaHookBridgeBackend(HookBackend):
         self._lock = threading.Lock()
         self._cv = threading.Condition(self._lock)
         self._ready_msg: dict | None = None
+        self._eof = False
         self._req_id = 0
         self._replies: dict[int, dict] = {}
         self._found_hooks: list[dict] = []
+        self._thread_addrs: dict[str, int] = {}
         self._win_pid = 0
         self._on_text = None
         self._status = HookStatus(backend=self.name)
@@ -99,7 +101,7 @@ class LunaHookBridgeBackend(HookBackend):
             p.stdin.write(raw)
             p.stdin.flush()
             deadline = time.monotonic() + timeout_s
-            while rid not in self._replies and not self._stop_ev.is_set():
+            while rid not in self._replies and not self._stop_ev.is_set() and not self._eof:
                 rem = deadline - time.monotonic()
                 if rem <= 0:
                     raise TimeoutError(f"LunaHook bridge timeout waiting for {payload.get('cmd')}")
@@ -156,6 +158,15 @@ class LunaHookBridgeBackend(HookBackend):
                     ctx2=int(msg.get("ctx2") or 0),
                     pid=int(msg.get("pid") or self._win_pid),
                 )
+                try:
+                    from .threads import compute_thread_id
+                    addr_int = int(ev.address, 0) if ev.address else 0
+                    if addr_int:
+                        tid = compute_thread_id(ev.pid, ev.address, ev.ctx, ev.ctx2, ev.thread_name)
+                        with self._lock:
+                            self._thread_addrs[tid] = addr_int
+                except (ValueError, TypeError):
+                    pass
                 cb = self._on_text
                 if cb is not None:
                     try:
@@ -163,6 +174,7 @@ class LunaHookBridgeBackend(HookBackend):
                     except Exception:
                         pass
         with self._lock:
+            self._eof = True
             self._cv.notify_all()
 
     def attach(self, pid_or_name: int | str, on_text) -> HookStatus:
@@ -188,15 +200,17 @@ class LunaHookBridgeBackend(HookBackend):
             wine_prefix_override=self.wine_prefix,
         )
         self._stop_ev.clear()
+        self._eof = False
         self._ready_msg = None
         self._replies.clear()
         self._found_hooks.clear()
+        self._thread_addrs.clear()
         self._on_text = on_text
         self._proc = self._popen(
             argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             env=env,
         )
         self._reader = threading.Thread(
@@ -207,7 +221,7 @@ class LunaHookBridgeBackend(HookBackend):
         # Wait for ready handshake
         with self._lock:
             deadline = time.monotonic() + 8.0
-            while self._ready_msg is None and not self._stop_ev.is_set():
+            while self._ready_msg is None and not self._stop_ev.is_set() and not self._eof:
                 rem = deadline - time.monotonic()
                 if rem <= 0:
                     break
@@ -260,10 +274,16 @@ class LunaHookBridgeBackend(HookBackend):
     def remove_hook(self, thread_id: str) -> bool:
         if not self._status.attached or not self._win_pid:
             return False
-        try:
-            addr = int(thread_id, 0)
-        except ValueError:
-            return False
+        with self._lock:
+            addr = self._thread_addrs.get(str(thread_id or ""))
+        if addr is None:
+            raw = str(thread_id or "").strip()
+            if not raw.lower().startswith("0x"):
+                return False
+            try:
+                addr = int(raw, 16)
+            except ValueError:
+                return False
         ack = self._request({"cmd": "remove_hook", "pid": self._win_pid, "addr": addr})
         return bool(ack.get("ok", False))
 
@@ -304,6 +324,16 @@ class LunaHookBridgeBackend(HookBackend):
                     p.kill()
                 except Exception:
                     pass
+            for pipe in (getattr(p, "stdout", None), getattr(p, "stderr", None)):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+        reader = self._reader
+        self._reader = None
+        if reader is not None and reader is not threading.current_thread():
+            reader.join(timeout=1.0)
         self._win_pid = 0
         self._status = HookStatus(backend=self.name)
 

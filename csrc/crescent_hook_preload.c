@@ -190,15 +190,27 @@ void pango_layout_set_markup(void *layout, const char *markup, int length) {
 }
 
 /* --- HarfBuzz (Ren'Py, Godot, GTK, Chromium, Qt, modern SDL) ------------ */
+static int hb_slice_len(int text_length, unsigned int item_offset, int item_length) {
+    if (text_length >= 0) {
+        if (item_offset >= (unsigned int)text_length) return 0;
+        int avail = text_length - (int)item_offset;
+        if (item_length < 0 || item_length > avail) return avail;
+        return item_length;
+    }
+    return item_length;
+}
+
 void hb_buffer_add_utf8(void *buf, const char *text, int text_length,
                         unsigned int item_offset, int item_length) {
     typedef void (*fn_t)(void *, const char *, int, unsigned int, int);
     static fn_t real_fn = NULL;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "hb_buffer_add_utf8");
     if (text) {
-        int slice_len = (item_length >= 0) ? item_length : text_length;
-        emit_utf8("hb_buffer_add_utf8", (uintptr_t)__builtin_return_address(0),
-                  text + item_offset, slice_len, 0);
+        int slice_len = hb_slice_len(text_length, item_offset, item_length);
+        if (slice_len != 0) {
+            emit_utf8("hb_buffer_add_utf8", (uintptr_t)__builtin_return_address(0),
+                      text + item_offset, slice_len, 0);
+        }
     }
     if (real_fn) real_fn(buf, text, text_length, item_offset, item_length);
 }
@@ -209,9 +221,11 @@ void hb_buffer_add_utf16(void *buf, const uint16_t *text, int text_length,
     static fn_t real_fn = NULL;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "hb_buffer_add_utf16");
     if (text) {
-        int slice_len = (item_length >= 0) ? item_length : text_length;
-        emit_utf16("hb_buffer_add_utf16", (uintptr_t)__builtin_return_address(0),
-                   text + item_offset, slice_len, 0);
+        int slice_len = hb_slice_len(text_length, item_offset, item_length);
+        if (slice_len != 0) {
+            emit_utf16("hb_buffer_add_utf16", (uintptr_t)__builtin_return_address(0),
+                       text + item_offset, slice_len, 0);
+        }
     }
     if (real_fn) real_fn(buf, text, text_length, item_offset, item_length);
 }
@@ -222,9 +236,11 @@ void hb_buffer_add_utf32(void *buf, const uint32_t *text, int text_length,
     static fn_t real_fn = NULL;
     if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "hb_buffer_add_utf32");
     if (text) {
-        int slice_len = (item_length >= 0) ? item_length : text_length;
-        emit_utf32("hb_buffer_add_utf32", (uintptr_t)__builtin_return_address(0),
-                   text + item_offset, slice_len, 0);
+        int slice_len = hb_slice_len(text_length, item_offset, item_length);
+        if (slice_len != 0) {
+            emit_utf32("hb_buffer_add_utf32", (uintptr_t)__builtin_return_address(0),
+                       text + item_offset, slice_len, 0);
+        }
     }
     if (real_fn) real_fn(buf, text, text_length, item_offset, item_length);
 }

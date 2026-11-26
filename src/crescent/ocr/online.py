@@ -108,10 +108,15 @@ class GoogleVisionEngine:
                               base64.b64encode(png).decode("ascii")},
                     "features": [{"type": "TEXT_DETECTION"}],
                 }]}).encode()
-            url = ("https://vision.googleapis.com/v1/images:annotate?key="
-                   + urllib.parse.quote(self.api_key))
+            url = "https://vision.googleapis.com/v1/images:annotate"
             req = urllib.request.Request(
-                url, data=payload, headers={"Content-Type": "application/json"})
+                url,
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Goog-Api-Key": self.api_key,
+                },
+            )
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
             responses = data.get("responses") or [{}]

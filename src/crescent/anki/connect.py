@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import json
+import urllib.parse
 import urllib.request
 
 
 def invoke(action: str, params: dict | None = None,
            host: str = "http://127.0.0.1:8765", version: int = 6,
            timeout: float = 10.0):
+    parsed = urllib.parse.urlparse(str(host or "").strip())
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"invalid AnkiConnect host URL (must be http:// or https://): {host!r}")
     payload = {"action": action, "version": version, "params": params or {}}
     body = json.dumps(payload).encode()
     req = urllib.request.Request(host, data=body, headers={"Content-Type": "application/json"})

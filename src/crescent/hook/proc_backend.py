@@ -70,7 +70,8 @@ def scan_process_memory(pid: int, min_len: int = 4, max_regions: int = 400,
                     if cur:
                         s = "".join(cur)
                         if _looks_like_game_text(s, min_len):
-                            hits.append({"text": s[:300], "addr": hex(start + i)})
+                            str_start = start + i - len(s) * 2
+                            hits.append({"text": s[:300], "addr": hex(str_start)})
                             if len(hits) >= max_hits:
                                 break
                         cur = []
@@ -130,6 +131,8 @@ def search_text_in_memory(
             checked += 1
             offset = 0
             limit = min(size, 0x400000)
+            overlap = max((len(n) for _, n in needles), default=0)
+            seen_addrs: set[tuple[str, str]] = set()
             while offset < limit and len(hits) < max_hits:
                 try:
                     data = os.pread(mem, min(limit - offset, chunk), start + offset)
@@ -141,14 +144,20 @@ def search_text_in_memory(
                     pos = data.find(needle)
                     while pos != -1 and len(hits) < max_hits:
                         addr = hex(start + offset + pos)
-                        hits.append({
-                            "addr": addr,
-                            "encoding": enc,
-                            "hook_code": f"R@{addr}",
-                            "preview": q[:120],
-                        })
+                        key = (enc, addr)
+                        if key not in seen_addrs:
+                            seen_addrs.add(key)
+                            hits.append({
+                                "addr": addr,
+                                "encoding": enc,
+                                "hook_code": f"R@{addr}",
+                                "preview": q[:120],
+                            })
                         pos = data.find(needle, pos + len(needle))
-                offset += len(data)
+                if len(data) < chunk or offset + len(data) >= limit:
+                    break
+                step = max(1, len(data) - overlap)
+                offset += step
     finally:
         try:
             os.close(mem)
@@ -213,10 +222,9 @@ class ProcMemBackend(HookBackend):
             self._seen.add(h["text"])
             ev = HookEvent(text=h["text"], address=h["addr"], info="procmem")
             out.append(ev)
-            try:
-                self._on_text(ev)
-            except AttributeError:
-                pass
+            cb = getattr(self, "_on_text", None)
+            if callable(cb):
+                cb(ev)
         return out
 
     def detach(self) -> None:

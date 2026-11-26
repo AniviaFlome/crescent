@@ -38,19 +38,17 @@ def write_clipboard(text: str) -> bool:
     """Best-effort clipboard write. Returns True on success."""
     if not text:
         return False
-    try:
-        if shutil.which("wl-copy"):
-            p = subprocess.run(["wl-copy"], input=text, text=True, timeout=5,
-                               check=False)
-            return p.returncode == 0
-        if shutil.which("xclip"):
-            p = subprocess.run(["xclip", "-selection", "clipboard"],
-                               input=text, text=True, timeout=5, check=False)
-            return p.returncode == 0
-        if shutil.which("xsel"):
-            p = subprocess.run(["xsel", "--clipboard", "--input"],
-                               input=text, text=True, timeout=5, check=False)
-            return p.returncode == 0
-    except Exception:
-        return False
+    for cmd in (
+        ["wl-copy"],
+        ["xclip", "-selection", "clipboard"],
+        ["xsel", "--clipboard", "--input"],
+    ):
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            p = subprocess.run(cmd, input=text, text=True, timeout=5, check=False)
+            if p.returncode == 0:
+                return True
+        except Exception:
+            continue
     return False

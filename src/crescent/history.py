@@ -65,16 +65,24 @@ class History:
         if not p.exists():
             return
         try:
-            for line in p.read_text(encoding="utf-8").splitlines()[-self.limit:]:
-                line = line.strip()
-                if not line:
-                    continue
+            raw_lines = p.read_text(encoding="utf-8").splitlines()
+        except Exception:
+            return
+        loaded: list[HistoryEntry] = []
+        for line in raw_lines:
+            line = line.strip()
+            if not line:
+                continue
+            try:
                 d = json.loads(line)
-                self.entries.append(HistoryEntry(
+                if not isinstance(d, dict):
+                    continue
+                loaded.append(HistoryEntry(
                     src=str(d.get("src", "")), dst=str(d.get("dst", "")),
                     provider=str(d.get("provider", "")),
                     ocr_engine=str(d.get("ocr_engine", "")),
                     latency_ms=int(d.get("latency_ms", 0) or 0),
                     t=float(d.get("t", 0.0))))
-        except Exception:
-            pass
+            except Exception:
+                continue
+        self.entries = loaded[-self.limit:] if self.limit > 0 else loaded

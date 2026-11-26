@@ -401,6 +401,7 @@ class ThreadRegistry:
             self._threads.clear()
             self._pending.clear()
             self._manual_selection = False
+            self._closed = False
 
     def close(self) -> None:
         with self._lock:

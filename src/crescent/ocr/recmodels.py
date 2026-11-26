@@ -10,9 +10,12 @@ file, shape mismatch — falls back to the bundled model, never raising.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import urllib.request
 from pathlib import Path
+
+_MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024  # 256 MiB upper safety cap
 
 PRESETS = {
     "english": {
@@ -130,7 +133,7 @@ KO_LANGS = frozenset({"korean"})
 
 
 def cache_dir() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(base) / "crescent" / "models"
 
 
@@ -243,18 +246,44 @@ def _valid_dict(path: Path, minimum_lines: int = 200) -> bool:
         return False
 
 
-def _fetch(url: str, dest: Path, minimum: int) -> bool:
+def _fetch(
+    url: str,
+    dest: Path,
+    minimum: int,
+    *,
+    max_bytes: int = _MAX_DOWNLOAD_BYTES,
+    expected_sha256: str = "",
+) -> bool:
+    tmp = dest.with_suffix(dest.suffix + ".part")
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "crescent"})
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            data = resp.read()
-        if len(data) < minimum:
+        hasher = hashlib.sha256() if expected_sha256 else None
+        total = 0
+        with urllib.request.urlopen(req, timeout=90) as resp, tmp.open("wb") as f:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    tmp.unlink(missing_ok=True)
+                    return False
+                f.write(chunk)
+                if hasher is not None:
+                    hasher.update(chunk)
+        if total < minimum:
+            tmp.unlink(missing_ok=True)
             return False
-        tmp = dest.with_suffix(dest.suffix + ".part")
-        tmp.write_bytes(data)
+        if hasher is not None and hasher.hexdigest().lower() != expected_sha256.lower():
+            tmp.unlink(missing_ok=True)
+            return False
         tmp.replace(dest)
         return True
     except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         return False
 
 

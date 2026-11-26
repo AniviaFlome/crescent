@@ -36,7 +36,14 @@ def _png_from_array(arr) -> bytes | None:
 
         from PIL import Image
         buf = _io.BytesIO()
-        Image.fromarray(arr[:, :, 0]).save(buf, format="PNG")
+        if getattr(arr, "ndim", 0) == 3 and arr.shape[2] == 3:
+            if (arr[:, :, 0] == arr[:, :, 1]).all() and (arr[:, :, 0] == arr[:, :, 2]).all():
+                img = Image.fromarray(arr[:, :, 0])
+            else:
+                img = Image.fromarray(arr)
+        else:
+            img = Image.fromarray(arr)
+        img.save(buf, format="PNG")
         return buf.getvalue()
     except Exception:
         return None
@@ -165,10 +172,21 @@ class OcrPipeline:
             return [], [], 0.0
 
     def _run_legacy(self, png_bytes: bytes, pre_ms: float) -> OcrResult:
+        stages = {"preprocess": pre_ms}
+        if self.mode in ("ocrspace", "gvision"):
+            eng = self.ocrspace if self.mode == "ocrspace" else self.gvision
+            t1 = time.perf_counter()
+            if eng is None:
+                lines, boxes, conf = [], [], 0.0
+            else:
+                lines, boxes, conf = eng.recognize(png_bytes)
+            stages["online"] = (time.perf_counter() - t1) * 1000.0
+            if self.vertical_text and lines and boxes:
+                lines, boxes = _sort_vertical_rtl(lines, boxes)
+            return OcrResult(lines, clean_ocr_text(lines), self.mode, boxes, conf, stages)
         proc = preprocess_for_ocr(png_bytes)
         orig_size = _image_size(png_bytes)
         proc_size = _image_size(proc)
-        stages = {"preprocess": pre_ms}
         if self.mode == "tesseract":
             lines, boxes, conf = self._run_tesseract(proc)
             engine = "tesseract"
@@ -180,8 +198,10 @@ class OcrPipeline:
             lines, boxes, conf, rapid_stages = out[0], out[1], out[2], out[3]
             stages.update(rapid_stages)
             engine = self.engine_name
-            if not lines and self.mode == "auto":
+            if not lines and self.mode == "auto" and self.allow_manga_fallback:
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)
                 engine = "manga-fallback" if lines else self.engine_name
         boxes = _scale_boxes(boxes, proc_size, orig_size)
+        if self.vertical_text and lines and boxes:
+            lines, boxes = _sort_vertical_rtl(lines, boxes)
         return OcrResult(lines, clean_ocr_text(lines), engine, boxes, conf, stages)

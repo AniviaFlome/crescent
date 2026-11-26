@@ -9,7 +9,7 @@ import json
 import urllib.error
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
+from .base import TranslateError, TranslateResult, Translator, validate_http_url
 
 
 def format_glossary_hint(glossary: list[dict] | None = None,
@@ -95,7 +95,8 @@ def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout
         raise TranslateError(
             "no ollama model selected — pick one in Settings → Translation → "
             "Ollama (or `ollama pull <model>`)")
-    url = host.rstrip("/") + "/api/generate"
+    safe_host = validate_http_url(host, label="ollama host").rstrip("/")
+    url = safe_host + "/api/generate"
     body = json.dumps({"model": model, "prompt": prompt, "stream": False,
                        "options": {"temperature": 0, "num_predict": num_predict}}).encode()
     try:

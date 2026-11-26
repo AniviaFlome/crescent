@@ -26,6 +26,8 @@ jobs:
           python-version: "3.12"
 
       - name: Verify version matches tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           python - <<'PY'
           import os, re, tomllib
@@ -39,7 +41,7 @@ jobs:
           assert py_ver == init_ver, f"Version mismatch: pyproject.toml={py_ver} vs __init__.py={init_ver}"
 
           ref = os.environ.get("GITHUB_REF", "")
-          tag = ref.removeprefix("refs/tags/") if ref.startswith("refs/tags/") else "${{ inputs.tag }}"
+          tag = ref.removeprefix("refs/tags/") if ref.startswith("refs/tags/") else os.environ.get("INPUT_TAG", "")
           if tag:
               expected = f"v{py_ver}"
               assert tag == expected, f"Tag {tag} does not match package version {expected}"

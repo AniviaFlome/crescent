@@ -36,7 +36,6 @@ dependencies = [
   "Pillow>=10",
   "numpy>=1.26",
   "mss>=9",
-  # Encrypts API keys at rest in config.json (see config._encrypt_secret).
   "cryptography>=42",
 ]
 
@@ -56,7 +55,6 @@ portal = [
 ]
 dev = [
   "pytest>=8",
-  # Pinned: [tool.ruff.lint] selects ruff 0.17's default ruleset verbatim.
   "ruff>=0.17,<0.18",
 ]
 hook = [
@@ -89,11 +87,6 @@ crescent = [
 target-version = "py311"
 
 [tool.ruff.lint]
-# The ruleset is pinned to ruff 0.17's documented default selection
-# (https://docs.astral.sh/ruff/default-rules/) so the gate does not drift
-# with ruff upgrades: new findings appear only when code changes, never
-# because the linter changed underneath it. Bump the pin + re-triage when
-# upgrading ruff.
 select = [
     "YTT101",
     "YTT102",
@@ -503,11 +496,6 @@ select = [
     "TRY203",
     "TRY401",
 ]
-# Crescent's error strategy is fail-soft by design: optional backends
-# (portal, overlay child, OCR engines, tts, hooks, clipboard) must never
-# crash the GUI thread or the worker, and availability probes swallow
-# import errors on purpose. These three codes are accepted for that
-# reason; everything else is a hard gate (`ruff check` is clean).
 ignore = [
     "BLE001",  # blind except Exception — the documented fail-soft seams
     "S110",    # try-except-pass — same

@@ -246,44 +246,119 @@ static void emit_ack(int req_id, int ok, const char *err) {
 }
 
 /* Tiny JSON field extractors for flat command objects from Python host. */
+static const char *json_find_key(const char *line, const char *key) {
+    size_t klen = strlen(key);
+    const char *p = line;
+    while (*p) {
+        if (*p != '"') { ++p; continue; }
+        const char *kstart = p + 1;
+        ++p;
+        while (*p && *p != '"') {
+            if (*p == '\\' && p[1]) ++p;
+            ++p;
+        }
+        if (*p != '"') return NULL;
+        size_t len = (size_t)(p - kstart);
+        const char *after = p + 1;
+        while (*after == ' ' || *after == '\t') ++after;
+        if (*after == ':') {
+            if (len == klen && memcmp(kstart, key, klen) == 0) {
+                ++after;
+                while (*after == ' ' || *after == '\t') ++after;
+                return after;
+            }
+        }
+        ++p;
+    }
+    return NULL;
+}
+
 static int json_get_int(const char *line, const char *key, int fallback) {
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(line, pat);
-    if (!p) return fallback;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return fallback;
-    return (int)strtol(p + 1, NULL, 10);
+    const char *v = json_find_key(line, key);
+    if (!v || (*v != '-' && (*v < '0' || *v > '9'))) return fallback;
+    return (int)strtol(v, NULL, 10);
 }
 
 static uint64_t json_get_u64(const char *line, const char *key) {
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(line, pat);
-    if (!p) return 0;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return 0;
-    while (*p == ':' || *p == ' ' || *p == '"') ++p;
-    return (uint64_t)strtoull(p, NULL, 0);
+    const char *v = json_find_key(line, key);
+    if (!v) return 0;
+    if (*v == '"') ++v;
+    return (uint64_t)strtoull(v, NULL, 0);
+}
+
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static int parse_hex4(const char *p, uint32_t *out) {
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) {
+        int d = hex_val(p[i]);
+        if (d < 0) return 0;
+        v = (v << 4) | (uint32_t)d;
+    }
+    *out = v;
+    return 1;
+}
+
+static size_t append_utf8_cp(char *out, size_t pos, size_t cap, uint32_t cp) {
+    if (cp < 0x80) {
+        if (pos + 1 < cap) out[pos++] = (char)cp;
+    } else if (cp < 0x800) {
+        if (pos + 2 < cap) {
+            out[pos++] = (char)(0xC0 | (cp >> 6));
+            out[pos++] = (char)(0x80 | (cp & 0x3F));
+        }
+    } else if (cp < 0x10000) {
+        if (pos + 3 < cap) {
+            out[pos++] = (char)(0xE0 | (cp >> 12));
+            out[pos++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[pos++] = (char)(0x80 | (cp & 0x3F));
+        }
+    } else if (cp <= 0x10FFFF) {
+        if (pos + 4 < cap) {
+            out[pos++] = (char)(0xF0 | (cp >> 18));
+            out[pos++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            out[pos++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            out[pos++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    return pos;
 }
 
 static int json_get_str(const char *line, const char *key, char *out, size_t out_sz) {
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(line, pat);
-    if (!p) return 0;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return 0;
-    p = strchr(p, '"');
-    if (!p) return 0;
+    if (!out || out_sz == 0) return 0;
+    const char *p = json_find_key(line, key);
+    if (!p || *p != '"') return 0;
     ++p;
     size_t i = 0;
     while (*p && *p != '"' && i + 1 < out_sz) {
         if (*p == '\\' && p[1]) {
             ++p;
             if (*p == 'n') out[i++] = '\n';
+            else if (*p == 'r') out[i++] = '\r';
             else if (*p == 't') out[i++] = '\t';
-            else out[i++] = *p;
+            else if (*p == 'b') out[i++] = '\b';
+            else if (*p == 'f') out[i++] = '\f';
+            else if (*p == 'u') {
+                uint32_t cp = 0;
+                if (parse_hex4(p + 1, &cp)) {
+                    p += 4;
+                    if (cp >= 0xD800 && cp <= 0xDBFF && p[1] == '\\' && p[2] == 'u') {
+                        uint32_t lo = 0;
+                        if (parse_hex4(p + 3, &lo) && lo >= 0xDC00 && lo <= 0xDFFF) {
+                            cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                            p += 6;
+                        }
+                    }
+                    i = append_utf8_cp(out, i, out_sz, cp);
+                }
+            } else {
+                out[i++] = *p;
+            }
         } else {
             out[i++] = *p;
         }

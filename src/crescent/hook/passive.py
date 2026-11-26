@@ -156,6 +156,10 @@ def _parse_ws_payload(raw: str) -> tuple[str, str]:
     return "WebSocket", s
 
 
+_WS_MAX_HEADER_BYTES = 16 * 1024
+_WS_MAX_FRAME_BYTES = 1024 * 1024
+
+
 def _decode_ws_frames(buf: bytearray) -> tuple[list[str], bool]:
     """Decode complete RFC 6455 frames from a server-side client buffer."""
     texts: list[str] = []
@@ -176,6 +180,10 @@ def _decode_ws_frames(buf: bytearray) -> tuple[list[str], bool]:
                 break
             length = struct.unpack("!Q", buf[2:10])[0]
             pos = 10
+        if length > _WS_MAX_FRAME_BYTES:
+            closed = True
+            buf.clear()
+            break
         need = pos + (4 if masked else 0) + length
         if len(buf) < need:
             break
@@ -233,11 +241,18 @@ class WebSocketHookBackend(HookBackend):
             host = parsed.hostname or "127.0.0.1"
             port = 6677 if parsed.port is None else parsed.port
             srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            srv.bind((host, port))
-            self._bound_port = srv.getsockname()[1]
-            srv.listen(8)
-            srv.setblocking(False)
+            try:
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind((host, port))
+                self._bound_port = srv.getsockname()[1]
+                srv.listen(8)
+                srv.setblocking(False)
+            except Exception:
+                try:
+                    srv.close()
+                except OSError:
+                    pass
+                raise
             self._srv = srv
             self._thread = threading.Thread(
                 target=self._server_loop, name="crescent-ws-hook-server", daemon=True
@@ -335,9 +350,15 @@ class WebSocketHookBackend(HookBackend):
                         buf = st["buf"]
                         buf.extend(chunk)
                         if not st["upgraded"]:
+                            if len(buf) > _WS_MAX_HEADER_BYTES and b"\r\n\r\n" not in buf:
+                                self._drop_client(sel, clients, conn)
+                                continue
                             if b"\r\n\r\n" not in buf:
                                 continue
                             hdr_raw, rest = bytes(buf).split(b"\r\n\r\n", 1)
+                            if len(hdr_raw) > _WS_MAX_HEADER_BYTES:
+                                self._drop_client(sel, clients, conn)
+                                continue
                             buf[:] = rest
                             ws_key = ""
                             for ln in hdr_raw.decode("latin1").splitlines():
@@ -346,9 +367,13 @@ class WebSocketHookBackend(HookBackend):
                             if not ws_key:
                                 self._drop_client(sel, clients, conn)
                                 continue
-                            accept = base64.b64encode(
-                                hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
-                            ).decode("ascii")
+                            try:
+                                accept = base64.b64encode(
+                                    hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
+                                ).decode("ascii")
+                            except UnicodeEncodeError:
+                                self._drop_client(sel, clients, conn)
+                                continue
                             try:
                                 conn.sendall((
                                     "HTTP/1.1 101 Switching Protocols\r\n"
@@ -361,6 +386,9 @@ class WebSocketHookBackend(HookBackend):
                                 self._drop_client(sel, clients, conn)
                                 continue
                         if st["upgraded"]:
+                            if len(buf) > _WS_MAX_FRAME_BYTES + 16:
+                                self._drop_client(sel, clients, conn)
+                                continue
                             texts, closed = _decode_ws_frames(buf)
                             for t in texts:
                                 self._emit_raw(t)

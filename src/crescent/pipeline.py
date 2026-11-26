@@ -459,7 +459,10 @@ class TranslationPipeline:
         self.cfg = cfg
         self.profile = profile
         self.ocr = self._build_ocr()
+        old_chain = getattr(self, "chain", None)
         self.chain = self._build_chain()
+        if old_chain is not None and hasattr(old_chain, "close"):
+            old_chain.close()
         self._english_ocr = None
         self._last = None
         self._ocr_key = self.ocr_config_key(cfg, profile)
@@ -482,7 +485,10 @@ class TranslationPipeline:
             self._ocr_key = new_ocr_key
             rebuilt_ocr = True
         if new_chain_key != getattr(self, "_chain_key", None):
+            old_chain = getattr(self, "chain", None)
             self.chain = self._build_chain()
+            if old_chain is not None and hasattr(old_chain, "close"):
+                old_chain.close()
             self._chain_key = new_chain_key
         return rebuilt_ocr
 
