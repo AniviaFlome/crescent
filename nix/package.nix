@@ -128,7 +128,6 @@ py.buildPythonApplication (finalAttrs: {
       py.opencv4
       py.pygobject3
       py.pycairo
-      py.gst-python
     ]
     ++ lib.optionals withManga [
       pyMl.manga-ocr
