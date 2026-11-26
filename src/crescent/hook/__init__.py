@@ -7,6 +7,15 @@ from .hcode import ParsedHookCode, parse_hook_code, validate_hook_code
 from .manager import HookManager
 from .proc_backend import ProcMemBackend, scan_process_memory
 from .threads import ThreadRegistry, compute_signature, compute_thread_id
+from .wine_env import (
+    build_in_prefix_command,
+    discover_wine_engines,
+    inspect_process,
+    list_processes,
+    parse_pe_arch,
+)
+from .wine_lunahook import LunaHookBridgeBackend
+from .wine_textractor import TextractorCliBackend
 
 __all__ = [
     "FridaBackend",
@@ -15,13 +24,20 @@ __all__ = [
     "HookManager",
     "HookStatus",
     "HookThread",
+    "LunaHookBridgeBackend",
     "ParsedHookCode",
     "ProcMemBackend",
     "ProcessInfo",
+    "TextractorCliBackend",
     "ThreadRegistry",
+    "build_in_prefix_command",
     "compute_signature",
     "compute_thread_id",
+    "discover_wine_engines",
+    "inspect_process",
+    "list_processes",
     "parse_hook_code",
+    "parse_pe_arch",
     "scan_process_memory",
     "validate_hook_code",
 ]

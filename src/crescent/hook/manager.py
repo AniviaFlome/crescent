@@ -141,17 +141,55 @@ class HookManager:
         *,
         backend_name: str = "auto",
         cfg=None,
+        wine_prefix: str = "",
     ) -> HookBackend:
+        from .wine_env import inspect_process, list_processes
+        from .wine_lunahook import LunaHookBridgeBackend
+        from .wine_textractor import TextractorCliBackend
+
         name = (backend_name or "auto").strip().lower()
+        luna_dir = str(getattr(cfg, "hook_lunahook_dir", "") or "") if cfg is not None else ""
+        tr_dir = str(getattr(cfg, "hook_textractor_dir", "") or "") if cfg is not None else ""
+
+        if name == "lunahook":
+            return LunaHookBridgeBackend(lunahook_dir=luna_dir, wine_prefix=wine_prefix)
+        if name == "textractor":
+            return TextractorCliBackend(textractor_dir=tr_dir, wine_prefix=wine_prefix)
         if name == "frida":
             return FridaBackend(kind="auto")
         if name == "procmem":
             from .proc_backend import ProcMemBackend
             return ProcMemBackend()
-        if name == "auto":
-            frida_be = FridaBackend(kind="auto")
-            if frida_be.available():
-                return frida_be
-            from .proc_backend import ProcMemBackend
-            return ProcMemBackend()
-        return FridaBackend(kind="auto")
+
+        # Auto-select based on target classification (Wine/Proton vs native ELF).
+        is_wine = False
+        if target is not None:
+            info = None
+            if isinstance(target, int):
+                info = inspect_process(target)
+            elif str(target).strip().isdigit():
+                info = inspect_process(int(str(target).strip()))
+            else:
+                low = str(target).strip().lower()
+                for p in list_processes():
+                    if p.name.lower() == low or low in p.cmdline.lower():
+                        info = p
+                        break
+            if (info is not None and info.kind != "native") or (
+                isinstance(target, str) and target.strip().lower().endswith(".exe")
+            ):
+                is_wine = True
+
+        if is_wine:
+            luna = LunaHookBridgeBackend(lunahook_dir=luna_dir, wine_prefix=wine_prefix)
+            if luna.available():
+                return luna
+            tr = TextractorCliBackend(textractor_dir=tr_dir, wine_prefix=wine_prefix)
+            if tr.available():
+                return tr
+
+        frida_be = FridaBackend(kind="auto")
+        if frida_be.available():
+            return frida_be
+        from .proc_backend import ProcMemBackend
+        return ProcMemBackend()
