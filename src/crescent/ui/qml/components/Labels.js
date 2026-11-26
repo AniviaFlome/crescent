@@ -56,12 +56,16 @@ var OPTIONS = {
     "system": "System",
     "ocr": "OCR (screen capture)",
     "hook": "Text Hook (Wine / Native)",
+    "clipboard": "Clipboard watch",
     "lunahook": "Wine: LunaHook",
     "textractor": "Wine: TextractorCLI",
     "frida": "Native: Frida",
     "ldpreload": "Native: LD_PRELOAD",
     "cdp": "Native: RPG Maker / CDP",
-    "procmem": "Memory scan (/proc)"
+    "websocket": "WebSocket (ws://)",
+    "procmem": "Memory scan (/proc)",
+    "client": "Client (connect)",
+    "server": "Server (listen)"
 }
 
 function title(value) {

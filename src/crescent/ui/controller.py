@@ -214,6 +214,7 @@ class AppController(QObject):
         self._hook_threads_model = HookThreadModel(self)
         self._hook_search_results: list[dict] = []
         self._pending_hook_text: str | None = None
+        self._clipboard_watcher = None
         self._dict_results: list[dict] = []
         self._dict_query = ""
         self._dict_req_id = 0
@@ -574,7 +575,7 @@ class AppController(QObject):
     def onboardingVisible(self) -> bool:
         if self._onboarding_done:
             return False
-        need_region = self.inputMode != "hook" and not self.hookAttached
+        need_region = self.inputMode == "ocr" and not self.hookAttached
         return ((need_region and not self.profile.region.valid())
                 or (need_region and not self._ocr_available)
                 or not self._providers.enabledNames)
@@ -742,6 +743,7 @@ class AppController(QObject):
         self._stage = "idle"
         self._timer.stop()
         self._history_save_timer.stop()
+        self._stop_clipboard_watch()
         try:
             if self._hook is not None:
                 self._hook.stop()
@@ -801,7 +803,7 @@ class AppController(QObject):
         self._dispatch(force=False)
 
     def _use_hook_only(self) -> bool:
-        if self.inputMode == "hook":
+        if self.inputMode in ("hook", "clipboard"):
             return True
         return bool(self.hookAttached and getattr(self.cfg, "hook_skip_ocr_when_attached", True))
 
@@ -1141,6 +1143,7 @@ class AppController(QObject):
         self._hook_last_translated = ""
         self._stage = "idle"
         self._timer.stop()
+        self._stop_clipboard_watch()
         self._stats.reset_session()
         self._pause_portal()
         self._hide_overlay()
@@ -1259,8 +1262,10 @@ class AppController(QObject):
         self._hook_last_translated = ""
         if hook_only:
             self._apply_overlay()
+            if self.inputMode == "clipboard":
+                self._start_clipboard_watch()
             # ProcMemBackend still needs periodic polling when used in hook mode.
-            if self._hook is not None and getattr(self._hook.backend, "name", "") == "procmem":
+            elif self._hook is not None and getattr(self._hook.backend, "name", "") == "procmem":
                 self._timer.start(self.cfg.fast_tick_for(self.profile))
             self.stateChanged.emit()
             return
@@ -2103,6 +2108,7 @@ class AppController(QObject):
     # -- misc ----------------------------------------------------------
     @Slot(str)
     def copyText(self, text: str) -> None:
+        self._ignore_clipboard_text(text or "")
         try:
             QGuiApplication.clipboard().setText(text or "")
             self.toastRequested.emit("Copied")
@@ -2248,6 +2254,7 @@ class AppController(QObject):
                 payload = f"{src}\n{dst}"
             else:
                 return
+            self._ignore_clipboard_text(payload)
             QGuiApplication.clipboard().setText(payload)
         except Exception:
             pass
@@ -2328,16 +2335,91 @@ class AppController(QObject):
     @Slot(str)
     def setInputMode(self, mode: str) -> None:
         val = (mode or "ocr").strip().lower()
-        if val not in ("ocr", "hook"):
+        if val not in ("ocr", "hook", "clipboard"):
             val = "ocr"
         self.profile.input_mode = val
         self.profile.save()
         self._profile_editor.commitField("input_mode", val)
         self._sync_poll_interval()
-        if self._running and self._use_hook_only():
-            self._timer.stop()
-        self.toastRequested.emit("Input mode: Text Hook" if val == "hook" else "Input mode: OCR")
+        if self._running:
+            if val == "clipboard":
+                self._start_clipboard_watch()
+            else:
+                self._stop_clipboard_watch()
+            if self._use_hook_only():
+                self._timer.stop()
+        labels = {
+            "ocr": "Input mode: OCR",
+            "hook": "Input mode: Text Hook",
+            "clipboard": "Input mode: Clipboard Watch",
+        }
+        self.toastRequested.emit(labels[val])
         self.stateChanged.emit()
+
+    def _start_clipboard_watch(self) -> None:
+        if self._clipboard_watcher is not None and self._clipboard_watcher.status.attached:
+            return
+        try:
+            from ..hook.passive import ClipboardWatchBackend
+            watcher = ClipboardWatchBackend(poll_ms=200)
+            ctrl = self
+
+            def _on_clip(event) -> None:
+                from PySide6.QtCore import Q_ARG, QMetaObject, Qt
+                txt = (getattr(event, "text", "") or "").strip()
+                if not txt:
+                    return
+                if QThread.currentThread() == ctrl.thread():
+                    ctrl._on_clipboard_line(txt)
+                else:
+                    QMetaObject.invokeMethod(
+                        ctrl, "_on_clipboard_line", Qt.ConnectionType.QueuedConnection,
+                        Q_ARG(str, txt),
+                    )
+
+            watcher.attach("clipboard", _on_clip)
+            self._clipboard_watcher = watcher
+        except Exception as e:
+            self.toastRequested.emit(f"Clipboard watch failed: {e}")
+
+    def _stop_clipboard_watch(self) -> None:
+        w, self._clipboard_watcher = self._clipboard_watcher, None
+        if w is not None:
+            try:
+                w.detach()
+            except Exception:
+                pass
+
+    def _ignore_clipboard_text(self, text: str) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            return
+        if self._clipboard_watcher is not None:
+            try:
+                self._clipboard_watcher.ignore_text(clean)
+            except Exception:
+                pass
+        if self._hook is not None:
+            be = getattr(self._hook, "backend", None)
+            ign = getattr(be, "ignore_text", None)
+            if callable(ign):
+                try:
+                    ign(clean)
+                except Exception:
+                    pass
+
+    @Slot(str)
+    def _on_clipboard_line(self, text: str) -> None:
+        if self._shutdown_done or not self._running:
+            return
+        clean = (text or "").strip()
+        if not clean or clean == self._hook_last_translated:
+            return
+        if self._busy:
+            self._pending_hook_text = clean
+            return
+        self._hook_last_translated = clean
+        self._translate_text(clean, engine="clipboard")
 
     @Slot(str, str, str)
     def saveGameInfo(self, exe: str, notes: str, hooks: str) -> None:

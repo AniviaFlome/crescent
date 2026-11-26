@@ -844,7 +844,7 @@ Item {
                                 id: profileInputModeCombo
                                 Layout.preferredWidth: 200
                                 Accessible.name: "Input mode"
-                                model: ["ocr", "hook"]
+                                model: ["ocr", "hook", "clipboard"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 function syncIndex() {
                                     currentIndex = Math.max(0, model.indexOf(App.profileEditor.effectiveValues.input_mode || "ocr"))
@@ -866,7 +866,7 @@ Item {
                                 id: profileHookBackendCombo
                                 Layout.preferredWidth: 200
                                 Accessible.name: "Hook backend"
-                                model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "procmem"]
+                                model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "websocket", "procmem"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 function syncIndex() {
                                     currentIndex = Math.max(0, model.indexOf(App.profileEditor.effectiveValues.hook_backend || "auto"))

@@ -38,6 +38,7 @@ Popup {
             { label: "Send to Anki", run: function() { App.sendToAnki() } },
             { label: "Switch to OCR mode", run: function() { App.setInputMode("ocr") } },
             { label: "Switch to Text Hook mode", run: function() { App.setInputMode("hook") } },
+            { label: "Switch to Clipboard Watch mode", run: function() { App.setInputMode("clipboard") } },
             { label: "Listen for --launch-hook games", run: function() { App.hookListenPreload() } },
             { label: "Detach hook", run: function() { App.hookDetach() } },
             { label: "Run diagnostics self-test", run: function() { App.setCurrentPage(4); App.runSelfTest() } }

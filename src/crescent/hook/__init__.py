@@ -6,6 +6,7 @@ from .cdp_backend import CdpBackend
 from .frida_backend import FridaBackend, read_ptrace_scope
 from .hcode import ParsedHookCode, parse_hook_code, validate_hook_code
 from .manager import HookManager
+from .passive import ClipboardWatchBackend, WebSocketHookBackend
 from .preload_backend import (
     PreloadSocketBackend,
     ensure_preload_library,
@@ -26,6 +27,7 @@ from .wine_textractor import TextractorCliBackend
 
 __all__ = [
     "CdpBackend",
+    "ClipboardWatchBackend",
     "FridaBackend",
     "HookBackend",
     "HookEvent",
@@ -39,6 +41,7 @@ __all__ = [
     "ProcessInfo",
     "TextractorCliBackend",
     "ThreadRegistry",
+    "WebSocketHookBackend",
     "build_in_prefix_command",
     "compute_signature",
     "compute_thread_id",

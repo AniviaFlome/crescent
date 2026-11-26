@@ -70,11 +70,11 @@ ScrollView {
             SettingRow {
                 resetKey: "input_mode"
                 label: "Default input mode"
-                description: "OCR captures screen regions; Text Hook reads strings from hooked game threads"
+                description: "OCR captures screen regions; Text Hook reads game memory; Clipboard Watch translates copied text"
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "input_mode"
-                    model: ["ocr", "hook"]
+                    model: ["ocr", "hook", "clipboard"]
                     displayFor: function(name) { return Labels.option(name) }
                     Accessible.name: "Default input mode"
                 }
@@ -86,7 +86,7 @@ ScrollView {
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "hook_backend"
-                    model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "procmem"]
+                    model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "websocket", "procmem"]
                     displayFor: function(name) { return Labels.option(name) }
                     Accessible.name: "Default hook backend"
                 }
@@ -138,6 +138,28 @@ ScrollView {
                     Layout.preferredWidth: 240
                     configKey: "hook_textractor_dir"
                     placeholderText: "~/.local/share/crescent/hook-engines/textractor"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_ws_mode"
+                label: "WebSocket hook mode"
+                description: "Client connects to Textractor/Agent WS server; Server listens for external texthookers"
+                SettingComboBox {
+                    Layout.preferredWidth: 200
+                    configKey: "hook_ws_mode"
+                    model: ["client", "server"]
+                    displayFor: function(name) { return Labels.option(name) }
+                    Accessible.name: "WebSocket hook mode"
+                }
+            }
+            SettingRow {
+                resetKey: "hook_ws_url"
+                label: "WebSocket hook URL"
+                description: "Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)"
+                SettingTextField {
+                    Layout.preferredWidth: 240
+                    configKey: "hook_ws_url"
+                    placeholderText: "ws://127.0.0.1:6677"
                 }
             }
             SettingRow {

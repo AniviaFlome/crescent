@@ -1,0 +1,411 @@
+"""Zero-injection passive text sources: Clipboard Watch and WebSocket Receiver.
+
+Stdlib-only (no external WebSocket packages required):
+- ClipboardWatchBackend: continuous clipboard monitoring (Luna Clipboard mode)
+  with a self-copy loop guard so Crescent's own `copyText` / `clipboard_auto_output`
+  never triggers an infinite re-translation loop.
+- WebSocketHookBackend: RFC 6455 WebSocket client or server (default
+  ws://127.0.0.1:6677), compatible with textractor-websocket, 0xDC00/agent,
+  and browser/engine plugins.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import selectors
+import socket
+import struct
+import threading
+import time
+import urllib.parse
+
+from ..textio.clipboard import read_clipboard
+from .base import HookBackend, HookEvent, HookStatus
+from .cdp_backend import _WS_GUID, _WsClient
+
+
+class ClipboardWatchBackend(HookBackend):
+    """Continuous clipboard watcher with self-copy loop guard."""
+
+    name = "clipboard"
+
+    def __init__(
+        self,
+        *,
+        poll_ms: int = 300,
+        reader_fn=None,
+        ignore_ttl_s: float = 4.0,
+    ):
+        self.poll_ms = max(100, min(2000, int(poll_ms)))
+        self._reader = reader_fn or read_clipboard
+        self._ignore_ttl_s = float(ignore_ttl_s)
+        self._stop_ev = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._on_text = None
+        self._last_seen = ""
+        self._ignored: list[tuple[str, float]] = []
+        self._lock = threading.Lock()
+        self._status = HookStatus(backend=self.name)
+
+    def available(self) -> bool:
+        return True
+
+    def list_processes(self) -> list[dict]:
+        return []
+
+    def ignore_text(self, text: str) -> None:
+        """Record text written by Crescent itself so the watcher skips it."""
+        clean = (text or "").strip()
+        if not clean:
+            return
+        now = time.monotonic()
+        with self._lock:
+            self._ignored = [(s, t) for s, t in self._ignored if now - t < self._ignore_ttl_s]
+            self._ignored.append((clean, now))
+            del self._ignored[:-16]
+
+    def _is_ignored(self, text: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            self._ignored = [(s, t) for s, t in self._ignored if now - t < self._ignore_ttl_s]
+            return any(s == text for s, _ in self._ignored)
+
+    def attach(self, pid_or_name: int | str = "clipboard", on_text=None) -> HookStatus:
+        self.detach()
+        self._on_text = on_text
+        self._stop_ev.clear()
+        try:
+            self._last_seen = (self._reader() or "").strip()
+        except Exception:
+            self._last_seen = ""
+        self._thread = threading.Thread(
+            target=self._poll_loop, name="crescent-clipboard-watch", daemon=True
+        )
+        self._thread.start()
+        self._status = HookStatus(
+            attached=True,
+            process="Clipboard",
+            pid=0,
+            detail=f"watching ({self.poll_ms} ms)",
+            backend=self.name,
+            kind="passive",
+        )
+        return self._status
+
+    def _poll_loop(self) -> None:
+        interval = self.poll_ms / 1000.0
+        while not self._stop_ev.wait(interval):
+            try:
+                cur = (self._reader() or "").strip()
+            except Exception:
+                continue
+            if not cur or cur == self._last_seen:
+                continue
+            self._last_seen = cur
+            if self._is_ignored(cur):
+                continue
+            ev = HookEvent(
+                text=cur,
+                address="clipboard",
+                info="Clipboard",
+                thread_id="clipboard",
+                thread_name="Clipboard",
+                hook_code="E:clipboard",
+            )
+            cb = self._on_text
+            if cb is not None:
+                try:
+                    cb(ev)
+                except Exception:
+                    pass
+
+    def detach(self) -> None:
+        self._stop_ev.set()
+        t = self._thread
+        self._thread = None
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=1.0)
+        self._status = HookStatus(backend=self.name)
+
+    @property
+    def status(self) -> HookStatus:
+        return self._status
+
+
+def _parse_ws_payload(raw: str) -> tuple[str, str]:
+    """Extract (thread_name, text) from plain text or JSON WebSocket payload."""
+    s = (raw or "").strip()
+    if not s:
+        return "WebSocket", ""
+    if s.startswith("{") and s.endswith("}"):
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict):
+                text = str(
+                    obj.get("sentence")
+                    or obj.get("text")
+                    or obj.get("content")
+                    or obj.get("data")
+                    or ""
+                ).strip()
+                thread = str(obj.get("thread") or obj.get("name") or obj.get("process") or "WebSocket").strip()
+                return thread or "WebSocket", text
+        except ValueError:
+            pass
+    return "WebSocket", s
+
+
+def _decode_ws_frames(buf: bytearray) -> tuple[list[str], bool]:
+    """Decode complete RFC 6455 frames from a server-side client buffer."""
+    texts: list[str] = []
+    closed = False
+    while len(buf) >= 2:
+        b0, b1 = buf[0], buf[1]
+        opcode = b0 & 0x0F
+        masked = bool(b1 & 0x80)
+        length = b1 & 0x7F
+        pos = 2
+        if length == 126:
+            if len(buf) < 4:
+                break
+            length = struct.unpack("!H", buf[2:4])[0]
+            pos = 4
+        elif length == 127:
+            if len(buf) < 10:
+                break
+            length = struct.unpack("!Q", buf[2:10])[0]
+            pos = 10
+        need = pos + (4 if masked else 0) + length
+        if len(buf) < need:
+            break
+        mask = bytes(buf[pos : pos + 4]) if masked else b""
+        data_start = pos + (4 if masked else 0)
+        data = bytes(buf[data_start : data_start + length])
+        del buf[:need]
+        if masked:
+            data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        if opcode == 0x8:
+            closed = True
+            break
+        if opcode == 0x1:
+            texts.append(data.decode("utf-8", errors="replace"))
+    return texts, closed
+
+
+class WebSocketHookBackend(HookBackend):
+    """RFC 6455 WebSocket texthooker backend (client or server mode)."""
+
+    name = "websocket"
+
+    def __init__(self, *, mode: str = "client", url: str = "ws://127.0.0.1:6677"):
+        self.mode = (mode or "client").strip().lower()
+        if self.mode not in ("client", "server"):
+            self.mode = "client"
+        self.url = (url or "ws://127.0.0.1:6677").strip()
+        self._stop_ev = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._ws: _WsClient | None = None
+        self._srv: socket.socket | None = None
+        self._on_text = None
+        self._bound_port = 0
+        self._status = HookStatus(backend=self.name)
+
+    def available(self) -> bool:
+        return True
+
+    def list_processes(self) -> list[dict]:
+        return []
+
+    @property
+    def bound_port(self) -> int:
+        return self._bound_port
+
+    def attach(self, pid_or_name: int | str = "", on_text=None) -> HookStatus:
+        self.detach()
+        self._on_text = on_text
+        self._stop_ev.clear()
+        target_url = str(pid_or_name or "").strip()
+        url = target_url if target_url.startswith("ws://") else self.url
+
+        if self.mode == "server":
+            parsed = urllib.parse.urlparse(url)
+            host = parsed.hostname or "127.0.0.1"
+            port = 6677 if parsed.port is None else parsed.port
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind((host, port))
+            self._bound_port = srv.getsockname()[1]
+            srv.listen(8)
+            srv.setblocking(False)
+            self._srv = srv
+            self._thread = threading.Thread(
+                target=self._server_loop, name="crescent-ws-hook-server", daemon=True
+            )
+            self._thread.start()
+            self._status = HookStatus(
+                attached=True,
+                process=f"ws://{host}:{self._bound_port}",
+                pid=self._bound_port,
+                detail=f"WebSocket server on {host}:{self._bound_port}",
+                backend=self.name,
+                kind="passive",
+            )
+            return self._status
+
+        ws = _WsClient(url, timeout=4.0)
+        self._ws = ws
+        self._thread = threading.Thread(
+            target=self._client_loop, name="crescent-ws-hook-client", daemon=True
+        )
+        self._thread.start()
+        self._status = HookStatus(
+            attached=True,
+            process=url,
+            pid=0,
+            detail=f"WebSocket client ({url})",
+            backend=self.name,
+            kind="passive",
+        )
+        return self._status
+
+    def _emit_raw(self, raw: str) -> None:
+        thread, text = _parse_ws_payload(raw)
+        if not text:
+            return
+        ev = HookEvent(
+            text=text,
+            address=self._status.process or self.url,
+            info=thread,
+            thread_name=thread,
+            hook_code=f"E:ws:{thread}",
+        )
+        cb = self._on_text
+        if cb is not None:
+            try:
+                cb(ev)
+            except Exception:
+                pass
+
+    def _client_loop(self) -> None:
+        ws = self._ws
+        if ws is None:
+            return
+        while not self._stop_ev.is_set():
+            try:
+                msg = ws.recv_text()
+            except EOFError:
+                break
+            except Exception:
+                break
+            if msg:
+                self._emit_raw(msg)
+
+    def _server_loop(self) -> None:
+        srv = self._srv
+        if srv is None:
+            return
+        sel = selectors.DefaultSelector()
+        sel.register(srv, selectors.EVENT_READ, data="accept")
+        clients: dict[socket.socket, dict] = {}
+        try:
+            while not self._stop_ev.is_set():
+                for key, _ in sel.select(timeout=0.1):
+                    if key.data == "accept":
+                        try:
+                            conn, _ = srv.accept()
+                            conn.setblocking(False)
+                            clients[conn] = {"upgraded": False, "buf": bytearray()}
+                            sel.register(conn, selectors.EVENT_READ, data="client")
+                        except OSError:
+                            pass
+                    else:
+                        conn = key.fileobj
+                        assert isinstance(conn, socket.socket)
+                        st = clients.get(conn)
+                        if st is None:
+                            continue
+                        try:
+                            chunk = conn.recv(16384)
+                        except OSError:
+                            chunk = b""
+                        if not chunk:
+                            self._drop_client(sel, clients, conn)
+                            continue
+                        buf = st["buf"]
+                        buf.extend(chunk)
+                        if not st["upgraded"]:
+                            if b"\r\n\r\n" not in buf:
+                                continue
+                            hdr_raw, rest = bytes(buf).split(b"\r\n\r\n", 1)
+                            buf[:] = rest
+                            ws_key = ""
+                            for ln in hdr_raw.decode("latin1").splitlines():
+                                if ln.lower().startswith("sec-websocket-key:"):
+                                    ws_key = ln.split(":", 1)[1].strip()
+                            if not ws_key:
+                                self._drop_client(sel, clients, conn)
+                                continue
+                            accept = base64.b64encode(
+                                hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
+                            ).decode("ascii")
+                            try:
+                                conn.sendall((
+                                    "HTTP/1.1 101 Switching Protocols\r\n"
+                                    "Upgrade: websocket\r\n"
+                                    "Connection: Upgrade\r\n"
+                                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                                ).encode("ascii"))
+                                st["upgraded"] = True
+                            except OSError:
+                                self._drop_client(sel, clients, conn)
+                                continue
+                        if st["upgraded"]:
+                            texts, closed = _decode_ws_frames(buf)
+                            for t in texts:
+                                self._emit_raw(t)
+                            if closed:
+                                self._drop_client(sel, clients, conn)
+        finally:
+            for conn in list(clients):
+                self._drop_client(sel, clients, conn)
+            try:
+                sel.close()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _drop_client(sel, clients: dict, conn: socket.socket) -> None:
+        try:
+            sel.unregister(conn)
+        except Exception:
+            pass
+        clients.pop(conn, None)
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+    def detach(self) -> None:
+        self._stop_ev.set()
+        ws = self._ws
+        self._ws = None
+        if ws is not None:
+            ws.close()
+        srv = self._srv
+        self._srv = None
+        if srv is not None:
+            try:
+                srv.close()
+            except OSError:
+                pass
+        t = self._thread
+        self._thread = None
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=1.0)
+        self._bound_port = 0
+        self._status = HookStatus(backend=self.name)
+
+    @property
+    def status(self) -> HookStatus:
+        return self._status

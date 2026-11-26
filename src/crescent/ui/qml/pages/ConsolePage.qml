@@ -84,6 +84,10 @@ Item {
                         text: App.inputMode === "hook" ? "Switch to OCR mode" : "Switch to Text Hook mode"
                         onTriggered: App.setInputMode(App.inputMode === "hook" ? "ocr" : "hook")
                     }
+                    AppMenuItem {
+                        text: App.inputMode === "clipboard" ? "Stop Clipboard Watch mode" : "Switch to Clipboard Watch mode"
+                        onTriggered: App.setInputMode(App.inputMode === "clipboard" ? "ocr" : "clipboard")
+                    }
                     AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
                     AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
                     AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
@@ -208,15 +212,21 @@ Item {
                         Layout.fillWidth: true
                         text: "SOURCE MONITOR"
                         ChipLabel {
-                            text: (App.inputMode === "hook" || App.hookAttached)
-                                  ? (App.hookAttached ? "HOOK ATTACHED" : "HOOK READY")
-                                  : (App.regionValid ? "REGION LOCKED" : "NO REGION")
-                            tone: (App.inputMode === "hook" || App.hookAttached)
-                                  ? (App.hookAttached ? "accent" : "muted")
-                                  : (App.regionValid ? "accent" : "muted")
-                            iconName: (App.inputMode === "hook" || App.hookAttached)
-                                      ? (App.hookAttached ? "check" : "terminal")
-                                      : (App.regionValid ? "check" : "crosshair")
+                            text: App.inputMode === "clipboard"
+                                  ? (App.running ? "CLIPBOARD WATCH" : "CLIPBOARD READY")
+                                  : ((App.inputMode === "hook" || App.hookAttached)
+                                     ? (App.hookAttached ? "HOOK ATTACHED" : "HOOK READY")
+                                     : (App.regionValid ? "REGION LOCKED" : "NO REGION"))
+                            tone: App.inputMode === "clipboard"
+                                  ? (App.running ? "accent" : "muted")
+                                  : ((App.inputMode === "hook" || App.hookAttached)
+                                     ? (App.hookAttached ? "accent" : "muted")
+                                     : (App.regionValid ? "accent" : "muted"))
+                            iconName: App.inputMode === "clipboard"
+                                      ? (App.running ? "check" : "copy")
+                                      : ((App.inputMode === "hook" || App.hookAttached)
+                                         ? (App.hookAttached ? "check" : "terminal")
+                                         : (App.regionValid ? "check" : "crosshair"))
                         }
                     }
 
@@ -228,6 +238,11 @@ Item {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: {
+                                if (App.inputMode === "clipboard") {
+                                    return App.running
+                                           ? "Watching clipboard continuously for new text (self-copies ignored)"
+                                           : "Clipboard Watch mode — press Start translating to watch clipboard"
+                                }
                                 if (App.inputMode === "hook" || App.hookAttached) {
                                     if (!App.hookAttached)
                                         return "Hook mode active — attach a game in Profiles → Game & hooks or launch with --launch-hook"

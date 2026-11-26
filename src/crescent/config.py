@@ -263,11 +263,13 @@ class AppConfig:
     profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
     config_version: int = 2  # schema version for one-time default migrations
     # Input mode & text hooking
-    input_mode: str = "ocr"  # ocr | hook
-    hook_backend: str = "auto"  # auto | lunahook | textractor | frida | ldpreload | cdp | procmem
+    input_mode: str = "ocr"  # ocr | hook | clipboard
+    hook_backend: str = "auto"  # auto | lunahook | textractor | frida | ldpreload | cdp | procmem | websocket
     hook_flush_ms: int = 120
     hook_lunahook_dir: str = ""
     hook_textractor_dir: str = ""
+    hook_ws_mode: str = "client"  # client | server
+    hook_ws_url: str = "ws://127.0.0.1:6677"
     hook_auto_reselect: bool = True
     hook_skip_ocr_when_attached: bool = True
 
@@ -461,7 +463,7 @@ class AppConfig:
 
     def input_mode_for(self, profile: Profile) -> str:
         mode = (getattr(profile, "input_mode", "") or getattr(self, "input_mode", "ocr") or "ocr").strip().lower()
-        return mode if mode in ("ocr", "hook") else "ocr"
+        return mode if mode in ("ocr", "hook", "clipboard") else "ocr"
 
     def hook_backend_for(self, profile: Profile) -> str:
         be = (getattr(profile, "hook_backend", "") or getattr(self, "hook_backend", "auto") or "auto").strip().lower()

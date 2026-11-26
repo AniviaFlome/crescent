@@ -161,6 +161,14 @@ class HookManager:
         if name == "cdp":
             from .cdp_backend import CdpBackend
             return CdpBackend()
+        if name == "websocket":
+            from .passive import WebSocketHookBackend
+            ws_mode = str(getattr(cfg, "hook_ws_mode", "client") or "client") if cfg is not None else "client"
+            ws_url = str(getattr(cfg, "hook_ws_url", "ws://127.0.0.1:6677") or "ws://127.0.0.1:6677") if cfg is not None else "ws://127.0.0.1:6677"
+            return WebSocketHookBackend(mode=ws_mode, url=ws_url)
+        if name == "clipboard":
+            from .passive import ClipboardWatchBackend
+            return ClipboardWatchBackend()
         if name == "frida":
             return FridaBackend(kind="auto")
         if name == "procmem":
