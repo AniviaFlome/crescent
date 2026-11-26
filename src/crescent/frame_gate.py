@@ -58,26 +58,21 @@ def frame_gray(png: bytes, side: int = _MSSIM_SIDE):
         return None
 
 
-def mssim(a, b) -> float:
-    """Mean block SSIM in 0..1 — Luna's frame comparison metric.
-
-    Uniform 8x8 blocks with the standard C1/C2 stabilization, so Luna's
-    thresholds (0.5 settled, 0.95 changed) carry the same meaning.
-    Never raises; mismatched shapes or missing numpy score 0.0.
-    """
+def _block_ssim(a, b):
+    """Per-8x8-block SSIM matrix in 0..1, or None if unavailable/invalid."""
     try:
         import numpy as np  # noqa: F401 — the import IS the probe
     except Exception:
-        return 0.0
+        return None
     try:
         if a is None or b is None:
-            return 0.0
+            return None
         if tuple(a.shape) != tuple(b.shape):
-            return 0.0
+            return None
         h, w = a.shape
         block = _MSSIM_BLOCK
         if h < block or w < block:
-            return 0.0
+            return None
         hb, wb = h // block, w // block
         ma = a[:hb * block, :wb * block].reshape(hb, block, wb, block)
         mb = b[:hb * block, :wb * block].reshape(hb, block, wb, block)
@@ -90,11 +85,54 @@ def mssim(a, b) -> float:
         lim = 255.0
         c1 = (0.01 * lim) ** 2
         c2 = (0.03 * lim) ** 2
-        score = ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / (
+        return ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / (
             (mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2))
+    except Exception:
+        return None
+
+
+def mssim(a, b) -> float:
+    """Mean block SSIM in 0..1 — Luna's frame comparison metric.
+
+    Uniform 8x8 blocks with the standard C1/C2 stabilization, so Luna's
+    thresholds (0.5 settled, 0.95 changed) carry the same meaning.
+    Never raises; mismatched shapes or missing numpy score 0.0.
+    """
+    score = _block_ssim(a, b)
+    if score is None:
+        return 0.0
+    try:
         return float(score.mean())
     except Exception:
         return 0.0
+
+
+def change_similarity(a, b) -> float:
+    """Localized similarity in 0..1 for detecting dialogue changes in wide boxes.
+
+    For 2D grayscale arrays, averages the lowest 25% of 8x8 block SSIM scores
+    so a short line changing inside a mostly dark dialogue box is not diluted
+    past the consistency threshold by unchanged background blocks, while
+    uniform noise/compression keeps every block high.
+    """
+    if a is None or b is None:
+        return 0.0
+    if isinstance(a, tuple) and isinstance(b, tuple):
+        if not a or len(a) != len(b):
+            return 0.0
+        return min(change_similarity(x, y) for x, y in zip(a, b))
+    if hasattr(a, "shape") and hasattr(b, "shape"):
+        score = _block_ssim(a, b)
+        if score is None:
+            return 0.0
+        try:
+            flat = score.ravel()
+            k = max(1, flat.size // 4)
+            flat.sort()
+            return float(flat[:k].mean())
+        except Exception:
+            return 0.0
+    return frame_similarity(a, b)
 
 
 def frame_similarity(a, b) -> float:
@@ -168,10 +206,18 @@ class FrameGate:
             return False
         if self._stable < self.stable_ticks:
             return False
-        if self._ocr is not None and self._similarity(self._ocr, frame) >= self.consistency_threshold:
+        if self._ocr is not None and change_similarity(self._ocr, frame) >= self.consistency_threshold:
             return False
         self._ocr = frame
         return True
+
+    def seed(self, frame) -> None:
+        """Record a forced-capture frame as settled and already OCR'd."""
+        if frame is None:
+            return
+        self._last = frame
+        self._ocr = frame
+        self._stable = self.stable_ticks
 
     def reset(self) -> None:
         self._last = None

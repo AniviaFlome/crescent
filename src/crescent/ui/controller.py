@@ -106,6 +106,12 @@ class AppController(QObject):
         super().__init__(parent)
         self.headless = bool(headless)
         self.cfg = AppConfig.load()
+        if getattr(self.cfg, "_migrated", False):
+            try:
+                self.cfg.save()
+                self.cfg._migrated = False  # type: ignore[attr-defined]
+            except Exception:
+                pass
         self.profile = Profile.load(self.cfg.active_profile)
         self.history = History(limit=self.cfg.history_limit)
         self.history.load()
@@ -327,6 +333,10 @@ class AppController(QObject):
     @Property(str, notify=stateChanged)
     def stage(self) -> str:
         return self._stage
+
+    @Property(str, notify=stateChanged)
+    def ocrAutoMode(self) -> str:
+        return self._auto_mode()
 
     @Property(str, notify=stateChanged)
     def lastSrc(self) -> str:
@@ -1123,14 +1133,18 @@ class AppController(QObject):
         """Timer interval for the active OCR trigger mode.
 
         analysis polls fast and lets the worker's FrameGate decide when a
-        frame is settled/changed; it only pays off with a pinned portal source
-        (a live PipeWire buffer). grim/mss spawn a capture per tick, so those
-        stay on the configured interval. trigger mode does not poll at all —
-        bursts run on the fast tick after each trigger.
+        frame is settled/changed. A pinned portal buffer polls at fast_tick_ms
+        (default 200 ms); unpinned desktop capture (stdout-streaming grim/mss)
+        caps the floor at 250 ms unless interval_ms is even smaller. trigger
+        mode does not poll at all — bursts run on the fast tick after each
+        trigger.
         """
         try:
-            if self._auto_mode() == "analysis" and self.portalPinned:
-                return self.cfg.fast_tick_for(self.profile)
+            if self._auto_mode() == "analysis":
+                fast = self.cfg.fast_tick_for(self.profile)
+                if self.portalPinned:
+                    return fast
+                return min(self.cfg.interval_for(self.profile), max(250, fast))
         except Exception:
             pass
         return self.cfg.interval_for(self.profile)

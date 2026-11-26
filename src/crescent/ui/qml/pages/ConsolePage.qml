@@ -432,8 +432,11 @@ Item {
                         text: "LIVE MONITOR"
                         ChipLabel {
                             visible: App.running
-                            text: "streaming"
-                            tone: "success"
+                            text: App.ocrAutoMode === "trigger"
+                                  ? ("manual · " + (App.shortcuts.trigger || App.shortcuts.capture || "F8"))
+                                  : (App.ocrAutoMode === "period" ? "auto · periodic" : "auto · analysis")
+                            tone: (App.ocrAutoMode === "trigger" && !App.settings.values.global_hotkey)
+                                  ? "warning" : "success"
                             mono: true
                         }
                     }

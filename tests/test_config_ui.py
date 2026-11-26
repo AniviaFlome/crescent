@@ -149,16 +149,60 @@ def test_profile_list_names(cfg_dir):
 # -- OCR trigger modes (Luna parity: period | analysis | trigger) ------------
 
 def test_ocr_trigger_defaults_match_luna(cfg_dir):
-    """New installs start in trigger mode with Luna's thresholds."""
+    """New installs start in analysis (automatic change detection) with Luna's thresholds."""
     cfg = AppConfig()
     p = Profile(name="default")
-    assert cfg.auto_mode_for(p) == "trigger"
+    assert cfg.auto_mode_for(p) == "analysis"
     assert cfg.fast_tick_for(p) == 200
     assert cfg.stability_for(p) == 0.5
     assert cfg.consistency_for(p) == 0.95
     assert cfg.trigger_delay_for(p) == 0
     assert cfg.trigger_stable_for(p) == 0.95
     assert cfg.text_diff_for(p) == 3
+    assert cfg.config_version == 2
+
+
+def test_v1_config_migrates_provider_trigger_and_legacy_thresholds(cfg_dir):
+    """Pre-v2 configs migrate off legacy show_provider=True, trigger w/o global hotkey,
+    and old byte-MAD thresholds, while v2 configs keep explicit user choices."""
+    (cfg_dir / "config.json").write_text(json.dumps({
+        "overlay_show_provider": True,
+        "ocr_auto_mode": "trigger",
+        "global_hotkey": False,
+        "image_stability_threshold": 0.98,
+        "image_consistency_threshold": 0.97,
+    }), encoding="utf-8")
+    loaded = AppConfig.load()
+    assert loaded.config_version == 2
+    assert loaded.overlay_show_provider is False
+    assert loaded.ocr_auto_mode == "analysis"
+    assert loaded.image_stability_threshold == 0.5
+    assert loaded.image_consistency_threshold == 0.95
+
+    # v1 user who explicitly enabled global_hotkey keeps trigger mode.
+    (cfg_dir / "config.json").write_text(json.dumps({
+        "overlay_show_provider": True,
+        "ocr_auto_mode": "trigger",
+        "global_hotkey": True,
+    }), encoding="utf-8")
+    hotkey_cfg = AppConfig.load()
+    assert hotkey_cfg.ocr_auto_mode == "trigger"
+    assert hotkey_cfg.overlay_show_provider is False
+
+    # v2 config preserves explicit opt-in back to show_provider=True and trigger mode.
+    (cfg_dir / "config.json").write_text(json.dumps({
+        "config_version": 2,
+        "overlay_show_provider": True,
+        "ocr_auto_mode": "trigger",
+        "global_hotkey": False,
+        "image_stability_threshold": 0.98,
+        "image_consistency_threshold": 0.97,
+    }), encoding="utf-8")
+    v2 = AppConfig.load()
+    assert v2.overlay_show_provider is True
+    assert v2.ocr_auto_mode == "trigger"
+    assert v2.image_stability_threshold == 0.98
+    assert v2.image_consistency_threshold == 0.97
 
 
 def test_legacy_mode_ids_migrate(cfg_dir):
@@ -213,7 +257,7 @@ def test_bad_ocr_trigger_values_fall_back(cfg_dir):
                     image_stability_threshold=7.0,
                     image_consistency_threshold="x")
     p = Profile(name="p")
-    assert cfg.auto_mode_for(p) == "trigger"        # unknown -> new default
+    assert cfg.auto_mode_for(p) == "analysis"       # unknown -> new default
     assert cfg.fast_tick_for(p) == 100              # clamped low bound
     assert cfg.stability_for(p) == 1.0              # clamped high bound
     assert cfg.consistency_for(p) == 0.95           # garbage -> default

@@ -395,12 +395,20 @@ def test_layer_overlay_batch_flushes_capture_regions_before_first_show(monkeypat
 
 
 def test_format_overlay_dst_and_compute_layer_geometry():
-    from crescent.ui.overlay_layer import compute_layer_geometry, format_overlay_dst
+    from crescent.ui.overlay_layer import (
+        compute_layer_geometry,
+        format_overlay_dst,
+        format_provider_tag,
+    )
 
+    assert format_provider_tag("ollama-translategemma:translategemma:4b") == "translategemma:4b"
+    assert format_provider_tag("ollama-generic:qwen2.5:7b") == "qwen2.5:7b"
+    assert format_provider_tag("google") == "google"
     assert format_overlay_dst("Merhaba", "ollama-translategemma:translategemma:4b", False) == "Merhaba"
     assert format_overlay_dst("Merhaba", "ollama-translategemma:translategemma:4b", True) == (
-        "[ollama-translategemma:translategemma:4b] Merhaba"
+        "[translategemma:4b] Merhaba"
     )
+    assert format_overlay_dst("Merhaba", "google", True) == "[google] Merhaba"
     assert format_overlay_dst("Merhaba", "", True) == "Merhaba"
 
     manual = compute_layer_geometry(

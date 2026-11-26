@@ -252,6 +252,21 @@ class PipelineWorker(QObject):
                     capture_backend="+".join(sorted({c.backend for c in caps})),
                     capture_ms=sum(c.ms for c in caps),
                     on_stage=lambda s: self.stageChanged.emit(request_id, s))
+            if force and not getattr(res, "error", "") and not getattr(res, "skipped", False):
+                if self._auto_mode == "analysis" and self.gate is not None:
+                    sig = fast_sig
+                    if (sig is None and isinstance(portal_frame, dict)
+                            and portal_frame.get("frame") is not None
+                            and type(self.capture) is CaptureService):
+                        sig = self.capture.portal_gray_signatures(self.profile, portal_frame)
+                    if sig is None:
+                        sig = self._combined_signature(caps)
+                    if sig is not None:
+                        self.gate.seed(sig)
+                elif self._auto_mode == "period":
+                    import hashlib
+                    self._last_periodic_hash = hashlib.sha256(
+                        b"".join(c.png for c in caps)).hexdigest()
             self.resultReady.emit(request_id, res)
         except Exception as e:  # pragma: no cover - defensive
             self.failed.emit(request_id, str(e))

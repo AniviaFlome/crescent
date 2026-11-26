@@ -38,9 +38,8 @@ ScrollView {
             SettingRow {
                 resetKey: "interval_ms"
                 label: "Poll interval"
-                description: "Milliseconds between captures (Periodic mode, or Analysis without pinned portal; 0.1–100 s)"
+                description: "Milliseconds between captures in Periodic mode (0.1–100 s)"
                 visible: App.settings.values.ocr_auto_mode === "period"
-                         || (App.settings.values.ocr_auto_mode === "analysis" && !App.portalPinned)
                 SettingSpinBox {
                     configKey: "interval_ms"
                     from: 100; to: 100000; stepSize: 100
@@ -53,9 +52,9 @@ ScrollView {
                 resetKey: "ocr_auto_mode"
                 label: "OCR trigger"
                 description: App.settings.values.ocr_auto_mode === "analysis"
-                             ? "Poll fast, OCR only when the frame settles and changes"
+                             ? "Poll automatically, OCR once each new line settles"
                              : (App.settings.values.ocr_auto_mode === "trigger"
-                                ? "OCR after a trigger, once the frame stops changing"
+                                ? "Manual hotkey only (F8 / crescent --trigger) — no automatic polling"
                                 : "OCR once per poll interval")
                 SettingComboBox {
                     Layout.preferredWidth: 180
@@ -188,7 +187,7 @@ ScrollView {
                 Layout.fillWidth: true
                 visible: !App.portalPinned
                 text: App.settings.values.ocr_auto_mode === "analysis"
-                      ? "Nothing pinned — analysis mode falls back to the slower interval until you pin a window or monitor."
+                      ? "Nothing pinned — analysis mode captures the desktop region at 250 ms+ (pin a window for zero-copy PipeWire polling)."
                       : "Nothing pinned — capture reads the desktop region."
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily

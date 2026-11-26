@@ -222,3 +222,84 @@ def test_trigger_settles_on_held_textbox():
     assert len(cut) == 2, "frame sampling failed"
     cut_sim = frame_similarity(frame_gray(cut[0]), frame_gray(cut[1]))
     assert cut_sim < 0.95, f"scene cut scored as settled ({cut_sim:.3f})"
+
+
+def test_analysis_mode_auto_translates_multiple_ace_attorney_lines(qapp):
+    """End-to-end continuous auto-OCR on real Ace Attorney footage:
+    default analysis mode must translate multiple sequential dialogue boxes
+    after Start without stalling on line 1."""
+    import io
+
+    from PIL import Image
+
+    from crescent.config import AppConfig, Profile, Region
+    from crescent.frame_gate import FrameGate
+    from crescent.pipeline import CaptureResult
+    from crescent.ui.worker import PipelineWorker
+
+    # Sample pairs of frames 0.25s apart across 10 dialogue moments so each
+    # line has time to settle, cropped to the lower Ace Attorney textbox band.
+    moments = (90.0, 140.0, 190.0, 240.0, 300.0, 360.0, 420.0, 480.0, 540.0, 600.0)
+    timestamps = tuple(t for m in moments for t in (m, m + 0.25, m + 0.5))
+    raw_frames = _frames(timestamps)
+    assert len(raw_frames) >= 24, f"frame sampling failed ({len(raw_frames)})"
+
+    def crop_textbox(png: bytes) -> bytes:
+        with Image.open(io.BytesIO(png)) as img:
+            w, h = img.size
+            box = img.crop((int(w * 0.05), int(h * 0.65), int(w * 0.95), int(h * 0.98)))
+            buf = io.BytesIO()
+            box.save(buf, format="PNG", compress_level=0)
+            return buf.getvalue()
+
+    cropped = [crop_textbox(p) for p in raw_frames]
+
+    class VideoCapture:
+        def __init__(self):
+            self.current = cropped[0]
+
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(self.current, "video", 1152, 238, 0)]
+
+    cfg = AppConfig(src_lang="English", dst_lang="Turkish",
+                    auto_detect_lang=False, ocr_engine="rapid")
+    assert cfg.ocr_auto_mode == "analysis"
+    prof = Profile(name="aa-video", region=Region(64, 468, 1152, 238))
+    pipe = _ocr()
+    chain = _StubChain()
+    pipe.chain = chain
+
+    w = PipelineWorker(wayland=True)
+    w.cfg = cfg
+    w.profile = prof
+    w.capture = VideoCapture()
+    w.pipeline = pipe
+    w._auto_mode = cfg.auto_mode_for(prof)
+    w.gate = FrameGate(
+        stable_ticks=1,
+        stability_threshold=cfg.stability_for(prof),
+        consistency_threshold=cfg.consistency_for(prof),
+    )
+
+    emitted = []
+    skipped = []
+    w.resultReady.connect(lambda rid, res: emitted.append(res))
+    w.skipped.connect(skipped.append)
+
+    # Initial Start capture (forced) + repeated static frames (must skip).
+    w.process(1, None, [], True)
+    w.process(2, None, [], False)
+    w.process(3, None, [], False)
+    first_count = len(chain.calls)
+
+    # Stream the remaining Ace Attorney gameplay frames under normal unforced polling.
+    for idx, frame_png in enumerate(cropped[1:], start=4):
+        w.capture.current = frame_png
+        w.process(idx, None, [], False)
+
+    unique_lines = {src.strip() for src, _, _ in chain.calls if src.strip()}
+    assert len(unique_lines) >= 4, (
+        f"analysis mode translated too few Ace Attorney lines ({len(unique_lines)}): {unique_lines}"
+    )
+    assert len(chain.calls) > first_count, "must keep translating after the initial Start line"
+    assert skipped, "static frames must still be skipped by FrameGate"

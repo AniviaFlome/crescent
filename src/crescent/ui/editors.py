@@ -13,7 +13,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..config import AppConfig, Profile, _canon_mode
 
-_PROTECTED_SETTINGS = ("active_profile", "onboarding_done", "profile_order")
+_PROTECTED_SETTINGS = ("active_profile", "onboarding_done", "profile_order", "config_version")
 
 _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "interval_ms": (100, 100000),

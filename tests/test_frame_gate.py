@@ -470,3 +470,94 @@ def test_frame_gate_accepts_luna_analysis_thresholds():
     assert g.offer(a) is False       # same frame -> unchanged, skip
     assert g.offer(checker) is False  # big change: not settled yet
     assert g.offer(checker) is True    # settled and changed -> OCR
+
+
+def _dialogue_box_png(text: str, bg: int = 24) -> bytes:
+    """Synthetic Ace Attorney–sized dark dialogue box (987x197) with white text."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (987, 197), (bg, bg, bg + 14))
+    draw = ImageDraw.Draw(img)
+    # Draw crisp white horizontal letter blocks in the upper-left text area,
+    # mimicking short dialogue occupying only ~15% of the wide box.
+    x = 40
+    for ch in text:
+        if ch == " ":
+            x += 18
+            continue
+        h = 18 + (ord(ch) % 10)
+        draw.rectangle([x, 42, x + 14, 42 + h], fill=(245, 245, 245))
+        x += 20
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_analysis_detects_short_dialogue_change_in_wide_dark_box():
+    """Short dialogue changing inside a wide 987x197 dark box must not be
+    swallowed by global-mean SSIM dilution."""
+    from crescent.frame_gate import frame_gray
+
+    g = FrameGate(stable_ticks=1, stability_threshold=0.5, consistency_threshold=0.95)
+    f1 = frame_gray(_dialogue_box_png("Hold it!"))
+    f1_noisy = frame_gray(_dialogue_box_png("Hold it!", bg=26))  # mild video compression shift
+    f2 = frame_gray(_dialogue_box_png("Take that! Wait."))
+    assert f1 is not None and f1_noisy is not None and f2 is not None
+
+    assert g.offer(f1) is False
+    assert g.offer(f1) is True
+    # Static dialogue with minor compression shift must NOT re-trigger.
+    assert g.offer(f1_noisy) is False
+    # New short line in the same wide dark box must settle and fire.
+    assert g.offer(f2) is True or (g.offer(f2) is True)
+
+
+def test_frame_gate_seed_prevents_duplicate_ocr_after_forced_start(qapp):
+    """A forced first capture on Start seeds FrameGate so tick 2/3 skips
+    instead of OCRing line 1 twice, while a new line still OCRs."""
+    from crescent.config import Profile, Region
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def __init__(self):
+            self.png = _dialogue_box_png("Line one")
+
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(self.png, "stub", 987, 197, 0)]
+
+    class Pipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            return PipelineResult(src=f"src-{self.runs}", dst=f"dst-{self.runs}", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 987, 197))
+    w.capture = Capture()
+    w.pipeline = Pipeline()
+    w._auto_mode = "analysis"
+    w.gate = FrameGate(stable_ticks=1, stability_threshold=0.5, consistency_threshold=0.95)
+    results, skipped = [], []
+    w.resultReady.connect(lambda rid, res: results.append(rid))
+    w.skipped.connect(skipped.append)
+
+    # Start's forced capture translates line 1 and seeds the gate.
+    w.process(1, None, [], True)
+    assert len(results) == 1 and w.pipeline.runs == 1
+
+    # Subsequent unforced polls on the same frame must skip (no duplicate OCR).
+    w.process(2, None, [], False)
+    w.process(3, None, [], False)
+    assert len(results) == 1 and w.pipeline.runs == 1
+    assert skipped == [2, 3]
+
+    # When line 2 appears, analysis mode settles and OCRs line 2 automatically.
+    w.capture.png = _dialogue_box_png("Completely different dialogue text here!")
+    w.process(4, None, [], False)
+    w.process(5, None, [], False)
+    assert len(results) == 2 and w.pipeline.runs == 2

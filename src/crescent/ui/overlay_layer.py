@@ -687,10 +687,25 @@ class _GtkCaptureEdges:
         self.signature = None
 
 
+def format_provider_tag(provider: str) -> str:
+    """Compact display tag for an overlay provider prefix.
+
+    Strips redundant ollama backend prefixes like 'ollama-translategemma:' when
+    followed by a model name so the badge reads 'translategemma:4b' instead of
+    'ollama-translategemma:translategemma:4b'.
+    """
+    p = str(provider or "").strip()
+    for prefix in ("ollama-translategemma:", "ollama-generic:", "ollama-milmmt:"):
+        if p.lower().startswith(prefix) and len(p) > len(prefix):
+            return p[len(prefix):]
+    return p
+
+
 def format_overlay_dst(dst: str, provider: str = "", show_provider: bool = False) -> str:
     """Format translated overlay line, adding [provider] only when enabled."""
     if provider and show_provider:
-        return f"[{provider}] {dst}"
+        tag = format_provider_tag(provider)
+        return f"[{tag}] {dst}" if tag else dst
     return dst
 
 

@@ -80,6 +80,7 @@ def test_provider_edits_mark_settings_dirty_without_reconfiguring(controller):
 
 
 def test_revert_refreshes_provider_bindings_and_runtime(controller):
+    controller.settings.setValue("ocr_auto_mode", "period")
     controller.settings.setValue("interval_ms", 1200)
     controller.saveSettings()
     controller.settings.setValue("interval_ms", 2000)
@@ -96,6 +97,7 @@ def test_revert_refreshes_provider_bindings_and_runtime(controller):
 
 
 def test_save_profile_applies_interval_and_inheritance(controller):
+    controller.cfg.ocr_auto_mode = "period"
     controller.cfg.interval_ms = 900
     controller.profileEditor.setValue("interval_ms", 1700)
     controller.saveProfile()
@@ -653,9 +655,9 @@ def test_image_update_mode_uses_fast_tick_when_portal_pinned(controller):
     controller.profile.ocr_auto_mode = ""
     controller.profile.fast_tick_ms = 0
 
-    # No pinned portal source: image_update cannot poll fast, stay periodic.
+    # Unpinned desktop capture uses fast settle polling with a 250 ms floor.
     controller.portal = None
-    assert controller._poll_interval() == 600
+    assert controller._poll_interval() == 250
 
     controller.portal = SimpleNamespace(stream=object())
     assert controller.portalPinned is True
@@ -1320,3 +1322,59 @@ def test_diagnostics_refresh_and_skipped_self_test(controller):
     controller.refreshDiagnostics()
     assert "Active profile:" in controller.diagnosticsReport
     assert "Last self-test:" in controller.diagnosticsReport
+
+
+def test_analysis_poll_interval_is_fast_even_without_portal_pin(controller):
+    controller.cfg.ocr_auto_mode = "analysis"
+    controller.cfg.interval_ms = 1500
+    controller.cfg.fast_tick_ms = 200
+    assert controller.ocrAutoMode == "analysis"
+    # Unpinned desktop capture uses fast settle polling (min 250 ms), not 1500 ms.
+    assert controller._poll_interval() == 250
+
+    controller.cfg.fast_tick_ms = 350
+    assert controller._poll_interval() == 350
+
+    # Periodic mode still honors interval_ms.
+    controller.cfg.ocr_auto_mode = "period"
+    assert controller.ocrAutoMode == "period"
+    assert controller._poll_interval() == 1500
+
+    # Profile override is reflected in ocrAutoMode.
+    controller.profile.ocr_auto_mode = "trigger"
+    assert controller.ocrAutoMode == "trigger"
+
+
+def test_controller_persists_migrated_v1_config_on_startup(qapp, tmp_path, monkeypatch):
+    import json
+
+    from crescent.config import AppConfig
+    from crescent.ui.controller import AppController
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg_dir = tmp_path / "crescent"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.json").write_text(json.dumps({
+        "overlay_show_provider": True,
+        "ocr_auto_mode": "trigger",
+        "global_hotkey": False,
+        "image_stability_threshold": 0.98,
+        "image_consistency_threshold": 0.97,
+    }), encoding="utf-8")
+
+    ctrl = AppController(headless=True)
+    ctrl.processRequested.disconnect()
+    try:
+        assert ctrl.cfg.overlay_show_provider is False
+        assert ctrl.cfg.ocr_auto_mode == "analysis"
+        assert ctrl.ocrAutoMode == "analysis"
+        assert ctrl.settings.values["overlay_show_provider"] is False
+        assert ctrl.settings.values["ocr_auto_mode"] == "analysis"
+
+        on_disk = json.loads((cfg_dir / "config.json").read_text(encoding="utf-8"))
+        assert on_disk["config_version"] == 2
+        assert on_disk["overlay_show_provider"] is False
+        assert on_disk["ocr_auto_mode"] == "analysis"
+        assert AppConfig.load().ocr_auto_mode == "analysis"
+    finally:
+        ctrl.shutdown()

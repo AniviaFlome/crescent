@@ -465,8 +465,11 @@ class OverlayWindow:
     def _refresh_text(self) -> None:
         if self.label_dst is None:
             return
-        title = f"[{self._last_provider}] " if (self._last_provider and self._show_provider) else ""
-        self._set_label_text(self.label_dst, f"{title}{self._last_dst}")
+        from .overlay_layer import format_overlay_dst
+        self._set_label_text(
+            self.label_dst,
+            format_overlay_dst(self._last_dst, self._last_provider, self._show_provider),
+        )
 
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
         # Repaint guard: repeated identical updates (e.g. a failing capture

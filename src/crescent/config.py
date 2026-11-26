@@ -235,10 +235,10 @@ class AppConfig:
     portal_pinned_only: bool = False  # when True + portal pinned, never fall back to desktop capture
     # OCR trigger (LunaTranslator parity): period = OCR every interval;
     # analysis = fast poll, OCR when the frame settled and changed vs the
-    # last OCR; trigger = after a trigger, wait until the frame stops
-    # changing, then OCR once. New installs default to trigger; saved
-    # configs keep their mode (periodic/image_update migrate on load).
-    ocr_auto_mode: str = "trigger"  # trigger | period | analysis
+    # last OCR; trigger = after a manual hotkey trigger, wait until the
+    # frame stops changing, then OCR once. New installs default to analysis
+    # because Linux/Wayland has no global mouse-click hook.
+    ocr_auto_mode: str = "analysis"  # analysis | period | trigger
     fast_tick_ms: int = 200  # analysis/trigger settle poll cadence
     image_stability_threshold: float = 0.5  # analysis: settled vs previous frame (Luna 0.5)
     image_consistency_threshold: float = 0.95  # analysis: changed vs last OCR (Luna 0.95)
@@ -261,6 +261,7 @@ class AppConfig:
     accent: str = "amber"
     active_profile: str = "default"
     profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
+    config_version: int = 2  # schema version for one-time default migrations
 
     # -- persistence -------------------------------------------------------
     @classmethod
@@ -311,6 +312,32 @@ class AppConfig:
             cfg.ollama_model = ""
         # Legacy OCR trigger ids -> Luna's canonical names.
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
+        # One-time v1 -> v2 migration for configs saved under older defaults:
+        #   - overlay_show_provider defaulted to True and was frozen into disk
+        #     on every save/exit even when the user never enabled it.
+        #   - ocr_auto_mode defaulted to "trigger", which has no timer and
+        #     translates only once on Start when global_hotkey is off.
+        #   - pre-MSSIM byte-MAD thresholds (0.98/0.97) stall settling on video.
+        try:
+            file_ver = int(data.get("config_version", 1) or 1)
+        except (TypeError, ValueError):
+            file_ver = 1
+        migrated = False
+        if file_ver < 2:
+            if data.get("overlay_show_provider") is True:
+                cfg.overlay_show_provider = False
+                migrated = True
+            if cfg.ocr_auto_mode == "trigger" and not cfg.global_hotkey:
+                cfg.ocr_auto_mode = "analysis"
+                migrated = True
+            if (cfg.image_stability_threshold >= 0.95
+                    and cfg.image_consistency_threshold >= 0.97):
+                cfg.image_stability_threshold = 0.5
+                cfg.image_consistency_threshold = 0.95
+                migrated = True
+            cfg.config_version = 2
+            migrated = True
+        cfg._migrated = migrated  # type: ignore[attr-defined]
         # Decrypt API keys (plaintext values from older configs pass through).
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
@@ -379,9 +406,9 @@ class AppConfig:
 
     def auto_mode_for(self, profile: Profile) -> str:
         mode = (profile.ocr_auto_mode or self.ocr_auto_mode
-                or "trigger").strip().lower()
+                or "analysis").strip().lower()
         mode = _MODE_ALIASES.get(mode, mode)
-        return mode if mode in ("period", "analysis", "trigger") else "trigger"
+        return mode if mode in ("period", "analysis", "trigger") else "analysis"
 
     def fast_tick_for(self, profile: Profile) -> int:
         try:
