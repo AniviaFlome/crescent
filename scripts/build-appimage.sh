@@ -8,7 +8,19 @@ APPDIR=dist/AppDir
 if [ "${SKIP_PIP:-0}" != 1 ]; then
   rm -rf "$APPDIR"
   mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons"
-  python -m pip install -e '.[ocr]' --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  # Lean CPU-only AppImage by default: install only Crescent + RapidOCR
+  # (onnxruntime CPU + opencv-python-headless), avoiding CUDA/nvidia/torch/manga-ocr.
+  # Opt in to MangaOCR with WITH_MANGA=1 (still uses CPU-only torch wheels).
+  if [ "${WITH_MANGA:-0}" = 1 ]; then
+    python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+      '.[ocr]' --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  else
+    python -m pip install . \
+      'rapidocr-onnxruntime==1.4.4' \
+      'onnxruntime>=1.17' \
+      'opencv-python-headless>=4.8' \
+      --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  fi
   # rapidocr pulls in the GUI opencv-python wheel while the project asks for
   # opencv-python-headless; both install a `cv2` module and the last one wins.
   # Force the headless build so the AppImage does not depend on Qt5/FFmpeg
@@ -42,9 +54,9 @@ rm -rf "$APPDIR/usr/lib/crescent/nvidia" "$APPDIR/usr/lib/crescent/triton" \
   "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/qmltooling"
 
 # --- Slim the bundle -------------------------------------------------------
-# Crescent only needs QtCore/QtGui/QtWidgets + platform plugins. Everything
-# else (WebEngine, QML/Quick, 3D, Charts, Multimedia, Pdf, Sql, ...) is dead
-# weight measured in hundreds of MB.
+# Crescent uses QtCore/QtGui/QtWidgets + QtQuick/QML (Basic style) + platform
+# plugins. Everything else (WebEngine, 3D, Charts, Multimedia, Pdf, Sql, ...)
+# is dead weight measured in hundreds of MB.
 SL="$APPDIR/usr/lib/crescent"
 rm -rf "$SL"/PySide6/QtWebEngine*.abi3.so "$SL"/PySide6/QtQuick3D*.abi3.so \
   "$SL"/PySide6/Qt3D*.abi3.so "$SL"/PySide6/QtLabs* \
@@ -157,25 +169,28 @@ find "$APPDIR/usr/lib/python3.12" -name "__pycache__" -type d -exec rm -rf {} + 
 # rewrite rpaths to $ORIGIN-relative paths. The wrapper execs the bundled
 # loader explicitly (interpreter paths cannot contain $ORIGIN).
 LOADER="$(patchelf --print-interpreter "$PYBIN" 2>/dev/null || true)"
-if [ -n "$LOADER" ] && [ -f "$LOADER" ]; then
-  LDIR="$(dirname "$LOADER")"
-  cp -f "$LOADER" "$APPDIR/usr/lib/ld-linux-x86-64.so.2"
+if [ -n "$LOADER" ] && [ -e "$LOADER" ]; then
+  REAL_LOADER="$(readlink -f "$LOADER")"
+  LDIR="$(dirname "$REAL_LOADER")"
+  cp -f "$REAL_LOADER" "$APPDIR/usr/lib/ld-linux-x86-64.so.2"
   for l in libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libutil.so.1; do
-    [ -f "$LDIR/$l" ] && cp -f "$LDIR/$l" "$APPDIR/usr/lib/"
+    [ -e "$LDIR/$l" ] && cp -fL "$LDIR/$l" "$APPDIR/usr/lib/$l"
   done
 fi
-cat > "$APPDIR/usr/bin/crescent" <<'EOF'
+BUILD_ID="${CRESCENT_BUILD_ID:-$(git rev-parse --short HEAD 2>/dev/null || echo appimage)}"
+cat > "$APPDIR/usr/bin/crescent" <<EOF
 #!/usr/bin/env bash
-HERE="$(dirname "$(readlink -f "$0")")"
-LIB="$HERE/../lib"
+HERE="\$(dirname "\$(readlink -f "\$0")")"
+LIB="\$HERE/../lib"
 unset PYTHONHOME
-export PYTHONPATH="$LIB/crescent:${PYTHONPATH:-}"
-export CRESCENT_HOOK_PRELOAD_LIB="${CRESCENT_HOOK_PRELOAD_LIB:-$LIB/crescent/libcrescent_hook.so}"
-export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}"
-if [ -x "$LIB/ld-linux-x86-64.so.2" ] && [ -x "$HERE/python3.12" ]; then
-  exec "$LIB/ld-linux-x86-64.so.2" --library-path "$LIB:$LIB/crescent" "$HERE/python3.12" -m crescent "$@"
+export PYTHONPATH="\$LIB/crescent:\${PYTHONPATH:-}"
+export CRESCENT_HOOK_PRELOAD_LIB="\${CRESCENT_HOOK_PRELOAD_LIB:-\$LIB/crescent/libcrescent_hook.so}"
+export CRESCENT_BUILD_ID="\${CRESCENT_BUILD_ID:-$BUILD_ID}"
+export QT_QPA_PLATFORM="\${QT_QPA_PLATFORM:-wayland;xcb}"
+if [ -x "\$LIB/ld-linux-x86-64.so.2" ] && [ -x "\$HERE/python3.12" ]; then
+  exec "\$LIB/ld-linux-x86-64.so.2" --library-path "\$LIB:\$LIB/crescent" "\$HERE/python3.12" -m crescent "\$@"
 fi
-exec "$HERE/python3.12" -m crescent "$@"
+exec "\$HERE/python3.12" -m crescent "\$@"
 EOF
 chmod +x "$APPDIR/usr/bin/crescent"
 
@@ -202,9 +217,15 @@ EOF
 # libstdc++/libgcc are on linuxdeploy's blacklist but PySide6 needs them;
 # bundle them so the image does not depend on the host C++ runtime.
 GCCLIB="$(patchelf --print-rpath "$PYBIN" 2>/dev/null | tr ':' '\n' | grep -m1 'gcc' || true)"
-if [ -n "$GCCLIB" ] && [ -f "$GCCLIB/libstdc++.so.6" ]; then
-  cp -f "$GCCLIB/libstdc++.so.6" "$APPDIR/usr/lib/" 2>/dev/null || true
-  [ -f "$GCCLIB/libgcc_s.so.1" ] && cp -f "$GCCLIB/libgcc_s.so.1" "$APPDIR/usr/lib/" 2>/dev/null || true
+if [ -z "$GCCLIB" ] || [ ! -e "$GCCLIB/libstdc++.so.6" ]; then
+  if command -v cc >/dev/null 2>&1; then
+    STDCXX="$(cc -print-file-name=libstdc++.so.6 2>/dev/null || true)"
+    [ -e "$STDCXX" ] && GCCLIB="$(dirname "$(readlink -f "$STDCXX")")"
+  fi
+fi
+if [ -n "$GCCLIB" ] && [ -e "$GCCLIB/libstdc++.so.6" ]; then
+  cp -fL "$GCCLIB/libstdc++.so.6" "$APPDIR/usr/lib/libstdc++.so.6" 2>/dev/null || true
+  [ -e "$GCCLIB/libgcc_s.so.1" ] && cp -fL "$GCCLIB/libgcc_s.so.1" "$APPDIR/usr/lib/libgcc_s.so.1" 2>/dev/null || true
 fi
 
 # linuxdeploy rewrites rpaths; re-apply $ORIGIN-relative ones afterwards so

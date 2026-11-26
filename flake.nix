@@ -47,7 +47,7 @@
           filter = path: type:
             let base = baseNameOf path; in
             !(builtins.elem base [
-              ".venv" "dist" "__pycache__" ".pytest_cache" "result" ".git"
+              ".venv" "dist" "__pycache__" ".pytest_cache" "result" ".git" ".github"
             ]);
         };
 
@@ -192,6 +192,8 @@
 
             meta = with pkgsStable.lib; {
               description = "OCR-first Linux game translator (LunaTranslator alternative)";
+              homepage = "https://github.com/AniviaFlome/crescent";
+              changelog = "https://github.com/AniviaFlome/crescent/blob/main/CHANGELOG.md";
               license = licenses.gpl3Only;
               mainProgram = "crescent";
               platforms = platforms.linux;

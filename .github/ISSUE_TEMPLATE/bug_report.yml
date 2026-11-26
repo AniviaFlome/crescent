@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a crash, capture/OCR problem, or UI bug in Crescent
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Crescent
+        2. Pick region / start capture
+        3. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Install method
+      options:
+        - AppImage
+        - Nix flake (packages.default)
+        - Nix flake (packages.with-manga)
+        - From source (pip / pipx / nix develop)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Crescent version
+      description: Output of `crescent --version`
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Desktop / Compositor & Distro
+      placeholder: "e.g., NixOS / Arch / Fedora — Wayland (niri / Hyprland / Sway / KDE / GNOME) or X11"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics output
+      description: Paste the output of `crescent --help-engines` (or the copyable report from Settings -> Diagnostics).
+      render: text
