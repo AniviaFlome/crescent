@@ -209,8 +209,12 @@
           src = ./csrc/crescent_lunabridge.c;
         } ''
           mkdir -p $out/share/crescent/lunabridge
-          ${pkgsStable.pkgsCross.mingw32.stdenv.cc}/bin/i686-w64-mingw32-gcc -O2 -Wall -Wextra $src -o $out/share/crescent/lunabridge/crescent-lunabridge32.exe
-          ${pkgsStable.pkgsCross.mingwW64.stdenv.cc}/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra $src -o $out/share/crescent/lunabridge/crescent-lunabridge64.exe
+          ${pkgsStable.pkgsCross.mingw32.stdenv.cc}/bin/i686-w64-mingw32-gcc -O2 -Wall -Wextra \
+            -L${pkgsStable.pkgsCross.mingw32.windows.mcfgthreads}/lib \
+            $src -o $out/share/crescent/lunabridge/crescent-lunabridge32.exe
+          ${pkgsStable.pkgsCross.mingwW64.stdenv.cc}/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
+            -L${pkgsStable.pkgsCross.mingwW64.windows.mcfgthreads}/lib \
+            $src -o $out/share/crescent/lunabridge/crescent-lunabridge64.exe
         '';
 
         checks.default = mkCrescent { runTests = true; };

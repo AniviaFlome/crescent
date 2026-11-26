@@ -35,11 +35,12 @@ typedef void (*HookInsertCbFn)(DWORD pid, uint64_t addr, const wchar_t *hcode);
 typedef void (*EmbedCbFn)(const wchar_t *text, ThreadParam tp);
 typedef void (*FindHookCbFn)(const wchar_t *hcode, const wchar_t *text);
 
+typedef void (*ThreadRemoveFn)(ThreadParam tp);
 typedef void (*LunaStartFn)(
     ProcessEventFn on_connect,
     ProcessEventFn on_disconnect,
     ThreadEventFn on_create,
-    ThreadEventFn on_destroy,
+    ThreadRemoveFn on_destroy,
     OutputCbFn on_output,
     HostInfoCbFn on_hostinfo,
     HookInsertCbFn on_hookinsert,
@@ -319,13 +320,13 @@ int main(int argc, char **argv) {
     free(w_dll);
 
     if (g_dll) {
-        p_Luna_Start = (LunaStartFn)GetProcAddress(g_dll, "Luna_Start");
-        p_Luna_Inject = (LunaInjectFn)GetProcAddress(g_dll, "Luna_Inject");
-        p_Luna_CreatePipeAndCheck = (LunaCreatePipeFn)GetProcAddress(g_dll, "Luna_CreatePipeAndCheck");
-        p_Luna_Detach = (LunaDetachFn)GetProcAddress(g_dll, "Luna_Detach");
-        p_Luna_InsertHookCode = (LunaInsertHookCodeFn)GetProcAddress(g_dll, "Luna_InsertHookCode");
-        p_Luna_RemoveHook = (LunaRemoveHookFn)GetProcAddress(g_dll, "Luna_RemoveHook");
-        p_Luna_FindHooks = (LunaFindHooksFn)GetProcAddress(g_dll, "Luna_FindHooks");
+        p_Luna_Start = (LunaStartFn)(void *)GetProcAddress(g_dll, "Luna_Start");
+        p_Luna_Inject = (LunaInjectFn)(void *)GetProcAddress(g_dll, "Luna_Inject");
+        p_Luna_CreatePipeAndCheck = (LunaCreatePipeFn)(void *)GetProcAddress(g_dll, "Luna_CreatePipeAndCheck");
+        p_Luna_Detach = (LunaDetachFn)(void *)GetProcAddress(g_dll, "Luna_Detach");
+        p_Luna_InsertHookCode = (LunaInsertHookCodeFn)(void *)GetProcAddress(g_dll, "Luna_InsertHookCode");
+        p_Luna_RemoveHook = (LunaRemoveHookFn)(void *)GetProcAddress(g_dll, "Luna_RemoveHook");
+        p_Luna_FindHooks = (LunaFindHooksFn)(void *)GetProcAddress(g_dll, "Luna_FindHooks");
         if (p_Luna_Start) {
             p_Luna_Start(on_connect, on_disconnect, on_create, on_destroy,
                          on_output, on_hostinfo, on_hookinsert, on_embed);
