@@ -547,10 +547,13 @@ class TranslationPipeline:
                         api_key=str(getattr(self.cfg, "gvision_api_key", "") or ""))
             except Exception:
                 pass
+        from .ocr.manga import MangaOcrEngine
+
         color_mode = self.cfg.ocr_color_mode_for(self.profile)
         vertical_text = self.cfg.ocr_vertical_for(self.profile)
         allow_manga = (src_lang or "").strip().lower() in ("", "auto", "japanese")
-        return OcrPipeline(mode=mode, rapid=rapid,
+        manga = MangaOcrEngine(use_cuda=bool(getattr(self.cfg, "ocr_use_cuda", False)))
+        return OcrPipeline(mode=mode, rapid=rapid, manga=manga,
                            tesseract=tesseract,
                            ocrspace=ocrspace, gvision=gvision,
                            max_side=int(getattr(self.cfg, "ocr_max_side", 0) or 1280),

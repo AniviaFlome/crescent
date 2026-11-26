@@ -2,9 +2,24 @@
 from __future__ import annotations
 
 
+def _torch_cuda_available() -> bool:
+    try:
+        import torch
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
 class MangaOcrEngine:
-    def __init__(self, force_cpu: bool = True, model: str = "kha-white/manga-ocr-base"):
-        self.force_cpu = force_cpu
+    def __init__(self, force_cpu: bool | None = None,
+                 model: str = "kha-white/manga-ocr-base",
+                 use_cuda: bool = False):
+        if force_cpu is None:
+            self.use_cuda = bool(use_cuda) and _torch_cuda_available()
+            self.force_cpu = not self.use_cuda
+        else:
+            self.force_cpu = bool(force_cpu)
+            self.use_cuda = (not self.force_cpu) and _torch_cuda_available()
         self.model = model
         self._engine = None
 

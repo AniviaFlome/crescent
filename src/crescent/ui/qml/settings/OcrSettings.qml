@@ -121,7 +121,7 @@ ScrollView {
             SettingRow {
                 resetKey: "ocr_use_cuda"
                 label: "GPU inference (CUDA)"
-                description: "Needs onnxruntime-gpu and an NVIDIA GPU; turns itself off automatically when the CUDA provider is missing, so a CPU-only setup never breaks"
+                description: "Uses CUDA for RapidOCR and MangaOCR; falls back to CPU automatically when unavailable"
                 SettingSwitch {
                     configKey: "ocr_use_cuda"
                     Accessible.name: "GPU inference (CUDA)"
