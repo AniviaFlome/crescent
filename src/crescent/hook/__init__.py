@@ -1,25 +1,27 @@
-"""Textractor-style memory hook (experimental).
-
-Linux cannot use Win32 DLL injection. This package provides a Frida-based
-backend aimed at the Proton Ace Attorney Unity build (attach-only, no game
-patches), plus a generic UTF-16LE scanner fallback.
-
-Status: scaffold + unit-tested with mocked Frida. NOT yet validated against
-the live game — OCR remains the supported v1 path.
-"""
+"""Textractor-style text hooking for Wine/Proton and native Linux games."""
 from __future__ import annotations
 
-from .base import HookBackend, HookEvent, HookStatus
+from .base import HookBackend, HookEvent, HookStatus, HookThread, ProcessInfo
 from .frida_backend import FridaBackend
+from .hcode import ParsedHookCode, parse_hook_code, validate_hook_code
 from .manager import HookManager
 from .proc_backend import ProcMemBackend, scan_process_memory
+from .threads import ThreadRegistry, compute_signature, compute_thread_id
 
 __all__ = [
-           "FridaBackend",
-           "HookBackend",
-           "HookEvent",
-           "HookManager",
-           "HookStatus",
-           "ProcMemBackend",
-           "scan_process_memory",
+    "FridaBackend",
+    "HookBackend",
+    "HookEvent",
+    "HookManager",
+    "HookStatus",
+    "HookThread",
+    "ParsedHookCode",
+    "ProcMemBackend",
+    "ProcessInfo",
+    "ThreadRegistry",
+    "compute_signature",
+    "compute_thread_id",
+    "parse_hook_code",
+    "scan_process_memory",
+    "validate_hook_code",
 ]

@@ -1378,3 +1378,92 @@ def test_controller_persists_migrated_v1_config_on_startup(qapp, tmp_path, monke
         assert AppConfig.load().ocr_auto_mode == "analysis"
     finally:
         ctrl.shutdown()
+
+
+def test_hook_mode_latest_wins_queue_and_thread_selection(controller):
+    from PySide6.QtTest import QTest
+
+    from crescent.hook.base import HookBackend, HookEvent, HookStatus
+
+    class FakeBackend(HookBackend):
+        name = "fakehook"
+
+        def __init__(self):
+            self._cb = None
+            self._st = HookStatus()
+            self.inserted: list[str] = []
+
+        def available(self):
+            return True
+
+        def list_processes(self):
+            return [{"pid": 99, "name": "vn.exe"}]
+
+        def attach(self, target, on_text):
+            self._cb = on_text
+            self._st = HookStatus(attached=True, process=str(target), pid=99, backend="fakehook")
+            return self._st
+
+        def detach(self):
+            self._st = HookStatus()
+
+        @property
+        def status(self):
+            return self._st
+
+        def insert_hook_code(self, code):
+            self.inserted.append(code)
+            return True
+
+    fake = FakeBackend()
+    controller.inputRequested.disconnect()
+    queued = []
+    controller.inputRequested.connect(lambda rid, job: queued.append((rid, job["text"], job["engine"])))
+
+    controller.setInputMode("hook")
+    assert controller.inputMode == "hook"
+    assert controller.onboardingVisible is False  # no OCR region required in hook mode
+
+    mgr = controller._ensure_hook_manager(backend=fake)
+    controller.cfg.hook_flush_ms = 0
+    mgr.set_flush_ms(0)
+    mgr.start(99)
+    controller._sync_hook_threads()
+
+    # Running in hook mode starts without a region and without OCR timer.
+    controller.resume()
+    assert controller.running is True
+    assert not controller._timer.isActive()
+
+    # First line dispatches immediately; lines arriving while busy keep latest-wins.
+    fake._cb(HookEvent(text="最初のセリフ", address="0x1", ctx=1, thread_name="Dialogue", pid=99))
+    assert len(queued) == 1
+    assert queued[0][1] == "最初のセリフ"
+    assert controller.busy is True
+
+    fake._cb(HookEvent(text="中間のセリフ", address="0x1", ctx=1, thread_name="Dialogue", pid=99))
+    fake._cb(HookEvent(text="最新のセリフ", address="0x1", ctx=1, thread_name="Dialogue", pid=99))
+    assert controller._pending_hook_text == "最新のセリフ"
+
+    # Completing first translation immediately flushes the latest queued line.
+    controller._on_input_result(queued[0][0], {
+        "src": "最初のセリフ", "dst": "First line", "provider": "google",
+        "engine": "hook", "src_lang": "Japanese",
+    })
+    QTest.qWait(30)
+    assert len(queued) == 2
+    assert queued[1][1] == "最新のセリフ"
+
+    # Save thread selection + addHookCode
+    tid = controller.hookThreads.data(controller.hookThreads.index(0, 0), controller.hookThreads.ThreadIdRole)
+    assert tid
+    controller.selectHookThread(tid, False)
+    controller.saveSelectedHookThreads()
+    assert len(controller.profile.hook_selected_threads) == 1
+    controller.addHookCode("HS4@401000")
+    assert "HS4@401000" in controller.profile.hook_codes
+    assert fake.inserted == ["HS4@401000"]
+
+    controller.hookDetach()
+    assert not controller.hookAttached
+

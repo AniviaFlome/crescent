@@ -262,6 +262,14 @@ class AppConfig:
     active_profile: str = "default"
     profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
     config_version: int = 2  # schema version for one-time default migrations
+    # Input mode & text hooking
+    input_mode: str = "ocr"  # ocr | hook
+    hook_backend: str = "auto"  # auto | lunahook | textractor | frida | ldpreload | cdp | procmem
+    hook_flush_ms: int = 120
+    hook_lunahook_dir: str = ""
+    hook_textractor_dir: str = ""
+    hook_auto_reselect: bool = True
+    hook_skip_ocr_when_attached: bool = True
 
     # -- persistence -------------------------------------------------------
     @classmethod
@@ -451,6 +459,23 @@ class AppConfig:
              else self.ocr_trigger_stable_similarity)
         return _clamp01(v, 0.95)
 
+    def input_mode_for(self, profile: Profile) -> str:
+        mode = (getattr(profile, "input_mode", "") or getattr(self, "input_mode", "ocr") or "ocr").strip().lower()
+        return mode if mode in ("ocr", "hook") else "ocr"
+
+    def hook_backend_for(self, profile: Profile) -> str:
+        be = (getattr(profile, "hook_backend", "") or getattr(self, "hook_backend", "auto") or "auto").strip().lower()
+        return be or "auto"
+
+    def hook_flush_ms_for(self, profile: Profile) -> int:
+        v = getattr(profile, "hook_flush_ms", None)
+        if v is None:
+            v = getattr(self, "hook_flush_ms", 120)
+        try:
+            return max(0, min(2000, int(v)))
+        except (TypeError, ValueError):
+            return 120
+
     @classmethod
     def from_dict(cls, data: dict) -> AppConfig:
         cfg = cls()
@@ -524,6 +549,11 @@ class Profile:
     ocr_vertical_text: bool | None = None
     hook_codes: list[str] = field(default_factory=list)
     extra_regions: list = field(default_factory=list)  # [{x,y,w,h}]
+    input_mode: str = ""
+    hook_backend: str = ""
+    hook_flush_ms: int | None = None
+    hook_selected_threads: list[str] = field(default_factory=list)
+    wine_prefix: str = ""
 
     def path(self) -> Path:
         return profiles_dir() / f"{self.name}.json"
@@ -598,6 +628,11 @@ class Profile:
             "ocr_vertical_text": self.ocr_vertical_text,
             "hook_codes": list(self.hook_codes or []),
             "extra_regions": [dict(r) for r in (self.extra_regions or [])],
+            "input_mode": self.input_mode,
+            "hook_backend": self.hook_backend,
+            "hook_flush_ms": self.hook_flush_ms,
+            "hook_selected_threads": list(self.hook_selected_threads or []),
+            "wine_prefix": self.wine_prefix,
         }
         # Atomic + 0600 write: a crash mid-save can never truncate a
         # profile, which would silently reset its region on next load.
@@ -616,9 +651,13 @@ class Profile:
         return out
 
     @classmethod
+    def _parse_str_list(cls, data: dict, key: str, limit: int = 32) -> list[str]:
+        items = data.get(key) or []
+        return [str(h) for h in items if str(h).strip()][:limit]
+
+    @classmethod
     def _parse_hooks(cls, data: dict) -> list[str]:
-        hooks = data.get("hook_codes") or []
-        return [str(h) for h in hooks if str(h).strip()][:32]
+        return cls._parse_str_list(data, "hook_codes", limit=32)
 
     @classmethod
     def load(cls, name: str) -> Profile:
@@ -704,6 +743,11 @@ class Profile:
             ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
             hook_codes=cls._parse_hooks(data),
             extra_regions=cls._parse_extra(data),
+            input_mode=str(data.get("input_mode", "") or ""),
+            hook_backend=str(data.get("hook_backend", "") or ""),
+            hook_flush_ms=_opt_int(data.get("hook_flush_ms")),
+            hook_selected_threads=cls._parse_str_list(data, "hook_selected_threads", limit=32),
+            wine_prefix=str(data.get("wine_prefix", "") or ""),
         )
 
     @classmethod
@@ -764,6 +808,11 @@ class Profile:
             ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
             hook_codes=cls._parse_hooks(data or {}),
             extra_regions=cls._parse_extra(data or {}),
+            input_mode=str((data or {}).get("input_mode", "") or ""),
+            hook_backend=str((data or {}).get("hook_backend", "") or ""),
+            hook_flush_ms=_opt_int((data or {}).get("hook_flush_ms")),
+            hook_selected_threads=cls._parse_str_list(data or {}, "hook_selected_threads", limit=32),
+            wine_prefix=str((data or {}).get("wine_prefix", "") or ""),
         )
 
     @classmethod

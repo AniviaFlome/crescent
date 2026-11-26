@@ -436,3 +436,44 @@ def test_close_to_tray_defaults_off_and_roundtrips(cfg_dir):
     assert AppConfig().close_to_tray is False
     AppConfig(close_to_tray=True).save()
     assert AppConfig.load().close_to_tray is True
+
+
+def test_hook_config_and_profile_fields_roundtrip(cfg_dir):
+    cfg = AppConfig(
+        input_mode="hook",
+        hook_backend="lunahook",
+        hook_flush_ms=180,
+        hook_lunahook_dir="/opt/lunahook",
+        hook_textractor_dir="/opt/textractor",
+        hook_auto_reselect=False,
+        hook_skip_ocr_when_attached=False,
+    )
+    cfg.save()
+    loaded = AppConfig.load()
+    assert loaded.input_mode == "hook"
+    assert loaded.hook_backend == "lunahook"
+    assert loaded.hook_flush_ms == 180
+    assert loaded.hook_lunahook_dir == "/opt/lunahook"
+    assert loaded.hook_textractor_dir == "/opt/textractor"
+    assert loaded.hook_auto_reselect is False
+    assert loaded.hook_skip_ocr_when_attached is False
+
+    p = Profile(
+        name="vn",
+        input_mode="hook",
+        hook_backend="textractor",
+        hook_flush_ms=90,
+        hook_selected_threads=["TextOutW|HS@401000|10|0"],
+        wine_prefix="/home/user/.wine-vn",
+    )
+    p.save()
+    pl = Profile.load("vn")
+    assert pl.input_mode == "hook"
+    assert pl.hook_backend == "textractor"
+    assert pl.hook_flush_ms == 90
+    assert pl.hook_selected_threads == ["TextOutW|HS@401000|10|0"]
+    assert pl.wine_prefix == "/home/user/.wine-vn"
+    assert loaded.input_mode_for(pl) == "hook"
+    assert loaded.hook_backend_for(pl) == "textractor"
+    assert loaded.hook_flush_ms_for(pl) == 90
+

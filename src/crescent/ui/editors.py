@@ -41,6 +41,7 @@ _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "overlay_region_edge_width": (1, 20),
     "live_src_pt": (9, 32),
     "live_translation_pt": (10, 40),
+    "hook_flush_ms": (0, 2000),
 }
 
 
@@ -228,6 +229,7 @@ class ProfileEditor(QObject):
         "overlay_region_edge_width",
         "ocr_color_mode", "ocr_vertical_text",
         "game_context_enabled", "game_context", "glossary_text",
+        "input_mode", "hook_backend", "hook_flush_ms", "wine_prefix",
     )
 
     _INHERIT_SENTINEL = "__inherit__"
@@ -305,6 +307,10 @@ class ProfileEditor(QObject):
             "game_context_enabled": p.game_context_enabled if p.game_context_enabled is not None else "",
             "game_context": p.game_context or "",
             "glossary_text": p.glossary_text or "",
+            "input_mode": p.input_mode or self._INHERIT_SENTINEL,
+            "hook_backend": p.hook_backend or self._INHERIT_SENTINEL,
+            "hook_flush_ms": p.hook_flush_ms if p.hook_flush_ms is not None else "",
+            "wine_prefix": p.wine_prefix or "",
         }
 
     @Property("QVariantMap", notify=valuesChanged)
@@ -478,6 +484,16 @@ class ProfileEditor(QObject):
                 p.game_context_enabled = _tri_bool(value)
             elif key in ("game_context", "glossary_text"):
                 p.__setattr__(key, "" if value is None else str(value))
+            elif key == "input_mode":
+                v = str(value or "").strip().lower()
+                p.input_mode = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "hook_backend":
+                v = str(value or "").strip().lower()
+                p.hook_backend = "" if v in ("", self._INHERIT_SENTINEL, "inherit") else v
+            elif key == "hook_flush_ms":
+                p.hook_flush_ms = None if value in (None, "") else max(0, min(2000, int(float(value))))
+            elif key == "wine_prefix":
+                p.wine_prefix = "" if value is None else str(value).strip()
         except (TypeError, ValueError):
             return
         self._rebuild()
@@ -545,7 +561,7 @@ class ProfileEditor(QObject):
         if key in self._ZERO_INHERIT_KEYS:
             self.setValue(key, 0)
         elif key in ("overlay_anchor", "overlay_mode", "overlay_font_weight", "overlay_text_align",
-                     "ocr_auto_mode", "ocr_color_mode"):
+                     "ocr_auto_mode", "ocr_color_mode", "input_mode", "hook_backend"):
             self.setValue(key, self._INHERIT_SENTINEL)
         else:
             self.setValue(key, "")

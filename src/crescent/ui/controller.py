@@ -25,7 +25,13 @@ from ..history import History
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
 from .editors import ProfileEditor, SettingsEditor
-from .models import HistoryFilterModel, HistoryModel, ProfileListModel, ProviderModel
+from .models import (
+    HistoryFilterModel,
+    HistoryModel,
+    HookThreadModel,
+    ProfileListModel,
+    ProviderModel,
+)
 from .stats import StatsTracker
 from .theme import Colors
 from .worker import InputCancellation, PipelineWorker
@@ -205,6 +211,9 @@ class AppController(QObject):
         self._hook = None
         self._hook_last = ""
         self._hook_processes: list[dict] = []
+        self._hook_threads_model = HookThreadModel(self)
+        self._hook_search_results: list[dict] = []
+        self._pending_hook_text: str | None = None
         self._dict_results: list[dict] = []
         self._dict_query = ""
         self._dict_req_id = 0
@@ -306,6 +315,42 @@ class AppController(QObject):
             return "\n".join(getattr(self.profile, "hook_codes", None) or [])
         except Exception:
             return ""
+
+    @Property(str, notify=stateChanged)
+    def inputMode(self) -> str:
+        try:
+            return self.cfg.input_mode_for(self.profile)
+        except Exception:
+            return "ocr"
+
+    @Property(QObject, constant=True)
+    def hookThreads(self):
+        return self._hook_threads_model
+
+    @Property(int, notify=stateChanged)
+    def hookThreadCount(self) -> int:
+        return self._hook_threads_model.totalCount
+
+    @Property(str, notify=stateChanged)
+    def hookSelectedName(self) -> str:
+        if self._hook is None:
+            return ""
+        sel = [t.name for t in self._hook.registry.selected_threads() if t.name]
+        return ", ".join(sel[:2]) + (f" (+{len(sel) - 2})" if len(sel) > 2 else "")
+
+    @Property("QVariantList", notify=stateChanged)
+    def hookSearchResults(self):
+        return self._hook_search_results
+
+    @Property(str, notify=stateChanged)
+    def hookBackendActive(self) -> str:
+        try:
+            if self._hook is not None:
+                st = self._hook.backend.status
+                return str(getattr(st, "backend", "") or getattr(self._hook.backend, "name", "") or "")
+        except Exception:
+            pass
+        return ""
 
     @Property("QVariantList", notify=stateChanged)
     def dictResults(self):
@@ -529,8 +574,9 @@ class AppController(QObject):
     def onboardingVisible(self) -> bool:
         if self._onboarding_done:
             return False
-        return (not self.profile.region.valid()
-                or not self._ocr_available
+        need_region = self.inputMode != "hook" and not self.hookAttached
+        return ((need_region and not self.profile.region.valid())
+                or (need_region and not self._ocr_available)
                 or not self._providers.enabledNames)
 
     @Property(bool, notify=stateChanged)
@@ -740,21 +786,24 @@ class AppController(QObject):
     # Transport / pipeline
     # ==================================================================
     def _tick(self) -> None:
-        if not self._running or self._busy:
-            if self._running and self._busy:
-                self._missed_tick = True
-            # Still poll hooks while busy so game text isn't lost.
+        if self._hook is not None and self.hookAttached:
             try:
                 self._poll_hook()
             except Exception:
                 pass
+        if self._use_hook_only():
+            return
+        if not self._running or self._busy:
+            if self._running and self._busy:
+                self._missed_tick = True
             return
         self._missed_tick = False
-        try:
-            self._poll_hook()
-        except Exception:
-            pass
         self._dispatch(force=False)
+
+    def _use_hook_only(self) -> bool:
+        if self.inputMode == "hook":
+            return True
+        return bool(self.hookAttached and getattr(self.cfg, "hook_skip_ocr_when_attached", True))
 
     def _dispatch(self, force: bool) -> None:
         if self._shutdown_done:
@@ -864,6 +913,17 @@ class AppController(QObject):
 
             QTimer.singleShot(0, dispatch_pending)
             return
+        if self._pending_hook_text is not None and self._running:
+            pending_hook = self._pending_hook_text
+            self._pending_hook_text = None
+            if pending_hook and pending_hook != self._hook_last_translated:
+                def dispatch_hook():
+                    if request_id == self._request_id and self._running:
+                        self._hook_last_translated = pending_hook
+                        self._translate_text(pending_hook, engine="hook")
+
+                QTimer.singleShot(0, dispatch_hook)
+                return
         if self._pending_trigger and self._running:
             self._pending_trigger = False
 
@@ -1077,6 +1137,8 @@ class AppController(QObject):
         self._pending_once = False
         self._missed_tick = False
         self._pending_trigger = False
+        self._pending_hook_text = None
+        self._hook_last_translated = ""
         self._stage = "idle"
         self._timer.stop()
         self._stats.reset_session()
@@ -1151,6 +1213,15 @@ class AppController(QObject):
 
     def _sync_poll_interval(self) -> None:
         try:
+            if self._running and self._use_hook_only():
+                if self._hook is not None and getattr(self._hook.backend, "name", "") == "procmem":
+                    self._timer.setInterval(self.cfg.fast_tick_for(self.profile))
+                    self._timer.setSingleShot(False)
+                    if not self._timer.isActive():
+                        self._timer.start(self.cfg.fast_tick_for(self.profile))
+                else:
+                    self._timer.stop()
+                return
             self._timer.setInterval(self._poll_interval())
             self._timer.setSingleShot(False)
             if self._running:
@@ -1161,16 +1232,38 @@ class AppController(QObject):
         except Exception:
             pass
 
+    def _sync_hook_settings(self) -> None:
+        if self._hook is None:
+            return
+        try:
+            self._hook.set_flush_ms(self.cfg.hook_flush_ms_for(self.profile))
+            if getattr(self.cfg, "hook_auto_reselect", True):
+                self._hook.set_saved_signatures(
+                    getattr(self.profile, "hook_selected_threads", None) or [])
+            self._sync_hook_threads()
+        except Exception:
+            pass
+
     @Slot()
     def resume(self) -> None:
         if self._running:
             return
-        if self._region_stale_now():
+        hook_only = self._use_hook_only()
+        if not hook_only and self._region_stale_now():
             self.toastRequested.emit(
                 "Region does not match the capture source — pick it again")
             return
         self._running = True
         self._stats.set_running(True)
+        self._pending_hook_text = None
+        self._hook_last_translated = ""
+        if hook_only:
+            self._apply_overlay()
+            # ProcMemBackend still needs periodic polling when used in hook mode.
+            if self._hook is not None and getattr(self._hook.backend, "name", "") == "procmem":
+                self._timer.start(self.cfg.fast_tick_for(self.profile))
+            self.stateChanged.emit()
+            return
         # A fresh start must OCR the current frame even when it is identical
         # to the one paused on: the worker's frame gate otherwise treats it
         # as "already translated" forever.
@@ -1536,10 +1629,11 @@ class AppController(QObject):
         self._update_overlay_overlap()
         self._reset_context()
         self._region_stale_muted = False
-        if self._running and self._region_stale_now():
+        if self._running and not self._use_hook_only() and self._region_stale_now():
             self.pause()
             self.toastRequested.emit(
                 "This profile's region belongs to a pinned window — pick it again")
+        self._sync_hook_settings()
         self._sync_poll_interval()
         self.activeProfileChanged.emit()
         self.stateChanged.emit()
@@ -1755,6 +1849,7 @@ class AppController(QObject):
         self._unmute_overlap()
         self._update_overlay_overlap()
         self._reset_context()
+        self._sync_hook_settings()
         self._sync_poll_interval()
         self.toastRequested.emit("Profile saved")
         self.stateChanged.emit()
@@ -1774,6 +1869,7 @@ class AppController(QObject):
         self._profile_editor.refreshGlobals()
         self.shortcutsChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
+        self._sync_hook_settings()
         self._sync_poll_interval()
         self._apply_overlay()
         self._configure_worker()
@@ -1797,6 +1893,7 @@ class AppController(QObject):
         self._providers.setProviders(self.cfg.translators)
         self.providersChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
+        self._sync_hook_settings()
         self._sync_poll_interval()
         self._apply_overlay()
         self._configure_worker()
@@ -2228,6 +2325,20 @@ class AppController(QObject):
         self.toastRequested.emit("Extra regions cleared")
         self.stateChanged.emit()
 
+    @Slot(str)
+    def setInputMode(self, mode: str) -> None:
+        val = (mode or "ocr").strip().lower()
+        if val not in ("ocr", "hook"):
+            val = "ocr"
+        self.profile.input_mode = val
+        self.profile.save()
+        self._profile_editor.commitField("input_mode", val)
+        self._sync_poll_interval()
+        if self._running and self._use_hook_only():
+            self._timer.stop()
+        self.toastRequested.emit("Input mode: Text Hook" if val == "hook" else "Input mode: OCR")
+        self.stateChanged.emit()
+
     @Slot(str, str, str)
     def saveGameInfo(self, exe: str, notes: str, hooks: str) -> None:
         self.profile.game_exe = (exe or "").strip()
@@ -2238,7 +2349,72 @@ class AppController(QObject):
         self.toastRequested.emit("Game info saved")
         self.stateChanged.emit()
 
-    # -- hooks (native + Wine/Proton via Frida / /proc) ----------------
+    # -- hooks (native + Wine/Proton) -------------------------------------
+    def _ensure_hook_manager(self, backend=None):
+        from ..hook.manager import HookManager
+        flush_ms = self.cfg.hook_flush_ms_for(self.profile)
+        if self._hook is None:
+            self._hook = HookManager(backend=backend, flush_ms=flush_ms)
+        else:
+            if backend is not None and self._hook.backend is not backend:
+                try:
+                    self._hook.stop()
+                except Exception:
+                    pass
+                self._hook = HookManager(backend=backend, flush_ms=flush_ms)
+            else:
+                self._hook.set_flush_ms(flush_ms)
+        ctrl = self
+
+        def _on_line(_thread, text: str) -> None:
+            from PySide6.QtCore import Q_ARG, QMetaObject, Qt
+            if QThread.currentThread() == ctrl.thread():
+                ctrl._on_hook_line(text)
+            else:
+                QMetaObject.invokeMethod(
+                    ctrl, "_on_hook_line", Qt.ConnectionType.QueuedConnection,
+                    Q_ARG(str, text),
+                )
+
+        def _on_threads() -> None:
+            from PySide6.QtCore import QMetaObject, Qt
+            if QThread.currentThread() == ctrl.thread():
+                ctrl._sync_hook_threads()
+            else:
+                QMetaObject.invokeMethod(
+                    ctrl, "_sync_hook_threads", Qt.ConnectionType.QueuedConnection,
+                )
+
+        self._hook.set_callbacks(on_line=_on_line, on_threads_changed=_on_threads)
+        if getattr(self.cfg, "hook_auto_reselect", True):
+            self._hook.set_saved_signatures(getattr(self.profile, "hook_selected_threads", None) or [])
+        return self._hook
+
+    @Slot(str)
+    def _on_hook_line(self, text: str) -> None:
+        if self._shutdown_done:
+            return
+        clean = (text or "").strip()
+        if not clean:
+            return
+        self._hook_last = clean
+        if not self._running:
+            return
+        if clean == self._hook_last_translated:
+            return
+        if self._busy:
+            self._pending_hook_text = clean
+            return
+        self._hook_last_translated = clean
+        self._translate_text(clean, engine="hook")
+
+    @Slot()
+    def _sync_hook_threads(self) -> None:
+        if self._shutdown_done or self._hook is None:
+            return
+        self._hook_threads_model.sync(self._hook.threads())
+        self.stateChanged.emit()
+
     @Slot()
     def refreshHookProcesses(self) -> None:
         try:
@@ -2259,20 +2435,26 @@ class AppController(QObject):
 
     @Slot(str)
     def hookAttach(self, target: str) -> None:
+        self._attach_hook(target, "")
+
+    @Slot(str, str)
+    def hookAttachWithBackend(self, target: str, backend_name: str) -> None:
+        self._attach_hook(target, backend_name)
+
+    def _attach_hook(self, target: str, backend_name: str) -> None:
         try:
             from ..hook.manager import HookManager
-            if self._hook is None:
-                self._hook = HookManager()
-                # Route hook text into the controller poll loop.
-                orig = self._hook._on_text
-
-                def _cb(ev, _orig=orig, _self=self):
-                    _orig(ev)
-                    _self._hook_last = getattr(ev, "text", "")
-                self._hook._on_text = _cb  # type: ignore
             t = (target or "").strip()
             arg: int | str = int(t) if t.isdigit() else t
-            st = self._hook.start(arg)
+            chosen = (backend_name or "").strip().lower() or self.cfg.hook_backend_for(self.profile)
+            backend = HookManager.select_backend(arg, backend_name=chosen, cfg=self.cfg)
+            mgr = self._ensure_hook_manager(backend=backend)
+            st = mgr.start(arg)
+            if self.profile.hook_codes:
+                mgr.apply_hook_codes(self.profile.hook_codes)
+            self._sync_hook_threads()
+            if self._running and self._use_hook_only() and getattr(backend, "name", "") == "procmem":
+                self._timer.start(self.cfg.fast_tick_for(self.profile))
             self.toastRequested.emit(f"Hook attached: {st.process or st.pid or target}")
         except Exception as e:
             self.toastRequested.emit(f"Hook attach failed: {e}")
@@ -2283,21 +2465,101 @@ class AppController(QObject):
         try:
             if self._hook is not None:
                 self._hook.stop()
+            self._hook_threads_model.clear()
+            self._hook_search_results = []
+            self._pending_hook_text = None
+            self._hook_last_translated = ""
             self.toastRequested.emit("Hook detached")
         except Exception as e:
             self.toastRequested.emit(f"Hook detach failed: {e}")
         self.stateChanged.emit()
 
+    @Slot(str, bool)
+    def selectHookThread(self, thread_id: str, multi: bool) -> None:
+        if self._hook is None:
+            return
+        threads = self._hook.select_thread(thread_id, multi=bool(multi))
+        self._hook_threads_model.sync(threads)
+        self.stateChanged.emit()
+
+    @Slot()
+    def saveSelectedHookThreads(self) -> None:
+        if self._hook is None:
+            self.toastRequested.emit("Attach a hook first")
+            return
+        sigs = self._hook.selected_signatures()
+        self.profile.hook_selected_threads = sigs
+        self.profile.save()
+        self.toastRequested.emit(
+            f"Saved {len(sigs)} thread signature{'s' if len(sigs) != 1 else ''} to profile")
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def addHookCode(self, code: str) -> None:
+        from ..hook.hcode import validate_hook_code
+        clean = (code or "").strip()
+        ok, err = validate_hook_code(clean)
+        if not ok:
+            self.toastRequested.emit(f"Invalid hook code: {err}")
+            return
+        codes = list(self.profile.hook_codes or [])
+        if clean not in codes:
+            codes.append(clean)
+            self.profile.hook_codes = codes[:32]
+            self.profile.save()
+        if self._hook is not None and self.hookAttached:
+            try:
+                inserted = self._hook.insert_hook_code(clean)
+                self.toastRequested.emit(
+                    f"Hook code applied: {clean}" if inserted
+                    else f"Saved hook code (live insert unsupported on {self.hookBackendActive})")
+            except Exception as e:
+                self.toastRequested.emit(f"Hook code failed: {e}")
+        else:
+            self.toastRequested.emit(f"Saved hook code: {clean}")
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def searchHookText(self, query: str) -> None:
+        q = (query or "").strip()
+        if not q:
+            self.toastRequested.emit("Enter text visible on screen to search")
+            return
+        if self._hook is None or not self.hookAttached:
+            self.toastRequested.emit("Attach to a process before searching hooks")
+            return
+        mgr = self._hook
+        ctrl = self
+
+        def _run():
+            try:
+                hits = mgr.search_hooks(q)
+            except Exception:
+                hits = []
+            from PySide6.QtCore import Q_ARG, QMetaObject, Qt
+            QMetaObject.invokeMethod(
+                ctrl, "_on_hook_search_results", Qt.ConnectionType.QueuedConnection,
+                Q_ARG(object, hits),
+            )
+
+        Thread(target=_run, name="crescent-hook-search", daemon=True).start()
+
+    @Slot(object)
+    def _on_hook_search_results(self, hits) -> None:
+        if self._shutdown_done:
+            return
+        self._hook_search_results = list(hits or [])
+        self.toastRequested.emit(f"Found {len(self._hook_search_results)} hook candidate(s)")
+        self.stateChanged.emit()
+
     def _poll_hook(self) -> None:
-        """Translate fresh hook text (called from _tick)."""
+        """Poll poll-based hook backends (ProcMemBackend) when running."""
         try:
-            if self._hook is None or self._busy:
+            if self._hook is None:
                 return
-            text = (self._hook.last_text or "").strip()
-            if not text or text == self._hook_last_translated:
-                return
-            self._hook_last_translated = text
-            self._translate_text(text, engine="hook")
+            poll_fn = getattr(self._hook.backend, "poll", None)
+            if callable(poll_fn) and self._running:
+                poll_fn()
         except Exception:
             pass
 
