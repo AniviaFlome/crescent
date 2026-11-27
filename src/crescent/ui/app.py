@@ -2,21 +2,54 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
 from .. import APP_ID
 
-_DESKTOP_ENTRY = f"""\
-[Desktop Entry]
-Type=Application
-Name=Crescent
-Comment=Linux LunaTranslator alternative (OCR-first)
-Exec=crescent
-Icon=crescent
-Categories=Utility;
-StartupWMClass={APP_ID}
-"""
+
+def _desktop_exec() -> str:
+    """Return an Exec= command that host xdg-desktop-portal can resolve.
+
+    GLib's GDesktopAppInfo returns NULL if the executable in Exec= is neither
+    an existing absolute path nor on the host $PATH, which causes
+    org.freedesktop.host.portal.Registry.Register to reject the app_id.
+    """
+    appimage = (os.environ.get("APPIMAGE") or "").strip()
+    if appimage and Path(appimage).is_file():
+        return f'"{appimage}"' if " " in appimage else appimage
+    which = shutil.which("crescent")
+    if which:
+        return f'"{which}"' if " " in which else which
+    # Nix/installed wrapper invoked directly (e.g. ./result/bin/crescent).
+    argv0 = (sys.argv[0] if sys.argv else "").strip()
+    if argv0 and not argv0.endswith(".py"):
+        cand = Path(argv0)
+        if cand.is_file() and os.access(cand, os.X_OK):
+            s = str(cand.resolve())
+            return f'"{s}"' if " " in s else s
+    # Dev checkout: point at scripts/run.sh so the host daemon sees a real file.
+    repo_run = Path(__file__).resolve().parents[3] / "scripts" / "run.sh"
+    if repo_run.is_file() and os.access(repo_run, os.X_OK):
+        s = str(repo_run)
+        return f'"{s}"' if " " in s else s
+    exe = sys.executable or "python3"
+    q_exe = f'"{exe}"' if " " in exe else exe
+    return f"{q_exe} -m crescent"
+
+
+def _desktop_entry_text() -> str:
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Crescent\n"
+        "Comment=Linux LunaTranslator alternative (OCR-first)\n"
+        f"Exec={_desktop_exec()}\n"
+        "Icon=crescent\n"
+        "Categories=Utility;\n"
+        f"StartupWMClass={APP_ID}\n"
+    )
 
 
 def _ensure_user_desktop_file() -> None:
@@ -29,9 +62,10 @@ def _ensure_user_desktop_file() -> None:
     id. Best-effort: never break startup over this.
     """
     try:
+        entry = _desktop_entry_text()
         target = Path.home() / ".local" / "share" / "applications" / f"{APP_ID}.desktop"
         try:
-            if target.is_file() and target.read_text(encoding="utf-8") == _DESKTOP_ENTRY:
+            if target.is_file() and target.read_text(encoding="utf-8") == entry:
                 return
         except OSError:
             pass
@@ -41,12 +75,12 @@ def _ensure_user_desktop_file() -> None:
         try:
             if target.is_file():
                 existing = target.read_text(encoding="utf-8", errors="replace")
-                if f"StartupWMClass={APP_ID}" not in existing and "Exec=crescent" not in existing:
+                if f"StartupWMClass={APP_ID}" not in existing and "crescent" not in existing.lower():
                     return
         except OSError:
             pass
         try:
-            target.write_text(_DESKTOP_ENTRY, encoding="utf-8")
+            target.write_text(entry, encoding="utf-8")
         except OSError:
             pass
     except Exception:
@@ -54,24 +88,29 @@ def _ensure_user_desktop_file() -> None:
 
 
 def _hush_portal_services_warning() -> None:
-    """Hide the harmless 'Failed to register with host portal' warning.
+    """Hide harmless Qt Wayland/portal startup and focus warnings.
 
-    Qt's platform-services integration calls RegisterClient on startup;
-    without a Flatpak-style app-id the portal answers "App info not found"
-    and Qt logs at warning level. Crescent's own portal D-Bus calls
-    (ScreenCast/Screenshot/GlobalShortcuts) are unaffected, so filter just
-    this category instead of showing a scary line on every launch.
+    - qt.qpa.services: Qt's platform-services integration calls RegisterClient
+      on startup; Crescent's own portal D-Bus calls are unaffected.
+    - qt.qpa.wayland.textinput: QtWayland emits noisy disableSurface warnings
+      when popups/fields lose focus under Wayland compositors.
     """
+    rules = (
+        "qt.qpa.services.warning=false",
+        "qt.qpa.wayland.textinput.warning=false",
+    )
     try:
         from PySide6.QtCore import QLoggingCategory
-        QLoggingCategory.setFilterRules("qt.qpa.services.warning=false")
+        QLoggingCategory.setFilterRules("\n".join(rules))
     except Exception:
         pass
     try:
         prev = os.environ.get("QT_LOGGING_RULES", "")
-        rule = "qt.qpa.services.warning=false"
-        if rule not in prev:
-            os.environ["QT_LOGGING_RULES"] = (prev + ";" + rule).strip(";")
+        parts = [p for p in prev.split(";") if p]
+        for rule in rules:
+            if rule not in parts:
+                parts.append(rule)
+        os.environ["QT_LOGGING_RULES"] = ";".join(parts)
     except Exception:
         pass
 
@@ -172,6 +211,7 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 
+    os.environ.pop("QT_STYLE_OVERRIDE", None)
     _hush_portal_services_warning()
     _ensure_user_desktop_file()
 

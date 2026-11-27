@@ -98,3 +98,18 @@ def test_bind_without_gi_raises_cleanly(monkeypatch):
         assert "pygobject" in msg or "portal" in msg or "d-bus" in msg or "dbus" in msg
     else:
         raise AssertionError("expected GlobalShortcutError")
+
+
+def test_desktop_entry_uses_existing_executable_and_app_id():
+    import os
+    import shlex
+    from pathlib import Path
+
+    from crescent.ui.app import _desktop_entry_text, _desktop_exec
+
+    exec_cmd = _desktop_exec()
+    first = shlex.split(exec_cmd)[0]
+    assert Path(first).is_file() and os.access(first, os.X_OK), exec_cmd
+    entry = _desktop_entry_text()
+    assert f"StartupWMClass={APP_ID}" in entry
+    assert f"Exec={exec_cmd}" in entry
