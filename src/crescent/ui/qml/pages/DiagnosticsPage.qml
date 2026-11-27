@@ -127,7 +127,7 @@ Item {
                                     }
                                 }
                                 Badge {
-                                    text: model.enabled ? "enabled" : "disabled"
+                                    text: model.enabled ? "Enabled" : "Disabled"
                                     tone: model.enabled ? "accent" : "muted"
                                 }
                                 AppButton {

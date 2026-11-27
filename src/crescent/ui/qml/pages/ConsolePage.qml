@@ -247,7 +247,8 @@ Item {
                                 if (App.inputMode === "hook" || App.hookAttached) {
                                     if (!App.hookAttached)
                                         return "Hook mode active — attach a game in Profiles → Game & hooks or launch with --launch-hook"
-                                    var hp = [App.hookBackendActive || "hook", App.hookStatusText]
+                                    var hp = [App.hookBackendActive || "Hook",
+                                              App.hookStatusText === "detached" ? "Detached" : App.hookStatusText]
                                     if (App.hookSelectedName) hp.push("thread: " + App.hookSelectedName)
                                     if (App.hookThreadCount > 0) hp.push(App.hookThreadCount + " threads")
                                     return hp.join("  ·  ")
@@ -561,8 +562,8 @@ Item {
                         ChipLabel {
                             visible: App.running
                             text: App.ocrAutoMode === "trigger"
-                                  ? ("manual · " + (App.shortcuts.trigger || App.shortcuts.capture || "F8"))
-                                  : (App.ocrAutoMode === "period" ? "auto · periodic" : "auto · analysis")
+                                  ? ("Manual · " + (App.shortcuts.trigger || App.shortcuts.capture || "F8"))
+                                  : (App.ocrAutoMode === "period" ? "Auto · Periodic" : "Auto · Analysis")
                             tone: (App.ocrAutoMode === "trigger" && !App.settings.values.global_hotkey)
                                   ? "warning" : "success"
                             mono: true

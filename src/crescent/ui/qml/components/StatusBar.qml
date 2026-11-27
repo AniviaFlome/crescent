@@ -26,7 +26,12 @@ Rectangle {
             state: App.running ? (App.busy ? "active" : "ok") : "idle"
         }
         Text {
-            text: App.running ? (App.stage === "idle" ? "Running" : App.stage) : "Paused"
+            text: {
+                if (!App.running) return "Paused"
+                if (App.stage === "idle") return "Running"
+                if (App.stage === "ocr") return "OCR"
+                return App.stage ? (App.stage.charAt(0).toUpperCase() + App.stage.slice(1)) : "Running"
+            }
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontChip
@@ -40,8 +45,8 @@ Rectangle {
         }
         Text {
             text: App.portalPinned
-                  ? ("portal: " + (App.portalSourceTitle || App.portalSourceType || "pinned"))
-                  : (App.portalAvailable ? "portal ready" : "grim/mss fallback")
+                  ? ("Portal: " + (App.portalSourceTitle || App.portalSourceType || "Pinned"))
+                  : (App.portalAvailable ? "Portal ready" : "Grim/MSS fallback")
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontChip
@@ -54,22 +59,22 @@ Rectangle {
 
         KeycapChip {
             key: App.shortcuts.capture || ""
-            label: "capture"
+            label: "Capture"
             visible: key !== ""
         }
         KeycapChip {
             key: App.shortcuts.pause || ""
-            label: "pause"
+            label: "Pause"
             visible: key !== ""
         }
         KeycapChip {
             key: App.shortcuts.overlay || ""
-            label: "overlay"
+            label: "Overlay"
             visible: key !== ""
         }
         KeycapChip {
             key: App.shortcuts.palette || ""
-            label: "commands"
+            label: "Commands"
             visible: key !== ""
         }
         Text {

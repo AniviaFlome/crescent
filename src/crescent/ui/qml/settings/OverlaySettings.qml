@@ -177,6 +177,9 @@ ScrollView {
                             list.push(v)
                         return list
                     }
+                    displayFor: function(name) {
+                        return String(name || "").toLowerCase() === "auto" ? "Auto" : name
+                    }
                     Accessible.name: "Overlay monitor"
                 }
             }
@@ -533,7 +536,7 @@ ScrollView {
         Card {
             Layout.fillWidth: true
             title: "Preview"
-            subtitle: "Matches overlay styling; per-profile overrides apply on top of these"
+            subtitle: "Matches overlay styling"
 
             Rectangle {
                 id: previewStage
@@ -641,15 +644,6 @@ ScrollView {
                         }
                     }
                 }
-            }
-
-            Text {
-                text: "Profiles can override mode, font, size, colors, shape and timing per game."
-                color: Colors.colors.textMuted
-                font.family: Colors.fontFamily
-                font.pixelSize: Colors.metrics.fontCaption
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
             }
         }
 

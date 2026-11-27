@@ -138,10 +138,10 @@ ScrollView {
                     property bool customActive: false
                     readonly property var keys: ["", "v5", "v5-server", "v6-small",
                         "v6-medium", "english", "korean", "bundled", "__custom"]
-                    model: ["Auto (by source language)", "v5 multilingual (mobile)",
-                        "v5 server (precision, ~2x slower)", "v6 small (fast, precise)",
-                        "v6 medium (highest precision)", "english (word spaces)",
-                        "korean (hangul)", "bundled (default ch)", "Custom .onnx path…"]
+                    model: ["Auto (by source language)", "V5 multilingual (mobile)",
+                        "V5 server (precision, ~2x slower)", "V6 small (fast, precise)",
+                        "V6 medium (highest precision)", "English (word spaces)",
+                        "Korean (Hangul)", "Bundled (default Chinese)", "Custom .onnx path…"]
                     function syncFromSettings() {
                         var v = String(App.settings.values.ocr_rec_model || "")
                         var idx = keys.indexOf(v)

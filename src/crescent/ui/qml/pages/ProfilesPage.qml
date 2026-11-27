@@ -1090,7 +1090,7 @@ Item {
                             }
                         }
                         Text {
-                            text: "Hook: " + App.hookStatusText
+                            text: "Hook: " + (App.hookStatusText === "detached" ? "Detached" : App.hookStatusText)
                                   + (App.hookBackendActive ? " · " + App.hookBackendActive : "")
                                   + (App.hookThreadCount > 0 ? " · " + App.hookThreadCount + " threads" : "")
                             color: Colors.colors.textMuted
