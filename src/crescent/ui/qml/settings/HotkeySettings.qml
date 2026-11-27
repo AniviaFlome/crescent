@@ -36,10 +36,10 @@ ScrollView {
     }
 
     readonly property var inAppBindings: [
+        { key: "hotkey_region", label: "Pick region", hint: "Select the capture area" },
         { key: "hotkey_capture", label: "Capture / trigger", hint: "OCR the selected region (also bound globally when portal shortcut is enabled)" },
         { key: "hotkey_pause", label: "Pause / resume", hint: "Start or stop automatic translation" },
         { key: "hotkey_overlay", label: "Show / hide overlay", hint: "Toggle the subtitle plate" },
-        { key: "hotkey_region", label: "Pick region", hint: "Select the capture area" },
         { key: "hotkey_palette", label: "Command palette", hint: "Search pages and actions" },
         { key: "hotkey_minimize", label: "Minimize window", hint: "Send Crescent to the background" }
     ]
