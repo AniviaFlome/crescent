@@ -86,7 +86,7 @@ class LunaHookBridgeBackend(HookBackend):
         for p in list_processes(proc_root=self._proc_root):
             if p.name.lower() == low or low in p.cmdline.lower():
                 return p
-        raise RuntimeError(f"Wine/Proton process not found: {pid_or_name}")
+        raise RuntimeError(f"Proton process not found: {pid_or_name}")
 
     def _request(self, payload: dict, timeout_s: float = 5.0) -> dict:
         p = self._proc

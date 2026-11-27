@@ -45,7 +45,9 @@ def test_malformed_config_falls_back_to_defaults(cfg_dir):
 
 def test_non_dict_config_falls_back(cfg_dir):
     (cfg_dir / "config.json").write_text("[]", encoding="utf-8")
-    assert AppConfig.load().src_lang == "Japanese"
+    loaded = AppConfig.load()
+    assert loaded.src_lang == ""
+    assert loaded.dst_lang == ""
 
 
 def test_bad_types_are_ignored(cfg_dir):
@@ -430,6 +432,15 @@ def test_in_app_hotkeys_roundtrip(cfg_dir):
     assert loaded.hotkey_palette == ""
     assert loaded.hotkey_minimize == "Ctrl+M"
     assert AppConfig().hotkey_pause == "F9"
+    assert AppConfig().hotkey_trigger == ""
+
+
+def test_legacy_hotkey_trigger_migrates_to_hotkey_capture(cfg_dir):
+    (cfg_dir / "config.json").write_text(
+        json.dumps({"hotkey_trigger": "Ctrl+Shift+T", "hotkey_capture": "F8"}),
+        encoding="utf-8",
+    )
+    assert AppConfig.load().hotkey_capture == "Ctrl+Shift+T"
 
 
 def test_close_to_tray_defaults_off_and_roundtrips(cfg_dir):

@@ -131,13 +131,14 @@ ScrollView {
             SettingRow {
                 resetKey: "src_lang"
                 label: "Source language"
-                description: "Auto guesses from the OCR text"
+                description: "Not set or Auto guesses from the OCR text when Auto-detect is enabled"
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "src_lang"
-                    firstItemIsAuto: true
+                    firstItemIsEmpty: true
+                    secondItemIsAuto: true
                     model: {
-                        var list = ["Auto"].concat(App.languages)
+                        var list = ["Not set", "Auto"].concat(App.languages)
                         var v = App.settings.values.src_lang
                         if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
                             list.push(v)
@@ -152,9 +153,9 @@ ScrollView {
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "dst_lang"
-                    fallbackValue: "English"
+                    firstItemIsEmpty: true
                     model: {
-                        var list = App.languages.slice()
+                        var list = ["Not set"].concat(App.languages)
                         var v = App.settings.values.dst_lang
                         if (v && list.indexOf(v) < 0)
                             list.push(v)

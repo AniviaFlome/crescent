@@ -114,7 +114,7 @@ def test_pipeline_success():
         result=TranslateResult("Objection!", "google"),
         attempts=[TranslationAttempt("google", True, 5)],
     )
-    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=FakeOcr(), chain=chain)
+    pipeline = TranslationPipeline(AppConfig(dst_lang="English"), _profile(), ocr=FakeOcr(), chain=chain)
     stages = []
     result = pipeline.run(_png(), context=["previous line"], on_stage=stages.append)
 
@@ -134,9 +134,18 @@ def test_pipeline_success():
     assert chain.calls[0][3] == ["previous line"]
 
 
+def test_pipeline_requires_target_language():
+    chain = FakeChain(result=TranslateResult("nope", "google"))
+    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=FakeOcr(), chain=chain)
+    result = pipeline.run(_png())
+    assert result.dst == ""
+    assert "target language" in result.error.lower()
+    assert chain.calls == []
+
+
 def test_pipeline_empty_ocr_skips_translation():
     chain = FakeChain(result=TranslateResult("nope", "google"))
-    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=FakeOcr(text=""), chain=chain)
+    pipeline = TranslationPipeline(AppConfig(dst_lang="English"), _profile(), ocr=FakeOcr(text=""), chain=chain)
     result = pipeline.run(_png())
     assert result.skipped is True
     assert result.dst == ""
@@ -145,7 +154,7 @@ def test_pipeline_empty_ocr_skips_translation():
 
 def test_pipeline_reports_all_translator_failures():
     chain = FakeChain(errors=["google: timeout", "deepl: 403"])
-    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=FakeOcr(), chain=chain)
+    pipeline = TranslationPipeline(AppConfig(dst_lang="English"), _profile(), ocr=FakeOcr(), chain=chain)
     result = pipeline.run(_png())
     assert result.dst == ""
     assert "All translators failed" in result.error
@@ -164,7 +173,7 @@ def test_pipeline_uses_profile_language_overrides():
 
 def test_pipeline_auto_detects_language():
     chain = FakeChain(result=TranslateResult("hi", "google"))
-    cfg = AppConfig(src_lang="Japanese", auto_detect_lang=True)
+    cfg = AppConfig(src_lang="Japanese", dst_lang="French", auto_detect_lang=True)
     pipeline = TranslationPipeline(cfg, _profile(), ocr=FakeOcr(text="Hello there"), chain=chain)
     pipeline.run(_png())
     assert chain.calls[0][1] == "English"
@@ -182,7 +191,7 @@ def test_pipeline_skips_near_identical_text_without_retranslating():
     """Luna's ocr_text_diff gate: one-char OCR jitter is not new dialogue."""
     chain = FakeChain(result=TranslateResult("Objection!", "google"))
     ocr = _MutableOcr("今日はいい天気ですね!")
-    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=ocr, chain=chain)
+    pipeline = TranslationPipeline(AppConfig(dst_lang="English"), _profile(), ocr=ocr, chain=chain)
     first = pipeline.run(_png())
     assert first.reused is False
     assert first.dst == "Objection!"
@@ -195,7 +204,7 @@ def test_pipeline_skips_near_identical_text_without_retranslating():
 def test_pipeline_retranslates_beyond_the_text_gate():
     chain = FakeChain(result=TranslateResult("x", "google"))
     ocr = _MutableOcr("異議あり!")
-    pipeline = TranslationPipeline(AppConfig(), _profile(), ocr=ocr, chain=chain)
+    pipeline = TranslationPipeline(AppConfig(dst_lang="English"), _profile(), ocr=ocr, chain=chain)
     pipeline.run(_png())
     ocr.text = "完全に別の文章がここにあります"
     second = pipeline.run(_png())
@@ -204,7 +213,7 @@ def test_pipeline_retranslates_beyond_the_text_gate():
 
 
 def test_pipeline_text_gate_disabled_at_zero_diff():
-    cfg = AppConfig(ocr_text_diff=0)
+    cfg = AppConfig(dst_lang="English", ocr_text_diff=0)
     chain = FakeChain(result=TranslateResult("Objection!", "google"))
     ocr = _MutableOcr("異議あり!")
     pipeline = TranslationPipeline(cfg, _profile(), ocr=ocr, chain=chain)
@@ -216,7 +225,7 @@ def test_pipeline_text_gate_disabled_at_zero_diff():
 
 def test_pipeline_merges_ocr_stage_timings():
     chain = FakeChain(result=TranslateResult("hi", "google"))
-    pipeline = TranslationPipeline(AppConfig(), _profile(),
+    pipeline = TranslationPipeline(AppConfig(dst_lang="English"), _profile(),
                                    ocr=_MutableOcr("hi"), chain=chain)
     result = pipeline.run(_png())
     assert result.timings["ocr_det"] == 5

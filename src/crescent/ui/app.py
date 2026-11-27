@@ -5,7 +5,9 @@ import os
 import sys
 from pathlib import Path
 
-_DESKTOP_ENTRY = """\
+from .. import APP_ID
+
+_DESKTOP_ENTRY = f"""\
 [Desktop Entry]
 Type=Application
 Name=Crescent
@@ -13,21 +15,21 @@ Comment=Linux LunaTranslator alternative (OCR-first)
 Exec=crescent
 Icon=crescent
 Categories=Utility;
-StartupWMClass=crescent
+StartupWMClass={APP_ID}
 """
 
 
 def _ensure_user_desktop_file() -> None:
-    """Install ~/.local/share/applications/crescent.desktop if missing.
+    """Install ~/.local/share/applications/<APP_ID>.desktop if missing.
 
-    The xdg-desktop-portal daemon resolves the Qt services app-id on the
-    *host* side, so the nix store's share/applications/crescent.desktop is
-    invisible to it ("App info not found for 'crescent'"). A user-level
-    desktop file lets the portal (and launchers) resolve the id.
-    Best-effort: never break startup over this.
+    The xdg-desktop-portal daemon resolves the host app-id on the *host* side
+    (requiring a valid reverse-DNS desktop entry id on xdg-desktop-portal >=
+    1.20), so the nix store's share/applications desktop entry is invisible to
+    it. A user-level desktop file lets the portal (and launchers) resolve the
+    id. Best-effort: never break startup over this.
     """
     try:
-        target = Path.home() / ".local" / "share" / "applications" / "crescent.desktop"
+        target = Path.home() / ".local" / "share" / "applications" / f"{APP_ID}.desktop"
         try:
             if target.is_file() and target.read_text(encoding="utf-8") == _DESKTOP_ENTRY:
                 return
@@ -39,7 +41,7 @@ def _ensure_user_desktop_file() -> None:
         try:
             if target.is_file():
                 existing = target.read_text(encoding="utf-8", errors="replace")
-                if "StartupWMClass=crescent" not in existing and "Exec=crescent" not in existing:
+                if f"StartupWMClass={APP_ID}" not in existing and "Exec=crescent" not in existing:
                     return
         except OSError:
             pass
@@ -175,7 +177,7 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
 
     app = QApplication(sys.argv)
     try:
-        app.setDesktopFileName("crescent")
+        app.setDesktopFileName(APP_ID)
     except Exception:
         pass
     _install_quit_signals(app)

@@ -56,6 +56,8 @@ def controller(qapp, tmp_path, monkeypatch):
 
     monkeypatch.setattr(worker_module, "TranslationPipeline", FakePipeline)
     ctrl = AppController(headless=True)
+    ctrl.cfg.dst_lang = "English"
+    ctrl.settings.refresh()
     ctrl.processRequested.disconnect()
     yield ctrl, chain
     chain.release.set()

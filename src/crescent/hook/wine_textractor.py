@@ -156,7 +156,7 @@ class TextractorCliBackend(HookBackend):
         for p in list_processes(proc_root=self._proc_root):
             if p.name.lower() == low or low in p.cmdline.lower():
                 return p
-        raise RuntimeError(f"Wine/Proton process not found: {pid_or_name}")
+        raise RuntimeError(f"Proton process not found: {pid_or_name}")
 
     def _resolve_wine_pid(self, proc: ProcessInfo) -> int:
         """Query the Wine prefix's tasklist to map Linux PID -> Windows PID."""

@@ -309,8 +309,17 @@ class PipelineWorker(QObject):
                     text = tp.process(text) or text
                 except Exception:
                     pass
+                dst = (cfg.dst_for(profile) or "").strip()
+                if not dst:
+                    raise RuntimeError(
+                        "No target language set — select a target language in the header or Settings → Translation"
+                    )
                 src, detected = cfg.resolve_src_lang(profile, text)
-                out = chain.translate(text, src, cfg.dst_for(profile), list(job["context"]))
+                if not src:
+                    raise RuntimeError(
+                        "No source language set — select a source language or enable Auto-detect"
+                    )
+                out = chain.translate(text, src, dst, list(job["context"]))
                 if out.result is None:
                     raise RuntimeError("All translators failed:\n" + "\n".join(out.errors))
                 result = {"src": text, "dst": out.result.text,
@@ -332,7 +341,11 @@ class PipelineWorker(QObject):
         if not pairs:
             raise ValueError("No translatable lines found")
         _, detected = cfg.resolve_src_lang(profile, "\n".join(t for _, t in pairs[:3]))
-        dst = cfg.dst_for(profile)
+        dst = (cfg.dst_for(profile) or "").strip()
+        if not dst:
+            raise ValueError(
+                "No target language set — select a target language in the header or Settings → Translation"
+            )
         translated: list[tuple[str, str]] = []
         first_provider = "file"
         for key, line in pairs:
@@ -340,6 +353,10 @@ class PipelineWorker(QObject):
                 return {}
             try:
                 src, _ = cfg.resolve_src_lang(profile, line)
+                if not src:
+                    raise ValueError(
+                        "No source language set — select a source language or enable Auto-detect"
+                    )
                 out = chain.translate(line, src, dst, None)
                 text = out.result.text if out.result else line
                 if not translated and out.result:
@@ -447,8 +464,22 @@ class PipelineWorker(QObject):
             return
         try:
             self.stageChanged.emit(request_id, "translate")
+            src_clean = (src or "").strip()
+            dst_clean = (dst or "").strip()
+            if not dst_clean:
+                self.failed.emit(
+                    request_id,
+                    "No target language set — select a target language in the header or Settings → Translation",
+                )
+                return
+            if not src_clean:
+                self.failed.emit(
+                    request_id,
+                    "No source language set — select a source language or enable Auto-detect",
+                )
+                return
             chain = self.pipeline.chain
-            out = chain.translate_all(text or "", src or "Japanese", dst or "English",
+            out = chain.translate_all(text or "", src_clean, dst_clean,
                                       list(context or []), timeout=30.0)
             rows = [{"provider": r.provider, "text": r.text} for r in out.all_results]
             self.compareReady.emit(request_id, rows)

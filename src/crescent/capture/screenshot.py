@@ -70,6 +70,8 @@ def grab_screenshot() -> bytes | None:
                                    "org.freedesktop.portal.Request", "Response",
                                    None, None, Gio.DBusSignalFlags.NONE,
                                    on_response)
+        from ..portal_registry import register_portal_app
+        register_portal_app(bus)
         reply = bus.call_sync(
             "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
             "org.freedesktop.portal.Screenshot", "Screenshot",

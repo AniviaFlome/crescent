@@ -14,6 +14,9 @@ import time
 import uuid
 from dataclasses import dataclass
 
+from . import APP_ID
+from .portal_registry import register_portal_app
+
 
 class GlobalShortcutError(RuntimeError):
     pass
@@ -66,7 +69,7 @@ def qt_to_xdg_trigger(sequence: str) -> str:
 class GlobalShortcutsPortal:
     """Minimal GlobalShortcuts client: CreateSession -> BindShortcuts -> Activated."""
 
-    def __init__(self, app_id: str = "crescent"):
+    def __init__(self, app_id: str = APP_ID):
         self.app_id = app_id
         self._session = None
         self._bus = None
@@ -101,6 +104,7 @@ class GlobalShortcutsPortal:
             raise GlobalShortcutError(f"no D-Bus session available: {e}") from e
         self._bus = bus
         self._callback = on_activated
+        register_portal_app(bus, self.app_id)
         token = "crescent" + uuid.uuid4().hex[:8]
         sender = bus.get_unique_name().lstrip(":").replace(".", "_")
         self._session = f"/org/freedesktop/portal/desktop/session/{sender}/{token}s"
@@ -236,8 +240,15 @@ class GlobalShortcutsPortal:
             if response != 0:
                 raise GlobalShortcutError(f"portal {method} cancelled (response={response})")
             return dict(results)
-        except Exception:
+        except Exception as exc:
             self._close_remote(bus, req_path or predicted, "Request")
+            msg = str(exc)
+            if "NotAllowed" in msg and "app id" in msg.lower():
+                raise GlobalShortcutError(
+                    f"GlobalShortcuts portal rejected app id '{self.app_id}' — "
+                    f"ensure {self.app_id}.desktop is installed or use a "
+                    f"compositor bind in Settings → Hotkeys ({msg})"
+                ) from exc
             raise
         finally:
             try:

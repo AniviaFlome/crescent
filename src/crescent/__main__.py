@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="crescent", description="Linux LunaTranslator alternative (OCR-first)")
     ap.add_argument("--help-engines", action="store_true", help="list OCR/translator availability")
-    ap.add_argument("--hook-list", action="store_true", help="list attachable Wine/Proton and native processes")
+    ap.add_argument("--hook-list", action="store_true", help="list attachable Proton and native processes")
     ap.add_argument("--hook-attach", metavar="TARGET", help="headless CLI texthooker (PID or process name)")
     ap.add_argument("--hook-backend", default="auto", help="hook backend: auto|lunahook|textractor|frida|ldpreload|cdp|procmem")
     ap.add_argument("--hook-code", action="append", default=[], help="H/R/E hook code to insert (repeatable)")

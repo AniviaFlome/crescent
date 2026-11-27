@@ -158,6 +158,8 @@ class PortalCapture:
         try:
             Gst.init(None)
             bus = self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            from ..portal_registry import register_portal_app
+            register_portal_app(bus)
             base = "crescent" + uuid.uuid4().hex[:8]
             # The token gives us a cleanup path even if CreateSession times out.
             sender = bus.get_unique_name().lstrip(":").replace(".", "_")

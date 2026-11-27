@@ -194,7 +194,8 @@ exec "\$HERE/python3.12" -m crescent "\$@"
 EOF
 chmod +x "$APPDIR/usr/bin/crescent"
 
-cat > "$APPDIR/usr/share/applications/crescent.desktop" <<'EOF'
+rm -f "$APPDIR/usr/share/applications/crescent.desktop" "$APPDIR/crescent.desktop"
+cat > "$APPDIR/usr/share/applications/io.github.aniviaflome.Crescent.desktop" <<'EOF'
 [Desktop Entry]
 Name=Crescent
 Comment=Linux LunaTranslator alternative (OCR-first)
@@ -202,16 +203,18 @@ Exec=crescent
 Icon=crescent
 Type=Application
 Categories=Utility;
+StartupWMClass=io.github.aniviaflome.Crescent
 Terminal=false
 EOF
 
-cat > "$APPDIR/crescent.desktop" <<'EOF'
+cat > "$APPDIR/io.github.aniviaflome.Crescent.desktop" <<'EOF'
 [Desktop Entry]
 Name=Crescent
 Exec=crescent
 Icon=crescent
 Type=Application
 Categories=Utility;
+StartupWMClass=io.github.aniviaflome.Crescent
 EOF
 
 # libstdc++/libgcc are on linuxdeploy's blacklist but PySide6 needs them;

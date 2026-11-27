@@ -10,16 +10,13 @@ Rectangle {
     color: Colors.colors.base
     Layout.fillWidth: true
 
-    readonly property string srcLangValue: {
-        var v = App.profileEditor.effectiveValues.src_lang
-        return (v || "auto")
-    }
-    readonly property string dstLangValue: {
-        var v = App.profileEditor.effectiveValues.dst_lang
-        return (v || "auto")
-    }
-    readonly property string srcLang: srcLangValue.toUpperCase()
-    readonly property string dstLang: dstLangValue.toUpperCase()
+    readonly property string srcLangValue: String(App.profileEditor.effectiveValues.src_lang || "")
+    readonly property string dstLangValue: String(App.profileEditor.effectiveValues.dst_lang || "")
+    readonly property string srcLang: srcLangValue ? srcLangValue.toUpperCase() : "NOT SET"
+    readonly property string dstLang: dstLangValue ? dstLangValue.toUpperCase() : "NOT SET"
+    readonly property string languageChipText: (srcLangValue === "" && dstLangValue === "")
+                                               ? "SET LANGUAGES"
+                                               : (srcLang + " → " + dstLang)
 
     component StatBlock: ColumnLayout {
         id: block
@@ -116,7 +113,7 @@ Rectangle {
         LanguageChip {
             id: languageChip
             objectName: "languageChip"
-            text: root.srcLang + " → " + root.dstLang
+            text: root.languageChipText
             Layout.maximumWidth: 220
             onClicked: languagePopup.open()
         }
@@ -162,20 +159,25 @@ Rectangle {
                     Layout.fillWidth: true
                     Accessible.name: "Source language"
                     model: {
-                        var list = ["Auto"].concat(App.languages)
+                        var list = ["Not set", "Auto"].concat(App.languages)
                         var v = root.srcLangValue
-                        if (v && v !== "auto" && list.indexOf(v) < 0)
+                        if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
                             list.push(v)
                         return list
                     }
                     function syncIndex() {
-                        currentIndex = root.srcLangValue === "auto"
-                                       ? 0 : Math.max(0, model.indexOf(root.srcLangValue))
+                        var v = root.srcLangValue
+                        if (!v)
+                            currentIndex = 0
+                        else if (v.toLowerCase() === "auto")
+                            currentIndex = 1
+                        else
+                            currentIndex = Math.max(0, model.indexOf(v))
                     }
                     Component.onCompleted: syncIndex()
                     onModelChanged: syncIndex()
                     onActivated: App.setActiveLanguage("src_lang",
-                        currentIndex === 0 ? "auto" : model[currentIndex])
+                        currentIndex === 0 ? "" : (currentIndex === 1 ? "auto" : model[currentIndex]))
                     Connections {
                         target: App.profileEditor
                         function onValuesChanged() { headerSrcLangCombo.syncIndex() }
@@ -193,18 +195,20 @@ Rectangle {
                     Layout.fillWidth: true
                     Accessible.name: "Target language"
                     model: {
-                        var list = App.languages.slice()
+                        var list = ["Not set"].concat(App.languages)
                         var v = root.dstLangValue
                         if (v && list.indexOf(v) < 0)
                             list.push(v)
                         return list
                     }
                     function syncIndex() {
-                        currentIndex = Math.max(0, model.indexOf(root.dstLangValue))
+                        var v = root.dstLangValue
+                        currentIndex = !v ? 0 : Math.max(0, model.indexOf(v))
                     }
                     Component.onCompleted: syncIndex()
                     onModelChanged: syncIndex()
-                    onActivated: App.setActiveLanguage("dst_lang", model[currentIndex])
+                    onActivated: App.setActiveLanguage("dst_lang",
+                        currentIndex === 0 ? "" : model[currentIndex])
                     Connections {
                         target: App.profileEditor
                         function onValuesChanged() { headerDstLangCombo.syncIndex() }

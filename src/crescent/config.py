@@ -148,9 +148,9 @@ class Region:
 
 @dataclass
 class AppConfig:
-    # Translation
-    src_lang: str = "Japanese"
-    dst_lang: str = "English"
+    # Translation (no defaults — user selects source/target explicitly)
+    src_lang: str = ""
+    dst_lang: str = ""
     auto_detect_lang: bool = True
     # Luna default 1.5 s; saved configs keep their own value.
     interval_ms: int = 1500
@@ -210,8 +210,8 @@ class AppConfig:
 
     # Hotkeys
     global_hotkey: bool = False  # opt-in: portal GlobalShortcuts (shows a dialog once)
-    hotkey_trigger: str = "F8"
-    # In-app shortcuts (QML Shortcut). Empty disables the binding.
+    hotkey_trigger: str = ""  # deprecated legacy alias; hotkey_capture is canonical
+    # In-app shortcuts (QML Shortcut) and portal capture trigger. Empty disables the binding.
     hotkey_capture: str = "F8"
     hotkey_pause: str = "F9"
     hotkey_overlay: str = "F10"
@@ -345,6 +345,11 @@ class AppConfig:
             cfg.ollama_model = ""
         # Legacy OCR trigger ids -> Luna's canonical names.
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
+        # Legacy hotkey_trigger -> unified hotkey_capture when customized.
+        raw_trigger = str(data.get("hotkey_trigger", "") or "").strip()
+        raw_capture = data.get("hotkey_capture")
+        if raw_trigger and raw_trigger != "F8" and raw_capture in (None, "", "F8"):
+            cfg.hotkey_capture = raw_trigger
         # One-time v1 -> v2 migration for configs saved under older defaults:
         #   - overlay_show_provider defaulted to True and was frozen into disk
         #     on every save/exit even when the user never enabled it.
@@ -407,7 +412,10 @@ class AppConfig:
                 g = ""
             if g:
                 return g, g
-        return setting or "Japanese", ""
+        cleaned = (setting or "").strip()
+        if cleaned.lower() == "auto":
+            return "", ""
+        return cleaned, ""
 
     def ocr_color_mode_for(self, profile: Profile) -> str:
         mode = (getattr(profile, "ocr_color_mode", "") or self.ocr_color_mode or "gray").strip().lower()

@@ -26,7 +26,7 @@ def test_settings_are_drafts_until_save(controller):
     controller.setNetworkEnabled(True)
     assert controller.settings.dirty
     assert controller.settings.values["dst_lang"] == "French"
-    assert controller.cfg.dst_lang == "English"
+    assert controller.cfg.dst_lang == ""
     assert controller.cfg.translators == ["google"]
     assert controller.cfg.network_enabled is False
     assert controller.colors.flavor == "latte"  # preview only
@@ -36,7 +36,7 @@ def test_settings_are_drafts_until_save(controller):
     controller.createProfile("game")
     controller.skipOnboarding()
     saved = AppConfig.load()
-    assert saved.dst_lang == "English"
+    assert saved.dst_lang == ""
     assert saved.theme == "graphite"
     assert saved.translators == ["google"]
     assert saved.network_enabled is False
@@ -50,7 +50,7 @@ def test_shutdown_does_not_save_unfinished_settings(controller):
 
     controller.settings.setValue("dst_lang", "French")
     controller.shutdown()
-    assert AppConfig.load().dst_lang == "English"
+    assert AppConfig.load().dst_lang == ""
 
 
 def test_save_settings_preserves_active_profile_metadata(controller):
@@ -143,7 +143,15 @@ def test_configuration_changes_drop_inflight_results(controller, monkeypatch, ac
 
 def test_configuration_changes_drop_inflight_comparison(controller):
     controller.compareRequested.disconnect()
+    toasts = []
+    controller.toastRequested.connect(toasts.append)
     controller._last_src = "test"
+    # Unset target language refuses before entering busy state.
+    controller.compareAllProviders()
+    assert not controller.busy
+    assert any("target language" in t.lower() for t in toasts)
+
+    controller.cfg.dst_lang = "English"
     controller.compareAllProviders()
     stale_id = controller._compare_id
     controller.saveSettings()
@@ -259,11 +267,11 @@ def test_api_toggle_waits_for_save_and_restarts_on_port_change(controller, monke
 
 
 def test_setting_same_value_and_restoring_value_clear_dirty(controller):
-    controller.settings.setValue("dst_lang", "English")
+    controller.settings.setValue("dst_lang", "")
     assert not controller.settings.dirty
     controller.settings.setValue("dst_lang", "French")
     assert controller.settings.dirty
-    controller.settings.setValue("dst_lang", "English")
+    controller.settings.setValue("dst_lang", "")
     assert not controller.settings.dirty
 
 
@@ -279,7 +287,7 @@ def test_failed_settings_save_keeps_applied_config_and_dirty_draft(controller, m
         patch.setattr(AppConfig, "save", fail_save)
         with pytest.raises(OSError, match="disk full"):
             controller.saveSettings()
-    assert controller.cfg.dst_lang == "English"
+    assert controller.cfg.dst_lang == ""
     assert controller.settings.values["dst_lang"] == "French"
     assert controller.settings.dirty
 
@@ -981,6 +989,7 @@ def test_global_hotkey_binding_routes_the_capture_trigger(
             break
         _time.sleep(0.02)
     assert controller._global_portal is fake
+    assert controller.globalHotkeyBound is True
     from PySide6.QtWidgets import QApplication
     QApplication.processEvents()
     assert fake.bound == ["capture"]
@@ -1092,9 +1101,9 @@ def test_move_overlay_preserves_unrelated_unsaved_settings_drafts(controller, mo
 
     assert controller.settings.dirty is True
     assert controller.settings.values["dst_lang"] == "French"
-    assert controller.cfg.dst_lang == "English"
+    assert controller.cfg.dst_lang == ""
     loaded = AppConfig.load()
-    assert loaded.dst_lang == "English"
+    assert loaded.dst_lang == ""
     assert loaded.overlay_anchor == "manual"
     assert loaded.overlay_offset_x == 300
     assert loaded.overlay_offset_y == 400

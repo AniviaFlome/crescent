@@ -235,11 +235,6 @@ ScrollView {
                     variant: "ghost"
                     onClicked: App.clearPortalSource()
                 }
-                AppButton {
-                    text: "Test capture"
-                    iconName: "zap"
-                    onClicked: App.testCapture()
-                }
             }
 
             SettingRow {

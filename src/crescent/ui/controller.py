@@ -467,6 +467,11 @@ class AppController(QObject):
         return self._global_hotkey_status
 
     @Property(bool, notify=stateChanged)
+    def globalHotkeyBound(self) -> bool:
+        with self._global_portal_lock:
+            return self._global_portal is not None
+
+    @Property(bool, notify=stateChanged)
     def selfTestRunning(self) -> bool:
         return self._self_test_running
 
@@ -662,9 +667,10 @@ class AppController(QObject):
                 return default
             return str(val).strip()
 
+        capture_key = pick("hotkey_capture", "F8")
         return {
-            "capture": pick("hotkey_capture", "F8"),
-            "trigger": pick("hotkey_trigger", "F8"),
+            "capture": capture_key,
+            "trigger": capture_key,
             "pause": pick("hotkey_pause", "F9"),
             "overlay": pick("hotkey_overlay", "F10"),
             "region": pick("hotkey_region", "F7"),
@@ -1659,10 +1665,6 @@ class AppController(QObject):
             req_id = self._request_id
             QTimer.singleShot(120, lambda r=req_id: self._resume_tick(0, r))
 
-    @Slot()
-    def testCapture(self) -> None:
-        self.ocrOnce()
-
     # -- profiles ------------------------------------------------------
     @Slot(str)
     def switchProfile(self, name: str) -> None:
@@ -1702,8 +1704,6 @@ class AppController(QObject):
         if field not in ("src_lang", "dst_lang"):
             return
         v = (value or "").strip()
-        if not v:
-            v = "auto" if field == "src_lang" else self.cfg.dst_lang
         setattr(self.profile, field, v)
         self.profile.last_used = time.time()
         try:
@@ -2185,6 +2185,18 @@ class AppController(QObject):
         if self._busy:
             self.toastRequested.emit("Busy — try again in a moment")
             return
+        dst = (self.cfg.dst_for(self.profile) or "").strip()
+        if not dst:
+            self.toastRequested.emit(
+                "No target language set — select a target language in the header or Settings → Translation"
+            )
+            return
+        src, _ = self.cfg.resolve_src_lang(self.profile, text)
+        if not src:
+            self.toastRequested.emit(
+                "No source language set — select a source language or enable Auto-detect"
+            )
+            return
         # All foreground jobs share one id sequence, including the worker's
         # failed signal, so late compare failures cannot finish a text job.
         self._request_id += 1
@@ -2192,8 +2204,6 @@ class AppController(QObject):
         self._busy = True
         self._stage = "translate"
         self.stateChanged.emit()
-        src, _ = self.cfg.resolve_src_lang(self.profile, text)
-        dst = self.cfg.dst_for(self.profile)
         self.compareRequested.emit(self._compare_id, text, src, dst, list(self._context))
 
     @Slot()
@@ -2560,14 +2570,10 @@ class AppController(QObject):
             procs = list_processes()[:80]
             rows = []
             for p in procs:
-                if p.kind == "proton64":
+                if p.kind in ("proton64", "wine64"):
                     badge = "Proton 64"
-                elif p.kind == "proton32":
+                elif p.kind in ("proton32", "wine32"):
                     badge = "Proton 32"
-                elif p.kind == "wine64":
-                    badge = "Wine 64"
-                elif p.kind == "wine32":
-                    badge = "Wine 32"
                 elif p.engine_hint:
                     badge = f"Native · {p.engine_hint}"
                 else:
@@ -2911,7 +2917,7 @@ class AppController(QObject):
         so it runs on a background thread and reports back via a toast.
         """
         want = bool(getattr(self.cfg, "global_hotkey", False))
-        seq = str(getattr(self.cfg, "hotkey_trigger", "") or "").strip()
+        seq = str(getattr(self.cfg, "hotkey_capture", "") or "").strip()
         if not want or not seq:
             with self._global_portal_lock:
                 self._global_bind_seq += 1
@@ -3816,7 +3822,7 @@ class AppController(QObject):
                  "hint": ""},
                 {"name": "Hook: Frida", "ok": frida_ok,
                  "detail": "Installed" if frida_ok else "Not installed", "hint": ""},
-                {"name": "Hook: Wine / Proton", "ok": bool(wine_bin),
+                {"name": "Hook: Proton", "ok": bool(wine_bin),
                  "detail": wine_bin or "Not installed", "hint": ""},
                 {"name": "Hook: LunaHook", "ok": luna_ok,
                  "detail": "Ready" if luna_ok else "Not configured", "hint": ""},

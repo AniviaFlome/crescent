@@ -6,7 +6,7 @@ import "../components"
 
 ScrollView {
     id: root
-    property string compositor: "niri"
+    property string compositor: "Niri"
     clip: true
     rightPadding: Colors.metrics.spacing16
     contentWidth: availableWidth
@@ -18,7 +18,7 @@ ScrollView {
             return "bind = SUPER SHIFT, T, exec, crescent --trigger\n"
                  + "bind = SUPER SHIFT, O, exec, crescent --toggle-overlay\n"
                  + "bind = SUPER SHIFT, P, exec, crescent --toggle-pause"
-        if (name === "sway")
+        if (name === "Sway")
             return "bindsym $mod+Shift+t exec crescent --trigger\n"
                  + "bindsym $mod+Shift+o exec crescent --toggle-overlay\n"
                  + "bindsym $mod+Shift+p exec crescent --toggle-pause"
@@ -36,7 +36,7 @@ ScrollView {
     }
 
     readonly property var inAppBindings: [
-        { key: "hotkey_capture", label: "Capture once", hint: "OCR the selected region" },
+        { key: "hotkey_capture", label: "Capture / trigger", hint: "OCR the selected region (also bound globally when portal shortcut is enabled)" },
         { key: "hotkey_pause", label: "Pause / resume", hint: "Start or stop automatic translation" },
         { key: "hotkey_overlay", label: "Show / hide overlay", hint: "Toggle the subtitle plate" },
         { key: "hotkey_region", label: "Pick region", hint: "Select the capture area" },
@@ -73,7 +73,9 @@ ScrollView {
             SettingRow {
                 resetKey: "global_hotkey"
                 label: "Enable portal shortcut"
-                description: "Shows a compositor confirmation dialog the first time"
+                description: "Binds the Capture / trigger shortcut ("
+                             + (App.settings.values.hotkey_capture || "none")
+                             + ") system-wide · shows a compositor dialog the first time"
                 SettingSwitch {
                     configKey: "global_hotkey"
                     Accessible.name: "Enable portal shortcut"
@@ -101,26 +103,6 @@ ScrollView {
                     wrapMode: Text.Wrap
                 }
             }
-
-            SettingRow {
-                resetKey: "hotkey_trigger"
-                label: "Trigger"
-                description: "Click and press a combination. Escape clears it. Save to apply."
-                HotkeyField {
-                    id: triggerField
-                    Layout.preferredWidth: 220
-                    sequence: App.settings.values.hotkey_trigger
-                    Connections {
-                        target: App.settings
-                        function onValuesChanged() {
-                            triggerField.sequence = App.settings.values.hotkey_trigger
-                        }
-                    }
-                    onCaptured: function(sequence) {
-                        App.settings.setValue("hotkey_trigger", sequence)
-                    }
-                }
-            }
         }
 
         Card {
@@ -134,7 +116,7 @@ ScrollView {
 
                 AppComboBox {
                     Layout.preferredWidth: 160
-                    model: ["niri", "Hyprland", "sway", "KDE", "GNOME"]
+                    model: ["Niri", "Hyprland", "Sway", "KDE", "GNOME"]
                     currentIndex: Math.max(0, model.indexOf(root.compositor))
                     onActivated: root.compositor = model[currentIndex]
                     Accessible.name: "Compositor preset"

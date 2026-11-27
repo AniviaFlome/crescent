@@ -445,8 +445,8 @@ class ProfileListModel(QAbstractListModel):
         if role == self.RegionRole:
             return f"{p.region.w}×{p.region.h}"
         if role == self.LangRole:
-            src = p.src_lang or "auto"
-            dst = p.dst_lang or "auto"
+            src = p.src_lang or "—"
+            dst = p.dst_lang or "—"
             return f"{src} → {dst}"
         if role == self.ActiveRole:
             return p.name == self._active

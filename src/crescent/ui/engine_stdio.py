@@ -257,9 +257,9 @@ class EngineStdio(QObject):
                  "region": {"valid": c.regionValid, "text": c.regionText},
                  "languages": {
                      "src": (profile_vals.get("src_lang")
-                             or setting_vals.get("src_lang") or "auto"),
+                             or setting_vals.get("src_lang") or ""),
                      "dst": (profile_vals.get("dst_lang")
-                             or setting_vals.get("dst_lang") or "auto")},
+                             or setting_vals.get("dst_lang") or "")},
                  "providers": c.providers.enabledNames,
                  "stats": {"reads": stats.reads, "dropped": stats.dropped,
                            "errors": stats.errors,

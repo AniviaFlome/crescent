@@ -8,6 +8,7 @@ AppComboBox {
     property string fallbackValue: ""
     property bool firstItemIsEmpty: false
     property bool firstItemIsAuto: false
+    property bool secondItemIsAuto: false
     signal settingActivated(string value)
 
     function sync() {
@@ -17,6 +18,10 @@ AppComboBox {
         var v = (raw === undefined || raw === null) ? root.fallbackValue : String(raw)
         if (root.firstItemIsEmpty && v === "") {
             root.currentIndex = 0
+            return
+        }
+        if (root.secondItemIsAuto && v.toLowerCase() === "auto") {
+            root.currentIndex = 1
             return
         }
         if (root.firstItemIsAuto && (!v || v.toLowerCase() === "auto")) {
@@ -36,6 +41,8 @@ AppComboBox {
         var chosen = root.model[root.currentIndex]
         if (root.firstItemIsEmpty && root.currentIndex === 0)
             chosen = ""
+        else if (root.secondItemIsAuto && root.currentIndex === 1)
+            chosen = "auto"
         else if (root.firstItemIsAuto && root.currentIndex === 0)
             chosen = "auto"
         App.settings.setValue(root.configKey, chosen)

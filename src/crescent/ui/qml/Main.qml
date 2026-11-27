@@ -95,7 +95,7 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequence: App.shortcuts.capture; enabled: !App.hotkeyCaptureActive; onActivated: App.triggerCapture() }
+    Shortcut { sequence: App.shortcuts.capture; enabled: !App.hotkeyCaptureActive && !App.globalHotkeyBound; onActivated: App.triggerCapture() }
     Shortcut { sequence: App.shortcuts.pause; enabled: !App.hotkeyCaptureActive; onActivated: App.togglePause() }
     Shortcut { sequence: App.shortcuts.overlay; enabled: !App.hotkeyCaptureActive; onActivated: App.toggleOverlay() }
     Shortcut { sequence: App.shortcuts.region; enabled: !App.hotkeyCaptureActive; onActivated: App.pickRegion() }

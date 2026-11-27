@@ -64,7 +64,7 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Text hooking (Wine/Proton & Native)"
+            title: "Text hooking (Proton & Native)"
             subtitle: "Textractor / LunaHook behavior for offline single-player games. Configure per-game attach & threads in Profiles → Game & hooks."
 
             SettingRow {
@@ -82,7 +82,7 @@ ScrollView {
             SettingRow {
                 resetKey: "hook_backend"
                 label: "Default hook backend"
-                description: "Auto chooses LunaHook/TextractorCLI for Wine/Proton and CDP/Frida for native games"
+                description: "Auto chooses LunaHook/TextractorCLI for Proton and CDP/Frida for native games"
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "hook_backend"

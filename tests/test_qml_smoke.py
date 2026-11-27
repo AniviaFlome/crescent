@@ -403,16 +403,44 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         controller.settings.setValue("show_ocr_boxes", True)
         controller.setCurrentPage(0)
 
-        # Newly created profiles must be available without restarting the palette.
+        # Newly created profiles must be available without restarting the palette,
+        # and keyboard navigation + highlighting + execution must work cleanly.
         controller.createProfile("New game")
         palette = window.findChild(QObject, "commandPalette")
         assert palette is not None
         assert QMetaObject.invokeMethod(palette, "open")
+        QTest.qWait(30)
+        results_view = item("commandResults")
+        search_field = item("commandSearch")
+        total_cmds = results_view.property("count")
+        assert total_cmds > 5
+        assert results_view.property("currentIndex") == 0
+        QTest.keyClick(window, Qt.Key.Key_Down)
         QTest.qWait(20)
-        item("commandSearch").setProperty("text", "Switch profile: New game")
+        assert results_view.property("currentIndex") == 1
+        QTest.keyClick(window, Qt.Key.Key_Up)
+        QTest.keyClick(window, Qt.Key.Key_Up)
         QTest.qWait(20)
-        assert item("commandResults").property("count") == 1
+        assert results_view.property("currentIndex") == total_cmds - 1
+
+        search_field.setProperty("text", "Switch profile: New game")
+        QTest.qWait(20)
+        assert results_view.property("count") == 1
+        assert results_view.property("currentIndex") == 0
         assert QMetaObject.invokeMethod(palette, "close")
+
+        # Keyboard execution via Return runs the selected action and closes.
+        assert QMetaObject.invokeMethod(palette, "open")
+        QTest.qWait(30)
+        search_field.setProperty("text", "Go to Settings")
+        QTest.qWait(20)
+        assert results_view.property("count") >= 1
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        QTest.qWait(30)
+        assert controller.currentPage == 3
+        assert not palette.property("visible")
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
 
         # Close-to-tray and minimize hide the window when a tray host is
         # reported; the compositor's minimize support is not involved.

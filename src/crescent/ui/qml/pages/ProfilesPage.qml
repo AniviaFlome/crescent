@@ -404,21 +404,26 @@ Item {
                             resetKey: "src_lang"
                             resetTarget: "profile"
                             label: "Source language"
-                            description: "Auto guesses the language from the OCR text"
+                            description: "Not set or Auto guesses from the OCR text when Auto-detect is enabled"
                             AppComboBox {
                                 id: profileSrcLangCombo
                                 Layout.preferredWidth: 200
                                 Accessible.name: "Source language"
                                 model: {
-                                    var list = ["Auto"].concat(App.languages)
-                                    var v = App.profileEditor.effectiveValues.src_lang
-                                    if (v && v !== "auto" && list.indexOf(v) < 0)
+                                    var list = ["Not set", "Auto"].concat(App.languages)
+                                    var v = App.profileEditor.effectiveValues.src_lang || ""
+                                    if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
                                         list.push(v)
                                     return list
                                 }
                                 function syncIndex() {
-                                    var v = App.profileEditor.effectiveValues.src_lang || "auto"
-                                    currentIndex = v === "auto" ? 0 : Math.max(0, model.indexOf(v))
+                                    var v = App.profileEditor.effectiveValues.src_lang || ""
+                                    if (!v)
+                                        currentIndex = 0
+                                    else if (v.toLowerCase() === "auto")
+                                        currentIndex = 1
+                                    else
+                                        currentIndex = Math.max(0, model.indexOf(v))
                                 }
                                 Component.onCompleted: syncIndex()
                                 onModelChanged: syncIndex()
@@ -427,7 +432,7 @@ Item {
                                     function onValuesChanged() { profileSrcLangCombo.syncIndex() }
                                 }
                                 onActivated: App.profileEditor.setValue("src_lang",
-                                    currentIndex === 0 ? "auto" : model[currentIndex])
+                                    currentIndex === 0 ? "" : (currentIndex === 1 ? "auto" : model[currentIndex]))
                             }
                         }
                         SettingRow {
@@ -440,14 +445,15 @@ Item {
                                 Layout.preferredWidth: 200
                                 Accessible.name: "Target language"
                                 model: {
-                                    var list = App.languages.slice()
-                                    var v = App.profileEditor.effectiveValues.dst_lang
+                                    var list = ["Not set"].concat(App.languages)
+                                    var v = App.profileEditor.effectiveValues.dst_lang || ""
                                     if (v && list.indexOf(v) < 0)
                                         list.push(v)
                                     return list
                                 }
                                 function syncIndex() {
-                                    currentIndex = Math.max(0, model.indexOf(App.profileEditor.effectiveValues.dst_lang || "English"))
+                                    var v = App.profileEditor.effectiveValues.dst_lang || ""
+                                    currentIndex = !v ? 0 : Math.max(0, model.indexOf(v))
                                 }
                                 Component.onCompleted: syncIndex()
                                 onModelChanged: syncIndex()
@@ -455,7 +461,8 @@ Item {
                                     target: App.profileEditor
                                     function onValuesChanged() { profileDstLangCombo.syncIndex() }
                                 }
-                                onActivated: App.profileEditor.setValue("dst_lang", model[currentIndex])
+                                onActivated: App.profileEditor.setValue("dst_lang",
+                                    currentIndex === 0 ? "" : model[currentIndex])
                             }
                         }
                         SettingRow {
@@ -877,7 +884,7 @@ Item {
                     Card {
                         Layout.fillWidth: true
                         title: "Game & hooks"
-                        subtitle: "Textractor / LunaHook for Wine/Proton and native Linux games. Use only with offline single-player games."
+                        subtitle: "Textractor / LunaHook for Proton and native Linux games. Use only with offline single-player games."
 
                         Connections {
                             target: App
@@ -920,7 +927,7 @@ Item {
                             resetKey: "hook_backend"
                             resetTarget: "profile"
                             label: "Hook backend"
-                            description: "Auto picks LunaHook/Textractor for Wine/Proton and CDP/Frida for native games"
+                            description: "Auto picks LunaHook/Textractor for Proton and CDP/Frida for native games"
                             AppComboBox {
                                 id: profileHookBackendCombo
                                 Layout.preferredWidth: 200
@@ -949,8 +956,8 @@ Item {
                         SettingRow {
                             resetKey: "wine_prefix"
                             resetTarget: "profile"
-                            label: "Wine prefix"
-                            description: "Auto-detected from running Wine/Proton process"
+                            label: "Proton prefix"
+                            description: "Auto-detected from running Proton process"
                             ProfileSettingField {
                                 Layout.preferredWidth: 220
                                 fieldKey: "wine_prefix"

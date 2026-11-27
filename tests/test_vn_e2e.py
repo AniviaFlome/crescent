@@ -148,7 +148,7 @@ def test_vn_portal_crop_lands_in_textbox():
 
 def test_vn_clickthrough_translate_and_reuse(vn_font):
     """Line -> translate; OCR jitter on a static box -> reuse; new line -> translate."""
-    cfg = AppConfig(auto_detect_lang=False)
+    cfg = AppConfig(src_lang="Japanese", dst_lang="English", auto_detect_lang=False)
     ocr = ScriptedOcr()
     chain = FakeChain(mapping={LINE1: "Nice weather today.",
                                LINE2: "Let's go eat."})
@@ -218,7 +218,8 @@ def test_vn_blank_splash_skips(vn_font):
     assert detect_textbox(splash) is None
     ocr = ScriptedOcr()
     chain = FakeChain(dst="should never happen")
-    pipe = TranslationPipeline(AppConfig(auto_detect_lang=False),
+    pipe = TranslationPipeline(AppConfig(src_lang="Japanese", dst_lang="English",
+                                         auto_detect_lang=False),
                                _profile(), ocr=ocr, chain=chain)
     result = pipe.run(splash)
     assert result.skipped is True
@@ -279,7 +280,8 @@ def test_vn_multi_region_join(vn_font):
     ocr.register(caps[1].png, NAME)
     chain = FakeChain(mapping={LINE1: "Nice weather today.",
                                NAME: "Alice"})
-    pipe = TranslationPipeline(AppConfig(auto_detect_lang=False),
+    pipe = TranslationPipeline(AppConfig(src_lang="Japanese", dst_lang="English",
+                                         auto_detect_lang=False),
                                profile, ocr=ocr, chain=chain)
     result = pipe.run_all([c.png for c in caps])
     assert result.skipped is False
@@ -297,7 +299,8 @@ def test_vn_timing_stages_and_monotonic(vn_font):
     """Stage callbacks, self-reported timings, and zero wait on reuse."""
     ocr = ScriptedOcr(delay=0.03)
     chain = FakeChain(mapping={LINE1: "Nice weather today."}, delay=0.04)
-    pipe = TranslationPipeline(AppConfig(auto_detect_lang=False),
+    pipe = TranslationPipeline(AppConfig(src_lang="Japanese", dst_lang="English",
+                                         auto_detect_lang=False),
                                _profile(), ocr=ocr, chain=chain)
     png = _vn_frame(LINE1, font_path=vn_font)
     ocr.register(png, LINE1)
@@ -351,7 +354,8 @@ def real_vn_pipeline(vn_font_required):
     cap = service.grab(profile, envelope)
     assert cap is not None and cap.backend == "portal"
     chain = FakeChain(dst="Nice weather today.")
-    pipe = TranslationPipeline(AppConfig(auto_detect_lang=False),
+    pipe = TranslationPipeline(AppConfig(src_lang="Japanese", dst_lang="English",
+                                         auto_detect_lang=False),
                                profile, chain=chain)
     result = pipe.run(cap.png)
     return result, chain

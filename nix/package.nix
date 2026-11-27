@@ -139,13 +139,13 @@ py.buildPythonApplication (finalAttrs: {
 
   desktopItems = [
     (makeDesktopItem {
-      name = "crescent";
+      name = "io.github.aniviaflome.Crescent";
       desktopName = "Crescent";
       comment = pyproject.project.description;
       exec = "crescent";
       icon = "crescent";
       categories = [ "Utility" ];
-      startupWMClass = "crescent";
+      startupWMClass = "io.github.aniviaflome.Crescent";
     })
   ];
 

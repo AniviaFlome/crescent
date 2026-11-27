@@ -696,9 +696,17 @@ class TranslationPipeline:
             base.timings["total"] = _ms(t0)
             return base
 
+        dst_lang = (self.cfg.dst_for(self.profile) or "").strip()
+        if not dst_lang:
+            base.error = "No target language set — select a target language in the header or Settings → Translation"
+            base.timings["total"] = _ms(t0)
+            return base
         src_lang, detected = self.cfg.resolve_src_lang(self.profile, src_text)
+        if not src_lang:
+            base.error = "No source language set — select a source language or enable Auto-detect"
+            base.timings["total"] = _ms(t0)
+            return base
         base.detected_lang = detected
-        dst_lang = self.cfg.dst_for(self.profile)
 
         if on_stage:
             on_stage("translate")
@@ -795,7 +803,11 @@ class TranslationPipeline:
         if on_stage:
             on_stage("translate")
         t1 = time.perf_counter()
-        dst_lang = self.cfg.dst_for(self.profile)
+        dst_lang = (self.cfg.dst_for(self.profile) or "").strip()
+        if not dst_lang:
+            base.error = "No target language set — select a target language in the header or Settings → Translation"
+            base.timings["total"] = _ms(t0)
+            return base
         dsts: list[str] = []
         attempts: list[TranslationAttempt] = []
         errors: list[str] = []
@@ -803,6 +815,9 @@ class TranslationPipeline:
         detected_first = ""
         for src_part in srcs:
             src_lang, detected = self.cfg.resolve_src_lang(self.profile, src_part)
+            if not src_lang:
+                errors.append("No source language set — select a source language or enable Auto-detect")
+                continue
             detected_first = detected_first or detected
             out: ChainResult = self.chain.translate(src_part, src_lang, dst_lang, context)
             attempts.extend(out.attempts or [])
