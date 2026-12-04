@@ -855,6 +855,34 @@ class AppController(QObject):
             if force:
                 self._pending_once = True
             return
+        # Self-capture prevention: in-place overlay sits directly over the game
+        # text, so monitor capture (grim/mss/monitor portal) would OCR our own
+        # translated overlay unless we unmap it for one compositor frame first.
+        anchor = (self._ov_str("overlay_anchor", "above") or "above").strip().lower()
+        is_window_portal = self.portalPinned and self._portal_source() == "window"
+        if (
+            anchor == "inplace"
+            and not is_window_portal
+            and bool(getattr(self.cfg, "overlay_inplace_hide_on_capture", True))
+            and self._overlay_visible
+            and self.overlay is not None
+            and (force or self._auto_mode() == "trigger")
+        ):
+            self._hide_overlay(silent=True)
+            self._request_id += 1
+            req_id = self._request_id
+            self._busy = True
+            self._stage = "capture"
+            self.stateChanged.emit()
+
+            def _after_hide():
+                if self._shutdown_done or req_id != self._request_id:
+                    return
+                pf = self._portal_frame()
+                self.processRequested.emit(req_id, pf, list(self._context), bool(force))
+
+            QTimer.singleShot(25, _after_hide)
+            return
         portal_frame = self._portal_frame()
         self._request_id += 1
         self._busy = True
@@ -1062,7 +1090,20 @@ class AppController(QObject):
             except (TypeError, ValueError, KeyError):
                 continue
         self._error_text = ""
-        self._overlay_text(result.src, result.dst, result.provider)
+        res_blocks = getattr(result, "blocks", None) or []
+        eff_anchor = (self._ov_str("overlay_anchor", "above") or "above").strip().lower()
+        if eff_anchor == "inplace" and res_blocks:
+            rx, ry, _rw, _rh = self.profile.region.as_tuple()
+            ox = 0.0 if bool(getattr(self.profile, "region_window_local", False)) else float(rx)
+            oy = 0.0 if bool(getattr(self.profile, "region_window_local", False)) else float(ry)
+            screen_blocks = [
+                {**b, "x": float(b.get("x", 0.0)) + ox, "y": float(b.get("y", 0.0)) + oy}
+                for b in res_blocks
+                if isinstance(b, dict)
+            ]
+            self._overlay_blocks(result.src, result.dst, screen_blocks, result.provider)
+        else:
+            self._overlay_text(result.src, result.dst, result.provider)
         if self.history_model.add(result.src, result.dst, result.provider,
                                   result.ocr_engine, self._last_latency):
             self.historyChanged.emit()
@@ -2768,7 +2809,9 @@ class AppController(QObject):
                 from ..tts.speak import speak
                 speak(t, engine=str(getattr(self.cfg, "tts_engine", "auto") or "auto"),
                       voice=str(getattr(self.cfg, "tts_voice", "") or ""),
-                      rate=int(getattr(self.cfg, "tts_rate", 175) or 175))
+                      rate=int(getattr(self.cfg, "tts_rate", 175) or 175),
+                      duck=bool(getattr(self.cfg, "tts_duck_audio", False)),
+                      duck_volume=int(getattr(self.cfg, "tts_duck_volume", 30) or 30))
             except Exception:
                 pass
         threading.Thread(target=_run, daemon=True).start()
@@ -3371,6 +3414,33 @@ class AppController(QObject):
                     set_edges(regs, visible, color, width)
             except Exception:
                 pass
+
+    def _overlay_blocks(self, src: str, dst: str, blocks: list[dict], provider: str) -> None:
+        if self.overlay is None:
+            return
+        self._shown = (src, dst, provider)
+        if self._running and bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
+            try:
+                app = QGuiApplication.instance()
+                if app is not None and app.focusWindow() is not None:
+                    return
+            except Exception:
+                pass
+        for attempt in range(2):
+            try:
+                self._apply_overlay()
+                show_fn = getattr(self.overlay, "show_blocks", None)
+                if callable(show_fn):
+                    show_fn(src, dst, blocks, provider)
+                else:
+                    self.overlay.show_text(src, dst, provider)
+                self._overlay_visible = True
+                return
+            except Exception:
+                self._overlay_visible = False
+                if attempt == 0 and self._recover_overlay():
+                    continue
+                return
 
     def _overlay_text(self, src: str, dst: str, provider: str) -> None:
         if self.overlay is None:

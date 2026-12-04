@@ -201,6 +201,8 @@ class AppConfig:
     tts_rate: int = 175
     tts_auto_read: bool = False
     tts_target: str = "translation"  # translation | source
+    tts_duck_audio: bool = False
+    tts_duck_volume: int = 30  # percentage (10..90) to lower other audio during TTS
     # AnkiConnect
     anki_host: str = "http://127.0.0.1:8765"
     anki_deck: str = "Default"
@@ -223,7 +225,11 @@ class AppConfig:
     overlay_opacity: float = 0.92
     overlay_font_pt: int = 14
     overlay_mode: str = "translation"  # translation | bilingual | source
-    overlay_anchor: str = "above"  # above | below | top | bottom | manual
+    overlay_anchor: str = "above"  # above | below | top | bottom | manual | inplace
+    overlay_inplace_bg: str = "auto"  # auto | solid | inpaint
+    overlay_inplace_match_font: bool = True
+    overlay_inplace_hide_on_capture: bool = True
+    ocr_filter_hud_noise: bool = True
     overlay_offset_x: int = 0
     overlay_offset_y: int = -12
     overlay_max_width_pct: int = 60

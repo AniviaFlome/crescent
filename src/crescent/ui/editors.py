@@ -39,6 +39,7 @@ _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "overlay_pad_y": (0, 48),
     "overlay_line_height": (1.0, 2.0),
     "overlay_region_edge_width": (1, 20),
+    "tts_duck_volume": (10, 90),
     "live_src_pt": (9, 32),
     "live_translation_pt": (10, 40),
     "hook_flush_ms": (0, 2000),

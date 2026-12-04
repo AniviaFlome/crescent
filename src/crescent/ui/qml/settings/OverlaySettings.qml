@@ -14,7 +14,8 @@ ScrollView {
     ScrollBar.vertical: AppScrollBar {}
 
     property var overlayModes: ["translation", "bilingual", "source"]
-    property var overlayAnchors: ["above", "below", "top", "bottom", "manual"]
+    property var overlayAnchors: ["above", "below", "top", "bottom", "manual", "inplace"]
+    property var inplaceBgModes: ["auto", "solid", "inpaint"]
     property var fontWeights: ["regular", "medium", "bold"]
     property var textAligns: ["left", "center"]
 
@@ -103,13 +104,60 @@ ScrollView {
             SettingRow {
                 resetKey: "overlay_anchor"
                 label: "Anchor"
-                description: "Above / below follow the capture region"
+                description: "Above / below follow the capture region; In-place replaces game text directly"
                 SettingComboBox {
                     Layout.preferredWidth: 170
                     configKey: "overlay_anchor"
                     model: root.overlayAnchors
                     displayFor: function(name) { return Labels.option(name) }
                     Accessible.name: "Overlay anchor"
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.overlay_anchor === "inplace"
+                resetKey: "overlay_inplace_bg"
+                label: "Background blend"
+                description: "Auto uses solid match on boxes and smart inpaint on 3D scenes"
+                SettingComboBox {
+                    Layout.preferredWidth: 170
+                    configKey: "overlay_inplace_bg"
+                    model: root.inplaceBgModes
+                    displayFor: function(name) { return Labels.option(name) }
+                    Accessible.name: "In-place background blend"
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.overlay_anchor === "inplace"
+                resetKey: "overlay_inplace_match_font"
+                label: "Match game font"
+                description: "Auto-select sans, serif, condensed, sci-fi, or monospace archetype"
+                SettingSwitch {
+                    configKey: "overlay_inplace_match_font"
+                    Accessible.name: "Match game font"
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.overlay_anchor === "inplace"
+                resetKey: "overlay_inplace_hide_on_capture"
+                label: "Hide during capture"
+                description: "Briefly hides in-place overlay on monitor capture to avoid self-OCR"
+                SettingSwitch {
+                    configKey: "overlay_inplace_hide_on_capture"
+                    Accessible.name: "Hide overlay during capture"
+                }
+            }
+
+            SettingRow {
+                visible: App.settings.values.overlay_anchor === "inplace"
+                resetKey: "ocr_filter_hud_noise"
+                label: "Filter HUD noise"
+                description: "Skip pure numbers, timers, and FPS counters"
+                SettingSwitch {
+                    configKey: "ocr_filter_hud_noise"
+                    Accessible.name: "Filter HUD noise"
                 }
             }
 

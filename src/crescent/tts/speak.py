@@ -74,47 +74,54 @@ def _play_raw_pcm(pcm: bytes, timeout: float = 30.0) -> bool:
 
 
 def speak(text: str, *, engine: str = "auto", voice: str = "",
-          rate: int = 175, timeout: float = 30.0) -> bool:
+          rate: int = 175, timeout: float = 30.0,
+          duck: bool = False, duck_volume: int = 30) -> bool:
     """Speak text synchronously. Returns True if a backend accepted it."""
     text = (text or "").strip()
     if not text:
         return False
+    from contextlib import nullcontext
+
+    from .duck import duck_audio
+
+    ctx = duck_audio(duck_volume) if duck else nullcontext()
     chain = available_engines() if engine == "auto" else [engine]
-    for eng in chain:
-        try:
-            if eng == "piper":
-                # piper needs a voice model; skip unless voice looks like a model path.
-                if not voice or not voice.endswith(".onnx"):
+    with ctx:
+        for eng in chain:
+            try:
+                if eng == "piper":
+                    # piper needs a voice model; skip unless voice looks like a model path.
+                    if not voice or not voice.endswith(".onnx"):
+                        continue
+                    # Binary mode: --output-raw emits raw 16-bit PCM bytes, not UTF-8 text.
+                    p = _run_tracked(
+                        ["piper", "--model", voice, "--output-raw"],
+                        input_bytes=text.encode("utf-8"),
+                        timeout=timeout,
+                    )
+                    if p.returncode != 0 or not p.stdout:
+                        continue
+                    if _play_raw_pcm(p.stdout, timeout=timeout):
+                        return True
                     continue
-                # Binary mode: --output-raw emits raw 16-bit PCM bytes, not UTF-8 text.
-                p = _run_tracked(
-                    ["piper", "--model", voice, "--output-raw"],
-                    input_bytes=text.encode("utf-8"),
-                    timeout=timeout,
-                )
-                if p.returncode != 0 or not p.stdout:
+                if eng in ("espeak-ng", "espeak"):
+                    cmd = [eng, "-v", voice] if voice else [eng]
+                    cmd += ["-s", str(int(rate or 175)), "--", text]
+                    p = _run_tracked(cmd, timeout=timeout)
+                    if p.returncode == 0:
+                        return True
                     continue
-                if _play_raw_pcm(p.stdout, timeout=timeout):
-                    return True
+                if eng == "spd-say":
+                    cmd = ["spd-say"]
+                    if voice:
+                        cmd += ["-o", voice]
+                    cmd += ["-r", str(int((rate or 175) - 100)), "--", text]
+                    p = _run_tracked(cmd, timeout=timeout)
+                    if p.returncode == 0:
+                        return True
+                    continue
+            except Exception:
                 continue
-            if eng in ("espeak-ng", "espeak"):
-                cmd = [eng, "-v", voice] if voice else [eng]
-                cmd += ["-s", str(int(rate or 175)), "--", text]
-                p = _run_tracked(cmd, timeout=timeout)
-                if p.returncode == 0:
-                    return True
-                continue
-            if eng == "spd-say":
-                cmd = ["spd-say"]
-                if voice:
-                    cmd += ["-o", voice]
-                cmd += ["-r", str(int((rate or 175) - 100)), "--", text]
-                p = _run_tracked(cmd, timeout=timeout)
-                if p.returncode == 0:
-                    return True
-                continue
-        except Exception:
-            continue
     return False
 
 
@@ -128,6 +135,11 @@ def stop() -> None:
             proc.terminate()
         except Exception:
             pass
+    try:
+        from .duck import restore_ducked
+        restore_ducked()
+    except Exception:
+        pass
     if shutil.which("spd-say"):
         try:
             subprocess.run(["spd-say", "--cancel"], capture_output=True, timeout=3, check=False)

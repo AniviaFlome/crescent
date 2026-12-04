@@ -54,7 +54,7 @@ from PySide6.QtCore import QObject
 from .. import __version__
 
 PROTOCOL_VERSION = 1
-_FORBIDDEN_KEYS = ("png", "frame", "image", "pixels", "bitmap")
+_FORBIDDEN_KEYS = ("png", "frame", "image", "pixels", "bitmap", "bg_patch_b64")
 
 
 def _find_forbidden(value) -> bool:

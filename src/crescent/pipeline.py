@@ -46,6 +46,7 @@ class PipelineResult:
     ocr_engine: str = ""
     confidence: float = 0.0
     boxes: list = field(default_factory=list)
+    blocks: list[dict] = field(default_factory=list)
     capture_backend: str = ""
     capture_width: int = 0
     capture_height: int = 0
@@ -727,6 +728,99 @@ class TranslationPipeline:
             self._last = (src_text, base.dst, base.provider)
         return base
 
+    def _inplace_enabled(self) -> bool:
+        try:
+            pv = getattr(self.profile, "overlay_anchor", None)
+            if isinstance(pv, str) and pv.strip() not in ("", "__inherit__", "inherit"):
+                return pv.strip().lower() == "inplace"
+        except Exception:
+            pass
+        return str(getattr(self.cfg, "overlay_anchor", "") or "").strip().lower() == "inplace"
+
+    def _run_inplace_blocks(
+        self,
+        png: bytes,
+        raw_lines: list[str],
+        boxes: list,
+        base: PipelineResult,
+        context: list[str] | None,
+        t0: float,
+        on_stage=None,
+    ) -> PipelineResult:
+        from .inplace import cluster_ocr_boxes, is_translatable_block, preserve_casing
+        from .overlay_style import extract_block_styles, extract_line_fg_colors
+
+        line_colors = extract_line_fg_colors(png, boxes)
+        blocks = cluster_ocr_boxes(raw_lines, boxes, line_colors=line_colors or None)
+        if bool(getattr(self.cfg, "ocr_filter_hud_noise", True)):
+            blocks = [b for b in blocks if is_translatable_block(b.src)]
+        if not blocks:
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+
+        for b in blocks:
+            b.src = self._clean_text(b.src)
+        blocks = [b for b in blocks if b.src.strip()]
+        if not blocks:
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+
+        joined_src = "\n".join(b.src for b in blocks)
+        base.src = joined_src
+        if self._duplicate_text(joined_src):
+            base.skipped = True
+            base.timings["total"] = _ms(t0)
+            return base
+
+        dst_lang = (self.cfg.dst_for(self.profile) or "").strip()
+        if not dst_lang:
+            base.error = "No target language set — select a target language in the header or Settings → Translation"
+            base.timings["total"] = _ms(t0)
+            return base
+
+        bg_mode = str(getattr(self.cfg, "overlay_inplace_bg", "auto") or "auto")
+        match_font = bool(getattr(self.cfg, "overlay_inplace_match_font", True))
+        extract_block_styles(png, blocks, bg_mode=bg_mode, match_font=match_font)
+
+        if on_stage:
+            on_stage("translate")
+        t1 = time.perf_counter()
+        attempts: list[TranslationAttempt] = []
+        errors: list[str] = []
+        prov = ""
+        detected_first = ""
+        translated_blocks = []
+        for blk in blocks:
+            src_lang, detected = self.cfg.resolve_src_lang(self.profile, blk.src)
+            if not src_lang:
+                errors.append("No source language set — select a source language or enable Auto-detect")
+                continue
+            detected_first = detected_first or detected
+            out: ChainResult = self.chain.translate(blk.src, src_lang, dst_lang, context)
+            attempts.extend(out.attempts or [])
+            if out.result is None or not out.result.text.strip():
+                errors.extend(out.errors or ["empty result"])
+                continue
+            blk.dst = preserve_casing(blk.src, out.result.text, dst_lang)
+            prov = prov or out.result.provider
+            translated_blocks.append(blk)
+
+        base.timings["translate"] = _ms(t1)
+        base.timings["total"] = _ms(t0)
+        base.attempts = attempts
+        base.detected_lang = detected_first
+        if not translated_blocks:
+            base.error = "All translators failed:\n" + "\n".join(errors)
+            return base
+
+        base.blocks = [b.to_dict(include_patch=True) for b in translated_blocks]
+        base.dst = "\n".join(b.dst for b in translated_blocks)
+        base.provider = prov
+        self._last = (joined_src, base.dst, prov)
+        return base
+
     def run(self, png: bytes, context: list[str] | None = None, *,
             capture_backend: str = "", capture_ms: int = 0,
             on_stage=None) -> PipelineResult:
@@ -748,6 +842,10 @@ class TranslationPipeline:
             base.skipped = True
             base.timings["total"] = _ms(t0)
             return base
+        if self._inplace_enabled() and getattr(res, "raw_lines", None) and res.boxes:
+            return self._run_inplace_blocks(
+                png, list(res.raw_lines), list(res.boxes), base, context, t0, on_stage=on_stage
+            )
         return self._translate_cleaned(res.text, base, context, t0, on_stage=on_stage)
 
     def run_all(self, pngs: list[bytes], context: list[str] | None = None, *,

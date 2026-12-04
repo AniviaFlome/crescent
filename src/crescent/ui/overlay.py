@@ -41,6 +41,8 @@ def make_overlay(opacity: float = 0.72, font_pt: int = 20):
 class OverlayWindow:
     def __init__(self, opacity: float = 0.72, font_pt: int = 20):
         self._w = None
+        self._inplace_w = None
+        self._blocks: list[dict] = []
         self._capture_edges = []
         self._capture_edges_sig = None
         self._last_src = ""
@@ -101,6 +103,16 @@ class OverlayWindow:
         self._w = None
         self.label_src = None
         self.label_dst = None
+        self._destroy_inplace_widget()
+
+    def _destroy_inplace_widget(self) -> None:
+        try:
+            if self._inplace_w is not None:
+                self._inplace_w.hide()
+                self._inplace_w.deleteLater()
+        except Exception:
+            pass
+        self._inplace_w = None
 
     def close(self) -> None:
         # Removed, not just hidden: destroy the widget so no surface remains
@@ -317,7 +329,11 @@ class OverlayWindow:
         self._apply_mode()
 
     def set_anchor(self, anchor: str) -> None:
-        self._anchor = anchor if anchor in ("above", "below", "top", "bottom", "manual") else "above"
+        self._anchor = (
+            anchor if anchor in ("above", "below", "top", "bottom", "manual", "inplace") else "above"
+        )
+        if self._anchor != "inplace":
+            self._destroy_inplace_widget()
         self._reposition()
 
     def set_offsets(self, x: int, y: int) -> None:
@@ -472,6 +488,8 @@ class OverlayWindow:
         )
 
     def show_text(self, src: str, dst: str, provider: str = "") -> None:
+        self._destroy_inplace_widget()
+        self._blocks = []
         # Repaint guard: repeated identical updates (e.g. a failing capture
         # poll) must not force a relayout every tick.
         key = (src, dst, provider, bool(self._show_provider))
@@ -488,6 +506,161 @@ class OverlayWindow:
         self._apply_mode()
         self._reposition()
         self._w.show()
+
+    def show_blocks(self, src: str, dst: str, blocks: list[dict], provider: str = "") -> None:
+        self._last_src = src
+        self._last_dst = dst
+        self._last_provider = provider
+        self._blocks = list(blocks or [])
+        if self._anchor != "inplace" or not self._blocks:
+            self.show_text(src, dst, provider)
+            return
+        if self._w is not None:
+            self._w.hide()
+        try:
+            import base64
+
+            from PySide6.QtCore import QRectF, Qt
+            from PySide6.QtGui import (
+                QColor,
+                QFont,
+                QFontMetrics,
+                QImage,
+                QLinearGradient,
+                QPainter,
+                QPainterPath,
+                QPen,
+            )
+            from PySide6.QtWidgets import QApplication, QWidget
+
+            from ..inplace import ARCHETYPE_FONTS
+        except Exception:
+            self.show_text(src, dst, provider)
+            return
+
+        screen = QApplication.primaryScreen()
+        geo = screen.geometry() if screen is not None else None
+        sx = geo.x() if geo is not None else 0
+        sy = geo.y() if geo is not None else 0
+        sw = geo.width() if geo is not None else 1920
+        sh = geo.height() if geo is not None else 1080
+        font_override = str(self._font_family or "").strip()
+
+        class _QtInplaceCanvas(QWidget):
+            def __init__(self, blks):
+                super().__init__(
+                    None,
+                    Qt.FramelessWindowHint
+                    | Qt.WindowStaysOnTopHint
+                    | Qt.Tool
+                    | Qt.WindowTransparentForInput
+                    | Qt.WindowDoesNotAcceptFocus,
+                )
+                self.setAttribute(Qt.WA_TranslucentBackground, True)
+                self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+                self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                self._blks = blks
+
+            def paintEvent(self, _event):
+                p = QPainter(self)
+                p.setRenderHint(QPainter.Antialiasing, True)
+                p.setRenderHint(QPainter.TextAntialiasing, True)
+                for blk in self._blks:
+                    text = str(blk.get("dst", "") or "").strip()
+                    if not text:
+                        continue
+                    bx = float(blk.get("x", 0.0)) - sx
+                    by = float(blk.get("y", 0.0)) - sy
+                    bw = max(8.0, float(blk.get("w", 0.0)))
+                    bh = max(8.0, float(blk.get("h", 0.0)))
+                    style = blk.get("style") or {}
+                    rect = QRectF(bx - 4.0, by - 2.0, bw + 8.0, bh + 4.0)
+                    bg_mode = str(style.get("bg_mode", "solid") or "solid")
+                    b64 = str(style.get("bg_patch_b64", "") or "")
+                    painted_bg = False
+                    if bg_mode == "inpaint" and b64:
+                        try:
+                            img = QImage.fromData(base64.b64decode(b64), "PNG")
+                            if not img.isNull():
+                                clip_path = QPainterPath()
+                                clip_path.addRoundedRect(rect, 4.0, 4.0)
+                                p.save()
+                                p.setClipPath(clip_path)
+                                p.drawImage(rect, img)
+                                p.restore()
+                                painted_bg = True
+                        except Exception:
+                            pass
+                    if not painted_bg:
+                        c1 = QColor(_safe_color(style.get("bg_color", ""), "#11111b"))
+                        c1.setAlpha(245)
+                        p.setPen(Qt.NoPen)
+                        if bg_mode == "gradient" and style.get("bg_color_bottom"):
+                            c2 = QColor(_safe_color(style.get("bg_color_bottom", ""), "#11111b"))
+                            c2.setAlpha(245)
+                            grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                            grad.setColorAt(0.0, c1)
+                            grad.setColorAt(1.0, c2)
+                            p.setBrush(grad)
+                        else:
+                            p.setBrush(c1)
+                        p.drawRoundedRect(rect, 4.0, 4.0)
+
+                    arch = str(style.get("font_archetype", "sans") or "sans")
+                    fam = (font_override or ARCHETYPE_FONTS.get(arch, "Inter")).split(",")[0].strip()
+                    orig_px = max(10, min(72, int(style.get("font_px", 18) or 18)))
+                    min_px = max(10, int(orig_px * 0.65))
+                    weight_num = max(300, min(800, int(style.get("font_weight", 500) or 500)))
+                    align_str = str(blk.get("alignment", "left") or "left")
+                    qt_align = (
+                        Qt.AlignHCenter
+                        if align_str == "center"
+                        else (Qt.AlignRight if align_str == "right" else Qt.AlignLeft)
+                    ) | Qt.AlignVCenter | Qt.TextWordWrap
+
+                    font = QFont(fam)
+                    font.setWeight(QFont.Weight(weight_num))
+                    text_rect = QRectF(bx, by, min(bw * 1.15, max(bw, sw - bx - 8.0)), bh)
+                    px = orig_px
+                    while True:
+                        font.setPixelSize(px)
+                        fm = QFontMetrics(font)
+                        br = fm.boundingRect(text_rect.toRect(), int(qt_align), text)
+                        if br.height() <= bh * 1.18 or px <= min_px:
+                            break
+                        px -= 1
+                    p.setFont(font)
+
+                    sh_col = str(style.get("shadow_color", "") or "")
+                    sh_dx = float(style.get("shadow_dx", 0.0) or 0.0)
+                    sh_dy = float(style.get("shadow_dy", 0.0) or 0.0)
+                    if sh_col and (sh_dx or sh_dy):
+                        sc = QColor(_safe_color(sh_col, "#000000"))
+                        sc.setAlpha(185)
+                        p.setPen(sc)
+                        p.drawText(text_rect.translated(sh_dx, sh_dy), int(qt_align), text)
+
+                    out_col = str(style.get("outline_color", "") or "")
+                    out_w = float(style.get("outline_width", 0.0) or 0.0)
+                    if out_col and out_w > 0.0:
+                        oc = QColor(_safe_color(out_col, "#000000"))
+                        oc.setAlpha(240)
+                        p.setPen(QPen(oc, max(1.0, out_w)))
+                        for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                            p.drawText(text_rect.translated(ox * out_w, oy * out_w), int(qt_align), text)
+
+                    fc = QColor(_safe_color(style.get("fg_color", ""), "#ffffff"))
+                    p.setPen(fc)
+                    p.drawText(text_rect, int(qt_align), text)
+                p.end()
+
+        if self._inplace_w is None:
+            self._inplace_w = _QtInplaceCanvas(self._blocks)
+        else:
+            self._inplace_w._blks = self._blocks
+        self._inplace_w.setGeometry(sx, sy, sw, sh)
+        self._inplace_w.show()
+        self._inplace_w.update()
 
     def show_error(self, src: str, err: str) -> None:
         self.show_text(src, err, "err")

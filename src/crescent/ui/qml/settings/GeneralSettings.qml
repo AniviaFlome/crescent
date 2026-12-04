@@ -252,6 +252,31 @@ ScrollView {
                     configKey: "tts_voice"
                 }
             }
+            SettingRow {
+                resetKey: "tts_duck_audio"
+                label: "Duck game audio"
+                description: "Temporarily lower other PipeWire/PulseAudio streams while speaking"
+                SettingSwitch {
+                    configKey: "tts_duck_audio"
+                    Accessible.name: "Duck game audio"
+                }
+            }
+            SettingRow {
+                visible: Boolean(App.settings.values.tts_duck_audio)
+                resetKey: "tts_duck_volume"
+                label: "Ducked volume"
+                description: "Target volume percentage for other apps during TTS"
+                SettingSpinBox {
+                    configKey: "tts_duck_volume"
+                    from: 10; to: 90
+                    Accessible.name: "Ducked volume"
+                    textFromValue: function(value, locale) { return value + "%" }
+                    valueFromText: function(text, locale) {
+                        var parsed = parseInt(String(text).replace(/[^\d]/g, ""), 10)
+                        return isFinite(parsed) ? parsed : value
+                    }
+                }
+            }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
