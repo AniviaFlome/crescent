@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
 
-ScrollView {
+AppScrollView {
     id: root
     clip: true
     rightPadding: Colors.metrics.spacing16

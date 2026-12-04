@@ -183,7 +183,7 @@ Item {
         }
 
         // -- dense workspace ----------------------------------------------
-        ScrollView {
+        AppScrollView {
             id: liveScroll
             Layout.fillWidth: true
             Layout.fillHeight: true

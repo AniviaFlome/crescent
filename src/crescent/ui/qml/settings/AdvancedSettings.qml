@@ -5,7 +5,7 @@ import Crescent 1.0
 import "../components"
 import "../components/Labels.js" as Labels
 
-ScrollView {
+AppScrollView {
     id: root
     clip: true
     rightPadding: Colors.metrics.spacing16

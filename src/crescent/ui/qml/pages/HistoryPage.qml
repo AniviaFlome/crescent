@@ -285,7 +285,7 @@ Item {
                 }
             }
 
-            ScrollView {
+            AppScrollView {
                 id: detailScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true

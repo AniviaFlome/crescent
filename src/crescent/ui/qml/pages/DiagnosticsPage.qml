@@ -32,7 +32,7 @@ Item {
                 onClicked: App.copyDiagnostics()
             }
         }
-        ScrollView {
+        AppScrollView {
             id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true

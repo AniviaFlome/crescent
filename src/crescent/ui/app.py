@@ -217,6 +217,11 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
 
     app = QApplication(sys.argv)
     try:
+        if hasattr(app, "setWheelScrollLines"):
+            app.setWheelScrollLines(8)
+    except Exception:
+        pass
+    try:
         app.setDesktopFileName(APP_ID)
     except Exception:
         pass
