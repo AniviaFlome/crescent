@@ -38,9 +38,15 @@
               cudaSupport = true;
             };
           };
+          onnxruntimeGpu =
+            if system == "x86_64-linux" then
+              pkgsStableCuda.callPackage ./nix/onnxruntime-gpu.nix { }
+            else
+              null;
           crescent = pkgsStable.callPackage ./nix/package.nix {
-            inherit buildId;
+            inherit buildId onnxruntimeGpu;
             cudaPythonPackages = pkgsStableCuda.python312Packages;
+            cudaPackages = pkgsStableCuda.cudaPackages;
           };
         in
         {

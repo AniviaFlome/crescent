@@ -28,6 +28,8 @@
   withTesseract ? false,
   withHook ? false,
   cudaPythonPackages ? null,
+  cudaPackages ? null,
+  onnxruntimeGpu ? null,
   buildId ? "nogit",
 }:
 let
@@ -56,9 +58,20 @@ let
     </fontconfig>
   '';
 
-  # mss loads X11 libs via ctypes at runtime; CUDA builds need the host driver path.
+  # mss loads X11 libs via ctypes at runtime; always include host OpenGL/CUDA driver path.
   runtimeLdPath =
-    lib.optionalString cudaSupport "/run/opengl-driver/lib:"
+    "/run/opengl-driver/lib:"
+    + lib.optionalString (cudaSupport && cudaPackages != null) (
+      lib.makeLibraryPath [
+        cudaPackages.cuda_cudart
+        cudaPackages.libcublas
+        cudaPackages.cudnn
+        cudaPackages.libcufft
+        cudaPackages.libcurand
+        cudaPackages.cuda_nvrtc
+      ]
+      + ":"
+    )
     + lib.makeLibraryPath [
       xorg.libX11
       xorg.libXext
@@ -124,7 +137,7 @@ py.buildPythonApplication (finalAttrs: {
       py.mss
       py.cryptography
       py.rapidocr-onnxruntime
-      pyMl.onnxruntime
+      (if cudaSupport && onnxruntimeGpu != null then onnxruntimeGpu else pyMl.onnxruntime)
       py.opencv4
       py.pygobject3
       py.pycairo
