@@ -57,6 +57,33 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "In-Place (In-Game) Display"
+            subtitle: "Render translations directly over game text, matching font, color, and background"
+
+            SettingRow {
+                resetKey: "overlay_anchor"
+                label: "Enable in-place mode"
+                description: "Replaces original sentences in-game instead of showing a subtitle bar"
+                AppSwitch {
+                    checked: App.settings.values.overlay_anchor === "inplace"
+                    onToggled: App.settings.setValue("overlay_anchor", checked ? "inplace" : "above")
+                    Accessible.name: "Enable in-place mode"
+                }
+            }
+
+            SettingRow {
+                label: "In-place blending & font matching"
+                description: "Configure smart inpaint, font archetype matching, and HUD noise filtering"
+                AppButton {
+                    text: "Open Overlay settings…"
+                    variant: "ghost"
+                    onClicked: App.setSettingsPage(4)
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Provider chain"
             subtitle: "Tried in order. The first success wins."
 

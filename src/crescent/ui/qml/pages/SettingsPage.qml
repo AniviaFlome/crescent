@@ -19,6 +19,8 @@ Item {
         { icon: "info", label: "About", keywords: "version license credits diagnostics troubleshooting" }
     ]
 
+    property var searchResults: []
+
     function matchesFilter(idx) {
         var q = settingsFilter.text.trim().toLowerCase()
         if (!q)
@@ -26,6 +28,66 @@ Item {
         var cat = page.categories[idx]
         return cat.label.toLowerCase().indexOf(q) >= 0
                || cat.keywords.indexOf(q) >= 0
+    }
+
+    function _walkRows(node, pageIdx, catLabel, cardTitle, q, out) {
+        if (!node)
+            return
+        var nextCard = cardTitle
+        if (typeof node.title === "string" && node.title !== "" && typeof node.subtitle === "string")
+            nextCard = node.title
+        if (typeof node.label === "string" && node.label !== "" && typeof node.resetKey === "string") {
+            var hay = (node.label + " " + (node.description || "") + " " + (node.keywords || "")
+                       + " " + (node.resetKey || "") + " " + nextCard + " " + catLabel).toLowerCase()
+            if (hay.indexOf(q) >= 0) {
+                out.push({
+                    pageIndex: pageIdx,
+                    category: catLabel,
+                    card: nextCard,
+                    label: node.label,
+                    description: node.description || "",
+                    row: node
+                })
+            }
+            return
+        }
+        var kids = node.contentItem ? [node.contentItem] : []
+        if (node.children && node.children.length) {
+            for (var i = 0; i < node.children.length; i++)
+                kids.push(node.children[i])
+        }
+        for (var j = 0; j < kids.length; j++)
+            _walkRows(kids[j], pageIdx, catLabel, nextCard, q, out)
+    }
+
+    function rebuildSearchResults(raw) {
+        var q = (raw || "").trim().toLowerCase()
+        if (!q) {
+            page.searchResults = []
+            return
+        }
+        var out = []
+        for (var i = 0; i < settingsStack.count; i++) {
+            var catLabel = i < page.categories.length ? page.categories[i].label : ""
+            _walkRows(settingsStack.children[i], i, catLabel, "", q, out)
+        }
+        page.searchResults = out
+    }
+
+    function jumpToResult(hit) {
+        if (!hit)
+            return
+        settingsFilter.text = ""
+        App.setSettingsPage(hit.pageIndex)
+        Qt.callLater(function() {
+            var pg = settingsStack.children[hit.pageIndex]
+            var flick = pg && pg.contentItem ? pg.contentItem : null
+            if (!flick || !hit.row)
+                return
+            var pt = hit.row.mapToItem(flick.contentItem, 0, 0)
+            var maxY = Math.max(0, flick.contentHeight - flick.height)
+            flick.contentY = Math.max(0, Math.min(maxY, pt.y - 24))
+        })
     }
 
     ColumnLayout {
@@ -95,17 +157,7 @@ Item {
                         placeholderText: "Jump to setting…"
                         Accessible.name: "Filter settings categories"
                         onTextChanged: {
-                            var q = text.trim().toLowerCase()
-                            if (!q)
-                                return
-                            if (!page.matchesFilter(App.settingsPage)) {
-                                for (var i = 0; i < page.categories.length; i++) {
-                                    if (page.matchesFilter(i)) {
-                                        App.setSettingsPage(i)
-                                        break
-                                    }
-                                }
-                            }
+                            page.rebuildSearchResults(text)
                         }
                     }
 
@@ -149,6 +201,8 @@ Item {
             }
 
             StackLayout {
+                id: settingsStack
+                visible: settingsFilter.text.trim() === ""
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: App.settingsPage
@@ -161,6 +215,107 @@ Item {
                 HotkeySettings {}
                 AdvancedSettings {}
                 AboutSettings {}
+            }
+
+            AppScrollView {
+                id: searchResultsView
+                visible: settingsFilter.text.trim() !== ""
+                clip: true
+                rightPadding: Colors.metrics.spacing16
+                contentWidth: availableWidth
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: AppScrollBar {}
+
+                ColumnLayout {
+                    width: searchResultsView.availableWidth
+                    spacing: Colors.metrics.spacing12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            text: page.searchResults.length + (page.searchResults.length === 1 ? " matching option" : " matching options")
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                        }
+                        Item { Layout.fillWidth: true }
+                        AppButton {
+                            text: "Clear search"
+                            variant: "ghost"
+                            onClicked: settingsFilter.text = ""
+                        }
+                    }
+
+                    Text {
+                        visible: page.searchResults.length === 0
+                        Layout.fillWidth: true
+                        text: "No matching options found. Try terms like \"in-place\", \"overlay\", \"duck\", \"hotkey\", or \"cuda\"."
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontBody
+                        wrapMode: Text.Wrap
+                    }
+
+                    Repeater {
+                        model: page.searchResults
+                        Rectangle {
+                            id: hitCard
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: hitCol.implicitHeight + 24
+                            radius: Colors.metrics.radiusMd
+                            color: hitMouse.containsMouse ? Colors.colors.surface0 : Colors.colors.mantle
+                            border.width: 1
+                            border.color: hitMouse.containsMouse ? Colors.colors.accent : Colors.colors.border
+
+                            ColumnLayout {
+                                id: hitCol
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                spacing: 4
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Text {
+                                        text: hitCard.modelData.label
+                                        color: Colors.colors.textPrimary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontBody
+                                        font.weight: Font.Medium
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Badge {
+                                        text: hitCard.modelData.category + (hitCard.modelData.card ? " · " + hitCard.modelData.card : "")
+                                        tone: "neutral"
+                                    }
+                                }
+
+                                Text {
+                                    visible: hitCard.modelData.description !== ""
+                                    text: hitCard.modelData.description
+                                    color: Colors.colors.textSecondary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
+                            MouseArea {
+                                id: hitMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.jumpToResult(hitCard.modelData)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
