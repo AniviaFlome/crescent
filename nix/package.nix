@@ -181,6 +181,7 @@ py.buildPythonApplication (finalAttrs: {
       "''${gappsWrapperArgs[@]}"
       "''${qtWrapperArgs[@]}"
       --set-default QT_QPA_PLATFORM "wayland;xcb"
+      --set-default QT_QUICK_BACKEND software
       --set-default QT_QUICK_CONTROLS_STYLE Basic
       --set-default CRESCENT_HOOK_PRELOAD_LIB "$out/lib/crescent/libcrescent_hook.so"
       --set-default FONTCONFIG_FILE "${fontsConf}"

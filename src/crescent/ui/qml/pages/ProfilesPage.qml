@@ -620,7 +620,7 @@ Item {
 
                         Repeater {
                             model: [
-                                { key: "overlay_anchor", label: "Anchor", options: ["above", "below", "top", "bottom", "manual"] },
+                                { key: "overlay_anchor", label: "Anchor", options: ["above", "below", "top", "bottom", "manual", "inplace"] },
                                 { key: "overlay_mode", label: "Mode", options: ["translation", "bilingual", "source"] },
                                 { key: "overlay_font_weight", label: "Font weight", options: ["regular", "medium", "bold"] },
                                 { key: "overlay_text_align", label: "Alignment", options: ["left", "center"] }
