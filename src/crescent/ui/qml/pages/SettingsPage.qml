@@ -9,11 +9,11 @@ Item {
     id: page
 
     readonly property var categories: [
-        { icon: "sliders-horizontal", label: "General", keywords: "theme accent font live behavior tray clipboard history api tts speech anki config" },
+        { icon: "sliders-horizontal", label: "General", keywords: "theme accent font live behavior tray clipboard history api tts speech duck ducking anki config" },
         { icon: "monitor", label: "Capture", keywords: "backend portal grim mss interval poll trigger settle stability change threshold boxes window monitor" },
         { icon: "scan", label: "OCR", keywords: "engine rapid manga tesseract ocrspace gvision cuda gpu model onnx color filter vertical cleanup replace rules" },
         { icon: "languages", label: "Translation", keywords: "provider chain google deepl bing mymemory lingva libre ollama llm openai cache throttle context glossary prompt" },
-        { icon: "captions", label: "Overlay", keywords: "subtitle mode anchor offset width lines monitor fade font weight align line height opacity color plate radius padding edges click through blur preview" },
+        { icon: "captions", label: "Overlay", keywords: "subtitle mode anchor inplace in-game inpaint hud offset width lines monitor fade font weight align line height opacity color plate radius padding edges click through blur preview" },
         { icon: "keyboard", label: "Hotkeys", keywords: "shortcut global portal trigger niri hyprland sway kde gnome keybind capture pause overlay region palette minimize" },
         { icon: "terminal", label: "Advanced", keywords: "config json onboarding experimental hook frida" },
         { icon: "info", label: "About", keywords: "version license credits diagnostics troubleshooting" }

@@ -37,6 +37,66 @@ ScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "In-Place (In-Game)"
+            subtitle: "Replaces game text directly, matching font, color, and background"
+
+            SettingRow {
+                resetKey: "overlay_anchor"
+                label: "Enable in-place mode"
+                description: "Draw translations directly over original game text instead of a subtitle bar"
+                AppSwitch {
+                    checked: App.settings.values.overlay_anchor === "inplace"
+                    onToggled: App.settings.setValue("overlay_anchor", checked ? "inplace" : "above")
+                    Accessible.name: "Enable in-place mode"
+                }
+            }
+
+            SettingRow {
+                resetKey: "overlay_inplace_bg"
+                label: "Background blend"
+                description: "Auto uses solid match on boxes and smart inpaint on 3D scenes"
+                SettingComboBox {
+                    Layout.preferredWidth: 170
+                    configKey: "overlay_inplace_bg"
+                    model: root.inplaceBgModes
+                    displayFor: function(name) { return Labels.option(name) }
+                    Accessible.name: "In-place background blend"
+                }
+            }
+
+            SettingRow {
+                resetKey: "overlay_inplace_match_font"
+                label: "Match game font"
+                description: "Auto-select sans, serif, condensed, sci-fi, or monospace archetype"
+                SettingSwitch {
+                    configKey: "overlay_inplace_match_font"
+                    Accessible.name: "Match game font"
+                }
+            }
+
+            SettingRow {
+                resetKey: "overlay_inplace_hide_on_capture"
+                label: "Hide during capture"
+                description: "Briefly hides in-place overlay on monitor capture to avoid self-OCR"
+                SettingSwitch {
+                    configKey: "overlay_inplace_hide_on_capture"
+                    Accessible.name: "Hide overlay during capture"
+                }
+            }
+
+            SettingRow {
+                resetKey: "ocr_filter_hud_noise"
+                label: "Filter HUD noise"
+                description: "Skip pure numbers, timers, and FPS counters"
+                SettingSwitch {
+                    configKey: "ocr_filter_hud_noise"
+                    Accessible.name: "Filter HUD noise"
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Content"
             subtitle: "What the subtitle shows"
 
@@ -111,53 +171,6 @@ ScrollView {
                     model: root.overlayAnchors
                     displayFor: function(name) { return Labels.option(name) }
                     Accessible.name: "Overlay anchor"
-                }
-            }
-
-            SettingRow {
-                visible: App.settings.values.overlay_anchor === "inplace"
-                resetKey: "overlay_inplace_bg"
-                label: "Background blend"
-                description: "Auto uses solid match on boxes and smart inpaint on 3D scenes"
-                SettingComboBox {
-                    Layout.preferredWidth: 170
-                    configKey: "overlay_inplace_bg"
-                    model: root.inplaceBgModes
-                    displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "In-place background blend"
-                }
-            }
-
-            SettingRow {
-                visible: App.settings.values.overlay_anchor === "inplace"
-                resetKey: "overlay_inplace_match_font"
-                label: "Match game font"
-                description: "Auto-select sans, serif, condensed, sci-fi, or monospace archetype"
-                SettingSwitch {
-                    configKey: "overlay_inplace_match_font"
-                    Accessible.name: "Match game font"
-                }
-            }
-
-            SettingRow {
-                visible: App.settings.values.overlay_anchor === "inplace"
-                resetKey: "overlay_inplace_hide_on_capture"
-                label: "Hide during capture"
-                description: "Briefly hides in-place overlay on monitor capture to avoid self-OCR"
-                SettingSwitch {
-                    configKey: "overlay_inplace_hide_on_capture"
-                    Accessible.name: "Hide overlay during capture"
-                }
-            }
-
-            SettingRow {
-                visible: App.settings.values.overlay_anchor === "inplace"
-                resetKey: "ocr_filter_hud_noise"
-                label: "Filter HUD noise"
-                description: "Skip pure numbers, timers, and FPS counters"
-                SettingSwitch {
-                    configKey: "ocr_filter_hud_noise"
-                    Accessible.name: "Filter HUD noise"
                 }
             }
 
