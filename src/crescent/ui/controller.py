@@ -107,6 +107,7 @@ class AppController(QObject):
     inputRequested = Signal(int, object)
     dictLookupRequested = Signal(int, str)
     ankiSendRequested = Signal(int, object)
+    _hookSearchReady = Signal(object)
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -233,6 +234,7 @@ class AppController(QObject):
         self._worker.moveToThread(self._thread)
         self._thread.finished.connect(self._worker.deleteLater)
         self.configureRequested.connect(self._worker.configure)
+        self._hookSearchReady.connect(self._on_hook_search_results)
         self.processRequested.connect(self._worker.process)
         self.providerCheckRequested.connect(self._worker.checkProvider)
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
@@ -2754,11 +2756,8 @@ class AppController(QObject):
                 hits = mgr.search_hooks(q)
             except Exception:
                 hits = []
-            from PySide6.QtCore import Q_ARG, QMetaObject, Qt
-            QMetaObject.invokeMethod(
-                ctrl, "_on_hook_search_results", Qt.ConnectionType.QueuedConnection,
-                Q_ARG(object, hits),
-            )
+            if not ctrl._shutdown_done:
+                ctrl._hookSearchReady.emit(hits)
 
         Thread(target=_run, name="crescent-hook-search", daemon=True).start()
 

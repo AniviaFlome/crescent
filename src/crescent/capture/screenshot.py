@@ -22,8 +22,10 @@ def grab_screenshot() -> bytes | None:
     """Full-screen PNG bytes via org.freedesktop.portal.Screenshot, or None."""
     sub = None
     timer = None
+    timeout_source = None
     bus = None
     glib = None
+    ctx = None
     try:
         import gi
         gi.require_version("Gio", "2.0")
@@ -33,7 +35,12 @@ def grab_screenshot() -> bytes | None:
 
         glib = GLib
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        loop = GLib.MainLoop()
+        if hasattr(GLib, "MainContext") and hasattr(GLib, "timeout_source_new"):
+            ctx = GLib.MainContext.new()
+            ctx.push_thread_default()
+            loop = GLib.MainLoop(ctx)
+        else:
+            loop = GLib.MainLoop()
         out: dict = {}
         err: list = []
         req = None
@@ -60,9 +67,10 @@ def grab_screenshot() -> bytes | None:
                 err.append(str(e))
             loop.quit()
 
-        def on_timeout():
-            nonlocal timer
+        def on_timeout(*_a):
+            nonlocal timer, timeout_source
             timer = None
+            timeout_source = None
             loop.quit()
             return False
 
@@ -84,7 +92,12 @@ def grab_screenshot() -> bytes | None:
             on_response(None, None, req, None, None, pending[req])
         pending.clear()
         if not received:
-            timer = GLib.timeout_add_seconds(60, on_timeout)
+            if ctx is not None:
+                timeout_source = GLib.timeout_source_new(60_000)
+                timeout_source.set_callback(on_timeout)
+                timeout_source.attach(ctx)
+            else:
+                timer = GLib.timeout_add_seconds(60, on_timeout)
             loop.run()
         if not received and req:
             try:
@@ -102,6 +115,11 @@ def grab_screenshot() -> bytes | None:
     except Exception:
         return None
     finally:
+        if timeout_source is not None:
+            try:
+                timeout_source.destroy()
+            except Exception:
+                pass
         if timer is not None and glib is not None:
             try:
                 glib.source_remove(timer)
@@ -110,5 +128,10 @@ def grab_screenshot() -> bytes | None:
         if sub is not None and bus is not None:
             try:
                 bus.signal_unsubscribe(sub)
+            except Exception:
+                pass
+        if ctx is not None:
+            try:
+                ctx.pop_thread_default()
             except Exception:
                 pass

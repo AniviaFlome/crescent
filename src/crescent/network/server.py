@@ -62,6 +62,7 @@ class _Handler(BaseHTTPRequestHandler):
             if parsed.path == "/health":
                 return self._send({"ok": True})
             if parsed.path == "/api/list/translator":
+                c = None
                 try:
                     from ..translate.chain import TranslatorChain
                     factory = self._factory()
@@ -70,6 +71,12 @@ class _Handler(BaseHTTPRequestHandler):
                     names = [getattr(t, "name", "?") for t in c.translators]
                 except Exception:
                     names = ["google"]
+                finally:
+                    if c is not None and hasattr(c, "close"):
+                        try:
+                            c.close()
+                        except Exception:
+                            pass
                 return self._send({"translators": names})
             if parsed.path == "/api/translate":
                 text = (qs.get("text") or [""])[0]
@@ -82,7 +89,14 @@ class _Handler(BaseHTTPRequestHandler):
                 if chain is None:
                     from ..translate.chain import TranslatorChain
                     chain = TranslatorChain.from_names(["google"], use_cache=False)
-                out = chain.translate(text, src, dst, None)
+                try:
+                    out = chain.translate(text, src, dst, None)
+                finally:
+                    if hasattr(chain, "close"):
+                        try:
+                            chain.close()
+                        except Exception:
+                            pass
                 if out.result is None:
                     return self._send({"error": "; ".join(out.errors)}, 502)
                 return self._send({"src": text, "dst": out.result.text,

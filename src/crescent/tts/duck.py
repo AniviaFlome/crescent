@@ -20,7 +20,7 @@ _TTS_STREAM_NAMES = frozenset({
 })
 
 _DUCK_LOCK = threading.Lock()
-_DUCKED: dict[int, int] = {}  # sink_input_id -> original volume pct
+_DUCKED: dict[int, tuple[int, int]] = {}  # sink_input_id -> (original_volume_pct, refcount)
 
 
 def _is_tts_stream(props: dict) -> bool:
@@ -120,7 +120,8 @@ def restore_ducked() -> None:
     with _DUCK_LOCK:
         items = list(_DUCKED.items())
         _DUCKED.clear()
-    for idx, orig_pct in items:
+    for idx, entry in items:
+        orig_pct = entry[0] if isinstance(entry, tuple) else int(entry)
         _set_sink_input_volume(idx, orig_pct)
 
 
@@ -132,16 +133,23 @@ def duck_audio(volume_pct: int = 30):
         yield
         return
 
-    saved: list[tuple[int, int]] = []
+    acquired: list[int] = []
     try:
         for idx, orig_pct, props in _list_sink_inputs():
             if orig_pct <= 0 or _is_tts_stream(props):
                 continue
             target = max(5, min(95, round(orig_pct * pct / 100.0)))
-            if target < orig_pct:
-                with _DUCK_LOCK:
-                    _DUCKED.setdefault(idx, orig_pct)
-                saved.append((idx, orig_pct))
+            should_duck = False
+            with _DUCK_LOCK:
+                if idx in _DUCKED:
+                    orig, count = _DUCKED[idx]
+                    _DUCKED[idx] = (orig, count + 1)
+                    acquired.append(idx)
+                elif target < orig_pct:
+                    _DUCKED[idx] = (orig_pct, 1)
+                    acquired.append(idx)
+                    should_duck = True
+            if should_duck:
                 _set_sink_input_volume(idx, target)
     except Exception:
         pass
@@ -149,7 +157,16 @@ def duck_audio(volume_pct: int = 30):
     try:
         yield
     finally:
-        for idx, orig_pct in saved:
+        for idx in acquired:
+            restore_to: int | None = None
             with _DUCK_LOCK:
-                restored = _DUCKED.pop(idx, orig_pct)
-            _set_sink_input_volume(idx, restored)
+                entry = _DUCKED.get(idx)
+                if entry is not None:
+                    orig, count = entry
+                    if count <= 1:
+                        _DUCKED.pop(idx, None)
+                        restore_to = orig
+                    else:
+                        _DUCKED[idx] = (orig, count - 1)
+            if restore_to is not None:
+                _set_sink_input_volume(idx, restore_to)

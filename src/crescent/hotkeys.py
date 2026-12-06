@@ -98,6 +98,7 @@ class GlobalShortcutsPortal:
         Gio, GLib = self._require()
         if not shortcuts:
             return []
+        self.close()
         try:
             bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         except Exception as e:
@@ -127,13 +128,17 @@ class GlobalShortcutsPortal:
             })
             for s in shortcuts
         ]
-        self._request(bus, "BindShortcuts",
-                      GLib.Variant("(oa(sa{sv})sa{sv})", (
-                          session_path,
-                          entries,
-                          "",
-                          {"handle_token": GLib.Variant("s", token + "b")},
-                      )))
+        try:
+            self._request(bus, "BindShortcuts",
+                          GLib.Variant("(oa(sa{sv})sa{sv})", (
+                              session_path,
+                              entries,
+                              "",
+                              {"handle_token": GLib.Variant("s", token + "b")},
+                          )))
+        except Exception:
+            self.close()
+            raise
         self._subscribe_activated(bus)
         self._start_pump()
         return [s.id for s in shortcuts]
@@ -274,6 +279,10 @@ class GlobalShortcutsPortal:
 
     def close(self) -> None:
         self._pump_stop.set()
+        t = self._pump_thread
+        if t is not None and t.is_alive() and threading.current_thread() is not t:
+            t.join(timeout=0.5)
+        self._pump_thread = None
         try:
             if self._bus is not None and self._sub is not None:
                 self._bus.signal_unsubscribe(self._sub)
@@ -284,3 +293,5 @@ class GlobalShortcutsPortal:
         self._sub = None
         self._session = None
         self._bus = None
+        self._ctx = None
+        self._callback = None

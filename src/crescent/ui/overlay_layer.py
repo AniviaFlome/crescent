@@ -1320,10 +1320,17 @@ def _run_child() -> int:
 
     win.connect("size-allocate", on_size_allocate)
 
+    io_hup = getattr(GLib, "IO_HUP", 0)
+    io_err = getattr(GLib, "IO_ERR", 0)
+
     def on_stdin(_fd, condition):
+        if condition is not None and (condition & (io_hup | io_err)) and not (condition & GLib.IO_IN):
+            Gtk.main_quit()
+            return False
         try:
             line = sys.stdin.readline()
         except Exception:
+            Gtk.main_quit()
             return False
         if not line:
             Gtk.main_quit()
@@ -1338,7 +1345,11 @@ def _run_child() -> int:
             return False
         return True
 
-    GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN, on_stdin)
+    GLib.io_add_watch(
+        sys.stdin.fileno(),
+        GLib.IO_IN | io_hup | io_err,
+        on_stdin,
+    )
 
     # Start hidden: no placeholder surface. The first show_text maps it.
     # (Previously show_all() here left a "pick a region" banner on screen

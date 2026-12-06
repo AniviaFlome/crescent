@@ -25,16 +25,23 @@ class TranslationCache:
         self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
         if cache_dir is not None:
+            conn: sqlite3.Connection | None = None
             try:
                 cache_dir.mkdir(parents=True, exist_ok=True)
-                self._db = sqlite3.connect(str(cache_dir / "trans_cache.sqlite"),
-                                           check_same_thread=False)
-                self._db.execute(
+                conn = sqlite3.connect(str(cache_dir / "trans_cache.sqlite"),
+                                       check_same_thread=False)
+                conn.execute(
                     "CREATE TABLE IF NOT EXISTS t "
                     "(k TEXT PRIMARY KEY, provider TEXT, src TEXT, dst TEXT, "
                     " src_text TEXT, dst_text TEXT, t REAL)")
-                self._db.commit()
+                conn.commit()
+                self._db = conn
             except Exception:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
                 self._db = None
 
     def get(self, provider: str, src: str, dst: str, text: str) -> str | None:
