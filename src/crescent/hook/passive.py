@@ -160,12 +160,19 @@ _WS_MAX_HEADER_BYTES = 16 * 1024
 _WS_MAX_FRAME_BYTES = 1024 * 1024
 
 
-def _decode_ws_frames(buf: bytearray) -> tuple[list[str], bool]:
+def _decode_ws_frames(
+    buf: bytearray,
+    *,
+    fragments: list[bytes] | None = None,
+    pongs: list[bytes] | None = None,
+) -> tuple[list[str], bool]:
     """Decode complete RFC 6455 frames from a server-side client buffer."""
     texts: list[str] = []
     closed = False
+    frags = fragments if fragments is not None else []
     while len(buf) >= 2:
         b0, b1 = buf[0], buf[1]
+        fin = bool(b0 & 0x80)
         opcode = b0 & 0x0F
         masked = bool(b1 & 0x80)
         length = b1 & 0x7F
@@ -196,8 +203,25 @@ def _decode_ws_frames(buf: bytearray) -> tuple[list[str], bool]:
         if opcode == 0x8:
             closed = True
             break
+        if opcode == 0x9:
+            if pongs is not None:
+                pongs.append(data[:125])
+            continue
         if opcode == 0x1:
-            texts.append(data.decode("utf-8", errors="replace"))
+            frags.clear()
+            if fin:
+                texts.append(data.decode("utf-8", errors="replace"))
+            else:
+                frags.append(data)
+        elif opcode == 0x0 and frags:
+            if sum(len(f) for f in frags) + len(data) > _WS_MAX_FRAME_BYTES:
+                closed = True
+                frags.clear()
+                break
+            frags.append(data)
+            if fin:
+                texts.append(b"".join(frags).decode("utf-8", errors="replace"))
+                frags.clear()
     return texts, closed
 
 
@@ -254,10 +278,6 @@ class WebSocketHookBackend(HookBackend):
                     pass
                 raise
             self._srv = srv
-            self._thread = threading.Thread(
-                target=self._server_loop, name="crescent-ws-hook-server", daemon=True
-            )
-            self._thread.start()
             self._status = HookStatus(
                 attached=True,
                 process=f"ws://{host}:{self._bound_port}",
@@ -266,14 +286,14 @@ class WebSocketHookBackend(HookBackend):
                 backend=self.name,
                 kind="passive",
             )
+            self._thread = threading.Thread(
+                target=self._server_loop, name="crescent-ws-hook-server", daemon=True
+            )
+            self._thread.start()
             return self._status
 
         ws = _WsClient(url, timeout=4.0)
         self._ws = ws
-        self._thread = threading.Thread(
-            target=self._client_loop, name="crescent-ws-hook-client", daemon=True
-        )
-        self._thread.start()
         self._status = HookStatus(
             attached=True,
             process=url,
@@ -282,6 +302,10 @@ class WebSocketHookBackend(HookBackend):
             backend=self.name,
             kind="passive",
         )
+        self._thread = threading.Thread(
+            target=self._client_loop, name="crescent-ws-hook-client", daemon=True
+        )
+        self._thread.start()
         return self._status
 
     def _emit_raw(self, raw: str) -> None:
@@ -330,7 +354,7 @@ class WebSocketHookBackend(HookBackend):
                         try:
                             conn, _ = srv.accept()
                             conn.setblocking(False)
-                            clients[conn] = {"upgraded": False, "buf": bytearray()}
+                            clients[conn] = {"upgraded": False, "buf": bytearray(), "frags": []}
                             sel.register(conn, selectors.EVENT_READ, data="client")
                         except OSError:
                             pass
@@ -389,7 +413,15 @@ class WebSocketHookBackend(HookBackend):
                             if len(buf) > _WS_MAX_FRAME_BYTES + 16:
                                 self._drop_client(sel, clients, conn)
                                 continue
-                            texts, closed = _decode_ws_frames(buf)
+                            pongs: list[bytes] = []
+                            texts, closed = _decode_ws_frames(
+                                buf, fragments=st["frags"], pongs=pongs
+                            )
+                            for payload in pongs:
+                                try:
+                                    conn.sendall(bytes([0x8A, len(payload)]) + payload)
+                                except OSError:
+                                    closed = True
                             for t in texts:
                                 self._emit_raw(t)
                             if closed:
@@ -419,18 +451,23 @@ class WebSocketHookBackend(HookBackend):
         ws = self._ws
         self._ws = None
         if ws is not None:
-            ws.close()
+            try:
+                ws._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         srv = self._srv
         self._srv = None
+        t = self._thread
+        self._thread = None
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=1.0)
+        if ws is not None:
+            ws.close()
         if srv is not None:
             try:
                 srv.close()
             except OSError:
                 pass
-        t = self._thread
-        self._thread = None
-        if t is not None and t is not threading.current_thread():
-            t.join(timeout=1.0)
         self._bound_port = 0
         self._status = HookStatus(backend=self.name)
 

@@ -137,12 +137,18 @@ class _WsClient:
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         self._sock.sendall(bytes(header) + masked)
 
-    def _recv_exact(self, n: int, *, wait_after_first: bool = False) -> bytes:
+    _MAX_FRAME_BYTES = 16 * 1024 * 1024
+
+    def _recv_exact(
+        self, n: int, *, wait_after_first: bool = False, stop_ev: threading.Event | None = None
+    ) -> bytes:
         while len(self._buf) < n:
+            if stop_ev is not None and stop_ev.is_set():
+                raise EOFError("WebSocket stopped")
             try:
                 chunk = self._sock.recv(4096)
             except TimeoutError:
-                if wait_after_first:
+                if wait_after_first and (stop_ev is None or not stop_ev.is_set()):
                     continue
                 raise
             if not chunk:
@@ -152,11 +158,18 @@ class _WsClient:
         self._buf = self._buf[n:]
         return out
 
-    def recv_text(self) -> str | None:
+    def _send_pong(self, payload: bytes) -> None:
+        p = payload[:125]
+        mask = os.urandom(4)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(p))
+        self._sock.sendall(bytes([0x8A, 0x80 | len(p)]) + mask + masked)
+
+    def recv_text(self, stop_ev: threading.Event | None = None) -> str | None:
         fragments: list[bytes] = []
+        total = 0
         while True:
             try:
-                hdr = self._recv_exact(2, wait_after_first=bool(fragments))
+                hdr = self._recv_exact(2, wait_after_first=bool(fragments), stop_ev=stop_ev)
             except TimeoutError:
                 return None
             fin = bool(hdr[0] & 0x80)
@@ -164,22 +177,25 @@ class _WsClient:
             masked = bool(hdr[1] & 0x80)
             length = hdr[1] & 0x7F
             if length == 126:
-                length = struct.unpack("!H", self._recv_exact(2, wait_after_first=True))[0]
+                length = struct.unpack("!H", self._recv_exact(2, wait_after_first=True, stop_ev=stop_ev))[0]
             elif length == 127:
-                length = struct.unpack("!Q", self._recv_exact(8, wait_after_first=True))[0]
-            mask = self._recv_exact(4, wait_after_first=True) if masked else b""
-            data = self._recv_exact(length, wait_after_first=True)
+                length = struct.unpack("!Q", self._recv_exact(8, wait_after_first=True, stop_ev=stop_ev))[0]
+            if length > self._MAX_FRAME_BYTES or total + length > self._MAX_FRAME_BYTES:
+                raise EOFError("WebSocket frame too large")
+            mask = self._recv_exact(4, wait_after_first=True, stop_ev=stop_ev) if masked else b""
+            data = self._recv_exact(length, wait_after_first=True, stop_ev=stop_ev)
             if masked:
                 data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
             if opcode == 0x8:  # close
                 raise EOFError("WebSocket close frame")
-            if opcode == 0x9:  # ping -> pong
-                self._sock.sendall(b"\x8a\x80" + os.urandom(4))
+            if opcode == 0x9:  # ping -> pong (echo payload per RFC 6455 §5.5.3)
+                self._send_pong(data)
                 if not fragments:
                     return None
                 continue
             if opcode == 0x1 or (opcode == 0x0 and fragments):
                 fragments.append(data)
+                total += len(data)
                 if fin:
                     return b"".join(fragments).decode("utf-8", errors="replace")
                 continue
@@ -283,8 +299,6 @@ class CdpBackend(HookBackend):
             ws.close()
             raise
 
-        self._thread = threading.Thread(target=self._read_loop, name="crescent-cdp-hook", daemon=True)
-        self._thread.start()
         self._status = HookStatus(
             attached=True,
             process=title,
@@ -293,6 +307,8 @@ class CdpBackend(HookBackend):
             backend=self.name,
             kind="native",
         )
+        self._thread = threading.Thread(target=self._read_loop, name="crescent-cdp-hook", daemon=True)
+        self._thread.start()
         return self._status
 
     def _send_cdp(self, method: str, params: dict) -> None:
@@ -307,7 +323,7 @@ class CdpBackend(HookBackend):
             return
         while not self._stop_ev.is_set():
             try:
-                raw = ws.recv_text()
+                raw = ws.recv_text(stop_ev=self._stop_ev)
             except EOFError:
                 break
             except Exception:
@@ -351,11 +367,16 @@ class CdpBackend(HookBackend):
         ws = self._ws
         self._ws = None
         if ws is not None:
-            ws.close()
+            try:
+                ws._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         t = self._thread
         self._thread = None
         if t is not None and t is not threading.current_thread():
             t.join(timeout=1.0)
+        if ws is not None:
+            ws.close()
         self._status = HookStatus(backend=self.name)
 
     @property

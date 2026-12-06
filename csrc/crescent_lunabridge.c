@@ -10,10 +10,12 @@
  *   i686-w64-mingw32-gcc   -O2 -Wall -Wextra csrc/crescent_lunabridge.c -o crescent-lunabridge32.exe
  *   x86_64-w64-mingw32-gcc -O2 -Wall -Wextra csrc/crescent_lunabridge.c -o crescent-lunabridge64.exe
  */
+#define __USE_MINGW_ANSI_STDIO 1
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <tlhelp32.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <io.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -118,11 +120,11 @@ static void on_create(const wchar_t *name, const wchar_t *hcode, ThreadParam tp)
     char *u_name = wide_to_utf8(name);
     char *u_code = wide_to_utf8(hcode);
     EnterCriticalSection(&g_out_lock);
-    printf("{\"v\":1,\"type\":\"thread_create\",\"pid\":%lu,\"addr\":\"0x%llx\",\"ctx\":%llu,\"ctx2\":%llu,\"name\":",
+    printf("{\"v\":1,\"type\":\"thread_create\",\"pid\":%lu,\"addr\":\"0x%" PRIx64 "\",\"ctx\":%" PRIu64 ",\"ctx2\":%" PRIu64 ",\"name\":",
            (unsigned long)tp.processId,
-           (unsigned long long)tp.addr,
-           (unsigned long long)tp.ctx,
-           (unsigned long long)tp.ctx2);
+           tp.addr,
+           tp.ctx,
+           tp.ctx2);
     print_json_escaped(u_name);
     fputs(",\"hcode\":", stdout);
     print_json_escaped(u_code);
@@ -135,11 +137,11 @@ static void on_create(const wchar_t *name, const wchar_t *hcode, ThreadParam tp)
 
 static void on_destroy(ThreadParam tp) {
     EnterCriticalSection(&g_out_lock);
-    printf("{\"v\":1,\"type\":\"thread_remove\",\"pid\":%lu,\"addr\":\"0x%llx\",\"ctx\":%llu,\"ctx2\":%llu}\n",
+    printf("{\"v\":1,\"type\":\"thread_remove\",\"pid\":%lu,\"addr\":\"0x%" PRIx64 "\",\"ctx\":%" PRIu64 ",\"ctx2\":%" PRIu64 "}\n",
            (unsigned long)tp.processId,
-           (unsigned long long)tp.addr,
-           (unsigned long long)tp.ctx,
-           (unsigned long long)tp.ctx2);
+           tp.addr,
+           tp.ctx,
+           tp.ctx2);
     fflush(stdout);
     LeaveCriticalSection(&g_out_lock);
 }
@@ -149,11 +151,11 @@ static void on_output(const wchar_t *name, const wchar_t *hcode, ThreadParam tp,
     char *u_code = wide_to_utf8(hcode);
     char *u_text = wide_to_utf8(output);
     EnterCriticalSection(&g_out_lock);
-    printf("{\"v\":1,\"type\":\"text\",\"pid\":%lu,\"addr\":\"0x%llx\",\"ctx\":%llu,\"ctx2\":%llu,\"name\":",
+    printf("{\"v\":1,\"type\":\"text\",\"pid\":%lu,\"addr\":\"0x%" PRIx64 "\",\"ctx\":%" PRIu64 ",\"ctx2\":%" PRIu64 ",\"name\":",
            (unsigned long)tp.processId,
-           (unsigned long long)tp.addr,
-           (unsigned long long)tp.ctx,
-           (unsigned long long)tp.ctx2);
+           tp.addr,
+           tp.ctx,
+           tp.ctx2);
     print_json_escaped(u_name);
     fputs(",\"hcode\":", stdout);
     print_json_escaped(u_code);
@@ -181,8 +183,8 @@ static void on_hostinfo(int type, const wchar_t *output) {
 static void on_hookinsert(DWORD pid, uint64_t addr, const wchar_t *hcode) {
     char *u_code = wide_to_utf8(hcode);
     EnterCriticalSection(&g_out_lock);
-    printf("{\"v\":1,\"type\":\"hook_inserted\",\"pid\":%lu,\"addr\":\"0x%llx\",\"hcode\":",
-           (unsigned long)pid, (unsigned long long)addr);
+    printf("{\"v\":1,\"type\":\"hook_inserted\",\"pid\":%lu,\"addr\":\"0x%" PRIx64 "\",\"hcode\":",
+           (unsigned long)pid, addr);
     print_json_escaped(u_code);
     fputs("}\n", stdout);
     fflush(stdout);
@@ -386,8 +388,9 @@ int main(int argc, char **argv) {
 #endif
     wchar_t *w_dll = dll_arg ? utf8_to_wide(dll_arg) : _wcsdup(default_dll);
     wcsncpy(g_dll_dir, w_dll, MAX_PATH - 1);
-    wchar_t *slash = wcsrchr(g_dll_dir, L'\\');
-    if (!slash) slash = wcsrchr(g_dll_dir, L'/');
+    wchar_t *bslash = wcsrchr(g_dll_dir, L'\\');
+    wchar_t *fslash = wcsrchr(g_dll_dir, L'/');
+    wchar_t *slash = (bslash && fslash) ? (bslash > fslash ? bslash : fslash) : (bslash ? bslash : fslash);
     if (slash) *slash = L'\0';
     else g_dll_dir[0] = L'\0';
 
@@ -483,6 +486,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    DeleteCriticalSection(&g_out_lock);
+    /* LunaHost background threads may still call callbacks using g_out_lock. */
+    ExitProcess(0);
     return 0;
 }

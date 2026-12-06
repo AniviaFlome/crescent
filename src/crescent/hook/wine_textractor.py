@@ -238,26 +238,9 @@ class TextractorCliBackend(HookBackend):
         if p is None or p.stdout is None:
             return
         utf16_mode = False
-        while not self._stop_ev.is_set():
-            try:
-                raw = p.stdout.readline()
-            except Exception:
-                break
-            if not raw:
-                break
-            # TextractorCLI emits UTF-16LE where '\n' is b'\x0a\x00'. readline()
-            # splits on b'\x0a', leaving the trailing b'\x00' as the first byte
-            # of the next readline() call. Consume/strip that stray leading NUL
-            # so every subsequent line stays 2-byte aligned.
-            if utf16_mode and raw.startswith(b"\x00"):
-                raw = raw[1:]
-            if not utf16_mode and (
-                raw.startswith(b"\xff\xfe")
-                or (len(raw) >= 4 and raw[1::2].count(0) > len(raw) // 6)
-            ):
-                utf16_mode = True
-            if utf16_mode and len(raw) % 2 == 1 and raw.endswith(b"\n"):
-                raw += b"\x00"
+        buf = bytearray()
+
+        def _dispatch_raw(raw: bytes) -> None:
             line = decode_textractor_chunk(raw)
             for sub in line.splitlines():
                 ev = parse_textractor_line(sub)
@@ -273,6 +256,47 @@ class TextractorCliBackend(HookBackend):
                         self._console_seq += 1
                         self._console_lines.append((self._console_seq, sub.strip()))
                         del self._console_lines[:-100]
+
+        read_fn = getattr(p.stdout, "read1", None) or p.stdout.read
+        while not self._stop_ev.is_set():
+            try:
+                chunk = read_fn(4096)
+            except Exception:
+                break
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if not utf16_mode and (
+                buf.startswith(b"\xff\xfe")
+                or (len(buf) >= 4 and buf[1::2].count(0) > len(buf) // 6)
+            ):
+                utf16_mode = True
+                if buf.startswith(b"\xff\xfe"):
+                    del buf[:2]
+            if utf16_mode:
+                # Split only on 2-byte-aligned UTF-16LE '\n' (b'\x0a\x00') so CJK
+                # chars with low byte 0x0A (e.g. 上 U+4E0A, 《 U+300A) are never split.
+                while True:
+                    nl_pos = -1
+                    for i in range(0, len(buf) - 1, 2):
+                        if buf[i] == 0x0A and buf[i + 1] == 0x00:
+                            nl_pos = i
+                            break
+                    if nl_pos < 0:
+                        break
+                    raw_line = bytes(buf[: nl_pos + 2])
+                    del buf[: nl_pos + 2]
+                    _dispatch_raw(raw_line)
+            else:
+                while True:
+                    nl_pos = buf.find(b"\n")
+                    if nl_pos < 0:
+                        break
+                    raw_line = bytes(buf[: nl_pos + 1])
+                    del buf[: nl_pos + 1]
+                    _dispatch_raw(raw_line)
+        if buf:
+            _dispatch_raw(bytes(buf))
 
     def insert_hook_code(self, code: str) -> bool:
         ok, err = validate_hook_code(code)
@@ -324,9 +348,10 @@ class TextractorCliBackend(HookBackend):
             except Exception:
                 try:
                     p.kill()
+                    p.wait(timeout=1.0)
                 except Exception:
                     pass
-            for pipe in (getattr(p, "stdout", None), getattr(p, "stderr", None)):
+            for pipe in (getattr(p, "stdin", None), getattr(p, "stdout", None), getattr(p, "stderr", None)):
                 if pipe is not None:
                     try:
                         pipe.close()

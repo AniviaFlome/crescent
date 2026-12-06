@@ -187,7 +187,6 @@ def inspect_process(pid: int, *, proc_root: Path = Path("/proc")) -> ProcessInfo
         exe_base in _WINE_EXES
         or first_low.endswith(".exe")
         or any(tok.lower().endswith(".exe") for tok in cmdline_parts[:3])
-        or bool(env.get("WINEPREFIX") or env.get("STEAM_COMPAT_DATA_PATH"))
     )
 
     wine_prefix = (env.get("WINEPREFIX") or "").strip()

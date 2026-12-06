@@ -24,6 +24,21 @@ from .wine_env import (
 )
 
 
+def _to_wine_path(path: str) -> str:
+    """Convert an absolute Linux POSIX path to a Wine Z:\\... path."""
+    s = str(path or "").strip()
+    if s.startswith("/"):
+        return "Z:" + s.replace("/", "\\")
+    return s
+
+
+def _safe_int(val, default: int = 0) -> int:
+    try:
+        return int(val) if val is not None and val != "" else default
+    except (TypeError, ValueError):
+        return default
+
+
 class LunaHookBridgeBackend(HookBackend):
     name = "lunahook"
 
@@ -134,7 +149,7 @@ class LunaHookBridgeBackend(HookBackend):
                     self._ready_msg = msg
                     self._cv.notify_all()
             elif mtype in ("ack", "procs"):
-                rid = int(msg.get("id") or 0)
+                rid = _safe_int(msg.get("id"), 0)
                 with self._lock:
                     self._replies[rid] = msg
                     self._cv.notify_all()
@@ -154,9 +169,9 @@ class LunaHookBridgeBackend(HookBackend):
                     info=str(msg.get("name") or "lunahook"),
                     thread_name=str(msg.get("name") or "lunahook"),
                     hook_code=str(msg.get("hcode") or ""),
-                    ctx=int(msg.get("ctx") or 0),
-                    ctx2=int(msg.get("ctx2") or 0),
-                    pid=int(msg.get("pid") or self._win_pid),
+                    ctx=_safe_int(msg.get("ctx"), 0),
+                    ctx2=_safe_int(msg.get("ctx2"), 0),
+                    pid=_safe_int(msg.get("pid"), self._win_pid),
                 )
                 try:
                     from .threads import compute_thread_id
@@ -196,7 +211,7 @@ class LunaHookBridgeBackend(HookBackend):
             )
 
         argv, env = build_in_prefix_command(
-            proc_info, bridge_exe, ["--dll", host_dll],
+            proc_info, bridge_exe, ["--dll", _to_wine_path(host_dll)],
             wine_prefix_override=self.wine_prefix,
         )
         self._stop_ev.clear()
@@ -309,11 +324,11 @@ class LunaHookBridgeBackend(HookBackend):
         if p is not None:
             try:
                 if p.stdin is not None:
-                    if self._win_pid:
-                        p.stdin.write((json.dumps({"cmd": "detach", "pid": self._win_pid}) + "\n").encode())
-                    p.stdin.write(b'{"cmd":"quit"}\n')
-                    p.stdin.flush()
-                    p.stdin.close()
+                    with self._lock:
+                        if self._win_pid:
+                            p.stdin.write((json.dumps({"cmd": "detach", "pid": self._win_pid}) + "\n").encode())
+                        p.stdin.write(b'{"cmd":"quit"}\n')
+                        p.stdin.flush()
             except Exception:
                 pass
             try:
@@ -322,9 +337,10 @@ class LunaHookBridgeBackend(HookBackend):
             except Exception:
                 try:
                     p.kill()
+                    p.wait(timeout=1.0)
                 except Exception:
                     pass
-            for pipe in (getattr(p, "stdout", None), getattr(p, "stderr", None)):
+            for pipe in (getattr(p, "stdin", None), getattr(p, "stdout", None), getattr(p, "stderr", None)):
                 if pipe is not None:
                     try:
                         pipe.close()

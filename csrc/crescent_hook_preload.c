@@ -28,6 +28,27 @@ static int g_sock_fd = -2; /* -2 = uninitialized, -1 = disabled/failed, >=0 = co
 static int g_freetype_enabled = -1;
 static __thread int t_in_hook = 0;
 
+static void atfork_prepare(void) {
+    pthread_mutex_lock(&g_sock_lock);
+}
+
+static void atfork_parent(void) {
+    pthread_mutex_unlock(&g_sock_lock);
+}
+
+static void atfork_child(void) {
+    pthread_mutex_init(&g_sock_lock, NULL);
+    if (g_sock_fd >= 0) {
+        close(g_sock_fd);
+    }
+    g_sock_fd = -2;
+}
+
+__attribute__((constructor))
+static void crescent_hook_init(void) {
+    (void)pthread_atfork(atfork_prepare, atfork_parent, atfork_child);
+}
+
 static void connect_socket_locked(void) {
     if (g_sock_fd != -2) return;
     const char *path = getenv("CRESCENT_HOOK_SOCK");
@@ -87,6 +108,7 @@ static void emit_utf8(const char *sym, uintptr_t ctx, const char *text, int leng
     }
     if (len == 0) return;
 
+    int saved_errno = errno;
     t_in_hook = 1;
     pthread_mutex_lock(&g_sock_lock);
     if (g_sock_fd == -2) connect_socket_locked();
@@ -104,7 +126,9 @@ static void emit_utf8(const char *sym, uintptr_t ctx, const char *text, int leng
             buf[total++] = '}';
             buf[total++] = '\n';
             ssize_t wr = send(g_sock_fd, buf, total, MSG_NOSIGNAL);
-            if (wr < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            if ((wr < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+                || (wr > 0 && (size_t)wr < total)) {
+                /* Close on hard error or partial write so we never corrupt JSON-lines framing. */
                 close(g_sock_fd);
                 g_sock_fd = -1;
             }
@@ -112,6 +136,7 @@ static void emit_utf8(const char *sym, uintptr_t ctx, const char *text, int leng
     }
     pthread_mutex_unlock(&g_sock_lock);
     t_in_hook = 0;
+    errno = saved_errno;
 }
 
 static size_t encode_utf8_cp(uint32_t cp, char *out) {
@@ -172,21 +197,31 @@ static void emit_utf32(const char *sym, uintptr_t ctx, const uint32_t *text, int
     if (out > 0) emit_utf8(sym, ctx, u8, (int)out, fragment);
 }
 
+#define RESOLVE_REAL(fn_t, name) do { \
+    fn = __atomic_load_n(&real_fn, __ATOMIC_RELAXED); \
+    if (!fn) { \
+        fn = (fn_t)dlsym(RTLD_NEXT, (name)); \
+        __atomic_store_n(&real_fn, fn, __ATOMIC_RELAXED); \
+    } \
+} while (0)
+
 /* --- Pango -------------------------------------------------------------- */
 void pango_layout_set_text(void *layout, const char *text, int length) {
     typedef void (*fn_t)(void *, const char *, int);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "pango_layout_set_text");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "pango_layout_set_text");
     emit_utf8("pango_layout_set_text", (uintptr_t)__builtin_return_address(0), text, length, 0);
-    if (real_fn) real_fn(layout, text, length);
+    if (fn) fn(layout, text, length);
 }
 
 void pango_layout_set_markup(void *layout, const char *markup, int length) {
     typedef void (*fn_t)(void *, const char *, int);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "pango_layout_set_markup");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "pango_layout_set_markup");
     emit_utf8("pango_layout_set_markup", (uintptr_t)__builtin_return_address(0), markup, length, 0);
-    if (real_fn) real_fn(layout, markup, length);
+    if (fn) fn(layout, markup, length);
 }
 
 /* --- HarfBuzz (Ren'Py, Godot, GTK, Chromium, Qt, modern SDL) ------------ */
@@ -200,148 +235,179 @@ static int hb_slice_len(int text_length, unsigned int item_offset, int item_leng
     return item_length;
 }
 
+static int hb_offset_in_bounds_u8(const char *text, int text_length, unsigned int item_offset) {
+    if (text_length >= 0) return item_offset < (unsigned int)text_length;
+    for (unsigned int i = 0; i < item_offset; ++i) {
+        if (text[i] == '\0') return 0;
+    }
+    return 1;
+}
+
+static int hb_offset_in_bounds_u16(const uint16_t *text, int text_length, unsigned int item_offset) {
+    if (text_length >= 0) return item_offset < (unsigned int)text_length;
+    for (unsigned int i = 0; i < item_offset; ++i) {
+        if (text[i] == 0) return 0;
+    }
+    return 1;
+}
+
+static int hb_offset_in_bounds_u32(const uint32_t *text, int text_length, unsigned int item_offset) {
+    if (text_length >= 0) return item_offset < (unsigned int)text_length;
+    for (unsigned int i = 0; i < item_offset; ++i) {
+        if (text[i] == 0) return 0;
+    }
+    return 1;
+}
+
 void hb_buffer_add_utf8(void *buf, const char *text, int text_length,
                         unsigned int item_offset, int item_length) {
     typedef void (*fn_t)(void *, const char *, int, unsigned int, int);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "hb_buffer_add_utf8");
-    if (text) {
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "hb_buffer_add_utf8");
+    if (text && hb_offset_in_bounds_u8(text, text_length, item_offset)) {
         int slice_len = hb_slice_len(text_length, item_offset, item_length);
         if (slice_len != 0) {
             emit_utf8("hb_buffer_add_utf8", (uintptr_t)__builtin_return_address(0),
                       text + item_offset, slice_len, 0);
         }
     }
-    if (real_fn) real_fn(buf, text, text_length, item_offset, item_length);
+    if (fn) fn(buf, text, text_length, item_offset, item_length);
 }
 
 void hb_buffer_add_utf16(void *buf, const uint16_t *text, int text_length,
                          unsigned int item_offset, int item_length) {
     typedef void (*fn_t)(void *, const uint16_t *, int, unsigned int, int);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "hb_buffer_add_utf16");
-    if (text) {
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "hb_buffer_add_utf16");
+    if (text && hb_offset_in_bounds_u16(text, text_length, item_offset)) {
         int slice_len = hb_slice_len(text_length, item_offset, item_length);
         if (slice_len != 0) {
             emit_utf16("hb_buffer_add_utf16", (uintptr_t)__builtin_return_address(0),
                        text + item_offset, slice_len, 0);
         }
     }
-    if (real_fn) real_fn(buf, text, text_length, item_offset, item_length);
+    if (fn) fn(buf, text, text_length, item_offset, item_length);
 }
 
 void hb_buffer_add_utf32(void *buf, const uint32_t *text, int text_length,
                          unsigned int item_offset, int item_length) {
     typedef void (*fn_t)(void *, const uint32_t *, int, unsigned int, int);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "hb_buffer_add_utf32");
-    if (text) {
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "hb_buffer_add_utf32");
+    if (text && hb_offset_in_bounds_u32(text, text_length, item_offset)) {
         int slice_len = hb_slice_len(text_length, item_offset, item_length);
         if (slice_len != 0) {
             emit_utf32("hb_buffer_add_utf32", (uintptr_t)__builtin_return_address(0),
                        text + item_offset, slice_len, 0);
         }
     }
-    if (real_fn) real_fn(buf, text, text_length, item_offset, item_length);
+    if (fn) fn(buf, text, text_length, item_offset, item_length);
 }
 
-/* --- SDL2_ttf / SDL3_ttf ------------------------------------------------ */
+/* --- SDL2_ttf (SDL3_ttf uses 4-arg TTF_RenderText_Blended, so omit it) -- */
 typedef struct { uint8_t r, g, b, a; } CrescentSdlColor;
 
 void *TTF_RenderUTF8_Solid(void *font, const char *text, CrescentSdlColor fg) {
     typedef void *(*fn_t)(void *, const char *, CrescentSdlColor);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "TTF_RenderUTF8_Solid");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "TTF_RenderUTF8_Solid");
     emit_utf8("TTF_RenderUTF8_Solid", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(font, text, fg) : NULL;
+    return fn ? fn(font, text, fg) : NULL;
 }
 
 void *TTF_RenderUTF8_Shaded(void *font, const char *text, CrescentSdlColor fg, CrescentSdlColor bg) {
     typedef void *(*fn_t)(void *, const char *, CrescentSdlColor, CrescentSdlColor);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "TTF_RenderUTF8_Shaded");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "TTF_RenderUTF8_Shaded");
     emit_utf8("TTF_RenderUTF8_Shaded", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(font, text, fg, bg) : NULL;
+    return fn ? fn(font, text, fg, bg) : NULL;
 }
 
 void *TTF_RenderUTF8_Blended(void *font, const char *text, CrescentSdlColor fg) {
     typedef void *(*fn_t)(void *, const char *, CrescentSdlColor);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "TTF_RenderUTF8_Blended");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "TTF_RenderUTF8_Blended");
     emit_utf8("TTF_RenderUTF8_Blended", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(font, text, fg) : NULL;
+    return fn ? fn(font, text, fg) : NULL;
 }
 
 void *TTF_RenderUTF8_Blended_Wrapped(void *font, const char *text, CrescentSdlColor fg, uint32_t wrap) {
     typedef void *(*fn_t)(void *, const char *, CrescentSdlColor, uint32_t);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "TTF_RenderUTF8_Blended_Wrapped");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "TTF_RenderUTF8_Blended_Wrapped");
     emit_utf8("TTF_RenderUTF8_Blended_Wrapped", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(font, text, fg, wrap) : NULL;
-}
-
-void *TTF_RenderText_Blended(void *font, const char *text, CrescentSdlColor fg) {
-    typedef void *(*fn_t)(void *, const char *, CrescentSdlColor);
-    static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "TTF_RenderText_Blended");
-    emit_utf8("TTF_RenderText_Blended", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(font, text, fg) : NULL;
+    return fn ? fn(font, text, fg, wrap) : NULL;
 }
 
 void *TTF_RenderUNICODE_Blended(void *font, const uint16_t *text, CrescentSdlColor fg) {
     typedef void *(*fn_t)(void *, const uint16_t *, CrescentSdlColor);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "TTF_RenderUNICODE_Blended");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "TTF_RenderUNICODE_Blended");
     emit_utf16("TTF_RenderUNICODE_Blended", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(font, text, fg) : NULL;
+    return fn ? fn(font, text, fg) : NULL;
 }
 
 /* --- FreeType (opt-in via CRESCENT_HOOK_FREETYPE=1) --------------------- */
 int FT_Load_Char(void *face, unsigned long char_code, int32_t load_flags) {
     typedef int (*fn_t)(void *, unsigned long, int32_t);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "FT_Load_Char");
-    if (g_freetype_enabled < 0) {
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "FT_Load_Char");
+    int ft_en = __atomic_load_n(&g_freetype_enabled, __ATOMIC_RELAXED);
+    if (ft_en < 0) {
         const char *v = getenv("CRESCENT_HOOK_FREETYPE");
-        g_freetype_enabled = (v && v[0] == '1') ? 1 : 0;
+        ft_en = (v && v[0] == '1') ? 1 : 0;
+        __atomic_store_n(&g_freetype_enabled, ft_en, __ATOMIC_RELAXED);
     }
-    if (g_freetype_enabled == 1 && char_code >= 0x20 && char_code <= 0x10FFFF) {
+    if (ft_en == 1 && char_code >= 0x20 && char_code <= 0x10FFFF) {
         char u8[6];
         size_t n = encode_utf8_cp((uint32_t)char_code, u8);
         if (n > 0) emit_utf8("FT_Load_Char", (uintptr_t)__builtin_return_address(0), u8, (int)n, 1);
     }
-    return real_fn ? real_fn(face, char_code, load_flags) : 0;
+    return fn ? fn(face, char_code, load_flags) : 0;
 }
 
 /* --- Unity Native (IL2CPP / Mono) --------------------------------------- */
 void *il2cpp_string_new(const char *str) {
     typedef void *(*fn_t)(const char *);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "il2cpp_string_new");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "il2cpp_string_new");
     emit_utf8("il2cpp_string_new", (uintptr_t)__builtin_return_address(0), str, -1, 0);
-    return real_fn ? real_fn(str) : NULL;
+    return fn ? fn(str) : NULL;
 }
 
 void *il2cpp_string_new_utf16(const uint16_t *text, int32_t len) {
     typedef void *(*fn_t)(const uint16_t *, int32_t);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "il2cpp_string_new_utf16");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "il2cpp_string_new_utf16");
     emit_utf16("il2cpp_string_new_utf16", (uintptr_t)__builtin_return_address(0), text, len, 0);
-    return real_fn ? real_fn(text, len) : NULL;
+    return fn ? fn(text, len) : NULL;
 }
 
 void *mono_string_new(void *domain, const char *text) {
     typedef void *(*fn_t)(void *, const char *);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "mono_string_new");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "mono_string_new");
     emit_utf8("mono_string_new", (uintptr_t)__builtin_return_address(0), text, -1, 0);
-    return real_fn ? real_fn(domain, text) : NULL;
+    return fn ? fn(domain, text) : NULL;
 }
 
 void *mono_string_new_utf16(void *domain, const uint16_t *text, int32_t len) {
     typedef void *(*fn_t)(void *, const uint16_t *, int32_t);
     static fn_t real_fn = NULL;
-    if (!real_fn) real_fn = (fn_t)dlsym(RTLD_NEXT, "mono_string_new_utf16");
+    fn_t fn;
+    RESOLVE_REAL(fn_t, "mono_string_new_utf16");
     emit_utf16("mono_string_new_utf16", (uintptr_t)__builtin_return_address(0), text, len, 0);
-    return real_fn ? real_fn(domain, text, len) : NULL;
+    return fn ? fn(domain, text, len) : NULL;
 }

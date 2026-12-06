@@ -97,19 +97,37 @@ for (const m of mods) {
     if (attachExp(m, 'pango_layout_set_text', (a) => readU8(a[1], MAX, a[2] ? a[2].toInt32() : -1), false)) hookedCount++;
     if (attachExp(m, 'pango_layout_set_markup', (a) => readU8(a[1], MAX, a[2] ? a[2].toInt32() : -1), false)) hookedCount++;
   } else if (low.startsWith('libharfbuzz')) {
+    const hbSliceLen = (textLen, off, itemLen) => {
+      if (itemLen === 0) return 0;
+      if (textLen >= 0) {
+        if (off >= textLen) return 0;
+        const avail = textLen - off;
+        return (itemLen < 0 || itemLen > avail) ? avail : itemLen;
+      }
+      return itemLen;
+    };
     if (attachExp(m, 'hb_buffer_add_utf8', (a) => {
+      const textLen = a[2] ? a[2].toInt32() : -1;
       const off = a[3] ? a[3].toUInt32() : 0;
-      const len = a[4] ? a[4].toInt32() : (a[2] ? a[2].toInt32() : -1);
+      const itemLen = a[4] ? a[4].toInt32() : -1;
+      const len = hbSliceLen(textLen, off, itemLen);
+      if (len === 0) return '';
       return readU8(a[1].add(off), MAX, len);
     }, false)) hookedCount++;
     if (attachExp(m, 'hb_buffer_add_utf16', (a) => {
+      const textLen = a[2] ? a[2].toInt32() : -1;
       const off = a[3] ? a[3].toUInt32() : 0;
-      const len = a[4] ? a[4].toInt32() : (a[2] ? a[2].toInt32() : MAX);
+      const itemLen = a[4] ? a[4].toInt32() : -1;
+      const len = hbSliceLen(textLen, off, itemLen);
+      if (len === 0) return '';
       return readU16(a[1].add(off * 2), len > 0 ? Math.min(MAX, len) : MAX);
     }, false)) hookedCount++;
     if (attachExp(m, 'hb_buffer_add_utf32', (a) => {
+      const textLen = a[2] ? a[2].toInt32() : -1;
       const off = a[3] ? a[3].toUInt32() : 0;
-      const len = a[4] ? a[4].toInt32() : (a[2] ? a[2].toInt32() : MAX);
+      const itemLen = a[4] ? a[4].toInt32() : -1;
+      const len = hbSliceLen(textLen, off, itemLen);
+      if (len === 0) return '';
       return readU32(a[1].add(off * 4), len > 0 ? Math.min(MAX, len) : MAX);
     }, false)) hookedCount++;
   } else if (low.includes('sdl2_ttf') || low.includes('sdl3_ttf')) {
