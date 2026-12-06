@@ -9,12 +9,13 @@ import urllib.request
 def invoke(action: str, params: dict | None = None,
            host: str = "http://127.0.0.1:8765", version: int = 6,
            timeout: float = 10.0):
-    parsed = urllib.parse.urlparse(str(host or "").strip())
+    clean_host = str(host or "").strip()
+    parsed = urllib.parse.urlparse(clean_host)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
         raise ValueError(f"invalid AnkiConnect host URL (must be http:// or https://): {host!r}")
     payload = {"action": action, "version": version, "params": params or {}}
     body = json.dumps(payload).encode()
-    req = urllib.request.Request(host, data=body, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(clean_host, data=body, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         out = json.loads(r.read().decode("utf-8"))
     # AnkiConnect reports failures as HTTP 200 + {"error": "..."}: surface

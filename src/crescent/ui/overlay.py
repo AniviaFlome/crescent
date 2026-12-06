@@ -538,7 +538,9 @@ class OverlayWindow:
             self.show_text(src, dst, provider)
             return
 
-        screen = QApplication.primaryScreen()
+        screen = self._target_screen() if hasattr(self, "_target_screen") else QApplication.primaryScreen()
+        if screen is None:
+            screen = QApplication.primaryScreen()
         geo = screen.geometry() if screen is not None else None
         sx = geo.x() if geo is not None else 0
         sy = geo.y() if geo is not None else 0
@@ -547,7 +549,7 @@ class OverlayWindow:
         font_override = str(self._font_family or "").strip()
 
         class _QtInplaceCanvas(QWidget):
-            def __init__(self, blks):
+            def __init__(self, blks, sx_, sy_, sw_, sh_, font_ov_):
                 super().__init__(
                     None,
                     Qt.FramelessWindowHint
@@ -560,8 +562,17 @@ class OverlayWindow:
                 self.setAttribute(Qt.WA_ShowWithoutActivating, True)
                 self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
                 self._blks = blks
+                self._sx = sx_
+                self._sy = sy_
+                self._sw = sw_
+                self._sh = sh_
+                self._font_override = font_ov_
 
             def paintEvent(self, _event):
+                sx = self._sx
+                sy = self._sy
+                sw = self._sw
+                font_override = self._font_override
                 p = QPainter(self)
                 p.setRenderHint(QPainter.Antialiasing, True)
                 p.setRenderHint(QPainter.TextAntialiasing, True)
@@ -655,9 +666,14 @@ class OverlayWindow:
                 p.end()
 
         if self._inplace_w is None:
-            self._inplace_w = _QtInplaceCanvas(self._blocks)
+            self._inplace_w = _QtInplaceCanvas(self._blocks, sx, sy, sw, sh, font_override)
         else:
             self._inplace_w._blks = self._blocks
+            self._inplace_w._sx = sx
+            self._inplace_w._sy = sy
+            self._inplace_w._sw = sw
+            self._inplace_w._sh = sh
+            self._inplace_w._font_override = font_override
         self._inplace_w.setGeometry(sx, sy, sw, sh)
         self._inplace_w.show()
         self._inplace_w.update()

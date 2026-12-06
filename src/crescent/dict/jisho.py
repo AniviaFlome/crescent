@@ -18,6 +18,8 @@ def lookup(word: str, timeout: float = 10.0) -> list[dict]:
             data = json.loads(r.read().decode("utf-8"))
     except Exception:
         return []
+    if not isinstance(data, dict):
+        return []
     out: list[dict] = []
     for entry in (data.get("data") or [])[:5]:
         try:

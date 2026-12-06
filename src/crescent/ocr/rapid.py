@@ -227,10 +227,12 @@ class RapidOcrEngine:
         crops: list = []
         plan: list[tuple[int, list[tuple[int, int]], tuple]] = []
         for poly in polys:
+            if raw_w <= 0 or raw_h <= 0:
+                continue
             xs = [float(p[0]) for p in poly]
             ys = [float(p[1]) for p in poly]
-            x0 = max(0, int(min(xs)))
-            y0 = max(0, int(min(ys)))
+            x0 = max(0, min(raw_w - 1, int(min(xs))))
+            y0 = max(0, min(raw_h - 1, int(min(ys))))
             x1 = min(raw_w, max(x0 + 1, int(max(xs))))
             y1 = min(raw_h, max(y0 + 1, int(max(ys))))
             ink = None

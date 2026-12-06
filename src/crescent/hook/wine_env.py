@@ -337,6 +337,8 @@ def build_in_prefix_command(
         env["WINEPREFIX"] = prefix
     if proc.wineserver:
         env["WINESERVER"] = proc.wineserver
+    if getattr(proc, "steam_compat_tool_paths", ""):
+        env["STEAM_COMPAT_TOOL_PATHS"] = proc.steam_compat_tool_paths
     if env_override:
         env.update(env_override)
 

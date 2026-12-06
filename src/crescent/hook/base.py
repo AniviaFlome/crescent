@@ -14,6 +14,7 @@ class ProcessInfo:
     engine_hint: str = ""
     wine_prefix: str = ""
     steam_appid: str = ""
+    steam_compat_tool_paths: str = ""
     exe_path: str = ""
     arch: int = 64
     wine_loader: str = ""

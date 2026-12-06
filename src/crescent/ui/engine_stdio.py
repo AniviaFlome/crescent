@@ -152,10 +152,21 @@ class EngineStdio(QObject):
         except Exception as exc:  # pragma: no cover
             print(f"crescent-engine: write failed: {exc}", file=sys.stderr)
 
+    _MAX_BUFFER_BYTES = 1024 * 1024
+    _MAX_PENDING = 64
+
     def _out_fd_write(self, payload: bytes) -> None:
+        import select
+
         view = memoryview(payload)
         while view:
-            n = os.write(self._out_fd, view)
+            try:
+                n = os.write(self._out_fd, view)
+            except BlockingIOError:
+                _, ready, _ = select.select([], [self._out_fd], [], 2.0)
+                if not ready:
+                    raise TimeoutError("engine stdout write timed out") from None
+                continue
             if n <= 0:
                 raise OSError("short write to engine stdout")
             view = view[n:]
@@ -173,6 +184,10 @@ class EngineStdio(QObject):
             self.stop()
             return
         self._buffer += chunk
+        if len(self._buffer) > self._MAX_BUFFER_BYTES and b"\n" not in self._buffer:
+            self._buffer = b""
+            self._emit(self._error(None, "input line exceeds 1 MiB limit"))
+            return
         while b"\n" in self._buffer:
             line, self._buffer = self._buffer.split(b"\n", 1)
             for response in self.handle_line(line.decode("utf-8", "replace")):
@@ -279,6 +294,8 @@ class EngineStdio(QObject):
         # Preserve the client id verbatim: a request without one must echo
         # JSON null, not the string "None".
         self._pending[self._next_pending_key] = message.get("id")
+        while len(self._pending) > self._MAX_PENDING:
+            self._pending.pop(min(self._pending), None)
         # The capture command honors the active trigger mode: in trigger
         # mode a running engine waits for the frame to settle first.
         self._controller.triggerCapture()
@@ -312,7 +329,7 @@ class EngineStdio(QObject):
     def _drain_pending(self) -> str | None:
         if not self._pending:
             return None
-        key = max(self._pending)
+        key = min(self._pending)
         return self._pending.pop(key)
 
     def _on_translation_ready(self) -> None:

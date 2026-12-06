@@ -793,7 +793,7 @@ class Profile:
             overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
             overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
             overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
-            last_used=float(data.get("last_used", 0.0) or 0.0),
+            last_used=_opt_float(data.get("last_used")) or 0.0,
             created_at=float(created_at or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),
@@ -813,7 +813,8 @@ class Profile:
 
     @classmethod
     def from_dict(cls, data: dict) -> Profile:
-        r = (data or {}).get("region", {}) or {}
+        data = data or {}
+        r = data.get("region", {}) or {}
         return cls(
             name=str(data.get("name", "default") or "default"),
             region=Region(
@@ -858,7 +859,7 @@ class Profile:
             overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
             overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
             overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
-            last_used=float(data.get("last_used", 0.0) or 0.0),
+            last_used=_opt_float(data.get("last_used")) or 0.0,
             created_at=float(data.get("created_at", 0.0) or 0.0),
             game_exe=str(data.get("game_exe", "") or ""),
             game_notes=str(data.get("game_notes", "") or ""),

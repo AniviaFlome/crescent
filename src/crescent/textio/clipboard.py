@@ -46,7 +46,10 @@ def write_clipboard(text: str) -> bool:
         if not shutil.which(cmd[0]):
             continue
         try:
-            p = subprocess.run(cmd, input=text, text=True, timeout=5, check=False)
+            p = subprocess.run(
+                cmd, input=text, text=True, timeout=5, check=False,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
             if p.returncode == 0:
                 return True
         except Exception:

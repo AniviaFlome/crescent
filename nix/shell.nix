@@ -56,6 +56,7 @@ mkShell {
       "${pyPkgs.cryptography}/lib/python3.12/site-packages"
       "${pyPkgs.cffi}/lib/python3.12/site-packages"
       "${pyPkgs.pygobject3}/lib/python3.12/site-packages"
+      "${pyPkgs.pycairo}/lib/python3.12/site-packages"
     ]}:$PYTHONPATH
     export QML2_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML2_IMPORT_PATH
     export QML_IMPORT_PATH=${pkgs.qt6.qtdeclarative}/lib/qt-6/qml:$QML_IMPORT_PATH

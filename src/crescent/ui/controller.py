@@ -188,6 +188,7 @@ class AppController(QObject):
         self._overlay_backend = "none"
         self._overlay_visible = False
         self._shown: tuple[str, str, str] = ("", "", "")
+        self._shown_blocks: list[dict] = []
         self._error_text = ""
         self._error_log: list[tuple[float, str, str]] = []
         self._context: list[str] = []
@@ -3416,6 +3417,7 @@ class AppController(QObject):
         if self.overlay is None:
             return
         self._shown = (src, dst, provider)
+        self._shown_blocks = list(blocks or [])
         if self._running and bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
             try:
                 app = QGuiApplication.instance()
@@ -3527,7 +3529,12 @@ class AppController(QObject):
         elif self.overlay is not None and self._shown[1]:
             for attempt in range(2):
                 try:
-                    self.overlay.show_text(*self._shown)
+                    anchor = self._ov_str("overlay_anchor", "bottom").strip().lower()
+                    show_blocks = getattr(self.overlay, "show_blocks", None)
+                    if anchor == "inplace" and self._shown_blocks and callable(show_blocks):
+                        show_blocks(self._shown[0], self._shown[1], self._shown_blocks, self._shown[2])
+                    else:
+                        self.overlay.show_text(*self._shown)
                     self._overlay_visible = True
                     break
                 except Exception:

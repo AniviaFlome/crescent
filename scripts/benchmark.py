@@ -598,7 +598,7 @@ def _providers() -> list[tuple[str, object]]:
         if tg:
             from crescent.translate.ollama import OllamaTranslateGemmaTranslator
             out.append(("translategemma",
-                        OllamaTranslateGemmaTranslator(model=tg)))
+                        OllamaTranslateGemmaTranslator(host=cfg.ollama_host, model=tg)))
         elif getattr(cfg, "ollama_model", "") and cfg.ollama_model in names:
             from crescent.translate.ollama import OllamaGenericTranslator
             out.append(("ollama",

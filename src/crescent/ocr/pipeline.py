@@ -107,9 +107,14 @@ class OcrPipeline:
         self.allow_manga_fallback = bool(allow_manga_fallback)
 
     def warmup(self) -> bool:
-        """Pre-load the engine so the first real OCR isn't cold."""
+        """Pre-load the active engine so the first real OCR isn't cold."""
+        mode = (self.engine_name or "rapid").strip().lower()
         try:
-            return bool(self.rapid.warmup())
+            if mode in ("auto", "rapid"):
+                return bool(self.rapid.warmup())
+            if mode == "tesseract" and self.tesseract is not None:
+                return bool(getattr(self.tesseract, "warmup", lambda: True)())
+            return True
         except Exception:
             return False
 
