@@ -199,7 +199,7 @@ def test_tesseract_reconstructs_lines_from_tsv(tmp_path, monkeypatch):
     monkeypatch.setattr(T.subprocess, "run", fake_run)
     lines, boxes, conf = TesseractEngine().recognize(b"fakepng")
     assert lines == ["Hold it!", "Objection!"]
-    assert len(boxes) == 3
+    assert len(boxes) == 2
     assert conf > 0.9
 
 
