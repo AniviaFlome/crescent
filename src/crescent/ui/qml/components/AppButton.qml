@@ -11,16 +11,14 @@ Button {
     property bool compact: false
     property int iconSize: compact ? 14 : 16
 
-    // Reference spec: chunky rectangular key-like buttons, uppercase
-    // letterspaced labels, 1px border, 4px radius.
-    implicitHeight: compact ? 32 : 38
-    leftPadding: compact ? 12 : 16
-    rightPadding: compact ? 12 : 16
+    // Minimalist tactile buttons: calm sentence case, soft radius, subtle borders.
+    implicitHeight: compact ? 30 : 34
+    leftPadding: compact ? 10 : 14
+    rightPadding: compact ? 10 : 14
     font.family: Colors.fontFamily
-    font.pixelSize: Colors.metrics.fontCaption
-    font.weight: Font.DemiBold
-    font.capitalization: Font.AllUppercase
-    font.letterSpacing: 0.6
+    font.pixelSize: Colors.metrics.fontSmall
+    font.weight: Font.Medium
+    font.letterSpacing: 0.1
     hoverEnabled: true
     Accessible.name: text
 
@@ -28,20 +26,26 @@ Button {
         if (!root.enabled) return Colors.colors.textMuted
         if (variant === "primary") return Colors.colors.onAccent
         if (variant === "danger") return Colors.colors.onDanger
+        if (variant === "ghostDanger")
+            return (root.hovered || root.down) ? Colors.colors.danger : Colors.colors.textMuted
         return Colors.colors.textPrimary
     }
 
     background: Rectangle {
-        radius: Colors.metrics.radiusSm
+        radius: Colors.metrics.radiusSm + 2
         color: {
             if (!root.enabled)
-                return root.variant === "ghost" ? "transparent" : Colors.colors.surface0
+                return (root.variant === "ghost" || root.variant === "ghostDanger")
+                       ? "transparent" : Colors.colors.surface0
             if (root.variant === "primary")
                 return root.down ? Colors.colors.accentPressed
                                  : (root.hovered ? Colors.colors.accentHover : Colors.colors.accent)
             if (root.variant === "danger")
                 return root.down ? Colors.colors.dangerPressed
                                  : (root.hovered ? Colors.colors.dangerHover : Colors.colors.danger)
+            if (root.variant === "ghostDanger")
+                return root.down ? Colors.colors.dangerSoft
+                                 : (root.hovered ? Colors.colors.dangerSoft : "transparent")
             if (root.variant === "ghost")
                 return root.down ? Colors.colors.surface1
                                  : (root.hovered ? Colors.colors.cardHover : "transparent")
@@ -53,9 +57,10 @@ Button {
         }
         border.width: !root.enabled ? 0
                       : (root.visualFocus ? 2
-                                          : ((root.variant === "primary" || root.variant === "ghost") ? 0 : 1))
+                                          : ((root.variant === "primary" || root.variant === "ghost" || root.variant === "ghostDanger") ? 0 : 1))
         border.color: !root.enabled ? Colors.colors.border
-                      : (root.visualFocus ? Colors.colors.accent : Colors.colors.borderStrong)
+                      : (root.visualFocus ? Colors.colors.accent
+                                          : (root.hovered ? Colors.colors.borderStrong : Colors.colors.border))
     }
 
     contentItem: RowLayout {

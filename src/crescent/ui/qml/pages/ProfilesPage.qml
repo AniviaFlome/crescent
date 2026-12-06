@@ -7,6 +7,7 @@ import "../components/Labels.js" as Labels
 
 Item {
     id: page
+    property int activeTab: 0
 
     component NumericOverride: SettingRow {
         id: overrideRow
@@ -64,25 +65,12 @@ Item {
         PageHeader {
             Layout.rightMargin: Colors.metrics.spacing16
             title: "Profiles"
-            subtitle: App.profileEditor.dirty ? "Unsaved profile changes · Save to apply." : "Capture regions and per-game overrides."
+            subtitle: "Capture regions and per-game overrides."
 
             AppButton {
                 text: "New profile"
                 iconName: "plus"
                 onClicked: newDialog.open()
-            }
-            AppButton {
-                text: "Discard"
-                variant: "ghost"
-                visible: App.profileEditor.dirty
-                onClicked: App.discardProfile()
-            }
-            AppButton {
-                text: "Save profile"
-                iconName: "check"
-                variant: "primary"
-                enabled: App.profileEditor.dirty
-                onClicked: App.saveProfile()
             }
         }
 
@@ -96,8 +84,7 @@ Item {
                 Layout.fillHeight: true
                 color: Colors.colors.mantle
                 radius: Colors.metrics.radiusMd
-                border.width: 1
-                border.color: Colors.colors.border
+                border.width: 0
 
                 ListView {
                     id: profilesList
@@ -270,8 +257,7 @@ Item {
                                     StatusDot { state: model.active ? "active" : "idle" }
                                 }
                                 Text {
-                                    text: model.regionText + " · " + model.langText
-                                          + (model.lastUsedText && model.lastUsedText !== "never" ? " · " + model.lastUsedText : "")
+                                    text: model.langText + " · " + model.regionText
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -285,25 +271,74 @@ Item {
                 }
             }
 
-            AppScrollView {
-                id: detailScroll
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumWidth: 0
-                clip: true
-                rightPadding: Colors.metrics.spacing16
-                contentWidth: availableWidth
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ScrollBar.vertical: AppScrollBar {}
+                spacing: Colors.metrics.spacing12
 
-                ColumnLayout {
-                    width: detailScroll.availableWidth
-                    spacing: Colors.metrics.spacing16
+                // 4 focused sub-tabs for the active profile
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.rightMargin: Colors.metrics.spacing16
+                    spacing: 4
 
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Profile"
-                        subtitle: App.activeProfile
+                    Repeater {
+                        model: ["Capture & Region", "Overlay", "OCR & Glossary", "Game & Hooks"]
+                        AbstractButton {
+                            id: subTab
+                            required property int index
+                            required property string modelData
+                            readonly property bool selected: page.activeTab === index
+                            implicitWidth: subTabLabel.implicitWidth + 20
+                            implicitHeight: 30
+                            hoverEnabled: true
+                            onClicked: {
+                                page.activeTab = index
+                                if (detailScroll.contentItem)
+                                    detailScroll.contentItem.contentY = 0
+                            }
+                            background: Rectangle {
+                                radius: 6
+                                color: subTab.selected ? Colors.colors.surface0
+                                       : (subTab.hovered ? Colors.colors.cardHover : "transparent")
+                            }
+                            contentItem: Text {
+                                id: subTabLabel
+                                text: subTab.modelData
+                                color: subTab.selected ? Colors.colors.textPrimary : Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontSmall
+                                font.weight: subTab.selected ? Font.DemiBold : Font.Medium
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                renderType: Text.NativeRendering
+                            }
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                AppScrollView {
+                    id: detailScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    clip: true
+                    rightPadding: Colors.metrics.spacing16
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ScrollBar.vertical: AppScrollBar {}
+
+                    ColumnLayout {
+                        width: detailScroll.availableWidth
+                        spacing: Colors.metrics.spacing16
+
+                        Card {
+                            Layout.fillWidth: true
+                            visible: page.activeTab === 0
+                            title: "Profile"
+                            subtitle: App.activeProfile
 
                         SettingRow {
                             label: "Name"
@@ -346,13 +381,13 @@ Item {
                         }
                         GridLayout {
                             Layout.fillWidth: true
-                            columns: 2
-                            columnSpacing: Colors.metrics.spacing12
+                            columns: 4
+                            columnSpacing: Colors.metrics.spacing8
                             rowSpacing: Colors.metrics.spacing8
                             Repeater {
                                 model: [
-                                    { key: "region_x", label: "X position", min: -16384 },
-                                    { key: "region_y", label: "Y position", min: -16384 },
+                                    { key: "region_x", label: "X", min: -16384 },
+                                    { key: "region_y", label: "Y", min: -16384 },
                                     { key: "region_w", label: "Width", min: 0 },
                                     { key: "region_h", label: "Height", min: 0 }
                                 ]
@@ -494,7 +529,7 @@ Item {
                             description: "Periodic polls the interval; analysis polls faster on change; trigger OCRs after a trigger once the frame settles"
                             AppComboBox {
                                 id: profileAutoModeCombo
-                                Layout.preferredWidth: 180
+                                Layout.preferredWidth: 220
                                 Accessible.name: "OCR trigger"
                                 model: ["period", "analysis", "trigger"]
                                 displayFor: function(name) { return Labels.option(name) }
@@ -615,6 +650,7 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
+                        visible: page.activeTab === 1
                         title: "Overlay overrides"
                         subtitle: "Each control changes only this profile; the ↻ icon reverts it to the default."
 
@@ -720,6 +756,7 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
+                        visible: page.activeTab === 2
                         title: "Context, glossary & OCR overrides"
                         subtitle: "Per-profile overrides; leave inherited to follow global settings."
 
@@ -883,6 +920,7 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
+                        visible: page.activeTab === 3
                         title: "Game & hooks"
                         subtitle: "Textractor / LunaHook for Proton and native Linux games. Use only with offline single-player games."
 
@@ -1330,6 +1368,7 @@ Item {
                     }
                     Card {
                         Layout.fillWidth: true
+                        visible: page.activeTab === 0
                         title: "Region preview"
                         subtitle: "Last captured frame · capture again after changing the region"
                         CapturePreview {
@@ -1341,6 +1380,50 @@ Item {
                             showBoxes: App.settings.values.show_ocr_boxes
                             revision: App.lastCaptureRevision
                             placeholder: "No capture yet"
+                        }
+                    }
+                }
+            }
+
+                // Sticky bottom unsaved changes bar
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.rightMargin: Colors.metrics.spacing16
+                    visible: App.profileEditor.dirty
+                    implicitHeight: 46
+                    radius: Colors.metrics.radiusMd
+                    color: Colors.colors.mantle
+                    border.width: 1
+                    border.color: Colors.colors.border
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 10
+                        spacing: 10
+
+                        StatusDot { state: "warn" }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Unsaved changes to " + App.activeProfile
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                        }
+                        AppButton {
+                            text: "Discard"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: App.discardProfile()
+                        }
+                        AppButton {
+                            text: "Save profile"
+                            iconName: "check"
+                            variant: "primary"
+                            compact: true
+                            onClicked: App.saveProfile()
                         }
                     }
                 }

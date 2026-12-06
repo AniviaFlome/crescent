@@ -7,13 +7,14 @@ Rectangle {
     default property alias content: body.data
     property string title: ""
     property string subtitle: ""
-    property int padding: Colors.metrics.denseCardPadding
+    property int padding: Colors.metrics.spacing16
     property color cardColor: Colors.colors.cardBg
+    property bool bordered: true
 
     implicitHeight: layout.implicitHeight + padding * 2
     radius: Colors.metrics.radiusMd
     color: cardColor
-    border.width: 1
+    border.width: root.bordered ? 1 : 0
     border.color: Colors.colors.border
 
     ColumnLayout {

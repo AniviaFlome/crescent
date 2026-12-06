@@ -10,9 +10,9 @@ ItemDelegate {
     // Height follows the three-line content (meta + source + translation).
     // A fixed 56 px row clipped the translation's descenders and let the
     // divider draw through the text.
-    height: Math.max(64, contentColumn.implicitHeight + topPadding + bottomPadding)
-    topPadding: 6
-    bottomPadding: 6
+    height: Math.max(68, contentColumn.implicitHeight + topPadding + bottomPadding)
+    topPadding: 8
+    bottomPadding: 8
     // Keep the last glyph clear of the overlay scrollbar thumb, and leave a
     // visible gap between the selected row's accent rule and the text.
     leftPadding: 12
@@ -21,6 +21,16 @@ ItemDelegate {
     hoverEnabled: true
 
     readonly property bool selected: ListView.view ? ListView.view.currentIndex === index : false
+
+    function shortProvider(raw) {
+        var s = String(raw || "").trim()
+        if (!s) return ""
+        var sep = s.indexOf("-")
+        if (sep > 0) s = s.slice(0, sep)
+        var col = s.indexOf(":")
+        if (col > 0) s = s.slice(0, col)
+        return s.toLowerCase()
+    }
 
     onClicked: {
         if (ListView.view)
@@ -55,7 +65,7 @@ ItemDelegate {
 
     contentItem: ColumnLayout {
         id: contentColumn
-        spacing: 2
+        spacing: 3
 
         RowLayout {
             Layout.fillWidth: true
@@ -65,24 +75,24 @@ ItemDelegate {
                 text: model.time
                 color: Colors.colors.textMuted
                 font.family: Colors.monoFamily
-                font.pixelSize: Colors.metrics.fontCaption
+                font.pixelSize: Colors.metrics.fontMicro
                 renderType: Text.NativeRendering
             }
+            Item { Layout.fillWidth: true }
             Text {
-                visible: model.latency > 0
-                Layout.fillWidth: true
-                text: model.latency + " ms"
+                text: {
+                    var parts = []
+                    var p = root.shortProvider(model.provider)
+                    if (p) parts.push(p)
+                    if (model.latency > 0) parts.push(model.latency + " ms")
+                    return parts.join(" · ")
+                }
                 color: Colors.colors.textMuted
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontMicro
                 renderType: Text.NativeRendering
-                horizontalAlignment: Text.AlignRight
-            }
-            Item { Layout.fillWidth: model.latency <= 0; visible: model.latency <= 0 }
-            Badge {
-                text: Labels.option(model.provider)
-                tone: "muted"
-                Layout.maximumWidth: 110
+                elide: Text.ElideRight
+                Layout.maximumWidth: 130
             }
         }
 

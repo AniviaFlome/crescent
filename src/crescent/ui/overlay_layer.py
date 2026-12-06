@@ -620,6 +620,7 @@ def _gtk_css(state: dict) -> bytes:
             padding: {pad_y}px {pad_x}px;
             font-size: {size}pt;
             {family_css}font-weight: {weight_css};
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
         }}
         label#src {{
             color: rgba({sr}, {sg}, {sb}, {src_a:.2f});

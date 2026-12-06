@@ -80,6 +80,12 @@ Item {
             title: "History"
             subtitle: "Search the transcript or select a line to copy it."
             AppButton {
+                text: "Config folder"
+                iconName: "folder-open"
+                variant: "ghost"
+                onClicked: App.openConfigFolder()
+            }
+            AppButton {
                 visible: page.filterActive
                 text: "Export filtered"
                 iconName: "download"
@@ -97,7 +103,7 @@ Item {
             AppButton {
                 text: "Clear all"
                 iconName: "trash-2"
-                variant: "danger"
+                variant: "ghostDanger"
                 enabled: App.historyModel.count > 0
                 onClicked: clearDialog.open()
             }
@@ -325,6 +331,12 @@ Item {
                             wrapMode: TextEdit.Wrap
                             background: null
                         }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            visible: page.hasSelection
+                            color: Colors.colors.divider
+                        }
                         TextArea {
                             Layout.fillWidth: true
                             implicitHeight: contentHeight + topPadding + bottomPadding
@@ -343,50 +355,66 @@ Item {
                             wrapMode: TextEdit.Wrap
                             background: null
                         }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            visible: page.hasSelection
+                            color: Colors.colors.divider
+                        }
                         Flow {
                             Layout.fillWidth: true
-                            spacing: 8
-                            AppButton {
-                                text: "Copy source"
-                                iconName: "copy"
-                                variant: "ghost"
-                                enabled: page.hasSelection
-                                onClicked: App.copyText(page.selected.src)
-                            }
+                            spacing: 6
                             AppButton {
                                 text: "Copy translation"
                                 iconName: "copy"
                                 variant: "secondary"
+                                compact: true
                                 enabled: page.hasSelection
                                 onClicked: App.copyText(page.selected.dst)
+                            }
+                            AppButton {
+                                text: "Copy source"
+                                iconName: "copy"
+                                variant: "ghost"
+                                compact: true
+                                enabled: page.hasSelection
+                                onClicked: App.copyText(page.selected.src)
                             }
                             AppButton {
                                 text: "Copy both"
                                 iconName: "copy"
                                 variant: "ghost"
+                                compact: true
                                 enabled: page.hasSelection
                                 onClicked: App.copyText((page.selected.src || "") + "\n" + (page.selected.dst || ""))
-                            }
-                            AppButton {
-                                text: "Re-translate"
-                                iconName: "refresh-cw"
-                                variant: "ghost"
-                                enabled: page.hasSelection && !App.busy
-                                onClicked: App.retranslateText(page.selected.src)
                             }
                             AppButton {
                                 text: "Speak"
                                 iconName: "play"
                                 variant: "ghost"
+                                compact: true
                                 enabled: page.hasSelection
                                 onClicked: App.speakText(
                                     App.ttsTarget === "source"
                                     ? page.selected.src : page.selected.dst)
                             }
                             AppButton {
+                                text: "Re-translate"
+                                iconName: "refresh-cw"
+                                variant: "ghost"
+                                compact: true
+                                enabled: page.hasSelection && !App.busy
+                                onClicked: App.retranslateText(page.selected.src)
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            AppButton {
                                 text: "Lookup"
                                 iconName: "search"
                                 variant: "ghost"
+                                compact: true
                                 enabled: page.hasSelection
                                 onClicked: {
                                     var sel = (historySourceArea.selectedText || "").trim()
@@ -398,34 +426,18 @@ Item {
                                 text: "Send to Anki"
                                 iconName: "upload"
                                 variant: "ghost"
+                                compact: true
                                 enabled: page.hasSelection
                                 onClicked: App.sendLineToAnki(page.selected.src, page.selected.dst)
                             }
+                            Item { Layout.fillWidth: true }
                             AppButton {
                                 text: "Delete line"
                                 iconName: "trash-2"
-                                variant: "ghost"
+                                variant: "ghostDanger"
+                                compact: true
                                 enabled: page.hasSelection && historyList.currentIndex >= 0
                                 onClicked: App.historyFilter.removeAt(historyList.currentIndex)
-                            }
-                        }
-                    }
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Transcript"
-                        subtitle: "Stored in the config folder as history.jsonl. Export saves the visible lines; Clear removes all lines."
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            Badge {
-                                text: historyList.count + " shown / " + App.historyModel.count + " total"
-                                tone: "muted"
-                            }
-                            AppButton {
-                                text: "Open config folder"
-                                iconName: "folder-open"
-                                variant: "ghost"
-                                onClicked: App.openConfigFolder()
                             }
                         }
                     }

@@ -41,10 +41,10 @@ Item {
         Text {
             visible: root.value !== ""
             text: root.value
-            color: root.valueColor
+            color: root.value === "—" ? Colors.colors.textMuted : root.valueColor
             font.family: Colors.monoFamily
-            font.pixelSize: Colors.metrics.fontValue
-            font.weight: Font.Bold
+            font.pixelSize: Colors.metrics.fontTitle2
+            font.weight: Font.DemiBold
             renderType: Text.NativeRendering
         }
 
@@ -57,8 +57,8 @@ Item {
         Rectangle {
             visible: root.barValue >= 0
             Layout.fillWidth: true
-            implicitHeight: 5
-            radius: 2.5
+            implicitHeight: 3
+            radius: 1.5
             color: Colors.colors.divider
 
             Rectangle {

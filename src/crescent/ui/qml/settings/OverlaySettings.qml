@@ -5,13 +5,12 @@ import Crescent 1.0
 import "../components"
 import "../components/Labels.js" as Labels
 
-AppScrollView {
+ColumnLayout {
     id: root
-    clip: true
-    rightPadding: Colors.metrics.spacing16
-    contentWidth: availableWidth
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    ScrollBar.vertical: AppScrollBar {}
+    spacing: Colors.metrics.spacing12
+
+    readonly property var scrollFlickable: overlayScroll.contentItem
+    readonly property bool isInplace: App.settings.values.overlay_anchor === "inplace"
 
     property var overlayModes: ["translation", "bilingual", "source"]
     property var overlayAnchors: ["above", "below", "top", "bottom", "manual", "inplace"]
@@ -31,9 +30,188 @@ AppScrollView {
         return /^#[0-9a-f]{6}$/i.test(c) ? c : fallback
     }
 
-    ColumnLayout {
-        width: root.availableWidth
-        spacing: Colors.metrics.spacing16
+    function applyPreset(name) {
+        if (name === "minimal") {
+            App.settings.setValue("overlay_anchor", "above")
+            App.settings.setValue("overlay_plate_opacity", 0.62)
+            App.settings.setValue("overlay_radius", 8)
+            App.settings.setValue("overlay_show_edges", false)
+            App.settings.setValue("overlay_text_align", "left")
+            App.settings.setValue("overlay_pad_x", 14)
+            App.settings.setValue("overlay_pad_y", 8)
+        } else if (name === "cinema") {
+            App.settings.setValue("overlay_anchor", "bottom")
+            App.settings.setValue("overlay_plate_opacity", 0.78)
+            App.settings.setValue("overlay_radius", 10)
+            App.settings.setValue("overlay_show_edges", false)
+            App.settings.setValue("overlay_text_align", "center")
+            App.settings.setValue("overlay_pad_x", 20)
+            App.settings.setValue("overlay_pad_y", 12)
+        } else if (name === "contrast") {
+            App.settings.setValue("overlay_anchor", "above")
+            App.settings.setValue("overlay_plate_opacity", 0.94)
+            App.settings.setValue("overlay_radius", 6)
+            App.settings.setValue("overlay_show_edges", true)
+            App.settings.setValue("overlay_font_weight", "bold")
+            App.settings.setValue("overlay_text_align", "left")
+        } else if (name === "inplace") {
+            App.settings.setValue("overlay_anchor", "inplace")
+            App.settings.setValue("overlay_inplace_bg", "auto")
+            App.settings.setValue("overlay_inplace_match_font", true)
+        }
+    }
+
+    // Pinned live preview + one-click presets
+    Card {
+        Layout.fillWidth: true
+        Layout.rightMargin: Colors.metrics.spacing16
+        padding: 12
+        cardColor: Colors.colors.mantle
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Text {
+                text: "Live preview"
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                font.weight: Font.DemiBold
+                Layout.fillWidth: true
+            }
+            AppButton { text: "Minimal"; variant: "ghost"; compact: true; onClicked: root.applyPreset("minimal") }
+            AppButton { text: "Cinema"; variant: "ghost"; compact: true; onClicked: root.applyPreset("cinema") }
+            AppButton { text: "High contrast"; variant: "ghost"; compact: true; onClicked: root.applyPreset("contrast") }
+            AppButton { text: "In-place"; variant: "ghost"; compact: true; onClicked: root.applyPreset("inplace") }
+        }
+
+        Rectangle {
+            id: previewStage
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.max(112, Math.min(180, previewPlate.height + 24))
+            clip: true
+            color: Colors.colors.base
+            radius: Colors.metrics.radiusSm
+            border.width: 1
+            border.color: Colors.colors.border
+
+            readonly property real padX: Number(App.settings.values.overlay_pad_x) || 0
+            readonly property real padY: Number(App.settings.values.overlay_pad_y) || 0
+            readonly property real maxPlateWidth: Math.max(1, Math.min(width - 40, 440))
+            readonly property real maxTextWidth: Math.max(1, maxPlateWidth - 2 * padX)
+            readonly property string previewSrcString: App.lastSrc || "異議あり！"
+            readonly property string previewDstString: (App.settings.values.overlay_show_provider
+                ? "[" + (App.lastProvider || "google") + "] " : "")
+                + (App.lastDst || "Objection!")
+            readonly property real measuredTextWidth: Math.max(
+                App.settings.values.overlay_mode !== "translation" ? previewSrcMeasure.implicitWidth : 0,
+                App.settings.values.overlay_mode !== "source" ? previewDstMeasure.implicitWidth : 0)
+            readonly property real contentWidth: Math.max(1, Math.min(maxTextWidth, Math.ceil(measuredTextWidth)))
+            readonly property color edgeTint: root.colorOr(
+                root.defaultEdgeHex,
+                App.settings.values.overlay_edge_color || App.settings.values.overlay_text_color)
+
+            Text {
+                id: previewSrcMeasure
+                visible: false
+                wrapMode: Text.NoWrap
+                text: previewStage.previewSrcString
+                font.family: App.settings.values.overlay_font_family || Colors.fontFamily
+                font.pointSize: App.settings.values.overlay_mode === "source"
+                    ? App.settings.values.overlay_font_pt
+                    : Math.max(9, App.settings.values.overlay_font_pt - 4)
+                font.weight: App.settings.values.overlay_font_weight === "bold"
+                    ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
+            }
+
+            Text {
+                id: previewDstMeasure
+                visible: false
+                wrapMode: Text.NoWrap
+                text: previewStage.previewDstString
+                font.family: App.settings.values.overlay_font_family || Colors.fontFamily
+                font.pointSize: App.settings.values.overlay_font_pt
+                font.weight: App.settings.values.overlay_font_weight === "bold"
+                    ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
+            }
+
+            Item {
+                id: previewPlate
+                objectName: "overlayPreviewPlate"
+                anchors.centerIn: parent
+                width: previewStage.contentWidth + 2 * previewStage.padX
+                height: previewContent.implicitHeight + 2 * previewStage.padY
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: App.settings.values.overlay_radius
+                    color: root.colorOr(root.defaultPlateHex, App.settings.values.overlay_plate_color)
+                    opacity: App.settings.values.overlay_plate_opacity
+                    border.width: App.settings.values.overlay_show_edges ? 1 : 0
+                    border.color: Qt.rgba(previewStage.edgeTint.r, previewStage.edgeTint.g, previewStage.edgeTint.b, 0.35)
+                }
+                Column {
+                    id: previewContent
+                    x: previewStage.padX
+                    y: previewStage.padY
+                    width: previewStage.contentWidth
+                    spacing: 2
+
+                    Text {
+                        objectName: "overlayPreviewSrc"
+                        width: parent.width
+                        visible: App.settings.values.overlay_mode !== "translation"
+                        horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
+                        text: previewStage.previewSrcString
+                        color: root.colorOr(root.defaultSrcHex, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
+                        opacity: App.settings.values.overlay_src_opacity
+                        style: Text.Raised
+                        styleColor: "#99000000"
+                        font.family: App.settings.values.overlay_font_family || Colors.fontFamily
+                        font.pointSize: App.settings.values.overlay_mode === "source" ? App.settings.values.overlay_font_pt : Math.max(9, App.settings.values.overlay_font_pt - 4)
+                        wrapMode: Text.Wrap
+                        maximumLineCount: App.settings.values.overlay_max_lines
+                        lineHeight: Number(App.settings.values.overlay_line_height)
+                        font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "overlayPreviewDst"
+                        width: parent.width
+                        visible: App.settings.values.overlay_mode !== "source"
+                        horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
+                        text: previewStage.previewDstString
+                        color: root.colorOr(root.defaultTextHex, App.settings.values.overlay_text_color)
+                        opacity: App.settings.values.overlay_text_opacity
+                        style: Text.Raised
+                        styleColor: "#99000000"
+                        font.family: App.settings.values.overlay_font_family || Colors.fontFamily
+                        font.pointSize: App.settings.values.overlay_font_pt
+                        wrapMode: Text.Wrap
+                        maximumLineCount: App.settings.values.overlay_max_lines
+                        lineHeight: Number(App.settings.values.overlay_line_height)
+                        font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        }
+    }
+
+    AppScrollView {
+        id: overlayScroll
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        clip: true
+        rightPadding: Colors.metrics.spacing16
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical: AppScrollBar {}
+
+        ColumnLayout {
+            width: overlayScroll.availableWidth
+            spacing: Colors.metrics.spacing16
 
         Card {
             Layout.fillWidth: true
@@ -594,120 +772,7 @@ AppScrollView {
             }
         }
 
-        Card {
-            Layout.fillWidth: true
-            title: "Preview"
-            subtitle: "Matches overlay styling"
-
-            Rectangle {
-                id: previewStage
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(180, previewPlate.height + 24)
-                clip: true
-                color: Colors.colors.base
-                radius: Colors.metrics.radiusSm
-                border.width: 1
-                border.color: Colors.colors.border
-
-                readonly property real padX: Number(App.settings.values.overlay_pad_x) || 0
-                readonly property real padY: Number(App.settings.values.overlay_pad_y) || 0
-                readonly property real maxPlateWidth: Math.max(1, Math.min(width - 40, 440))
-                readonly property real maxTextWidth: Math.max(1, maxPlateWidth - 2 * padX)
-                readonly property string previewSrcString: App.lastSrc || "異議あり！"
-                readonly property string previewDstString: (App.settings.values.overlay_show_provider
-                    ? "[" + (App.lastProvider || "google") + "] " : "")
-                    + (App.lastDst || "Objection!")
-                readonly property real measuredTextWidth: Math.max(
-                    App.settings.values.overlay_mode !== "translation" ? previewSrcMeasure.implicitWidth : 0,
-                    App.settings.values.overlay_mode !== "source" ? previewDstMeasure.implicitWidth : 0)
-                readonly property real contentWidth: Math.max(1, Math.min(maxTextWidth, Math.ceil(measuredTextWidth)))
-                readonly property color edgeTint: root.colorOr(
-                    root.defaultEdgeHex,
-                    App.settings.values.overlay_edge_color || App.settings.values.overlay_text_color)
-
-                Text {
-                    id: previewSrcMeasure
-                    visible: false
-                    wrapMode: Text.NoWrap
-                    text: previewStage.previewSrcString
-                    font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                    font.pointSize: App.settings.values.overlay_mode === "source"
-                        ? App.settings.values.overlay_font_pt
-                        : Math.max(9, App.settings.values.overlay_font_pt - 4)
-                    font.weight: App.settings.values.overlay_font_weight === "bold"
-                        ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
-                }
-
-                Text {
-                    id: previewDstMeasure
-                    visible: false
-                    wrapMode: Text.NoWrap
-                    text: previewStage.previewDstString
-                    font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                    font.pointSize: App.settings.values.overlay_font_pt
-                    font.weight: App.settings.values.overlay_font_weight === "bold"
-                        ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
-                }
-
-                Item {
-                    id: previewPlate
-                    objectName: "overlayPreviewPlate"
-                    anchors.centerIn: parent
-                    width: previewStage.contentWidth + 2 * previewStage.padX
-                    height: previewContent.implicitHeight + 2 * previewStage.padY
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: App.settings.values.overlay_radius
-                        color: root.colorOr(root.defaultPlateHex, App.settings.values.overlay_plate_color)
-                        opacity: App.settings.values.overlay_plate_opacity
-                        border.width: App.settings.values.overlay_show_edges ? 1 : 0
-                        border.color: Qt.rgba(previewStage.edgeTint.r, previewStage.edgeTint.g, previewStage.edgeTint.b, 0.35)
-                    }
-                    Column {
-                        id: previewContent
-                        x: previewStage.padX
-                        y: previewStage.padY
-                        width: previewStage.contentWidth
-                        spacing: 2
-
-                        Text {
-                            objectName: "overlayPreviewSrc"
-                            width: parent.width
-                            visible: App.settings.values.overlay_mode !== "translation"
-                            horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
-                            text: previewStage.previewSrcString
-                            color: root.colorOr(root.defaultSrcHex, App.settings.values.overlay_src_color || App.settings.values.overlay_text_color)
-                            opacity: App.settings.values.overlay_src_opacity
-                            font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                            font.pointSize: App.settings.values.overlay_mode === "source" ? App.settings.values.overlay_font_pt : Math.max(9, App.settings.values.overlay_font_pt - 4)
-                            wrapMode: Text.Wrap
-                            maximumLineCount: App.settings.values.overlay_max_lines
-                            lineHeight: Number(App.settings.values.overlay_line_height)
-                            font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            objectName: "overlayPreviewDst"
-                            width: parent.width
-                            visible: App.settings.values.overlay_mode !== "source"
-                            horizontalAlignment: App.settings.values.overlay_text_align === "center" ? Text.AlignHCenter : Text.AlignLeft
-                            text: previewStage.previewDstString
-                            color: root.colorOr(root.defaultTextHex, App.settings.values.overlay_text_color)
-                            opacity: App.settings.values.overlay_text_opacity
-                            font.family: App.settings.values.overlay_font_family || Colors.fontFamily
-                            font.pointSize: App.settings.values.overlay_font_pt
-                            wrapMode: Text.Wrap
-                            maximumLineCount: App.settings.values.overlay_max_lines
-                            lineHeight: Number(App.settings.values.overlay_line_height)
-                            font.weight: App.settings.values.overlay_font_weight === "bold" ? Font.Bold : (App.settings.values.overlay_font_weight === "regular" ? Font.Normal : Font.Medium)
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-            }
-        }
-
         Item { Layout.preferredHeight: 1 }
+        }
     }
 }

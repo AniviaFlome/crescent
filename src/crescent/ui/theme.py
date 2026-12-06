@@ -290,7 +290,7 @@ class Colors(QObject):
             "cardHover": p["surface0"],
             "inputBg": _mix(p["base"], p["surface0"], 0.7),
             "inputBorder": p["surface2"],
-            "divider": p["surface0"],
+            "divider": _mix(p["base"], p["surface0"], 0.55),
             # Reference-style hairline: panels separate by fill + subtle edge.
             "border": _mix(p["base"], p["surface0"], 0.8),
             "borderStrong": p["surface1"],

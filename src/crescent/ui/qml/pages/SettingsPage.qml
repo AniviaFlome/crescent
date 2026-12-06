@@ -81,13 +81,22 @@ Item {
         App.setSettingsPage(hit.pageIndex)
         Qt.callLater(function() {
             var pg = settingsStack.children[hit.pageIndex]
-            var flick = pg && pg.contentItem ? pg.contentItem : null
+            var flick = pg && pg.scrollFlickable ? pg.scrollFlickable : (pg && pg.contentItem ? pg.contentItem : null)
             if (!flick || !hit.row)
                 return
             var pt = hit.row.mapToItem(flick.contentItem, 0, 0)
             var maxY = Math.max(0, flick.contentHeight - flick.height)
             flick.contentY = Math.max(0, Math.min(maxY, pt.y - 24))
         })
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: App.currentPage === 3 && !App.hotkeyCaptureActive
+        onActivated: {
+            settingsFilter.forceActiveFocus()
+            settingsFilter.selectAll()
+        }
     }
 
     ColumnLayout {
@@ -101,31 +110,13 @@ Item {
         PageHeader {
             Layout.rightMargin: Colors.metrics.spacing16
             title: "Settings"
-            subtitle: App.settings.dirty ? "Unsaved changes · Save to persist and apply settings." : "Configure capture, translation and subtitles."
+            subtitle: "Configure capture, translation and subtitles."
 
-            Badge {
-                visible: App.settings.dirty
-                text: "Unsaved"
-                tone: "warning"
-            }
-            AppButton {
-                text: "Revert"
-                variant: "ghost"
-                enabled: App.settings.dirty
-                onClicked: App.revertSettings()
-            }
             AppButton {
                 text: "Reset defaults"
                 iconName: "refresh-cw"
                 variant: "ghost"
                 onClicked: resetDialog.open()
-            }
-            AppButton {
-                text: "Save settings"
-                iconName: "check"
-                variant: "primary"
-                enabled: App.settings.dirty
-                onClicked: App.saveSettings()
             }
         }
 
@@ -139,8 +130,7 @@ Item {
                 Layout.fillHeight: true
                 color: Colors.colors.mantle
                 radius: Colors.metrics.radiusMd
-                border.width: 1
-                border.color: Colors.colors.border
+                border.width: 0
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -152,12 +142,27 @@ Item {
                         Layout.fillWidth: true
                         implicitHeight: 30
                         leftPadding: 8
-                        rightPadding: 8
+                        rightPadding: settingsFilter.text.length > 0 ? 28 : 8
                         font.pixelSize: Colors.metrics.fontCaption
-                        placeholderText: "Jump to setting…"
+                        placeholderText: "Search settings…"
                         Accessible.name: "Filter settings categories"
                         onTextChanged: {
                             page.rebuildSearchResults(text)
+                        }
+                        IconButton {
+                            visible: settingsFilter.text.length > 0
+                            iconName: "x"
+                            iconSize: 12
+                            implicitWidth: 22
+                            implicitHeight: 22
+                            tooltip: "Clear search"
+                            anchors.right: parent.right
+                            anchors.rightMargin: 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: {
+                                settingsFilter.text = ""
+                                settingsFilter.forceActiveFocus()
+                            }
                         }
                     }
 
@@ -200,33 +205,38 @@ Item {
                 }
             }
 
-            StackLayout {
-                id: settingsStack
-                visible: settingsFilter.text.trim() === ""
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: App.settingsPage
+                spacing: Colors.metrics.spacing12
 
-                GeneralSettings {}
-                CaptureSettings {}
-                OcrSettings {}
-                TranslationSettings {}
-                OverlaySettings {}
-                HotkeySettings {}
-                AdvancedSettings {}
-                AboutSettings {}
-            }
+                StackLayout {
+                    id: settingsStack
+                    visible: settingsFilter.text.trim() === ""
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    currentIndex: App.settingsPage
 
-            AppScrollView {
-                id: searchResultsView
-                visible: settingsFilter.text.trim() !== ""
-                clip: true
-                rightPadding: Colors.metrics.spacing16
-                contentWidth: availableWidth
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ScrollBar.vertical: AppScrollBar {}
+                    GeneralSettings {}
+                    CaptureSettings {}
+                    OcrSettings {}
+                    TranslationSettings {}
+                    OverlaySettings {}
+                    HotkeySettings {}
+                    AdvancedSettings {}
+                    AboutSettings {}
+                }
+
+                AppScrollView {
+                    id: searchResultsView
+                    visible: settingsFilter.text.trim() !== ""
+                    clip: true
+                    rightPadding: Colors.metrics.spacing16
+                    contentWidth: availableWidth
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ScrollBar.vertical: AppScrollBar {}
 
                 ColumnLayout {
                     width: searchResultsView.availableWidth
@@ -313,6 +323,52 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: page.jumpToResult(hitCard.modelData)
                             }
+                        }
+                    }
+                }
+            }
+
+                // Sticky bottom unsaved changes bar
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.rightMargin: Colors.metrics.spacing16
+                    visible: App.settings.dirty
+                    implicitHeight: 46
+                    radius: Colors.metrics.radiusMd
+                    color: Colors.colors.mantle
+                    border.width: 1
+                    border.color: Colors.colors.border
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 10
+                        spacing: 10
+
+                        Badge {
+                            text: "Unsaved"
+                            tone: "warning"
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Save to persist and apply settings"
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            elide: Text.ElideRight
+                        }
+                        AppButton {
+                            text: "Revert"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: App.revertSettings()
+                        }
+                        AppButton {
+                            text: "Save settings"
+                            iconName: "check"
+                            variant: "primary"
+                            compact: true
+                            onClicked: App.saveSettings()
                         }
                     }
                 }

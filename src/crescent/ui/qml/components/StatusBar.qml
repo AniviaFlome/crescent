@@ -27,26 +27,20 @@ Rectangle {
         }
         Text {
             text: {
-                if (!App.running) return "Paused"
-                if (App.stage === "idle") return "Running"
-                if (App.stage === "ocr") return "OCR"
-                return App.stage ? (App.stage.charAt(0).toUpperCase() + App.stage.slice(1)) : "Running"
+                var parts = []
+                if (App.inputMode === "clipboard") {
+                    parts.push("Clipboard watch")
+                } else if (App.inputMode === "hook" || App.hookAttached) {
+                    parts.push(App.hookAttached ? ("Hook: " + (App.hookBackendActive || "Active")) : "Text hook")
+                } else {
+                    parts.push(App.portalPinned
+                        ? ("Portal: " + (App.portalSourceTitle || App.portalSourceType || "Pinned"))
+                        : (App.portalAvailable ? "Portal ready" : "Grim/MSS fallback"))
+                    parts.push(App.ocrAutoMode === "trigger" ? "Manual trigger"
+                        : (App.ocrAutoMode === "period" ? "Periodic" : "Analysis"))
+                }
+                return parts.join(" · ")
             }
-            color: Colors.colors.textSecondary
-            font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontChip
-            renderType: Text.NativeRendering
-            Layout.alignment: Qt.AlignVCenter
-        }
-        Rectangle {
-            implicitWidth: 1
-            implicitHeight: 12
-            color: Colors.colors.surface2
-        }
-        Text {
-            text: App.portalPinned
-                  ? ("Portal: " + (App.portalSourceTitle || App.portalSourceType || "Pinned"))
-                  : (App.portalAvailable ? "Portal ready" : "Grim/MSS fallback")
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontChip
@@ -76,14 +70,6 @@ Rectangle {
             key: App.shortcuts.palette || ""
             label: "Commands"
             visible: key !== ""
-        }
-        Text {
-            text: "v" + App.version
-            color: Colors.colors.textMuted
-            font.family: Colors.monoFamily
-            font.pixelSize: Colors.metrics.fontChip
-            renderType: Text.NativeRendering
-            Layout.alignment: Qt.AlignVCenter
         }
     }
 }

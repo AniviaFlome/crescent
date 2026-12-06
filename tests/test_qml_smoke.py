@@ -204,17 +204,8 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
             return [i for i in live_children()
                     if str(i.metaObject().className()).startswith(prefix)]
 
-        for prefix in ("MetricPanel", "SignalChainCard"):
-            row = by_class(prefix)
-            assert len(row) == 4, prefix
-            assert all(abs(i.height() - row[0].height()) <= 1 for i in row), prefix
-            assert all(abs(i.mapToScene(QPointF(0, 0)).y()
-                           - row[0].mapToScene(QPointF(0, 0)).y()) <= 1 for i in row), prefix
-
-        labels = by_class("SectionLabel")
-        assert len(labels) == 4
-        assert all(abs(i.height() - labels[0].height()) <= 1 for i in labels)
-
+        # Minimalist console geometry contracts: aligned session bar controls,
+        # non-overlapping primary and companion columns within the 16px gutter.
         bar_controls = [item(n) for n in
                         ("captureOnceButton", "startCaptureButton",
                          "pickRegionButton", "moreActionsButton")]
@@ -223,14 +214,14 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
                        - bar_controls[0].mapToScene(QPointF(0, 0)).y()) <= 1
                    for c in bar_controls)
 
-        # Both columns start at the same top: the first SectionLabel of each
-        # column shares its y (the Live preview card used to be the marker).
-        tops = sorted(l.mapToScene(QPointF(0, 0)).y() for l in labels)
-        assert sum(1 for y in tops if abs(y - tops[0]) <= 1) == 2, tops
-        left_x = item("liveLeft").mapToScene(QPointF(0, 0)).x()
-        right_edge = (item("liveRight").mapToScene(QPointF(0, 0)).x()
-                      + item("liveRight").width())
+        left_item = item("liveLeft")
+        right_item = item("liveRight")
+        left_x = left_item.mapToScene(QPointF(0, 0)).x()
+        left_right_edge = left_x + left_item.width()
+        right_x = right_item.mapToScene(QPointF(0, 0)).x()
+        right_edge = right_x + right_item.width()
         assert abs(left_x - 16) <= 1, left_x
+        assert left_right_edge <= right_x + 1, (left_right_edge, right_x)
         assert right_edge <= width - 16 + 1, right_edge
 
         # Golden images: blurred, downscaled page renders vs committed PNGs.

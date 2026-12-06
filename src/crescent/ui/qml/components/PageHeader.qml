@@ -12,26 +12,17 @@ RowLayout {
     spacing: 12
     Layout.bottomMargin: 4
 
-    Rectangle {
-        visible: root.title !== ""
-        implicitWidth: 3
-        implicitHeight: 22
-        radius: 1.5
-        color: Colors.colors.accent
-        Layout.alignment: Qt.AlignVCenter
-    }
-
     ColumnLayout {
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignVCenter
-        spacing: 1
+        spacing: 2
 
         Text {
             text: root.title
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontTitle3
-            font.weight: Font.Bold
+            font.pixelSize: Colors.metrics.fontTitle2
+            font.weight: Font.DemiBold
             Layout.fillWidth: true
         }
         Text {

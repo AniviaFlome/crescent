@@ -46,12 +46,55 @@ Item {
                 width: scroll.availableWidth
                 spacing: Colors.metrics.spacing16
 
+                // Active stack summary strip
                 Card {
                     Layout.fillWidth: true
-                    title: "Capabilities"
+                    padding: 14
+                    cardColor: Colors.colors.mantle
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Repeater {
+                            model: [
+                                { label: "Profile", value: App.activeProfile || "default" },
+                                { label: "Session", value: App.wayland ? "Wayland" : "X11" },
+                                { label: "Capture", value: App.captureBackend || (App.portalAvailable ? "Portal ready" : "Fallback") },
+                                { label: "OCR", value: App.ocrEngine || "RapidOCR" }
+                            ]
+                            ColumnLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    text: modelData.label
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    font.weight: Font.Medium
+                                }
+                                Text {
+                                    text: modelData.value
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    Layout.fillWidth: true
+                    title: "Core stack"
+                    subtitle: "Capture, overlay, and primary OCR runtime."
                     Repeater {
-                        model: App.capabilities
+                        model: (App.capabilities || []).filter(function(c) { return (c.tier || "core") === "core" })
                         ColumnLayout {
+                            required property var modelData
                             Layout.fillWidth: true
                             spacing: 2
                             RowLayout {
@@ -91,6 +134,43 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 20
                                 wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    Layout.fillWidth: true
+                    title: "Optional engines & hooks"
+                    subtitle: "Alternative OCR backends and game text hooks — only needed if you use them."
+                    Repeater {
+                        model: (App.capabilities || []).filter(function(c) { return c.tier === "optional" })
+                        RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: Colors.metrics.spacing12
+                            StatusDot { state: modelData.ok ? "ok" : "idle" }
+                            Text {
+                                text: modelData.name
+                                color: modelData.ok ? Colors.colors.textPrimary : Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontSmall
+                                Layout.preferredWidth: 160
+                                wrapMode: Text.Wrap
+                            }
+                            Text {
+                                text: modelData.detail
+                                textFormat: Text.PlainText
+                                color: Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                wrapMode: Text.WrapAnywhere
+                            }
+                            Badge {
+                                text: modelData.ok ? "Ready" : "Optional"
+                                tone: modelData.ok ? "success" : "muted"
                             }
                         }
                     }

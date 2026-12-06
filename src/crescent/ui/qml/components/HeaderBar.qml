@@ -18,34 +18,6 @@ Rectangle {
                                                ? "SET LANGUAGES"
                                                : (srcLang + " → " + dstLang)
 
-    component StatBlock: ColumnLayout {
-        id: block
-        property string label: ""
-        property string value: "—"
-        property color valueColor: Colors.colors.textPrimary
-        spacing: 0
-
-        Text {
-            text: block.label
-            color: Colors.colors.textMuted
-            font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontMicro
-            font.weight: Font.Bold
-            font.letterSpacing: 0.8
-            renderType: Text.NativeRendering
-            Layout.alignment: Qt.AlignHCenter
-        }
-        Text {
-            text: block.value
-            color: block.valueColor
-            font.family: Colors.monoFamily
-            font.pixelSize: Colors.metrics.fontChip
-            font.weight: Font.Bold
-            renderType: Text.NativeRendering
-            Layout.alignment: Qt.AlignHCenter
-        }
-    }
-
     Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
@@ -70,21 +42,13 @@ Rectangle {
             font.family: Colors.displayFamily
             font.pixelSize: 15
             font.weight: Font.Bold
-            font.letterSpacing: 1.5
+            font.letterSpacing: 1.4
             renderType: Text.NativeRendering
-        }
-        Text {
-            text: "v" + App.version
-            color: Colors.colors.textMuted
-            font.family: Colors.monoFamily
-            font.pixelSize: Colors.metrics.fontChip
-            renderType: Text.NativeRendering
-            Layout.leftMargin: 2
         }
 
         Rectangle {
             implicitWidth: 1
-            implicitHeight: 20
+            implicitHeight: 18
             color: Colors.colors.border
             Layout.leftMargin: 4
         }
@@ -226,32 +190,32 @@ Rectangle {
 
         Item { Layout.fillWidth: true }
 
-        // Reference: bare two-line stat blocks, no chip chrome.
-        StatBlock {
-            label: "LATENCY"
-            value: App.lastLatencyMs > 0 ? App.lastLatencyMs + " ms" : "—"
-            visible: root.width >= 1000
-            Layout.alignment: Qt.AlignVCenter
-        }
-        StatBlock {
-            label: "DROPPED"
-            value: String(App.stats.dropped)
-            valueColor: App.stats.dropped > 0 ? Colors.colors.warning
-                                              : Colors.colors.textPrimary
-            Layout.alignment: Qt.AlignVCenter
-            Layout.leftMargin: 16
-        }
+        AbstractButton {
+            id: statusPill
+            hoverEnabled: true
+            implicitWidth: runningRow.implicitWidth + 22
+            implicitHeight: Colors.metrics.chipHeight + 4
+            onClicked: App.togglePause()
+            Accessible.name: App.running ? "Pause translation" : "Start translating"
+            ToolTip.visible: hovered
+            ToolTip.delay: 350
+            ToolTip.text: App.running ? "Click to pause translation" : "Click to start translating"
 
-        Rectangle {
-            implicitWidth: runningRow.implicitWidth + 20
-            implicitHeight: Colors.metrics.chipHeight + 2
-            radius: height / 2
-            color: App.running
-                   ? Qt.rgba(Colors.colors.success.r, Colors.colors.success.g,
-                             Colors.colors.success.b, 0.13)
-                   : Colors.colors.surface0
+            background: Rectangle {
+                radius: height / 2
+                color: {
+                    if (App.running)
+                        return statusPill.hovered
+                               ? Qt.rgba(Colors.colors.success.r, Colors.colors.success.g, Colors.colors.success.b, 0.22)
+                               : Qt.rgba(Colors.colors.success.r, Colors.colors.success.g, Colors.colors.success.b, 0.13)
+                    return statusPill.hovered ? Colors.colors.cardHover : Colors.colors.surface0
+                }
+                Behavior on color {
+                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
+            }
 
-            RowLayout {
+            contentItem: RowLayout {
                 id: runningRow
                 anchors.centerIn: parent
                 spacing: 6
@@ -264,14 +228,14 @@ Rectangle {
                 }
                 Text {
                     text: {
-                        if (!App.running) return "PAUSED"
-                        return App.busy ? App.stage.toUpperCase() : "RUNNING"
+                        if (!App.running) return "Paused"
+                        if (!App.busy || App.stage === "idle") return "Running"
+                        return App.stage.charAt(0).toUpperCase() + App.stage.slice(1)
                     }
-                    color: App.running ? Colors.colors.success : Colors.colors.textMuted
+                    color: App.running ? Colors.colors.success : Colors.colors.textSecondary
                     font.family: Colors.fontFamily
-                    font.pixelSize: Colors.metrics.fontMicro
-                    font.weight: Font.Bold
-                    font.letterSpacing: 0.8
+                    font.pixelSize: Colors.metrics.fontCaption
+                    font.weight: Font.Medium
                     renderType: Text.NativeRendering
                 }
             }

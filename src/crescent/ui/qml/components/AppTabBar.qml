@@ -11,7 +11,7 @@ Rectangle {
     Layout.fillWidth: true
 
     readonly property var tabs: [
-        "CONSOLE", "PROFILES", "HISTORY", "SETTINGS", "DIAGNOSTICS"
+        "Console", "Profiles", "History", "Settings", "Diagnostics"
     ]
 
     Rectangle {
@@ -63,26 +63,41 @@ Rectangle {
                 }
 
                 contentItem: Item {
-                    Text {
-                        id: tabLabel
+                    Row {
+                        id: tabRow
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: 2
-                        text: tab.modelData
-                        color: tab.checked ? Colors.colors.textPrimary
-                                            : Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontChip
-                        font.weight: tab.checked ? Font.Bold : Font.Medium
-                        font.letterSpacing: 1.3
-                        renderType: Text.NativeRendering
+                        spacing: 5
+
+                        Text {
+                            id: tabLabel
+                            text: tab.modelData
+                            color: tab.checked ? Colors.colors.textPrimary
+                                                : Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            font.weight: tab.checked ? Font.DemiBold : Font.Medium
+                            font.letterSpacing: 0.2
+                            renderType: Text.NativeRendering
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Rectangle {
+                            visible: (tab.index === 1 && App.profileEditor.dirty)
+                                     || (tab.index === 3 && App.settings.dirty)
+                            width: 5
+                            height: 5
+                            radius: 2.5
+                            color: Colors.colors.warning
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
 
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: tabLabel.implicitWidth
-                        height: Colors.metrics.tabUnderlineHeight
+                        width: tabRow.implicitWidth
+                        height: 2
+                        radius: 1
                         visible: tab.checked
                         color: Colors.colors.accent
                     }

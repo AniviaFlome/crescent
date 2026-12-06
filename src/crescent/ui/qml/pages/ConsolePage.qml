@@ -8,9 +8,18 @@ Item {
     id: page
     objectName: "livePage"
 
-    readonly property bool wide: page.width >= 1150
+    readonly property bool wide: page.width >= 1000
     readonly property var chainStats: App.stats.stageStats
     readonly property bool activeWork: App.busy && (App.stage === "ocr" || App.stage === "translate" || App.stage === "settling" || !App.running)
+    readonly property bool hasReads: (App.stats.reads + App.stats.dropped) > 0
+
+    function stageDisplay(stat) {
+        if (!stat)
+            return "—"
+        if (stat.last === 0 && stat.max === 0)
+            return "—"
+        return stat.last + " ms"
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -36,8 +45,6 @@ Item {
                 spacing: 8
 
                 StatusDot {
-                    // Steady while a session runs: flipping active/ok on
-                    // every poll tick made the bar flicker.
                     state: App.running ? "ok" : (App.busy ? "active" : "idle")
                 }
 
@@ -52,9 +59,6 @@ Item {
                 AppButton {
                     objectName: "captureOnceButton"
                     compact: true
-                    // No busy label swap: the background poll flips it every
-                    // tick and the whole bar flickers. ocrOnce() already
-                    // queues via _pending_once while a request is in flight.
                     text: "Capture once"
                     iconName: "scan"
                     onClicked: App.ocrOnce()
@@ -73,23 +77,17 @@ Item {
                     objectName: "moreActionsButton"
                     iconName: "ellipsis"
                     tooltip: "More translation actions"
-                    implicitHeight: 32
-                    iconSize: 16
-                    onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    iconSize: 15
+                    onClicked: moreMenu.popup(moreButton, 0, moreButton.height + 4)
                 }
 
                 AppMenu {
                     id: moreMenu
-                    AppMenuItem {
-                        text: App.inputMode === "hook" ? "Switch to OCR mode" : "Switch to Text Hook mode"
-                        onTriggered: App.setInputMode(App.inputMode === "hook" ? "ocr" : "hook")
-                    }
-                    AppMenuItem {
-                        text: App.inputMode === "clipboard" ? "Stop Clipboard Watch mode" : "Switch to Clipboard Watch mode"
-                        onTriggered: App.setInputMode(App.inputMode === "clipboard" ? "ocr" : "clipboard")
-                    }
                     AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
                     AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
+                    MenuSeparator {}
                     AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
                     AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }
                     AppMenuItem { text: "Pin monitor…"; onTriggered: App.selectPortalMonitor() }
@@ -100,13 +98,77 @@ Item {
                         enabled: App.portalPinned
                         onTriggered: App.clearPortalSource()
                     }
+                    MenuSeparator {}
                     AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
                     AppMenuItem {
                         text: "Clear extra regions (" + App.extraRegionCount + ")"
                         enabled: App.extraRegionCount > 0
                         onTriggered: App.clearExtraRegions()
                     }
+                    MenuSeparator {}
                     AppMenuItem { text: "Minimize window"; onTriggered: App.minimizeWindow() }
+                }
+
+                Rectangle {
+                    implicitWidth: 1
+                    implicitHeight: 18
+                    color: Colors.colors.border
+                    Layout.leftMargin: 2
+                    Layout.rightMargin: 2
+                }
+
+                // Segmented input mode selector (OCR | Hook | Clipboard)
+                Rectangle {
+                    implicitWidth: modeRow.implicitWidth + 4
+                    implicitHeight: 28
+                    radius: 6
+                    color: Colors.colors.base
+                    border.width: 1
+                    border.color: Colors.colors.border
+
+                    Row {
+                        id: modeRow
+                        anchors.centerIn: parent
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { id: "ocr", label: "OCR" },
+                                { id: "hook", label: "Hook" },
+                                { id: "clipboard", label: "Clipboard" }
+                            ]
+                            AbstractButton {
+                                id: modeBtn
+                                required property var modelData
+                                readonly property bool selected: App.inputMode === modelData.id
+                                implicitWidth: modeLabel.implicitWidth + 16
+                                implicitHeight: 24
+                                hoverEnabled: true
+                                onClicked: App.setInputMode(modelData.id)
+                                Accessible.name: "Input mode: " + modelData.label
+
+                                background: Rectangle {
+                                    radius: 4
+                                    color: modeBtn.selected ? Colors.colors.surface1
+                                           : (modeBtn.hovered ? Colors.colors.cardHover : "transparent")
+                                    Behavior on color {
+                                        ColorAnimation { duration: 100; easing.type: Easing.OutCubic }
+                                    }
+                                }
+                                contentItem: Text {
+                                    id: modeLabel
+                                    text: modeBtn.modelData.label
+                                    color: modeBtn.selected ? Colors.colors.textPrimary : Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    font.weight: modeBtn.selected ? Font.DemiBold : Font.Medium
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    renderType: Text.NativeRendering
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Item { Layout.fillWidth: true }
@@ -118,6 +180,14 @@ Item {
                     compact: true
                     onClicked: App.toggleOverlay()
                 }
+                IconButton {
+                    iconName: "activity"
+                    tooltip: App.settings.values.live_show_pipeline ? "Hide telemetry" : "Show telemetry"
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    iconSize: 15
+                    onClicked: App.settings.setValue("live_show_pipeline", !App.settings.values.live_show_pipeline)
+                }
             }
         }
 
@@ -127,7 +197,7 @@ Item {
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             Layout.topMargin: 12
-            spacing: 12
+            spacing: 8
             visible: App.onboardingVisible || App.errorText !== ""
                      || App.overlayOverlapsRegion || App.captureOverlapsApp || App.regionStale
 
@@ -182,42 +252,549 @@ Item {
             }
         }
 
-        // -- dense workspace ----------------------------------------------
-        AppScrollView {
-            id: liveScroll
+        // -- full-height translation-first workspace -----------------------
+        RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.topMargin: 12
-            Layout.leftMargin: 16
-            Layout.rightMargin: 0
-            rightPadding: 16
-            clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical: AppScrollBar {}
+            Layout.margins: 16
+            spacing: 16
 
-            GridLayout {
-                width: liveScroll.availableWidth
-                columns: page.wide ? 3 : 1
-                columnSpacing: 12
-                rowSpacing: 12
+            // ============ PRIMARY: live translation + full-height log =====
+            ColumnLayout {
+                objectName: "liveLeft"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 14
 
-                // ============ LEFT: source monitor + telemetry ==========
-                ColumnLayout {
-                    objectName: "liveLeft"
+                Card {
+                    objectName: "translationCard"
                     Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    spacing: 12
+                    padding: 16
+                    cardColor: Colors.colors.mantle
 
-                    SectionLabel {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: "SOURCE MONITOR"
+                        spacing: 8
+                        StatusDot {
+                            state: page.activeWork ? "active"
+                                   : (App.running || App.lastDst ? "ok" : "idle")
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.activeWork
+                                  ? "Working · " + App.stage
+                                  : "Live translation"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            font.weight: Font.Medium
+                        }
+                        ChipLabel {
+                            visible: App.running
+                            text: App.ocrAutoMode === "trigger"
+                                  ? ("Manual · " + (App.shortcuts.trigger || App.shortcuts.capture || "F8"))
+                                  : (App.ocrAutoMode === "period" ? "Auto · Periodic" : "Auto · Analysis")
+                            tone: (App.ocrAutoMode === "trigger" && !App.settings.values.global_hotkey)
+                                  ? "warning" : "success"
+                            mono: true
+                        }
+                    }
+
+                    // Empty state
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 16
+                        Layout.bottomMargin: 16
+                        visible: (!App.lastSrc || !App.settings.values.live_show_source) && !App.lastDst
+                        spacing: 6
+
+                        IconImage {
+                            name: "languages"
+                            size: 24
+                            color: Colors.colors.accent
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: App.regionValid ? "Ready when you are" : "Your next adventure, translated."
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontTitle3
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            readonly property string captureHint: App.shortcuts.capture || "Capture once"
+                            text: App.regionValid
+                                  ? ("Press " + captureHint + " to capture a line, or start translating automatically.")
+                                  : "Pick the dialogue region on your screen, then capture a line."
+                            color: Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    // Scrollable translation body so long text never clips height
+                    AppScrollView {
+                        id: translationScroll
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(260, translationBody.implicitHeight)
+                        visible: (App.lastSrc !== "" && App.settings.values.live_show_source) || App.lastDst !== ""
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ScrollBar.vertical: AppScrollBar {}
+
+                        ColumnLayout {
+                            id: translationBody
+                            width: translationScroll.availableWidth
+                            spacing: 8
+
+                            Text {
+                                visible: App.lastSrc !== "" && App.settings.values.live_show_source
+                                text: "Source" + (App.lastSrcLang ? " · " + App.lastSrcLang.toUpperCase() : "")
+                                color: Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                                font.weight: Font.Medium
+                            }
+                            TextArea {
+                                id: liveSourceField
+                                objectName: "liveSourceText"
+                                Layout.fillWidth: true
+                                implicitHeight: contentHeight
+                                visible: App.lastSrc !== "" && App.settings.values.live_show_source
+                                text: App.lastSrc
+                                textFormat: TextEdit.PlainText
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                padding: 0
+                                color: Colors.colors.textSecondary
+                                selectionColor: Colors.colors.accent
+                                selectedTextColor: Colors.colors.onAccent
+                                font.family: Colors.fontFamily
+                                font.pixelSize: App.settings.values.live_src_pt
+                                background: null
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 1
+                                visible: App.lastSrc !== "" && App.settings.values.live_show_source && App.lastDst !== ""
+                                color: Colors.colors.divider
+                            }
+                            TextArea {
+                                objectName: "liveTranslationText"
+                                Layout.fillWidth: true
+                                implicitHeight: contentHeight
+                                visible: App.lastDst !== ""
+                                text: App.lastDst
+                                textFormat: TextEdit.PlainText
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                padding: 0
+                                color: Colors.colors.textPrimary
+                                selectionColor: Colors.colors.accent
+                                selectedTextColor: Colors.colors.onAccent
+                                font.family: Colors.fontFamily
+                                font.pixelSize: App.settings.values.live_translation_pt
+                                font.weight: Font.Medium
+                                background: null
+                            }
+                        }
+                    }
+
+                    // Simultaneous multi-provider comparison results
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: App.allTranslations.length > 0
+                        spacing: 6
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Colors.colors.divider
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Compare providers"
+                                color: Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                font.weight: Font.Medium
+                            }
+                            IconButton {
+                                tooltip: "Hide comparison"
+                                iconName: "x"
+                                implicitWidth: 22
+                                implicitHeight: 22
+                                iconSize: 12
+                                onClicked: App.clearCompareResults()
+                            }
+                        }
+                        Repeater {
+                            model: App.allTranslations
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    text: modelData.provider || ""
+                                    color: Colors.colors.accent
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.text || ""
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+
+                    // Jisho dictionary lookup results
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: App.dictResults.length > 0
+                        spacing: 6
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Colors.colors.divider
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Dictionary" + (App.dictQuery ? " · " + App.dictQuery : "")
+                                color: Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
+                            IconButton {
+                                tooltip: "Hide dictionary"
+                                iconName: "x"
+                                implicitWidth: 22
+                                implicitHeight: 22
+                                iconSize: 12
+                                onClicked: App.clearDictResults()
+                            }
+                        }
+                        Repeater {
+                            model: App.dictResults
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (modelData.word || "")
+                                          + (modelData.reading && modelData.reading !== modelData.word
+                                             ? "  (" + modelData.reading + ")" : "")
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (modelData.meanings || []).join(" · ")
+                                    color: Colors.colors.textSecondary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+
+                    // Structured footer action bar
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Colors.colors.divider
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        AppButton {
+                            text: "Copy"
+                            iconName: "copy"
+                            variant: "secondary"
+                            compact: true
+                            enabled: App.lastDst !== ""
+                            onClicked: App.copyText(App.lastDst)
+                        }
+                        Rectangle {
+                            implicitWidth: 1
+                            implicitHeight: 16
+                            color: Colors.colors.divider
+                            Layout.leftMargin: 2
+                            Layout.rightMargin: 2
+                        }
+                        IconButton {
+                            tooltip: "Speak line"
+                            iconName: "play"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            iconSize: 14
+                            enabled: App.lastDst !== "" || App.lastSrc !== ""
+                            onClicked: App.speakCurrent()
+                        }
+                        IconButton {
+                            tooltip: "Re-translate line"
+                            iconName: "refresh-cw"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            iconSize: 14
+                            enabled: App.lastSrc !== "" && !page.activeWork
+                            onClicked: App.retranslateText(App.lastSrc)
+                        }
+                        IconButton {
+                            tooltip: "Compare all enabled providers"
+                            iconName: "layers"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            iconSize: 14
+                            enabled: App.lastSrc !== "" && !page.activeWork
+                            onClicked: App.compareAllProviders()
+                        }
+                        IconButton {
+                            tooltip: "Look up selected word or source (Jisho)"
+                            iconName: "search"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            iconSize: 14
+                            enabled: App.lastSrc !== ""
+                            onClicked: {
+                                var sel = (liveSourceField.selectedText || "").trim()
+                                App.lookupWord(sel || App.lastSrc)
+                            }
+                        }
+                        IconButton {
+                            tooltip: "Send line to Anki"
+                            iconName: "upload"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            iconSize: 14
+                            enabled: App.lastSrc !== "" && App.lastDst !== ""
+                            onClicked: App.sendToAnki()
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            visible: App.lastProvider !== "" && App.settings.values.live_show_meta
+                            text: {
+                                var parts = [App.lastProvider]
+                                if (App.lastLatencyMs > 0)
+                                    parts.push(App.lastLatencyMs + " ms")
+                                if (App.ocrEngine && App.lastLatencyMs > 0)
+                                    parts.push("OCR " + Math.round(App.lastConfidence * 100) + "%")
+                                return parts.join(" · ")
+                            }
+                            color: Colors.colors.textMuted
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 260
+                        }
+                    }
+                }
+
+                // Full-height Session Log
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            text: "Session log"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: App.recentHistory.count + " lines"
+                            color: Colors.colors.textMuted
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontMicro
+                        }
+                        Item { Layout.fillWidth: true }
+                        AppButton {
+                            text: "History"
+                            iconName: "history"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: App.setCurrentPage(2)
+                        }
+                        AppButton {
+                            text: "Clear"
+                            variant: "ghost"
+                            compact: true
+                            enabled: App.contextCount > 0 || recentList.count > 0
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 400
+                            ToolTip.text: "Clears the session log and resets LLM dialogue context"
+                            onClicked: App.clearContext()
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: Colors.metrics.radiusMd
+                        color: Colors.colors.mantle
+                        border.width: 1
+                        border.color: Colors.colors.border
+
+                        Text {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 32, 360)
+                            visible: recentList.count === 0
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "Translated dialogue collects here. Your full transcript is saved in History."
+                            color: Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            wrapMode: Text.Wrap
+                        }
+
+                        ListView {
+                            id: recentList
+                            objectName: "recentLinesList"
+                            property bool followEnd: true
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            visible: count > 0
+                            clip: true
+                            spacing: 0
+                            model: App.recentHistory
+                            onContentYChanged: {
+                                if (moving)
+                                    followEnd = atYEnd
+                            }
+                            onMovementEnded: followEnd = atYEnd
+                            ScrollBar.vertical: AppScrollBar {
+                                thumbColor: Colors.colors.accent
+                            }
+
+                            delegate: ItemDelegate {
+                                implicitWidth: recentList.width
+                                implicitHeight: 30
+                                topPadding: 0
+                                bottomPadding: 0
+                                leftPadding: 8
+                                rightPadding: 12
+                                onClicked: App.copyText(model.dst)
+                                ToolTip.visible: hovered
+                                ToolTip.delay: 350
+                                ToolTip.text: (model.src ? model.src + "\n" : "") + model.dst + "\n(Click to copy)"
+
+                                contentItem: RowLayout {
+                                    spacing: 10
+
+                                    Text {
+                                        text: model.time
+                                        color: Colors.colors.textMuted
+                                        font.family: Colors.monoFamily
+                                        font.pixelSize: Colors.metrics.fontMicro
+                                        renderType: Text.NativeRendering
+                                        Layout.alignment: Qt.AlignVCenter
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: model.dst
+                                        color: Colors.colors.textPrimary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontSmall
+                                        elide: Text.ElideRight
+                                        Layout.alignment: Qt.AlignVCenter
+                                    }
+                                    Text {
+                                        visible: model.latency > 0
+                                        text: model.latency + " ms"
+                                        color: model.latency > 2000 ? Colors.colors.warning : Colors.colors.textMuted
+                                        font.family: Colors.monoFamily
+                                        font.pixelSize: Colors.metrics.fontMicro
+                                        renderType: Text.NativeRendering
+                                        Layout.alignment: Qt.AlignVCenter
+                                    }
+                                }
+
+                                background: Rectangle {
+                                    radius: 4
+                                    color: parent.hovered ? Colors.colors.cardHover : "transparent"
+                                    Behavior on color {
+                                        ColorAnimation { duration: 100; easing.type: Easing.OutCubic }
+                                    }
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        width: parent.width
+                                        height: 1
+                                        visible: index < recentList.count - 1
+                                        color: Colors.colors.divider
+                                    }
+                                }
+                            }
+
+                            onCountChanged: {
+                                if (followEnd)
+                                    Qt.callLater(function() { recentList.positionViewAtEnd() })
+                            }
+                            Component.onCompleted: positionViewAtEnd()
+                        }
+                    }
+                }
+            }
+
+            // ============ COMPANION RAIL: source + quiet telemetry ========
+            ColumnLayout {
+                objectName: "liveRight"
+                visible: page.wide
+                Layout.preferredWidth: 340
+                Layout.maximumWidth: 340
+                Layout.fillHeight: true
+                spacing: 12
+
+                Card {
+                    Layout.fillWidth: true
+                    padding: 14
+                    cardColor: Colors.colors.mantle
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Source"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            font.weight: Font.DemiBold
+                        }
                         ChipLabel {
                             text: App.inputMode === "clipboard"
-                                  ? (App.running ? "CLIPBOARD WATCH" : "CLIPBOARD READY")
+                                  ? (App.running ? "Clipboard watch" : "Clipboard")
                                   : ((App.inputMode === "hook" || App.hookAttached)
-                                     ? (App.hookAttached ? "HOOK ATTACHED" : "HOOK READY")
-                                     : (App.regionValid ? "REGION LOCKED" : "NO REGION"))
+                                     ? (App.hookAttached ? "Hook attached" : "Hook ready")
+                                     : (App.regionValid ? "Region locked" : "No region"))
                             tone: App.inputMode === "clipboard"
                                   ? (App.running ? "accent" : "muted")
                                   : ((App.inputMode === "hook" || App.hookAttached)
@@ -231,63 +808,58 @@ Item {
                         }
                     }
 
+                    Text {
+                        Layout.fillWidth: true
+                        text: {
+                            if (App.inputMode === "clipboard") {
+                                return App.running
+                                       ? "Watching clipboard for new text"
+                                       : "Press Start translating to watch clipboard"
+                            }
+                            if (App.inputMode === "hook" || App.hookAttached) {
+                                if (!App.hookAttached)
+                                    return "Attach a game in Profiles → Game & Hooks"
+                                var hp = [App.hookBackendActive || "Hook",
+                                          App.hookStatusText === "detached" ? "Detached" : App.hookStatusText]
+                                if (App.hookSelectedName) hp.push(App.hookSelectedName)
+                                return hp.join(" · ")
+                            }
+                            if (!App.regionValid)
+                                return "No capture region selected"
+                            var parts = [App.regionText]
+                            if (App.captureBackend) parts.push(App.captureBackend)
+                            if (App.ocrEngine) parts.push(App.ocrEngine)
+                            if (App.portalPinned)
+                                parts.push("pinned: " + (App.portalSourceTitle || App.portalSourceType || "window"))
+                            return parts.join(" · ")
+                        }
+                        color: Colors.colors.textMuted
+                        font.family: Colors.monoFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: (App.hookAttached && App.hookThreadCount > 0)
+                                 || (App.wayland && App.portalAvailable && !App.portalPinned && App.inputMode !== "hook" && !App.hookAttached)
                         spacing: 8
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: {
-                                if (App.inputMode === "clipboard") {
-                                    return App.running
-                                           ? "Watching clipboard continuously for new text (self-copies ignored)"
-                                           : "Clipboard Watch mode — press Start translating to watch clipboard"
-                                }
-                                if (App.inputMode === "hook" || App.hookAttached) {
-                                    if (!App.hookAttached)
-                                        return "Hook mode active — attach a game in Profiles → Game & hooks or launch with --launch-hook"
-                                    var hp = [App.hookBackendActive || "Hook",
-                                              App.hookStatusText === "detached" ? "Detached" : App.hookStatusText]
-                                    if (App.hookSelectedName) hp.push("thread: " + App.hookSelectedName)
-                                    if (App.hookThreadCount > 0) hp.push(App.hookThreadCount + " threads")
-                                    return hp.join("  ·  ")
-                                }
-                                if (!App.regionValid)
-                                    return "No capture region selected"
-                                var parts = [App.regionText]
-                                if (App.captureBackend) parts.push(App.captureBackend)
-                                if (App.ocrEngine) parts.push("OCR " + App.ocrEngine)
-                                if (App.lastConfidence > 0)
-                                    parts.push("conf " + Math.round(App.lastConfidence * 100) + "%")
-                                if (App.portalPinned)
-                                    parts.push("pinned: " + (App.portalSourceTitle || App.portalSourceType || "window"))
-                                return parts.join("  ·  ")
-                            }
-                            color: Colors.colors.textMuted
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontChip
-                            renderType: Text.NativeRendering
-                            elide: Text.ElideMiddle
-                        }
 
                         AppButton {
                             id: liveThreadsButton
                             visible: App.hookAttached && App.hookThreadCount > 0
                             text: "Threads (" + App.hookThreadCount + ")"
-                            variant: "ghost"
-                            implicitHeight: 28
-                            leftPadding: 8
-                            rightPadding: 8
+                            variant: "secondary"
+                            compact: true
                             onClicked: liveThreadsPopup.open()
                         }
 
                         Popup {
                             id: liveThreadsPopup
                             parent: liveThreadsButton
-                            x: -220
+                            x: -160
                             y: liveThreadsButton.height + 6
-                            width: 360
+                            width: 340
                             padding: 8
                             modal: false
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -369,161 +941,106 @@ Item {
                             visible: App.wayland && App.portalAvailable && !App.portalPinned && App.inputMode !== "hook" && !App.hookAttached
                             text: "Pin window"
                             iconName: "monitor"
-                            variant: "ghost"
-                            implicitHeight: 28
-                            leftPadding: 8
-                            rightPadding: 8
-                            iconSize: 14
+                            variant: "secondary"
+                            compact: true
                             onClicked: App.selectPortalWindow()
                         }
                     }
+                }
 
-                    // Band rule: separates the monitor band from telemetry.
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: Colors.colors.border
-                        opacity: 0.7
-                    }
+                // Unified quiet telemetry surface
+                Rectangle {
+                    objectName: "metricStrip"
+                    Layout.fillWidth: true
+                    visible: App.settings.values.live_show_pipeline
+                    implicitHeight: telemetryCol.implicitHeight
+                    radius: Colors.metrics.radiusMd
+                    color: Colors.colors.mantle
+                    border.width: 1
+                    border.color: Colors.colors.border
 
-                    SectionLabel {
-                        Layout.fillWidth: true
-                        visible: App.settings.values.live_show_pipeline
-                        text: "SIGNAL CHAIN"
-                        Text {
-                            text: "p50 · rolling 60 s"
-                            color: Colors.colors.textMuted
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontMicro
-                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                        }
-                    }
+                    ColumnLayout {
+                        id: telemetryCol
+                        anchors.fill: parent
+                        spacing: 0
 
-                    GridLayout {
-                        Layout.fillWidth: true
-                        visible: App.settings.values.live_show_pipeline
-                        columns: 4
-                        columnSpacing: 12
-                        rowSpacing: 12
-
-                        SignalChainCard {
-                            Layout.fillWidth: true
-                            stage: "CAPTURE"
-                            value: page.chainStats.capture.last
-                            note: "p50 " + page.chainStats.capture.p50 + " · max " + page.chainStats.capture.max
-                            active: page.activeWork && (App.stage === "capture" || App.stage === "settling")
-                        }
-                        SignalChainCard {
-                            Layout.fillWidth: true
-                            stage: "OCR"
-                            value: page.chainStats.ocr.last
-                            note: "p50 " + page.chainStats.ocr.p50 + " · max " + page.chainStats.ocr.max
-                            active: page.activeWork && App.stage === "ocr"
-                        }
-                        SignalChainCard {
-                            Layout.fillWidth: true
-                            stage: "TRANSLATE"
-                            value: page.chainStats.translate.last
-                            note: "p50 " + page.chainStats.translate.p50 + " · max " + page.chainStats.translate.max
-                            active: page.activeWork && App.stage === "translate"
-                        }
-                        SignalChainCard {
-                            Layout.fillWidth: true
-                            stage: "OVERLAY"
-                            hasValue: false
-                            note: "vsync gated"
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: App.settings.values.live_show_pipeline
-                        spacing: 8
-
-                        Text {
-                            text: "TOTAL"
-                            color: Colors.colors.textMuted
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontMicro
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.8
-                            renderType: Text.NativeRendering
-                        }
-                        Text {
-                            text: page.chainStats.total.last + " ms"
-                            color: Colors.colors.accent
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontBodyLarge
-                            font.weight: Font.Bold
-                        }
-                    }
-
-                    // Band rule: separates the chain band from metrics.
-                    Rectangle {
-                        Layout.fillWidth: true
-                        visible: App.settings.values.live_show_pipeline
-                        implicitHeight: 1
-                        color: Colors.colors.border
-                        opacity: 0.7
-                    }
-
-                    // One bordered metric strip with hairline dividers — the
-                    // reference reads this as a single instrument, not cards.
-                    Rectangle {
-                        objectName: "metricStrip"
-                        Layout.fillWidth: true
-                        implicitHeight: metricRow.implicitHeight
-                        radius: Colors.metrics.radiusMd
-                        color: Colors.colors.cardBg
-                        border.width: 1
-                        border.color: Colors.colors.border
-
+                        // Compact 4-stage latency row
                         RowLayout {
-                            id: metricRow
-                            anchors.fill: parent
-                            spacing: 0
+                            Layout.fillWidth: true
+                            Layout.margins: 12
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { label: "Capture", stat: page.chainStats.capture, active: page.activeWork && (App.stage === "capture" || App.stage === "settling") },
+                                    { label: "OCR", stat: page.chainStats.ocr, active: page.activeWork && App.stage === "ocr" },
+                                    { label: "Translate", stat: page.chainStats.translate, active: page.activeWork && App.stage === "translate" },
+                                    { label: "Total", stat: page.chainStats.total, active: false, accent: true }
+                                ]
+                                ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        text: modelData.label
+                                        color: modelData.active ? Colors.colors.accent : Colors.colors.textMuted
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontMicro
+                                        font.weight: Font.Medium
+                                    }
+                                    Text {
+                                        readonly property string displayVal: page.stageDisplay(modelData.stat)
+                                        text: displayVal
+                                        color: displayVal === "—" ? Colors.colors.textMuted
+                                               : (modelData.accent ? Colors.colors.accent : Colors.colors.textPrimary)
+                                        font.family: Colors.monoFamily
+                                        font.pixelSize: Colors.metrics.fontSmall
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Colors.colors.divider
+                        }
+
+                        // 2x2 quiet metrics grid
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: 0
+                            rowSpacing: 0
 
                             MetricPanel {
-                                label: "LATENCY · LAST 60 S"
+                                label: "LATENCY · 60S"
                                 Sparkline {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 40
+                                    Layout.preferredHeight: 32
                                     points: App.stats.sparkline
                                     lineColor: Colors.colors.success
                                     refLine: page.chainStats.total.p95
                                 }
-                                caption: "p50 " + page.chainStats.total.p50
-                                         + " · p95 " + page.chainStats.total.p95
-                            }
-                            Rectangle {
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 1
-                                color: Colors.colors.border
+                                caption: page.hasReads
+                                         ? ("p50 " + page.chainStats.total.p50 + " · p95 " + page.chainStats.total.p95)
+                                         : "no samples yet"
                             }
                             MetricPanel {
                                 label: "READABILITY"
-                                value: Math.round(App.stats.readability * 100) + "%"
-                                valueColor: Colors.colors.success
-                                barValue: App.stats.readability
+                                value: page.hasReads ? (Math.round(App.stats.readability * 100) + "%") : "—"
+                                valueColor: page.hasReads ? Colors.colors.success : Colors.colors.textMuted
+                                barValue: page.hasReads ? App.stats.readability : 0
                                 barColor: Colors.colors.success
                                 caption: App.stats.reads + " ok · " + App.stats.dropped + " drop"
                             }
-                            Rectangle {
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 1
-                                color: Colors.colors.border
-                            }
                             MetricPanel {
                                 label: "OCR CONFIDENCE"
-                                value: App.lastConfidence > 0 ? App.lastConfidence.toFixed(2) : "—"
+                                value: App.lastConfidence > 0 ? Math.round(App.lastConfidence * 100) + "%" : "—"
                                 barValue: App.lastConfidence
                                 barColor: Colors.colors.accent
-                                caption: App.ocrEngine ? ("engine " + App.ocrEngine) : "no read yet"
-                            }
-                            Rectangle {
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: 1
-                                color: Colors.colors.border
+                                caption: App.ocrEngine ? App.ocrEngine : "no read yet"
                             }
                             MetricPanel {
                                 label: "SESSION"
@@ -533,456 +1050,13 @@ Item {
                                     var s = u % 60
                                     return m + ":" + (s < 10 ? "0" : "") + s
                                 }
-                                caption: App.recentHistory.count + " lines · " + App.stats.errors + " errors"
+                                caption: App.recentHistory.count + " lines · " + App.stats.errors + " err"
                             }
                         }
                     }
                 }
 
-                // ============ RIGHT: live monitor + session log ==========
-                // Full-height hairline separating the telemetry column.
-                Rectangle {
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    visible: page.wide
-                    color: Colors.colors.border
-                }
-
-                ColumnLayout {
-                    objectName: "liveRight"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: page.wide ? 520 : 0
-                    Layout.maximumWidth: page.wide ? 520 : Infinity
-                    Layout.alignment: Qt.AlignTop
-                    spacing: 12
-
-                    SectionLabel {
-                        Layout.fillWidth: true
-                        text: "LIVE MONITOR"
-                        ChipLabel {
-                            visible: App.running
-                            text: App.ocrAutoMode === "trigger"
-                                  ? ("Manual · " + (App.shortcuts.trigger || App.shortcuts.capture || "F8"))
-                                  : (App.ocrAutoMode === "period" ? "Auto · Periodic" : "Auto · Analysis")
-                            tone: (App.ocrAutoMode === "trigger" && !App.settings.values.global_hotkey)
-                                  ? "warning" : "success"
-                            mono: true
-                        }
-                    }
-
-                    Card {
-                        objectName: "translationCard"
-                        Layout.fillWidth: true
-                        padding: 16
-                        cardColor: Colors.colors.mantle
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            StatusDot {
-                                state: page.activeWork ? "active"
-                                       : (App.running || App.lastDst ? "ok" : "idle")
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: page.activeWork
-                                      ? "WORKING · " + App.stage.toUpperCase()
-                                      : "LIVE TRANSLATION"
-                                color: Colors.colors.textSecondary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontMicro
-                                font.letterSpacing: 1.2
-                                font.weight: Font.DemiBold
-                            }
-                            IconButton {
-                                tooltip: "Speak line"
-                                iconName: "play"
-                                enabled: App.lastDst !== "" || App.lastSrc !== ""
-                                onClicked: App.speakCurrent()
-                            }
-                            IconButton {
-                                tooltip: "Re-translate line"
-                                iconName: "refresh-cw"
-                                enabled: App.lastSrc !== "" && !page.activeWork
-                                onClicked: App.retranslateText(App.lastSrc)
-                            }
-                            IconButton {
-                                tooltip: "Compare all enabled providers"
-                                iconName: "layers"
-                                enabled: App.lastSrc !== "" && !page.activeWork
-                                onClicked: App.compareAllProviders()
-                            }
-                            IconButton {
-                                tooltip: "Look up selected word or source (Jisho)"
-                                iconName: "search"
-                                enabled: App.lastSrc !== ""
-                                onClicked: {
-                                    var sel = (liveSourceField.selectedText || "").trim()
-                                    App.lookupWord(sel || App.lastSrc)
-                                }
-                            }
-                            IconButton {
-                                tooltip: "Send line to Anki"
-                                iconName: "upload"
-                                enabled: App.lastSrc !== "" && App.lastDst !== ""
-                                onClicked: App.sendToAnki()
-                            }
-                            IconButton {
-                                tooltip: "Copy translation"
-                                iconName: "copy"
-                                enabled: App.lastDst !== ""
-                                onClicked: App.copyText(App.lastDst)
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 14
-                            Layout.bottomMargin: 14
-                            visible: (!App.lastSrc || !App.settings.values.live_show_source) && !App.lastDst
-                            spacing: 8
-                            IconImage {
-                                name: "languages"
-                                size: 28
-                                color: Colors.colors.accent
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: App.regionValid ? "Ready when you are" : "Your next adventure, translated."
-                                color: Colors.colors.textPrimary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontBodyLarge
-                                font.weight: Font.DemiBold
-                                wrapMode: Text.Wrap
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                readonly property string captureHint: App.shortcuts.capture || "Capture once"
-                                text: App.regionValid
-                                      ? ("Capture a line with " + captureHint + ", or start translating automatically as dialogue changes.")
-                                      : "Pick the dialogue region on your screen, then capture a line."
-                                color: Colors.colors.textSecondary
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontSmall
-                                wrapMode: Text.Wrap
-                            }
-                        }
-
-                        Text {
-                            visible: App.lastSrc !== "" && App.settings.values.live_show_source
-                            text: "SOURCE" + (App.lastSrcLang ? " · " + App.lastSrcLang.toUpperCase() : "")
-                            color: Colors.colors.textMuted
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontMicro
-                            font.letterSpacing: 1
-                        }
-                        TextArea {
-                            id: liveSourceField
-                            objectName: "liveSourceText"
-                            Layout.fillWidth: true
-                            visible: App.lastSrc !== "" && App.settings.values.live_show_source
-                            text: App.lastSrc
-                            textFormat: TextEdit.PlainText
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            padding: 0
-                            color: Colors.colors.textSecondary
-                            selectionColor: Colors.colors.accent
-                            selectedTextColor: Colors.colors.onAccent
-                            font.family: Colors.fontFamily
-                            font.pixelSize: App.settings.values.live_src_pt
-                            background: null
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 1
-                            visible: App.lastSrc !== "" && App.settings.values.live_show_source
-                            color: Colors.colors.border
-                        }
-                        TextArea {
-                            objectName: "liveTranslationText"
-                            Layout.fillWidth: true
-                            visible: App.lastDst !== ""
-                            text: App.lastDst
-                            textFormat: TextEdit.PlainText
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            padding: 0
-                            color: Colors.colors.textPrimary
-                            selectionColor: Colors.colors.accent
-                            selectedTextColor: Colors.colors.onAccent
-                            font.family: Colors.fontFamily
-                            font.pixelSize: App.settings.values.live_translation_pt
-                            font.weight: Font.Medium
-                            background: null
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            visible: App.lastProvider !== "" && App.settings.values.live_show_meta
-                            text: {
-                                var parts = [App.lastProvider]
-                                if (App.lastLatencyMs > 0)
-                                    parts.push(App.lastLatencyMs + " ms")
-                                if (App.ocrEngine && App.lastLatencyMs > 0)
-                                    parts.push("OCR " + Math.round(App.lastConfidence * 100) + "%")
-                                return parts.join("  ·  ")
-                            }
-                            color: Colors.colors.textMuted
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontChip
-                            wrapMode: Text.Wrap
-                        }
-
-                        // Simultaneous multi-provider comparison results
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            visible: App.allTranslations.length > 0
-                            spacing: 6
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: 1
-                                color: Colors.colors.border
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "COMPARE PROVIDERS"
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    font.letterSpacing: 1
-                                }
-                                IconButton {
-                                    tooltip: "Hide comparison"
-                                    iconName: "x"
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    iconSize: 12
-                                    onClicked: App.clearCompareResults()
-                                }
-                            }
-                            Repeater {
-                                model: App.allTranslations
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    Text {
-                                        text: modelData.provider || ""
-                                        color: Colors.colors.accent
-                                        font.family: Colors.monoFamily
-                                        font.pixelSize: Colors.metrics.fontMicro
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.text || ""
-                                        color: Colors.colors.textPrimary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontSmall
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
-                        }
-
-                        // Jisho dictionary lookup results
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            visible: App.dictResults.length > 0
-                            spacing: 6
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: 1
-                                color: Colors.colors.border
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "DICTIONARY" + (App.dictQuery ? " · " + App.dictQuery : "")
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    font.letterSpacing: 1
-                                    elide: Text.ElideRight
-                                }
-                                IconButton {
-                                    tooltip: "Hide dictionary"
-                                    iconName: "x"
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    iconSize: 12
-                                    onClicked: App.clearDictResults()
-                                }
-                            }
-                            Repeater {
-                                model: App.dictResults
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: (modelData.word || "")
-                                              + (modelData.reading && modelData.reading !== modelData.word
-                                                 ? "  (" + modelData.reading + ")" : "")
-                                        color: Colors.colors.textPrimary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontSmall
-                                        font.weight: Font.DemiBold
-                                        wrapMode: Text.Wrap
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: (modelData.meanings || []).join(" · ")
-                                        color: Colors.colors.textSecondary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontCaption
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Band rule: separates the live line from the log.
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 1
-                        color: Colors.colors.border
-                        opacity: 0.7
-                    }
-
-                    SectionLabel {
-                        Layout.fillWidth: true
-                        text: "SESSION LOG"
-                        Text {
-                            text: App.recentHistory.count + " lines"
-                            color: Colors.colors.textMuted
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontMicro
-                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                        }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: recentList.count === 0
-                        text: "Translated dialogue collects here. Your full transcript is saved in History."
-                        color: Colors.colors.textMuted
-                        font.family: Colors.fontFamily
-                        font.pixelSize: Colors.metrics.fontSmall
-                        wrapMode: Text.Wrap
-                    }
-
-                    ListView {
-                        id: recentList
-                        objectName: "recentLinesList"
-                        property bool followEnd: true
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(340, contentHeight)
-                        visible: count > 0
-                        clip: true
-                        spacing: 0
-                        model: App.recentHistory
-                        onContentYChanged: {
-                            if (moving)
-                                followEnd = atYEnd
-                        }
-                        onMovementEnded: followEnd = atYEnd
-                        ScrollBar.vertical: AppScrollBar {
-                            thumbColor: Colors.colors.accent
-                        }
-
-                        delegate: ItemDelegate {
-                            implicitWidth: recentList.width
-                            implicitHeight: 26
-                            topPadding: 0
-                            bottomPadding: 0
-                            leftPadding: 8
-                            rightPadding: 12
-                            onClicked: App.copyText(model.dst)
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 350
-                            ToolTip.text: (model.src ? model.src + "\n" : "") + model.dst + "\n(Click to copy)"
-
-                            contentItem: RowLayout {
-                                spacing: 8
-
-                                Text {
-                                    text: model.time
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    renderType: Text.NativeRendering
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    text: model.dst
-                                    color: Colors.colors.textPrimary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontSmall
-                                    elide: Text.ElideRight
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-                                Text {
-                                    visible: model.latency > 0
-                                    text: model.latency + " ms"
-                                    color: model.latency > 2000 ? Colors.colors.warning : Colors.colors.success
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    renderType: Text.NativeRendering
-                                    Layout.alignment: Qt.AlignVCenter
-                                }
-                            }
-
-                            background: Rectangle {
-                                color: parent.hovered ? Colors.colors.cardHover : "transparent"
-                                Behavior on color {
-                                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
-                                }
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width
-                                    height: 1
-                                    visible: index < recentList.count - 1
-                                    color: Colors.colors.divider
-                                }
-                            }
-                        }
-
-                        onCountChanged: {
-                            if (followEnd)
-                                Qt.callLater(function() { recentList.positionViewAtEnd() })
-                        }
-                        Component.onCompleted: positionViewAtEnd()
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        AppButton {
-                            text: "Open history"
-                            iconName: "history"
-                            variant: "ghost"
-                            onClicked: App.setCurrentPage(2)
-                        }
-                        Item { Layout.fillWidth: true }
-                        AppButton {
-                            text: "Clear session"
-                            variant: "ghost"
-                            enabled: App.contextCount > 0 || recentList.count > 0
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 400
-                            ToolTip.text: "Clears the session log and resets LLM dialogue context"
-                            onClicked: App.clearContext()
-                        }
-                    }
-                }
+                Item { Layout.fillHeight: true }
             }
         }
     }
