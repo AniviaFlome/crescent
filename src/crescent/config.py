@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .atomicio import atomic_write_bytes, atomic_write_json
@@ -36,17 +36,36 @@ def _secret_key(create: bool = False) -> bytes | None:
     try:
         if path.exists():
             key = path.read_bytes().strip()
-            return key or None
+            if key:
+                return key
+            if not create:
+                return None
+            # Empty/corrupt 0-byte key file: regenerate rather than leaking plaintext.
+            new_key = Fernet.generate_key()
+            atomic_write_bytes(path, new_key, mode=0o600)
+            return new_key
     except OSError:
         return None
     if not create:
         return None
     key = Fernet.generate_key()
     try:
-        atomic_write_bytes(path, key, mode=0o600)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            os.write(fd, key)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        return key
+    except FileExistsError:
+        try:
+            existing = path.read_bytes().strip()
+            return existing or key
+        except OSError:
+            return None
     except OSError:
         return None
-    return key
 
 
 def _encrypt_secret(value) -> str:
@@ -83,7 +102,7 @@ def _decrypt_secret(value) -> str:
 
 
 def config_dir() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "crescent"
 
 
@@ -315,8 +334,9 @@ class AppConfig:
         if not isinstance(data, dict):
             return cls()
         cfg = cls()
+        valid_fields = {f.name for f in fields(cls)}
         for k, v in data.items():
-            if not hasattr(cfg, k):
+            if k not in valid_fields:
                 continue
             default = getattr(cfg, k)
             try:
@@ -518,8 +538,9 @@ class AppConfig:
     @classmethod
     def from_dict(cls, data: dict) -> AppConfig:
         cfg = cls()
+        valid_fields = {f.name for f in fields(cls)}
         for k, v in (data or {}).items():
-            if hasattr(cfg, k):
+            if k in valid_fields:
                 setattr(cfg, k, v)
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         for name in _SECRET_FIELDS:

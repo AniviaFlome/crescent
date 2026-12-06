@@ -12,7 +12,6 @@ import selectors
 import shutil
 import socket
 import subprocess
-import tempfile
 import threading
 from pathlib import Path
 
@@ -21,12 +20,15 @@ from .frida_backend import _looks_like_game_text
 
 
 def hook_socket_path() -> Path:
-    base = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    from ..ipc import _private_tmp_socket_dir
+
+    base = os.environ.get("XDG_RUNTIME_DIR") or ""
     uid = os.getuid() if hasattr(os, "getuid") else 0
-    candidate = Path(base) / f"crescent-hook-{uid}.sock"
-    if len(str(candidate).encode("utf-8")) >= 100:
-        return Path("/tmp") / f"crescent-hook-{uid}.sock"
-    return candidate
+    if base:
+        candidate = Path(base) / f"crescent-hook-{uid}.sock"
+        if len(str(candidate).encode("utf-8")) < 100:
+            return candidate
+    return _private_tmp_socket_dir("crescent-hook", uid) / "hook.sock"
 
 
 def _csrc_path() -> Path:
@@ -126,7 +128,6 @@ class PreloadSocketBackend(HookBackend):
         except OSError:
             pass
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old_umask = os.umask(0o177)
         try:
             srv.bind(str(self.sock_path))
             os.chmod(self.sock_path, 0o600)
@@ -138,8 +139,6 @@ class PreloadSocketBackend(HookBackend):
             except OSError:
                 pass
             raise
-        finally:
-            os.umask(old_umask)
         self._srv = srv
         self._thread = threading.Thread(
             target=self._serve_loop, name="crescent-preload-hook", daemon=True

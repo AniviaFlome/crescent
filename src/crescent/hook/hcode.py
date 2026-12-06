@@ -43,7 +43,10 @@ def _parse_offset_pair(part: str, label: str) -> tuple[int, int | None]:
 
 def parse_hook_code(raw: str) -> ParsedHookCode:
     """Parse a Textractor / LunaHook H, R, or E code (plus native @lib!sym syntax)."""
-    text = (raw or "").strip()
+    raw_s = raw or ""
+    if "\n" in raw_s or "\r" in raw_s or "\x00" in raw_s:
+        raise ValueError("hook code cannot contain newlines or NUL bytes")
+    text = raw_s.strip()
     if not text:
         raise ValueError("hook code cannot be empty")
     body = text[1:].strip() if text.startswith("/") else text

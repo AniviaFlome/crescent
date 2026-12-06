@@ -33,8 +33,30 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _check_local_origin(self) -> tuple[bool, str]:
+        host = (self.headers.get("Host") or "").strip()
+        if host:
+            if host.startswith("["):
+                h = host.split("]", 1)[0] + "]"
+            else:
+                h = host.split(":", 1)[0]
+            if h.lower() not in ("127.0.0.1", "localhost", "::1", "[::1]"):
+                return False, "forbidden host"
+        sfs = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sfs and sfs not in ("none", "same-origin"):
+            return False, "cross-site request blocked"
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            ohost = (urllib.parse.urlparse(origin).hostname or "").lower()
+            if ohost not in ("127.0.0.1", "localhost", "::1"):
+                return False, "cross-origin request blocked"
+        return True, ""
+
     def do_GET(self):
         try:
+            ok, reason = self._check_local_origin()
+            if not ok:
+                return self._send({"error": reason}, 403)
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
             if parsed.path == "/health":

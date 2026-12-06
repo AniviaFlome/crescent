@@ -284,7 +284,7 @@ class TextractorCliBackend(HookBackend):
         return self._send(f"{clean} -P{self._win_pid}")
 
     def search_hooks(self, query: str, timeout_s: float = 5.0) -> list[dict]:
-        q = (query or "").strip()
+        q = (query or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()
         if not q or not self._status.attached or not self._win_pid:
             return []
         with self._lock:
