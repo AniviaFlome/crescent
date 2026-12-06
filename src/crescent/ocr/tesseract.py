@@ -67,6 +67,7 @@ class TesseractEngine:
             boxes: list = []
             confs: list[float] = []
             line_words: dict[tuple[int, int, int], list[str]] = {}
+            line_boxes: dict[tuple[int, int, int], list[float]] = {}
             tsv_path = Path(tsv)
             if tsv_path.exists():
                 try:
@@ -86,11 +87,10 @@ class TesseractEngine:
                                 word = txt.strip()
                                 if not word or conf < 0:
                                     continue
-                                l = int(cols[idx["left"]])
-                                t = int(cols[idx["top"]])
-                                w = int(cols[idx["width"]])
-                                h = int(cols[idx["height"]])
-                                boxes.append((float(l), float(t), float(w), float(h)))
+                                l = float(int(cols[idx["left"]]))
+                                t = float(int(cols[idx["top"]]))
+                                w = float(int(cols[idx["width"]]))
+                                h = float(int(cols[idx["height"]]))
                                 confs.append(conf / 100.0)
                                 key = (
                                     int(cols[idx.get("block_num", 2)] or 0),
@@ -98,6 +98,15 @@ class TesseractEngine:
                                     int(cols[idx.get("line_num", 4)] or 0),
                                 )
                                 line_words.setdefault(key, []).append(word)
+                                r, b = l + w, t + h
+                                prev = line_boxes.get(key)
+                                if prev is None:
+                                    line_boxes[key] = [l, t, r, b]
+                                else:
+                                    prev[0] = min(prev[0], l)
+                                    prev[1] = min(prev[1], t)
+                                    prev[2] = max(prev[2], r)
+                                    prev[3] = max(prev[3], b)
                             except Exception:
                                 continue
                 finally:
@@ -105,8 +114,20 @@ class TesseractEngine:
                         tsv_path.unlink(missing_ok=True)
                     except Exception:
                         pass
-            if not lines and line_words:
-                lines = [" ".join(words) for _, words in sorted(line_words.items())]
+            if line_words:
+                ordered_keys = sorted(line_words.keys())
+                if not lines:
+                    lines = [" ".join(line_words[k]) for k in ordered_keys]
+                boxes = [
+                    (
+                        line_boxes[k][0],
+                        line_boxes[k][1],
+                        max(0.0, line_boxes[k][2] - line_boxes[k][0]),
+                        max(0.0, line_boxes[k][3] - line_boxes[k][1]),
+                    )
+                    for k in ordered_keys
+                    if k in line_boxes
+                ]
             conf = sum(confs) / len(confs) if confs else (0.7 if lines else 0.0)
             return lines, boxes, float(max(0.0, min(1.0, conf)))
         except Exception:

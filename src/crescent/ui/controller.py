@@ -2453,8 +2453,6 @@ class AppController(QObject):
                 self._start_clipboard_watch()
             else:
                 self._stop_clipboard_watch()
-            if self._use_hook_only():
-                self._timer.stop()
         labels = {
             "ocr": "Input mode: OCR",
             "hook": "Input mode: Text Hook",

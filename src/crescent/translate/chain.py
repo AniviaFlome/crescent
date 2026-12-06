@@ -159,7 +159,10 @@ class TranslatorChain:
             if hit is not None:
                 return (name, True, _ms(a0), TranslateResult(hit, self._provider_label(t)), "")
             try:
+                self._throttle()
                 res = t.translate(text, src, dst, context)
+                if not (res and str(res.text or "").strip()):
+                    raise TranslateError(f"{name}: empty translation")
                 self._store(ckey, text, src, dst, res.text)
                 return (name, True, _ms(a0), res, "")
             except Exception as e:

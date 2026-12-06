@@ -346,17 +346,21 @@ class PipelineWorker(QObject):
             raise ValueError(
                 "No target language set — select a target language in the header or Settings → Translation"
             )
+        if not cfg.auto_detect_lang and not (cfg.src_for(profile) or "").strip():
+            raise ValueError(
+                "No source language set — select a source language or enable Auto-detect"
+            )
         translated: list[tuple[str, str]] = []
         first_provider = "file"
         for key, line in pairs:
             if cancel.is_set():
                 return {}
+            src, _ = cfg.resolve_src_lang(profile, line)
+            if not src:
+                raise ValueError(
+                    "No source language set — select a source language or enable Auto-detect"
+                )
             try:
-                src, _ = cfg.resolve_src_lang(profile, line)
-                if not src:
-                    raise ValueError(
-                        "No source language set — select a source language or enable Auto-detect"
-                    )
                 out = chain.translate(line, src, dst, None)
                 text = out.result.text if out.result else line
                 if not translated and out.result:

@@ -67,8 +67,8 @@ def clean_ocr_text(raw: str | list[str]) -> str:
         text = raw.replace("\n", " ")
     text = strip_furigana(text)
     text = normalize(text)
-    # collapse accidental 3x+ char stutter from typewriter polling
-    text = re.sub(r"(.)\1{4,}", r"\1\1", text)
+    # collapse accidental 5x+ non-digit char stutter from typewriter polling
+    text = re.sub(r"([^\d])\1{4,}", r"\1\1", text)
     return text
 
 

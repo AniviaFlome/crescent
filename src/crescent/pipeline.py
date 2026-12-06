@@ -842,7 +842,8 @@ class TranslationPipeline:
             base.skipped = True
             base.timings["total"] = _ms(t0)
             return base
-        if self._inplace_enabled() and getattr(res, "raw_lines", None) and res.boxes:
+        if (self._inplace_enabled() and getattr(res, "raw_lines", None)
+                and res.boxes and len(res.raw_lines) == len(res.boxes)):
             return self._run_inplace_blocks(
                 png, list(res.raw_lines), list(res.boxes), base, context, t0, on_stage=on_stage
             )

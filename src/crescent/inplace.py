@@ -152,8 +152,9 @@ def preserve_casing(src: str, dst: str, dst_lang: str = "") -> str:
     d = (dst or "").strip()
     if not s or not d:
         return dst
+    alpha_count = sum(1 for c in s if c.isalpha())
     cased = [c for c in s if c.isalpha() and c.lower() != c.upper()]
-    if len(cased) >= 2 and all(c == c.upper() for c in cased):
+    if len(cased) >= 2 and len(cased) == alpha_count and all(c == c.upper() for c in cased):
         if (dst_lang or "").strip().lower().startswith("turk"):
             return _turkish_upper(d)
         return d.upper()

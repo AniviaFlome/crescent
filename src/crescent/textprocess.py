@@ -40,10 +40,10 @@ def _dedup_repeat_chars(text: str) -> str:
 def _dedup_repeat_lines(text: str) -> str:
     """Collapse immediately repeated substrings: 'ABCDABCD' -> 'ABCD'."""
     n = len(text)
-    if n < 4:
+    if n < 8:
         return text
-    # Try smallest repeated unit first so 4x/6x repeats collapse completely.
-    for size in range(2, n // 2 + 1):
+    # Start at 4 chars so common 2-3 char reduplicatives ('ドキドキ', 'haha') survive.
+    for size in range(4, n // 2 + 1):
         if n % size == 0:
             unit = text[:size]
             if unit * (n // size) == text:
@@ -72,7 +72,7 @@ def strip_controls(text: str) -> str:
 
 
 def strip_html(text: str) -> str:
-    text = re.sub(r"<[^>]*>", "", text)
+    text = re.sub(r"</?[A-Za-z!][^>]*>", "", text)
     return html.unescape(text)
 
 
