@@ -10,10 +10,8 @@
 // Run: nix develop -c npm run test:tear
 // (bun + node come from the dev shell; see nix/shell.nix)
 
-import { spawn, type ChildProcess } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
+import { bridge, GateBridge, type Snap } from "./gate_bridge.ts";
 
 const STABLE_TICKS = 2;
 const BUG_DOUBLE_OCR = "double-ocr";
@@ -23,12 +21,6 @@ type Act =
   | { op: "seed"; frame: string }
   | { op: "reset" };
 
-interface Snap {
-  last: string | null;
-  stable: number;
-  ocr: string | null;
-}
-
 interface State {
   lastOcr: string | null; // last frame offer() OCR'd, or the seed frame
   sinceOcrAllSame: boolean; // every offer since then was that frame (None is transparent)
@@ -36,49 +28,6 @@ interface State {
   runCount: number;
   fresh: boolean; // no non-None offer since trial start / reset / seed
 }
-
-// One warm Python bridge per tear process; "open" resets the gate inside
-// it, so trials do not pay nix develop startup each time.
-class GateBridge {
-  private proc: ChildProcess | null = null;
-  private buf = "";
-  private waiters: ((line: string) => void)[] = [];
-
-  private start(): ChildProcess {
-    if (this.proc) return this.proc;
-    const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-    const proc = spawn(
-      "nix",
-      ["develop", "-c", ".venv/bin/python", join(root, "tests/tear/frame_gate_host.py")],
-      { cwd: root, stdio: ["pipe", "pipe", "inherit"] },
-    );
-    proc.stdout!.on("data", (chunk: Buffer) => {
-      this.buf += chunk.toString();
-      let i: number;
-      while ((i = this.buf.indexOf("\n")) >= 0) {
-        const line = this.buf.slice(0, i);
-        this.buf = this.buf.slice(i + 1);
-        this.waiters.shift()?.(line);
-      }
-    });
-    proc.on("exit", () => {
-      this.proc = null;
-    });
-    this.proc = proc;
-    return proc;
-  }
-
-  async call(req: unknown): Promise<{ reply: unknown; snapshot: Snap }> {
-    const proc = this.start();
-    const lineP = new Promise<string>((resolve) => this.waiters.push(resolve));
-    proc.stdin!.write(JSON.stringify(req) + "\n");
-    const out = JSON.parse(await lineP) as { ok: boolean; reply: unknown; snapshot: Snap; error?: string };
-    if (!out.ok) throw new Error(`frame_gate_host: ${out.error ?? "unknown error"}`);
-    return out;
-  }
-}
-
-const bridge = new GateBridge();
 
 const gate = host<GateBridge, Act, boolean | null, Snap>({
   open: async (ctx) => {

@@ -3,7 +3,7 @@
   "private": true,
   "description": "Tear model tests driving the Python app via tests/tear/frame_gate_host.py",
   "scripts": {
-    "test:tear": "tear test tests/tear/frame_gate.tear.ts --runs 200"
+    "test:tear": "tear test tests/tear/frame_gate.tear.ts tests/tear/frame_gate_fuzzy.tear.ts --runs 200"
   },
   "devDependencies": {
     "@anomaly/tear": "^0.3.1"
