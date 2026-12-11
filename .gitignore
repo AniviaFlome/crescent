@@ -10,3 +10,5 @@ dist/
 *.AppImage.sha256
 SHA256SUMS.txt
 tests/fixtures/media/
+node_modules/
+.tear-failures/

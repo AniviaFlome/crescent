@@ -45,6 +45,8 @@ mkShell {
     pkgs.slurp
     pkgs.gtk3
     pkgs.gtk-layer-shell
+    pkgs.bun # runs tear model tests (tests/tear/*.tear.ts)
+    pkgs.nodejs # npm, for @anomaly/tear
     pkgs.file
     pkgs.linuxdeploy
     pkgs.patchelf
