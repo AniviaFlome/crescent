@@ -452,6 +452,28 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         controller.setCurrentPage(0)
         QTest.qWait(20)
 
+        # Quick translate panel: hidden by default and opened by the command
+        # palette action, with its input, progress, and drop targets intact.
+        assert not item("quickTranslatePanel").isVisible()
+        assert QMetaObject.invokeMethod(palette, "open")
+        QTest.qWait(30)
+        search_field.setProperty("text", "Quick translate")
+        QTest.qWait(20)
+        assert results_view.property("count") >= 1
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        QTest.qWait(40)
+        assert controller.quickTranslateVisible
+        assert item("quickTranslatePanel").isVisible()
+        assert item("quickTranslateInput") is not None
+        assert item("quickTranslateSubmitButton").isEnabled()
+        assert item("quickTranslateProgressBar") is not None
+        assert item("quickTranslateDropArea") is not None
+        controller.closeQuickTranslate()
+        QTest.qWait(30)
+        assert not item("quickTranslatePanel").isVisible()
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+
         # Task 3.2 surfaces: applied chain on Console/Diagnostics, draft
         # provider-instance editor and multi-key rows in Translation settings.
         controller.setCurrentPage(0)

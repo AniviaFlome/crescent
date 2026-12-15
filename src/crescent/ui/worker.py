@@ -78,6 +78,7 @@ class PipelineWorker(QObject):
     selfTestStage = Signal(str, bool, int, str)
     compareReady = Signal(int, object)
     inputReady = Signal(int, object)
+    inputProgress = Signal(int, object)
     dictReady = Signal(int, str, object, str)
     dictStatusReady = Signal(int, object, str)
     dictDownloadReady = Signal(int, bool, str, object)
@@ -370,7 +371,9 @@ class PipelineWorker(QObject):
             elif "path" in job:
                 result = self._translate_file(
                     job["path"], cfg, profile, chain, cancel,
-                    memory_path=memory_path)
+                    memory_path=memory_path,
+                    on_progress=lambda progress: self.inputProgress.emit(
+                        request_id, progress))
             else:
                 from ..config import parse_replace_rules
                 from ..textprocess import TextProcessor
@@ -502,8 +505,20 @@ class PipelineWorker(QObject):
         }
 
     def _translate_file(self, path: str, cfg: AppConfig, profile: Profile, chain, cancel,
-                        *, memory_path: str | None = None):
+                        *, memory_path: str | None = None, on_progress=None):
         from ..textio.filetrans import entry_locators, iter_file_texts, write_translated
+
+        def report_progress(completed: int, total: int, stage: str) -> None:
+            if on_progress is None or cancel.is_set():
+                return
+            try:
+                on_progress({
+                    "completed": max(0, int(completed)),
+                    "total": max(0, int(total)),
+                    "stage": str(stage or ""),
+                })
+            except Exception:
+                pass
 
         if cancel.is_set():
             return {}
@@ -562,6 +577,7 @@ class PipelineWorker(QObject):
         total = len(pairs)
         if cancel.is_set():
             return {}
+        report_progress(0, total, "translating")
         results: list[tuple | None] = [None] * total
         max_workers = min(4, total) if total > 1 else 1
         task_q: queue.Queue = queue.Queue()
@@ -603,6 +619,7 @@ class PipelineWorker(QObject):
                 continue
             results[index] = res
             completed += 1
+            report_progress(completed, total, "translating")
         if cancel.is_set() or completed < total:
             return {}
         for thread in threads:
@@ -630,6 +647,7 @@ class PipelineWorker(QObject):
             raise RuntimeError(f"All {total} lines failed: {details}")
         if cancel.is_set():
             return {}
+        report_progress(completed, total, "writing")
         dest = write_translated(p, translated, commit=cancel.commit_file)
         if dest is None:
             return {}
@@ -641,6 +659,7 @@ class PipelineWorker(QObject):
                 ids += f", +{len(failures) - 8} more"
             message = (f"Translated {total - len(failures)}/{total} lines → {dest.name} — "
                        f"{len(failures)} failed: {ids}")
+        report_progress(total, total, "done")
         return {"src": pairs[0][1], "dst": translated[0][1],
                 "provider": first_provider, "engine": "file", "src_lang": detected,
                 "dst_lang": dst, "failed": len(failures), "message": message}

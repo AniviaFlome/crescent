@@ -85,6 +85,21 @@ def _safe_portal_close(portal) -> None:
         pass
 
 
+FILE_TRANSLATION_EXTENSIONS = (
+    ".txt", ".md", ".markdown", ".json", ".lrc", ".srt", ".vtt",
+    ".ass", ".ssa",
+)
+
+
+def _empty_quick_progress(stage: str = "idle") -> dict:
+    return {
+        "completed": 0,
+        "total": 0,
+        "stage": stage,
+        "indeterminate": False,
+    }
+
+
 class AppController(QObject):
     _WORKER_SHUTDOWN_WAIT_MS = 3000
     _ONBOARDING_STEPS = 5
@@ -228,6 +243,20 @@ class AppController(QObject):
         self._hotkey_capture_active = False
         self._input_cancel: InputCancellation | None = None
         self._shutdown_done = False
+        # Quick translate panel state. Quick jobs share the same worker input
+        # contract as clipboard/file/image actions, with their own request id
+        # tracking so cancel/progress never leak into normal capture state.
+        self._quick_translate_visible = False
+        self._quick_job_id: int | None = None
+        self._quick_kind = ""
+        self._quick_job_path = ""
+        self._quick_status = ""
+        self._quick_error = ""
+        self._quick_message = ""
+        self._quick_src = ""
+        self._quick_dst = ""
+        self._quick_provider = ""
+        self._quick_progress = _empty_quick_progress()
 
         self._last_src = ""
         self._last_dst = ""
@@ -479,6 +508,7 @@ class AppController(QObject):
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
         self._worker.inputReady.connect(self._on_input_result)
+        self._worker.inputProgress.connect(self._on_input_progress)
         self._worker.translationMemoryImportReady.connect(
             self._on_tm_import_ready)
         self._worker.translationMemoryExportReady.connect(
@@ -962,6 +992,61 @@ class AppController(QObject):
     def onboardingHotkeyError(self) -> str:
         return self._onboarding_hotkey_error
 
+    # -- Quick translate panel -------------------------------------------
+    @Property(bool, notify=stateChanged)
+    def quickTranslateVisible(self) -> bool:
+        return bool(self._quick_translate_visible)
+
+    @Property(bool, notify=stateChanged)
+    def quickTranslateBusy(self) -> bool:
+        return self._quick_job_id is not None
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateKind(self) -> str:
+        return self._quick_kind
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateStatus(self) -> str:
+        return self._quick_status
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateError(self) -> str:
+        return self._quick_error
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateMessage(self) -> str:
+        return self._quick_message
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateSrc(self) -> str:
+        return self._quick_src
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateDst(self) -> str:
+        return self._quick_dst
+
+    @Property(str, notify=stateChanged)
+    def quickTranslateProvider(self) -> str:
+        return self._quick_provider
+
+    @Property("QVariantMap", notify=stateChanged)
+    def quickTranslateProgress(self) -> dict:
+        return dict(self._quick_progress)
+
+    @Property(int, notify=stateChanged)
+    def quickTranslateCompleted(self) -> int:
+        try:
+            return max(0, int(self._quick_progress.get("completed", 0)))
+        except (TypeError, ValueError):
+            return 0
+
+    @Property(int, notify=stateChanged)
+    def quickTranslateTotal(self) -> int:
+        try:
+            return max(0, int(self._quick_progress.get("total", 0)))
+        except (TypeError, ValueError):
+            return 0
+
     @Property(bool, notify=stateChanged)
     def overlayOverlapsRegion(self) -> bool:
         return self._overlay_overlap
@@ -1394,6 +1479,17 @@ class AppController(QObject):
         self._missed_tick = False
         self._pending_trigger = False
         self._stage = "idle"
+        self._quick_translate_visible = False
+        self._quick_job_id = None
+        self._quick_kind = ""
+        self._quick_job_path = ""
+        self._quick_status = ""
+        self._quick_error = ""
+        self._quick_message = ""
+        self._quick_src = ""
+        self._quick_dst = ""
+        self._quick_provider = ""
+        self._quick_progress = _empty_quick_progress()
         self._timer.stop()
         self._history_save_timer.stop()
         self._profile_watch_timer.stop()
@@ -1577,6 +1673,11 @@ class AppController(QObject):
         if self._input_cancel is not None:
             self._input_cancel.set()
             self._input_cancel = None
+        if self._quick_job_id is not None:
+            self._quick_job_id = None
+            self._quick_progress = _empty_quick_progress("cancelled")
+            self._quick_status = "" if self._shutdown_done else "Cancelled"
+            self._quick_error = ""
 
     def _configure_worker(self) -> None:
         self._cancel_input()
@@ -1705,10 +1806,6 @@ class AppController(QObject):
             self._maybe_pending()
             return
 
-        self._last_src = result.src
-        self._last_dst = result.dst
-        self._last_provider = result.provider
-        self._last_src_lang = getattr(result, "detected_lang", "") or ""
         self._last_conf = float(result.confidence or 0.0)
         self._last_latency = int(result.timings.get("total", 0))
         self._stats.record_result(result.timings, self._last_conf)
@@ -1731,49 +1828,35 @@ class AppController(QObject):
                      "text": result.src[:80], "score": self._last_conf})
             except (TypeError, ValueError, KeyError):
                 continue
-        self._error_text = ""
         res_blocks = getattr(result, "blocks", None) or []
         eff_anchor = (self._ov_str("overlay_anchor", "above") or "above").strip().lower()
-        if eff_anchor == "inplace" and res_blocks:
-            rx, ry, _rw, _rh = self.profile.region.as_tuple()
-            ox = 0.0 if bool(getattr(self.profile, "region_window_local", False)) else float(rx)
-            oy = 0.0 if bool(getattr(self.profile, "region_window_local", False)) else float(ry)
-            screen_blocks = [
-                {**b, "x": float(b.get("x", 0.0)) + ox, "y": float(b.get("y", 0.0)) + oy}
-                for b in res_blocks
-                if isinstance(b, dict)
-            ]
-            self._overlay_blocks(result.src, result.dst, screen_blocks, result.provider)
-        else:
-            self._overlay_text(result.src, result.dst, result.provider)
-        try:
-            hist_src_lang = (getattr(result, "detected_lang", "") or
-                             self._last_src_lang or "")
-            if not hist_src_lang:
-                hist_src_lang, _ = self.cfg.resolve_src_lang(
-                    self.profile, result.src)
-        except Exception:
-            hist_src_lang = self._last_src_lang
-        try:
-            hist_dst_lang = (self.cfg.dst_for(self.profile)
-                             or self.cfg.dst_lang or "")
-        except Exception:
-            hist_dst_lang = ""
-        if self.history_model.add(
-                result.src, result.dst, result.provider,
-                result.ocr_engine, self._last_latency,
-                src_lang=hist_src_lang, dst_lang=hist_dst_lang):
-            self.historyChanged.emit()
-            self._history_save_timer.start(2000)
-            self._autosave_entry(result.src, result.dst, result.provider)
-            self._auto_speak(result.src, result.dst)
-        self._auto_output(result.src, result.dst)
-        if not getattr(result, "reused", False):
-            self._context.append(result.src)
-            del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
+
+        def _overlay_capture_result() -> None:
+            if eff_anchor == "inplace" and res_blocks:
+                rx, ry, _rw, _rh = self.profile.region.as_tuple()
+                window_local = bool(getattr(self.profile, "region_window_local", False))
+                ox = 0.0 if window_local else float(rx)
+                oy = 0.0 if window_local else float(ry)
+                screen_blocks = [
+                    {**b, "x": float(b.get("x", 0.0)) + ox,
+                     "y": float(b.get("y", 0.0)) + oy}
+                    for b in res_blocks
+                    if isinstance(b, dict)
+                ]
+                self._overlay_blocks(
+                    result.src, result.dst, screen_blocks, result.provider)
+            else:
+                self._overlay_text(result.src, result.dst, result.provider)
+
+        self._publish_translation(
+            result.src, result.dst, result.provider,
+            engine=result.ocr_engine,
+            src_lang=getattr(result, "detected_lang", "") or "",
+            confidence=self._last_conf,
+            latency_ms=self._last_latency,
+            overlay_fn=_overlay_capture_result,
+            reused=bool(getattr(result, "reused", False)))
         self._update_overlay_overlap()
-        self.translationReady.emit()
-        self.stateChanged.emit()
         self.refreshCacheStats()
         self._maybe_pending()
 
@@ -4195,12 +4278,250 @@ class AppController(QObject):
         self.stateChanged.emit()
         self.compareRequested.emit(self._compare_id, text, src, dst, list(self._context))
 
+    # -- Quick translate panel ------------------------------------------
+    def _set_quick_error(self, message: str, *, toast: bool = False) -> None:
+        self._quick_error = str(message or "")
+        if self._quick_job_id is None:
+            self._quick_status = "Failed" if self._quick_error else ""
+        self.stateChanged.emit()
+        if toast and self._quick_error:
+            self.toastRequested.emit(self._quick_error)
+
+    def _reset_quick_translate_view(self, *, clear_result: bool = True) -> None:
+        self._quick_error = ""
+        self._quick_status = ""
+        self._quick_message = ""
+        self._quick_progress = _empty_quick_progress()
+        if clear_result:
+            self._quick_src = ""
+            self._quick_dst = ""
+            self._quick_provider = ""
+            self._quick_kind = ""
+            self._quick_job_path = ""
+
+    def _quick_initial_status(self, job: dict) -> str:
+        kind = str(job.get("kind") or "")
+        if kind == "image":
+            return "Recognizing image…"
+        if "path" in job:
+            name = Path(str(job.get("path") or "")).name or "file"
+            return f"Translating {name}…"
+        if str(job.get("engine") or "") == "clipboard":
+            return "Translating clipboard…"
+        return "Translating text…"
+
+    def _cancel_quick_job(self) -> bool:
+        job_id = self._quick_job_id
+        if job_id is None:
+            return False
+        self._quick_job_id = None
+        if job_id == self._request_id:
+            if self._input_cancel is not None:
+                self._input_cancel.set()
+                self._input_cancel = None
+            self._request_id += 1
+            self._busy = False
+            self._stage = "idle"
+            self._quick_progress = _empty_quick_progress("cancelled")
+            self._quick_status = "Cancelled"
+            self._quick_error = ""
+            return True
+        return False
+
+    @Slot()
+    def openQuickTranslate(self) -> None:
+        if self._shutdown_done:
+            return
+        self._quick_translate_visible = True
+        if self._quick_job_id is None and not self._quick_error:
+            self._quick_status = ""
+        self.stateChanged.emit()
+
+    @Slot()
+    def closeQuickTranslate(self) -> None:
+        if self._shutdown_done:
+            self._quick_translate_visible = False
+            return
+        self._quick_translate_visible = False
+        if self._quick_job_id is not None:
+            self._cancel_quick_job()
+            try:
+                self._maybe_pending()
+            except Exception:
+                pass
+        self._reset_quick_translate_view()
+        self.stateChanged.emit()
+
+    @Slot()
+    def cancelQuickTranslate(self) -> None:
+        if self._shutdown_done:
+            return
+        if self._cancel_quick_job():
+            self._maybe_pending()
+            self.stateChanged.emit()
+
+    @Slot()
+    def clearQuickTranslateResult(self) -> None:
+        if self._shutdown_done:
+            return
+        self._quick_src = ""
+        self._quick_dst = ""
+        self._quick_provider = ""
+        self._quick_message = ""
+        self._quick_error = ""
+        if self._quick_job_id is None:
+            self._quick_status = ""
+            self._quick_progress = _empty_quick_progress()
+        self.stateChanged.emit()
+
+    @Slot()
+    def clearQuickTranslateError(self) -> None:
+        if self._shutdown_done or not self._quick_error:
+            return
+        self._quick_error = ""
+        if self._quick_job_id is None and self._quick_status == "Failed":
+            self._quick_status = ""
+        self.stateChanged.emit()
+
+    def _clipboard_text(self) -> str:
+        try:
+            from ..textio.clipboard import read_clipboard
+            return (read_clipboard() or "").strip()
+        except Exception as exc:
+            raise RuntimeError(str(exc)) from exc
+
+    @Slot(result=str)
+    def loadQuickTranslateClipboard(self) -> str:
+        """Load clipboard text into the quick-translate input field."""
+        if self._shutdown_done:
+            return ""
+        try:
+            text = self._clipboard_text()
+        except Exception as exc:
+            self._set_quick_error(f"Clipboard read failed: {exc}")
+            return ""
+        if not text:
+            self._set_quick_error("Clipboard is empty")
+            return ""
+        if self._quick_error:
+            self._quick_error = ""
+            self.stateChanged.emit()
+        return text
+
+    @Slot(str)
+    def quickTranslateText(self, text: str) -> None:
+        if self._shutdown_done:
+            return
+        clean = (text or "").strip()
+        if not clean:
+            self._set_quick_error("Enter some text to translate")
+            return
+        self._queue_input({"text": clean, "engine": "text"}, quick=True)
+
+    @Slot()
+    def quickTranslateClipboard(self) -> None:
+        if self._shutdown_done:
+            return
+        try:
+            text = self._clipboard_text()
+        except Exception as exc:
+            self._set_quick_error(f"Clipboard read failed: {exc}", toast=True)
+            return
+        if not text:
+            self._set_quick_error("Clipboard is empty")
+            return
+        self._queue_input(
+            {"text": text, "engine": "clipboard"}, quick=True)
+
+    @Slot(str)
+    def quickTranslateImage(self, path: str) -> None:
+        if self._shutdown_done or not path:
+            return
+        self._queue_oneshot(
+            {"kind": "image", "image_path": str(path)}, quick=True)
+
+    @Slot(str)
+    def quickTranslateFile(self, path: str) -> None:
+        if self._shutdown_done or not path:
+            return
+        if is_image_path(path):
+            self.quickTranslateImage(path)
+            return
+        self._queue_input({"path": str(path)}, quick=True)
+
+    @Slot()
+    def quickTranslateFileDialog(self) -> None:
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            images = " ".join(f"*{ext}" for ext in IMAGE_EXTENSIONS)
+            texts = " ".join(f"*{ext}" for ext in FILE_TRANSLATION_EXTENSIONS)
+            path, _ = QFileDialog.getOpenFileName(
+                None, "Translate file or image",
+                str(Path.home()),
+                f"Text or images ({texts} {images});;"
+                f"Images ({images});;Text ({texts});;All (*)")
+        except Exception as exc:
+            self._set_quick_error(f"File dialog failed: {exc}", toast=True)
+            return
+        if path:
+            self.quickTranslateFile(path)
+
+    @Slot()
+    def quickTranslateImageDialog(self) -> None:
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            images = " ".join(f"*{ext}" for ext in IMAGE_EXTENSIONS)
+            path, _ = QFileDialog.getOpenFileName(
+                None, "Translate image", str(Path.home()),
+                f"Images ({images});;All (*)")
+        except Exception as exc:
+            self._set_quick_error(f"File dialog failed: {exc}", toast=True)
+            return
+        if path:
+            self.quickTranslateImage(path)
+
+    def _local_file_paths(self, urls) -> list[str]:
+        if isinstance(urls, (str, QUrl)):
+            urls = [urls]
+        paths: list[str] = []
+        for u in (urls or []):
+            try:
+                if (isinstance(u, QUrl)
+                        or (hasattr(u, "toLocalFile")
+                            and callable(u.toLocalFile))):
+                    p = u.toLocalFile()
+                else:
+                    s = str(u)
+                    p = QUrl(s).toLocalFile() if s.startswith("file:") else s
+            except Exception:
+                p = ""
+            if p and Path(p).is_file():
+                paths.append(p)
+        return paths
+
+    @Slot(object)
+    def quickTranslateDroppedUrls(self, urls) -> None:
+        if self._shutdown_done:
+            return
+        paths = self._local_file_paths(urls)
+        if not paths:
+            self._set_quick_error(
+                "Drop an image file or subtitle/text file", toast=True)
+            return
+        path = paths[0]
+        if is_image_path(path):
+            self.quickTranslateImage(path)
+        elif path.lower().endswith(FILE_TRANSLATION_EXTENSIONS):
+            self.quickTranslateFile(path)
+        else:
+            self._set_quick_error(
+                "Drop an image file or subtitle/text file", toast=True)
+
     @Slot()
     def readClipboard(self) -> None:
         """One-shot clipboard source (Luna clipboard mode)."""
         try:
-            from ..textio.clipboard import read_clipboard
-            text = (read_clipboard() or "").strip()
+            text = self._clipboard_text()
         except Exception as e:
             self.toastRequested.emit(f"Clipboard read failed: {e}")
             return
@@ -4214,12 +4535,12 @@ class AppController(QObject):
         try:
             from PySide6.QtWidgets import QFileDialog
             images = " ".join(f"*{ext}" for ext in IMAGE_EXTENSIONS)
+            texts = " ".join(f"*{ext}" for ext in FILE_TRANSLATION_EXTENSIONS)
             path, _ = QFileDialog.getOpenFileName(
                 None, "Translate file or image",
                 str(Path.home()),
-                "Text or images (*.txt *.json *.lrc *.srt *.vtt "
-                f"{images});;Images ({images});;"
-                "Text (*.txt *.json *.lrc *.srt *.vtt);;All (*)")
+                f"Text or images ({texts} {images});;Images ({images});;"
+                f"Text ({texts});;All (*)")
         except Exception as e:
             self.toastRequested.emit(f"File dialog failed: {e}")
             return
@@ -4335,29 +4656,14 @@ class AppController(QObject):
         """Route dropped local image/text files (QML DropArea urls)."""
         if self._shutdown_done:
             return
-        if isinstance(urls, (str, QUrl)):
-            urls = [urls]
-        paths: list[str] = []
-        for u in (urls or []):
-            try:
-                if (isinstance(u, QUrl)
-                        or (hasattr(u, "toLocalFile")
-                            and callable(u.toLocalFile))):
-                    p = u.toLocalFile()
-                else:
-                    s = str(u)
-                    p = QUrl(s).toLocalFile() if s.startswith("file:") else s
-            except Exception:
-                p = ""
-            if p and Path(p).is_file():
-                paths.append(p)
+        paths = self._local_file_paths(urls)
         if not paths:
             self.toastRequested.emit("Drop an image file or text file")
             return
         path = paths[0]
         if is_image_path(path):
             self.translateImage(path)
-        elif path.lower().endswith((".txt", ".json", ".lrc", ".srt", ".vtt")):
+        elif path.lower().endswith(FILE_TRANSLATION_EXTENSIONS):
             self.translateFile(path)
         else:
             self.toastRequested.emit("Drop an image file or text file")
@@ -4368,15 +4674,20 @@ class AppController(QObject):
         if text:
             self._queue_input({"text": text, "engine": engine})
 
-    def _queue_oneshot(self, job: dict) -> None:
-        self._queue_input(job, stage="ocr")
+    def _queue_oneshot(self, job: dict, *, quick: bool = False) -> None:
+        self._queue_input(job, stage="ocr", quick=quick)
 
-    def _queue_input(self, job: dict, *, stage: str = "translate") -> None:
+    def _queue_input(self, job: dict, *, stage: str = "translate",
+                     quick: bool = False) -> bool:
         if self._shutdown_done:
-            return
+            return False
         if self._busy:
-            self.toastRequested.emit("Busy — try again in a moment")
-            return
+            message = "Busy — try again in a moment"
+            self.toastRequested.emit(message)
+            if quick:
+                self._quick_error = message
+                self.stateChanged.emit()
+            return False
         self._input_cancel = InputCancellation()
         job.update(cfg=asdict(self.cfg), profile=asdict(self.profile),
                    context=list(self._context), cancel=self._input_cancel,
@@ -4384,8 +4695,61 @@ class AppController(QObject):
         self._request_id += 1
         self._busy = True
         self._stage = stage
+        if quick:
+            self._quick_job_id = self._request_id
+            self._quick_job_path = str(
+                job.get("path") or job.get("image_path") or "")
+            self._quick_kind = str(
+                job.get("kind")
+                or ("file" if "path" in job else job.get("engine") or "text"))
+            self._quick_status = self._quick_initial_status(job)
+            self._quick_error = ""
+            self._quick_message = ""
+            self._quick_src = ""
+            self._quick_dst = ""
+            self._quick_provider = ""
+            self._quick_progress = {
+                "completed": 0,
+                "total": 0,
+                "stage": stage,
+                "indeterminate": True,
+            }
+            job["quick_translate"] = True
         self.stateChanged.emit()
         self.inputRequested.emit(self._request_id, job)
+        return True
+
+    @Slot(int, object)
+    def _on_input_progress(self, request_id: int, progress) -> None:
+        if self._shutdown_done or request_id != self._request_id:
+            return
+        if self._quick_job_id != request_id or not isinstance(progress, dict):
+            return
+        try:
+            completed = max(0, int(progress.get("completed", 0) or 0))
+        except (TypeError, ValueError):
+            completed = 0
+        try:
+            total = max(0, int(progress.get("total", 0) or 0))
+        except (TypeError, ValueError):
+            total = 0
+        stage = str(progress.get("stage") or "translating")
+        self._quick_progress = {
+            "completed": min(completed, total) if total > 0 else completed,
+            "total": total,
+            "stage": stage,
+            "indeterminate": total <= 0,
+        }
+        if total > 0:
+            name = Path(self._quick_job_path).name if self._quick_job_path else ""
+            if stage == "done":
+                self._quick_status = self._quick_message or "Done"
+            elif stage == "writing":
+                self._quick_status = f"Writing output… {total}/{total}"
+            else:
+                prefix = f"Translating {name}" if name else "Translating"
+                self._quick_status = f"{prefix}… {completed}/{total}"
+        self.stateChanged.emit()
 
     @Slot(int, object)
     def _on_input_result(self, request_id: int, result) -> None:
@@ -4394,17 +4758,33 @@ class AppController(QObject):
             return
         if self._shutdown_done or request_id != self._request_id:
             return
+        is_quick = self._quick_job_id == request_id
         self._input_cancel = None
         self._busy = False
         self._stage = "idle"
+        if is_quick:
+            self._quick_job_id = None
+        if not isinstance(result, dict):
+            result = {"error": "Invalid translation result"}
         if result.get("error"):
-            message = result["error"]
+            message = str(result.get("error") or "Translation failed")
             title = result.get("title", "Translation failed")
             self._set_error(message)
             self.errorRaised.emit(title, message)
             self.toastRequested.emit(f"{title}: {message}")
+            if is_quick:
+                self._quick_error = message
+                self._quick_status = "Failed"
+                progress = dict(self._quick_progress)
+                progress["stage"] = "error"
+                progress["indeterminate"] = False
+                self._quick_progress = progress
             self.stateChanged.emit()
         else:
+            src = str(result.get("src") or "")
+            dst = str(result.get("dst") or "")
+            provider = str(result.get("provider") or "")
+            engine = str(result.get("engine") or "text")
             extra = {}
             if (result.get("ocr") or "capture_png" in result
                     or "confidence" in result or "boxes" in result):
@@ -4416,29 +4796,79 @@ class AppController(QObject):
                     "capture_width": result.get("capture_width", 0) or 0,
                     "capture_height": result.get("capture_height", 0) or 0,
                 }
-            self._present_text(result["src"], result["dst"], result["provider"],
-                               engine=result["engine"], src_lang=result["src_lang"],
-                               dst_lang=result.get("dst_lang", ""), **extra)
+            if is_quick:
+                self._quick_src = src
+                self._quick_dst = dst
+                self._quick_provider = provider
+                self._quick_message = str(result.get("message") or "")
+                self._quick_error = ""
+                self._quick_status = self._quick_message or "Translated"
+                progress = dict(self._quick_progress)
+                total = int(progress.get("total", 0) or 0)
+                progress["stage"] = "done"
+                progress["indeterminate"] = False
+                if total > 0:
+                    progress["completed"] = total
+                self._quick_progress = progress
+            self._present_text(
+                src, dst, provider, engine=engine,
+                src_lang=str(result.get("src_lang") or ""),
+                dst_lang=str(result.get("dst_lang") or ""), **extra)
             if result.get("message"):
                 self.toastRequested.emit(result["message"])
         self._maybe_pending()
+
+    def _publish_translation(
+            self, src: str, dst: str, provider: str, *, engine: str = "text",
+            src_lang: str = "", dst_lang: str = "", confidence=None,
+            latency_ms=None, overlay_fn=None, reused: bool = False) -> None:
+        """Shared publication path for capture, input, and quick-translate.
+
+        Keeps live display, overlay, history/autosave, TTS auto-read, clipboard
+        auto-output, and dialogue context consistent across every source.
+        """
+        self._last_src = src
+        self._last_dst = dst
+        self._last_provider = provider
+        self._last_conf = 1.0 if confidence is None else float(confidence)
+        self._last_latency = max(0, int(latency_ms or 0))
+        self._error_text = ""
+        try:
+            if not src_lang:
+                src_lang, _ = self.cfg.resolve_src_lang(self.profile, src)
+            if not dst_lang:
+                dst_lang = self.cfg.dst_for(self.profile) or self.cfg.dst_lang or ""
+        except Exception:
+            pass
+        self._last_src_lang = src_lang or self._last_src_lang
+        if callable(overlay_fn):
+            overlay_fn()
+        else:
+            self._overlay_text(src, dst, provider)
+        if self.history_model.add(
+                src, dst, provider, engine, latency_ms=self._last_latency,
+                src_lang=src_lang, dst_lang=dst_lang):
+            self.historyChanged.emit()
+            self._history_save_timer.start(2000)
+            self._autosave_entry(src, dst, provider)
+            self._auto_speak(src, dst)
+        self._auto_output(src, dst)
+        if not reused:
+            self._context.append(src)
+            del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
+        self.translationReady.emit()
+        self.stateChanged.emit()
 
     def _present_text(self, src: str, dst: str, provider: str, engine: str = "text",
                       src_lang: str = "", dst_lang: str = "", *,
                       confidence=None, latency_ms=None, boxes=None,
                       capture_png: bytes = b"", capture_width: int = 0,
                       capture_height: int = 0) -> None:
-        self._last_src = src
-        self._last_dst = dst
-        self._last_provider = provider
-        self._last_src_lang = src_lang
-        self._last_conf = 1.0 if confidence is None else float(confidence)
-        self._last_latency = max(0, int(latency_ms or 0))
-        self._error_text = ""
         if (boxes is not None or capture_png
                 or confidence is not None or latency_ms is not None):
             self._ocr_engine = engine or self._ocr_engine
             self._ocr_boxes = []
+            score = 1.0 if confidence is None else float(confidence)
             for b in (boxes or []):
                 try:
                     if isinstance(b, dict):
@@ -4449,34 +4879,16 @@ class AppController(QObject):
                         continue
                     self._ocr_boxes.append(
                         {"x": x, "y": y, "w": w, "h": h,
-                         "text": src[:80], "score": self._last_conf})
+                         "text": src[:80], "score": score})
                 except (TypeError, ValueError, KeyError):
                     continue
             if capture_png:
                 self._store_capture_preview(
                     bytes(capture_png), int(capture_width or 0),
                     int(capture_height or 0))
-        try:
-            if not src_lang:
-                src_lang, _ = self.cfg.resolve_src_lang(self.profile, src)
-            if not dst_lang:
-                dst_lang = self.cfg.dst_for(self.profile) or self.cfg.dst_lang or ""
-        except Exception:
-            pass
-        self._last_src_lang = src_lang or self._last_src_lang
-        self._overlay_text(src, dst, provider)
-        if self.history_model.add(
-                src, dst, provider, engine, src_lang=src_lang,
-                dst_lang=dst_lang):
-            self.historyChanged.emit()
-            self._history_save_timer.start(2000)
-            self._autosave_entry(src, dst, provider)
-            self._auto_speak(src, dst)
-        self._auto_output(src, dst)
-        self._context.append(src)
-        del self._context[:max(0, len(self._context) - max(0, self.cfg.context_lines))]
-        self.translationReady.emit()
-        self.stateChanged.emit()
+        self._publish_translation(
+            src, dst, provider, engine=engine, src_lang=src_lang,
+            dst_lang=dst_lang, confidence=confidence, latency_ms=latency_ms)
 
     def _auto_output(self, src: str, dst: str) -> None:
         """Luna auto-output to clipboard: off/translation/original/both."""

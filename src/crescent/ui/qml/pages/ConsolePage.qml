@@ -86,6 +86,8 @@ Item {
 
                 AppMenu {
                     id: moreMenu
+                    AppMenuItem { text: "Quick translate…"; onTriggered: App.openQuickTranslate() }
+                    MenuSeparator {}
                     AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
                     AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
                     AppMenuItem { text: "Open image…"; onTriggered: App.translateImageDialog() }

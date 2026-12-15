@@ -108,6 +108,7 @@ Popup {
             { label: "Go to Settings", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(3) } },
             { label: "Go to Diagnostics", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(4) } },
             { label: "Open setup wizard", category: "Navigate", shortcut: "", run: function() { App.resetOnboarding() } },
+            { label: "Quick translate", category: "Translate", shortcut: "", run: function() { App.openQuickTranslate() } },
             { label: "OCR once", category: "Capture", shortcut: sc.capture || "", run: function() { App.ocrOnce() } },
             { label: "Pause / resume", category: "Capture", shortcut: sc.pause || "", run: function() { App.togglePause() } },
             { label: "Show / hide overlay", category: "Overlay", shortcut: sc.overlay || "", run: function() { App.toggleOverlay() } },

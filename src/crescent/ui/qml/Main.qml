@@ -66,10 +66,16 @@ ApplicationWindow {
         z: 80
     }
 
+    QuickTranslatePanel {
+        id: quickTranslatePanel
+        z: 70
+    }
+
     DropArea {
         id: fileDropArea
         objectName: "fileDropArea"
         anchors.fill: parent
+        enabled: !App.quickTranslateVisible
         onDropped: function(drop) { App.handleDroppedUrls(drop.urls) }
     }
 
