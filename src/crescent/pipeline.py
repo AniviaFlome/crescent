@@ -456,9 +456,25 @@ _UNSET = object()
 def build_chain_from_config(cfg, profile: Profile | None = None, *,
                             use_cache: bool | None = None,
                             request_interval: float | None = None,
-                            cache_dir=_UNSET) -> TranslatorChain:
+                            cache_dir=_UNSET,
+                            translation_memory=_UNSET,
+                            tm=_UNSET) -> TranslatorChain:
     """Construct a TranslatorChain from provider instances or legacy flats."""
     from pathlib import Path
+    tm_arg = translation_memory if translation_memory is not _UNSET else tm
+    tm_kwargs = {}
+    if tm_arg is not _UNSET:
+        tm_kwargs["translation_memory"] = tm_arg
+    elif getattr(cfg, "translation_memory_path", ""):
+        tm_kwargs["translation_memory_path"] = str(
+            getattr(cfg, "translation_memory_path", "") or "")
+    if "translation_memory_path" in tm_kwargs:
+        try:
+            from .textio.transmem import TranslationMemory
+            tm_kwargs["translation_memory"] = TranslationMemory(
+                tm_kwargs.pop("translation_memory_path"))
+        except Exception:
+            tm_kwargs = {}
     game_ctx, glossary = "", []
     if profile is not None and callable(getattr(cfg, "effective_game_context", None)):
         game_ctx, glossary = cfg.effective_game_context(profile)
@@ -487,6 +503,7 @@ def build_chain_from_config(cfg, profile: Profile | None = None, *,
             use_cache=bool(use_cache),
             request_interval=float(request_interval or 0.0),
             cache_dir=cache_dir,
+            **tm_kwargs,
         )
     # Legacy fallback when a config object only has flat provider fields.
     return TranslatorChain.from_names(
@@ -507,6 +524,7 @@ def build_chain_from_config(cfg, profile: Profile | None = None, *,
         use_cache=bool(use_cache),
         request_interval=float(request_interval or 0.0),
         cache_dir=cache_dir,
+        **tm_kwargs,
     )
 
 

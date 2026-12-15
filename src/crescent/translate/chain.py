@@ -34,6 +34,9 @@ def _ms(t0: float) -> int:
     return max(0, int((time.perf_counter() - t0) * 1000))
 
 
+_AUTO_TM = object()
+
+
 class UnsupportedProviderTranslator(Translator):
     """Placeholder for preserved unknown provider types.
 
@@ -146,9 +149,23 @@ class TranslatorChain:
                  circuit_cooldown: float = 30.0,
                  max_inflight: int = 8,
                  sleep_fn=None,
-                 clock_fn=None):
+                 clock_fn=None,
+                 translation_memory=_AUTO_TM,
+                 tm=None,
+                 memory=None):
         self.translators = list(translators)
         self.cache = cache
+        resolved_tm = tm if tm is not None else memory
+        if resolved_tm is not None:
+            self.translation_memory = resolved_tm
+        elif translation_memory is _AUTO_TM:
+            try:
+                from ..textio.transmem import TranslationMemory
+                self.translation_memory = TranslationMemory()
+            except Exception:
+                self.translation_memory = None
+        else:
+            self.translation_memory = translation_memory
         self.use_cache = bool(use_cache)
         self.request_interval = max(0.0, float(request_interval or 0.0))
         self.max_retries = max(0, int(max_retries))
@@ -164,6 +181,28 @@ class TranslatorChain:
         self._health: dict[str, _Health] = {}
         self._health_lock = threading.Lock()
         self._inflight = threading.BoundedSemaphore(self.max_inflight)
+
+    @property
+    def tm(self):
+        return getattr(self, "translation_memory", None)
+
+    @tm.setter
+    def tm(self, value) -> None:
+        self.translation_memory = value
+
+    def _memory_lookup(self, text: str, src: str, dst: str) -> str | None:
+        """Exact translation-memory override lookup (fail-soft)."""
+        memo = getattr(self, "translation_memory", None)
+        if memo is None:
+            return None
+        try:
+            hit = memo.lookup(src, dst, text)
+        except Exception:
+            return None
+        if hit is None:
+            return None
+        hit_text = str(hit)
+        return hit_text if hit_text.strip() else None
 
     # -- throttling --------------------------------------------------------
     def _throttle(self, abort: threading.Event | None = None) -> None:
@@ -382,6 +421,11 @@ class TranslatorChain:
             return ChainResult(TranslateResult("", "none"), [], [], 0)
         if src == dst:
             return ChainResult(TranslateResult(text, "passthrough"), [], [], 0)
+        memory_hit = self._memory_lookup(text, src, dst)
+        if memory_hit is not None:
+            result = TranslateResult(memory_hit, "memory")
+            attempt = TranslationAttempt("memory", True, _ms(t0))
+            return ChainResult(result, errors, [attempt], _ms(t0), [result])
         if not self.translators:
             return ChainResult(None, ["no translators configured"], [], _ms(t0))
         for t in self.translators:
@@ -420,11 +464,16 @@ class TranslatorChain:
         t0 = time.perf_counter()
         if not text.strip():
             return ChainResult(TranslateResult("", "none"), [], [], 0)
-        if not self.translators:
-            return ChainResult(None, ["no translators configured"], [], _ms(t0))
         if src == dst:
             r = TranslateResult(text, "passthrough")
             return ChainResult(r, [], [], 0, [r])
+        memory_hit = self._memory_lookup(text, src, dst)
+        if memory_hit is not None:
+            r = TranslateResult(memory_hit, "memory")
+            attempt = TranslationAttempt("memory", True, _ms(t0))
+            return ChainResult(r, [], [attempt], _ms(t0), [r])
+        if not self.translators:
+            return ChainResult(None, ["no translators configured"], [], _ms(t0))
 
         out_q: queue.Queue = queue.Queue()
         pending: dict[int, str] = {}
@@ -807,6 +856,9 @@ class TranslatorChain:
         request_interval: float = 0.0,
         cache_dir: Path | None = None,
         cache=None,
+        translation_memory=_AUTO_TM,
+        tm=None,
+        memory=None,
     ) -> TranslatorChain:
         """Build a chain from named, ordered provider instances.
 
@@ -845,7 +897,8 @@ class TranslatorChain:
         if cache is None:
             cache = cls._build_cache(use_cache, cache_dir)
         return cls(items, cache=cache, use_cache=use_cache,
-                   request_interval=request_interval)
+                   request_interval=request_interval,
+                   translation_memory=translation_memory, tm=tm, memory=memory)
 
     @classmethod
     def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
@@ -860,7 +913,10 @@ class TranslatorChain:
                    use_cache: bool = True,
                    request_interval: float = 0.0,
                    cache_dir: Path | None = None,
-                   cache=None) -> TranslatorChain:
+                   cache=None,
+                   translation_memory=_AUTO_TM,
+                   tm=None,
+                   memory=None) -> TranslatorChain:
         """Legacy name-list constructor retained for callers and tests."""
         flat = {
             "ollama_host": ollama_host,
@@ -926,4 +982,5 @@ class TranslatorChain:
         if cache is None:
             cache = cls._build_cache(use_cache, cache_dir)
         return cls(items, cache=cache, use_cache=use_cache,
-                   request_interval=request_interval)
+                   request_interval=request_interval,
+                   translation_memory=translation_memory, tm=tm, memory=memory)

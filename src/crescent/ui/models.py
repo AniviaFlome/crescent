@@ -120,9 +120,11 @@ class HistoryModel(QAbstractListModel):
         return None
 
     def add(self, src: str, dst: str, provider: str, ocr_engine: str = "",
-            latency_ms: int = 0) -> bool:
+            latency_ms: int = 0, src_lang: str = "",
+            dst_lang: str = "", edited: bool = False) -> bool:
         entry = self.history.add(src, dst, provider, ocr_engine,
-                                 latency_ms=latency_ms)
+                                 latency_ms=latency_ms, src_lang=src_lang,
+                                 dst_lang=dst_lang, edited=edited)
         if entry is None:
             return False
         self._prune_view()
@@ -130,6 +132,31 @@ class HistoryModel(QAbstractListModel):
         self.beginInsertRows(QModelIndex(), row, row)
         self._entries.append(entry)
         self.endInsertRows()
+        self.changed.emit()
+        return True
+
+    def updateEntry(self, row: int, dst: str | None = None, **kwargs) -> bool:
+        if not (0 <= row < len(self._entries)):
+            return False
+        entry = self._entries[row]
+        updated = self.history.update(entry, dst, **kwargs)
+        if updated is None:
+            return False
+        idx = self.index(row, 0)
+        self.dataChanged.emit(idx, idx, [])
+        self.changed.emit()
+        return True
+
+    def setOverride(self, row: int, dst: str, memory,
+                    **kwargs) -> bool:
+        if not (0 <= row < len(self._entries)):
+            return False
+        entry = self._entries[row]
+        updated = self.history.set_override(entry, dst, memory, **kwargs)
+        if updated is None:
+            return False
+        idx = self.index(row, 0)
+        self.dataChanged.emit(idx, idx, [])
         self.changed.emit()
         return True
 

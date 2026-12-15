@@ -82,6 +82,9 @@ class PipelineWorker(QObject):
     argosRemoveReady = Signal(int, bool, str, object)
     argosProgress = Signal(int, float, str)
     pluginsListReady = Signal(int, object)
+    translationMemoryImportReady = Signal(int, bool, str, object)
+    translationMemoryExportReady = Signal(int, bool, str, object)
+    translationMemoryStatsReady = Signal(int, object)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -287,6 +290,32 @@ class PipelineWorker(QObject):
         finally:
             self.stageChanged.emit(request_id, "idle")
 
+    @staticmethod
+    def _job_translation_memory(chain, store_path: str | None = None):
+        """Use the chain's shared TM; fall back to a fresh store for stubs."""
+        if hasattr(chain, "translation_memory"):
+            return getattr(chain, "translation_memory", None)
+        try:
+            from ..textio.transmem import TranslationMemory
+            return TranslationMemory(store_path or None)
+        except Exception:
+            return None
+
+    def _memory_lookup(self, chain, src: str, dst: str, text: str,
+                       store_path: str | None = None) -> str | None:
+        if hasattr(chain, "translation_memory"):
+            return None  # the real chain performs TM lookup before cache/providers
+        tm = self._job_translation_memory(chain, store_path)
+        if tm is None:
+            return None
+        try:
+            hit = tm.lookup(src, dst, text)
+        except Exception:
+            return None
+        if hit is None or not str(hit).strip():
+            return None
+        return str(hit)
+
     @Slot(int, object)
     def translateInput(self, request_id: int, job) -> None:
         """Translate text/files using the configured chain, without capture/OCR."""
@@ -300,8 +329,11 @@ class PipelineWorker(QObject):
             cfg = AppConfig.from_dict(job["cfg"])
             profile = Profile.from_dict(job["profile"])
             chain = self.pipeline.chain
+            memory_path = str(job.get("translation_memory_path", "") or "")
             if "path" in job:
-                result = self._translate_file(job["path"], cfg, profile, chain, cancel)
+                result = self._translate_file(
+                    job["path"], cfg, profile, chain, cancel,
+                    memory_path=memory_path)
             else:
                 from ..config import parse_replace_rules
                 from ..textprocess import TextProcessor
@@ -333,19 +365,27 @@ class PipelineWorker(QObject):
                     raise RuntimeError(
                         "No source language set — select a source language or enable Auto-detect"
                     )
-                out = chain.translate(text, src, dst, list(job["context"]))
-                if out.result is None:
-                    raise RuntimeError("All translators failed:\n" + "\n".join(out.errors))
-                result = {"src": text, "dst": out.result.text,
-                          "provider": out.result.provider, "engine": job["engine"],
-                          "src_lang": detected}
+                memory_hit = self._memory_lookup(
+                    chain, src, dst, text, memory_path)
+                if memory_hit is not None:
+                    result = {"src": text, "dst": memory_hit,
+                              "provider": "memory", "engine": job["engine"],
+                              "src_lang": detected, "dst_lang": dst}
+                else:
+                    out = chain.translate(text, src, dst, list(job["context"]))
+                    if out.result is None:
+                        raise RuntimeError("All translators failed:\n" + "\n".join(out.errors))
+                    result = {"src": text, "dst": out.result.text,
+                              "provider": out.result.provider, "engine": job["engine"],
+                              "src_lang": detected, "dst_lang": dst}
             if not cancel.is_set():
                 self.inputReady.emit(request_id, result)
         except Exception as e:
             if not cancel.is_set():
                 self.inputReady.emit(request_id, {"error": str(e), "title": title})
 
-    def _translate_file(self, path: str, cfg: AppConfig, profile: Profile, chain, cancel):
+    def _translate_file(self, path: str, cfg: AppConfig, profile: Profile, chain, cancel,
+                        *, memory_path: str | None = None):
         from ..textio.filetrans import entry_locators, iter_file_texts, write_translated
 
         if cancel.is_set():
@@ -379,6 +419,12 @@ class PipelineWorker(QObject):
                     raise ValueError(
                         "No source language set — select a source language or enable Auto-detect"
                     )
+                memory_hit = self._memory_lookup(
+                    chain, src, dst, line, memory_path)
+                if cancel.is_set():
+                    return None
+                if memory_hit is not None:
+                    return index, key, memory_hit, True, "", "memory"
                 # TranslatorChain.translate has no cancellation token, so an
                 # in-flight provider request (and its cache store inside the
                 # chain) cannot be interrupted. Check before each line and
@@ -480,7 +526,7 @@ class PipelineWorker(QObject):
                        f"{len(failures)} failed: {ids}")
         return {"src": pairs[0][1], "dst": translated[0][1],
                 "provider": first_provider, "engine": "file", "src_lang": detected,
-                "failed": len(failures), "message": message}
+                "dst_lang": dst, "failed": len(failures), "message": message}
 
     @Slot(object)
     def setProviderDraft(self, providers) -> None:
@@ -714,6 +760,72 @@ class PipelineWorker(QObject):
             self.failed.emit(request_id, str(e))
         finally:
             self.stageChanged.emit(request_id, "idle")
+
+    # -- translation memory exchange / stats (worker-thread safe) ----------
+    @Slot(int, str, str, str)
+    def importTranslationMemory(self, request_id: int, source_path: str,
+                                kind: str = "auto",
+                                memory_path: str = "") -> None:
+        try:
+            from ..textio.transmem import TranslationMemory
+            tm = TranslationMemory(memory_path or None)
+            k = str(kind or "auto").strip().lower()
+            if k == "csv":
+                count = tm.import_csv(source_path)
+            elif k == "tmx":
+                count = tm.import_tmx(source_path)
+            else:
+                count = tm.import_auto(source_path)
+            errors = list(getattr(tm, "last_import_errors", []) or [])
+            stats = tm.stats()
+            stats["imported"] = int(count)
+            if errors and count == 0:
+                self.translationMemoryImportReady.emit(
+                    request_id, False, errors[0], stats)
+                return
+            self.translationMemoryImportReady.emit(
+                request_id, True,
+                f"Imported {count} translation memory entr"
+                f"{'y' if count == 1 else 'ies'}", stats)
+        except Exception as exc:
+            self.translationMemoryImportReady.emit(
+                request_id, False, str(exc)[:240], {})
+
+    @Slot(int, str, str, str)
+    def exportTranslationMemory(self, request_id: int, dest_path: str,
+                                kind: str = "auto",
+                                memory_path: str = "") -> None:
+        try:
+            from ..textio.transmem import TranslationMemory
+            tm = TranslationMemory(memory_path or None)
+            k = str(kind or "auto").strip().lower()
+            if k == "auto":
+                low = str(dest_path or "").lower()
+                k = "tmx" if low.endswith((".tmx", ".xml")) else "csv"
+            if k == "tmx":
+                count = tm.export_tmx(dest_path)
+            else:
+                count = tm.export_csv(dest_path)
+            stats = tm.stats()
+            stats["exported"] = int(count)
+            self.translationMemoryExportReady.emit(
+                request_id, True,
+                f"Exported {count} translation memory entr"
+                f"{'y' if count == 1 else 'ies'}", stats)
+        except Exception as exc:
+            self.translationMemoryExportReady.emit(
+                request_id, False, str(exc)[:240], {})
+
+    @Slot(int, str)
+    def translationMemoryStats(self, request_id: int, memory_path: str = "") -> None:
+        try:
+            from ..textio.transmem import TranslationMemory
+            tm = TranslationMemory(memory_path or None)
+            stats = tm.stats()
+        except Exception as exc:
+            stats = {"entries": 0, "count": 0, "lookups": 0, "hits": 0,
+                     "misses": 0, "error": str(exc)[:200]}
+        self.translationMemoryStatsReady.emit(request_id, stats)
 
     # -- translation cache controls (worker-thread safe) -------------------
     @staticmethod

@@ -1073,6 +1073,7 @@ class AppConfig:
     glossary_text: str = ""  # lines of "source = target" or "source -> target"
     replace_rules_text: str = ""  # pre-translation lines of "find => replace"
     use_trans_cache: bool = True
+    translation_memory_path: str = ""  # empty = XDG config translation_memory.json
     request_interval: float = 0.0
     context_lines: int = 5
     # Text processing (Luna pre/post chain toggles)

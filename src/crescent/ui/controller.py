@@ -35,6 +35,7 @@ from ..config import (
 from ..history import History
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
+from ..textio.transmem import TranslationMemory
 from .editors import ProfileEditor, SettingsEditor
 from .models import (
     HistoryFilterModel,
@@ -94,6 +95,7 @@ class AppController(QObject):
     toastRequested = Signal(str)
     profilesChanged = Signal()
     historyChanged = Signal()
+    translationMemoryChanged = Signal()
     providersChanged = Signal()
     pluginsChanged = Signal()
     cacheChanged = Signal()
@@ -129,6 +131,9 @@ class AppController(QObject):
     resetStateRequested = Signal()
     triggerResetRequested = Signal()
     inputRequested = Signal(int, object)
+    translationMemoryImportRequested = Signal(int, str, str, str)
+    translationMemoryExportRequested = Signal(int, str, str, str)
+    translationMemoryStatsRequested = Signal(int, str)
     dictLookupRequested = Signal(int, str)
     ankiSendRequested = Signal(int, object)
     _hookSearchReady = Signal(object)
@@ -146,6 +151,8 @@ class AppController(QObject):
         self.profile = Profile.load(self.cfg.active_profile)
         self.history = History(limit=self.cfg.history_limit)
         self.history.load()
+        tm_path = str(getattr(self.cfg, "translation_memory_path", "") or "")
+        self.translation_memory = TranslationMemory(tm_path or None)
 
         self.history_model = HistoryModel(self.history, self)
         self.history_filter = HistoryFilterModel(self)
@@ -231,6 +238,9 @@ class AppController(QObject):
         self._cache_stats_id = 0
         self._cache_clear_id = 0
         self._cache_clearing = False
+        self._tm_import_id = 0
+        self._tm_export_id = 0
+        self._tm_stats_id = 0
         self._cache_stats: dict = {
             "memory_entries": 0,
             "memory_limit": 2000,
@@ -326,6 +336,12 @@ class AppController(QObject):
         self.resetStateRequested.connect(self._worker.resetTranslationState)
         self.triggerResetRequested.connect(self._worker.resetTriggerState)
         self.inputRequested.connect(self._worker.translateInput)
+        self.translationMemoryImportRequested.connect(
+            self._worker.importTranslationMemory)
+        self.translationMemoryExportRequested.connect(
+            self._worker.exportTranslationMemory)
+        self.translationMemoryStatsRequested.connect(
+            self._worker.translationMemoryStats)
         self.dictLookupRequested.connect(self._worker.lookupWord)
         self.ankiSendRequested.connect(self._worker.sendAnki)
         self._worker.stageChanged.connect(self._on_stage)
@@ -344,6 +360,12 @@ class AppController(QObject):
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
         self._worker.inputReady.connect(self._on_input_result)
+        self._worker.translationMemoryImportReady.connect(
+            self._on_tm_import_ready)
+        self._worker.translationMemoryExportReady.connect(
+            self._on_tm_export_ready)
+        self._worker.translationMemoryStatsReady.connect(
+            self._on_tm_stats_ready)
         self._worker.dictReady.connect(self._on_dict_result)
         self._worker.ankiReady.connect(self._on_anki_result)
         self._thread.start()
@@ -968,6 +990,9 @@ class AppController(QObject):
         self._cache_stats_id += 1
         self._cache_clear_id += 1
         self._cache_clearing = False
+        self._tm_import_id += 1
+        self._tm_export_id += 1
+        self._tm_stats_id += 1
         self._plugins_request_id += 1
         self._plugins_busy = False
         self._argos_list_id += 1
@@ -1327,8 +1352,23 @@ class AppController(QObject):
             self._overlay_blocks(result.src, result.dst, screen_blocks, result.provider)
         else:
             self._overlay_text(result.src, result.dst, result.provider)
-        if self.history_model.add(result.src, result.dst, result.provider,
-                                  result.ocr_engine, self._last_latency):
+        try:
+            hist_src_lang = (getattr(result, "detected_lang", "") or
+                             self._last_src_lang or "")
+            if not hist_src_lang:
+                hist_src_lang, _ = self.cfg.resolve_src_lang(
+                    self.profile, result.src)
+        except Exception:
+            hist_src_lang = self._last_src_lang
+        try:
+            hist_dst_lang = (self.cfg.dst_for(self.profile)
+                             or self.cfg.dst_lang or "")
+        except Exception:
+            hist_dst_lang = ""
+        if self.history_model.add(
+                result.src, result.dst, result.provider,
+                result.ocr_engine, self._last_latency,
+                src_lang=hist_src_lang, dst_lang=hist_dst_lang):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
             self._autosave_entry(result.src, result.dst, result.provider)
@@ -1596,6 +1636,36 @@ class AppController(QObject):
         entry = self._plugin_capability_entry()
         for index, cap in enumerate(self._capabilities):
             if isinstance(cap, dict) and cap.get("name") == "Translator plugins":
+                self._capabilities[index] = entry
+                return
+        self._capabilities.append(entry)
+
+    def _tm_capability_entry(self) -> dict:
+        try:
+            stats = self.translation_memory.stats()
+        except Exception as exc:
+            stats = {"entries": 0, "lookups": 0, "load_error": str(exc)[:160]}
+        entries = int(stats.get("entries", stats.get("count", 0)) or 0)
+        lookups = int(stats.get("lookups", 0) or 0)
+        load_error = str(stats.get("load_error", "") or "")
+        detail = f"{entries} entr{'y' if entries == 1 else 'ies'}"
+        if lookups:
+            hits = int(stats.get("hits", 0) or 0)
+            detail += f" · {hits}/{lookups} hits"
+        return {
+            "name": "Translation memory",
+            "ok": not bool(load_error),
+            "tier": "core",
+            "detail": detail,
+            "hint": (f"Store unreadable: {load_error}" if load_error
+                     else "Editable overrides checked before providers and cache"),
+            "stats": stats,
+        }
+
+    def _update_tm_capability(self) -> None:
+        entry = self._tm_capability_entry()
+        for index, cap in enumerate(self._capabilities):
+            if isinstance(cap, dict) and cap.get("name") == "Translation memory":
                 self._capabilities[index] = entry
                 return
         self._capabilities.append(entry)
@@ -3130,6 +3200,284 @@ class AppController(QObject):
         self.historyChanged.emit()
         self.toastRequested.emit("History cleared")
 
+    # -- translation memory (editable overrides + exchange) ----------------
+    def _override_langs(self, src: str, src_lang: str = "",
+                        dst_lang: str = "") -> tuple[str, str]:
+        sl = str(src_lang or "").strip()
+        dl = str(dst_lang or "").strip()
+        try:
+            if not sl:
+                sl, _ = self.cfg.resolve_src_lang(self.profile, src)
+            if not dl:
+                dl = self.cfg.dst_for(self.profile) or self.cfg.dst_lang or ""
+        except Exception:
+            pass
+        return sl, dl
+
+    def _refresh_tm_ui(self) -> None:
+        try:
+            self._update_tm_capability()
+            self._diagnostics_report = self._build_report()
+        except Exception:
+            pass
+        self.translationMemoryChanged.emit()
+        self.stateChanged.emit()
+
+    def _edit_history_override(self, row: int, new_dst: str) -> bool:
+        if self._shutdown_done:
+            return False
+        entry = self.history_model.entryAt(int(row))
+        if entry is None:
+            self.toastRequested.emit("Select a history line to edit")
+            return False
+        clean = str(new_dst or "").strip()
+        if not clean:
+            self.toastRequested.emit("Translation cannot be empty")
+            return False
+        sl, dl = self._override_langs(
+            entry.src, getattr(entry, "src_lang", ""),
+            getattr(entry, "dst_lang", ""))
+        if not sl or not dl:
+            self.toastRequested.emit(
+                "Select source and target languages before saving an override")
+            return False
+        try:
+            stored = self.translation_memory.add(
+                sl, dl, entry.src, clean, provider="memory",
+                note="history override")
+        except Exception as exc:
+            self.toastRequested.emit(f"Override failed: {str(exc)[:160]}")
+            return False
+        if stored is None:
+            self.toastRequested.emit("Override failed: invalid source text")
+            return False
+        if not self.history_model.updateEntry(
+                int(row), clean, provider="memory", src_lang=sl,
+                dst_lang=dl, edited=True):
+            return False
+        try:
+            self.history.save()
+        except Exception:
+            pass
+        if (self._last_src.strip() == entry.src.strip()
+                or entry is self.history.last()):
+            self._last_src = entry.src
+            self._last_dst = clean
+            self._last_provider = "memory"
+            self._overlay_text(self._last_src, clean, "memory")
+            self.translationReady.emit()
+        self.historyChanged.emit()
+        self._refresh_tm_ui()
+        self.toastRequested.emit("Override saved to translation memory")
+        return True
+
+    @Slot(int, str, result=bool)
+    def editHistoryTranslation(self, row: int, new_dst: str) -> bool:
+        """Edit a history line and store/update its exact TM override."""
+        return self._edit_history_override(row, new_dst)
+
+    @Slot(int, str, result=bool)
+    def editHistoryEntry(self, row: int, new_dst: str) -> bool:
+        return self._edit_history_override(row, new_dst)
+
+    @Slot(int, str, result=bool)
+    def overrideHistoryLine(self, row: int, new_dst: str) -> bool:
+        return self._edit_history_override(row, new_dst)
+
+    @Slot(str, str, str, str, result=bool)
+    def saveTranslationOverride(self, src: str, dst: str,
+                                src_lang: str = "",
+                                dst_lang: str = "") -> bool:
+        """Store an override by source text and update matching history rows."""
+        if self._shutdown_done:
+            return False
+        src_text = str(src or "").strip()
+        dst_text = str(dst or "").strip()
+        if not src_text or not dst_text:
+            self.toastRequested.emit("Source and translation cannot be empty")
+            return False
+        sl, dl = self._override_langs(src_text, src_lang, dst_lang)
+        if not sl or not dl:
+            self.toastRequested.emit(
+                "Select source and target languages before saving an override")
+            return False
+        try:
+            stored = self.translation_memory.add(
+                sl, dl, src_text, dst_text, provider="memory",
+                note="user override")
+        except Exception as exc:
+            self.toastRequested.emit(f"Override failed: {str(exc)[:160]}")
+            return False
+        if stored is None:
+            self.toastRequested.emit("Override failed: invalid source text")
+            return False
+        try:
+            rows = range(self.history_model.rowCount())
+            for row in rows:
+                e = self.history_model.entryAt(row)
+                if e is not None and e.src.strip() == src_text:
+                    self.history_model.updateEntry(
+                        row, dst_text, provider="memory", src_lang=sl,
+                        dst_lang=dl, edited=True)
+            self.history.save()
+        except Exception:
+            pass
+        last_entry = self.history.last()
+        if (self._last_src.strip() == src_text
+                or (last_entry is not None
+                    and last_entry.src.strip() == src_text)):
+            self._last_src = src_text
+            self._last_dst = dst_text
+            self._last_provider = "memory"
+            self._overlay_text(self._last_src, dst_text, "memory")
+            self.translationReady.emit()
+        self.historyChanged.emit()
+        self._refresh_tm_ui()
+        self.toastRequested.emit("Override saved to translation memory")
+        return True
+
+    @Slot(str, str, str, result=bool)
+    def removeTranslationMemoryOverride(self, src_lang: str,
+                                        dst_lang: str = "",
+                                        src: str = "") -> bool:
+        if self._shutdown_done:
+            return False
+        try:
+            removed = self.translation_memory.remove(src_lang, dst_lang, src)
+        except Exception as exc:
+            self.toastRequested.emit(f"Override removal failed: {str(exc)[:160]}")
+            return False
+        if removed:
+            self._refresh_tm_ui()
+            self.toastRequested.emit("Translation memory entry removed")
+        return bool(removed)
+
+    @Slot(result=bool)
+    def clearTranslationMemory(self) -> bool:
+        if self._shutdown_done:
+            return False
+        try:
+            self.translation_memory.clear()
+        except Exception as exc:
+            self.toastRequested.emit(f"Translation memory clear failed: {str(exc)[:160]}")
+            return False
+        self._refresh_tm_ui()
+        self.toastRequested.emit("Translation memory cleared")
+        return True
+
+    def translationMemoryEntries(self, query: str = "", src_lang: str = "",
+                                 dst_lang: str = "") -> list[dict]:
+        try:
+            entries = self.translation_memory.search(
+                query, src_lang=src_lang or None,
+                dst_lang=dst_lang or None) if query else self.translation_memory.list(
+                    src_lang=src_lang or None, dst_lang=dst_lang or None)
+            return [e.to_dict() for e in entries]
+        except Exception:
+            return []
+
+    @Slot(str, str)
+    def importTranslationMemory(self, path: str, kind: str = "auto") -> None:
+        if self._shutdown_done:
+            return
+        source = str(path or "").strip()
+        if not source:
+            self.toastRequested.emit("No translation memory file selected")
+            return
+        self._tm_import_id += 1
+        req_id = self._tm_import_id
+        self.translationMemoryImportRequested.emit(
+            req_id, source, str(kind or "auto"),
+            str(self.translation_memory.path))
+
+    @Slot(str, str)
+    def exportTranslationMemory(self, path: str, kind: str = "auto") -> None:
+        if self._shutdown_done:
+            return
+        dest = str(path or "").strip()
+        if not dest:
+            self.toastRequested.emit("No export path selected")
+            return
+        if kind == "auto" or not kind:
+            low = dest.lower()
+            kind = "tmx" if low.endswith((".tmx", ".xml")) else "csv"
+        self._tm_export_id += 1
+        req_id = self._tm_export_id
+        self.translationMemoryExportRequested.emit(
+            req_id, dest, str(kind),
+            str(self.translation_memory.path))
+
+    @Slot(int, bool, str, object)
+    def _on_tm_import_ready(self, request_id: int, ok: bool,
+                            message: str, stats) -> None:
+        if self._shutdown_done or request_id != self._tm_import_id:
+            return
+        self._refresh_tm_ui()
+        self.toastRequested.emit(str(message or (
+            "Translation memory imported" if ok else "Translation memory import failed")))
+
+    @Slot(int, bool, str, object)
+    def _on_tm_export_ready(self, request_id: int, ok: bool,
+                            message: str, stats) -> None:
+        if self._shutdown_done or request_id != self._tm_export_id:
+            return
+        self.toastRequested.emit(str(message or (
+            "Translation memory exported" if ok else "Translation memory export failed")))
+
+    @Slot(int, object)
+    def _on_tm_stats_ready(self, request_id: int, stats) -> None:
+        if self._shutdown_done or request_id != self._tm_stats_id:
+            return
+        self._refresh_tm_ui()
+
+    @Slot()
+    def importTranslationMemoryDialog(self) -> None:
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            path, _selected = QFileDialog.getOpenFileName(
+                None, "Import translation memory",
+                str(Path.home()),
+                "Translation memory (*.csv *.tmx *.xml);;CSV (*.csv);;TMX (*.tmx *.xml);;All (*)")
+        except Exception as exc:
+            self.toastRequested.emit(f"Import dialog failed: {exc}")
+            return
+        if not path:
+            return
+        low = path.lower()
+        kind = "tmx" if low.endswith((".tmx", ".xml")) else (
+            "csv" if low.endswith(".csv") else "auto")
+        self.importTranslationMemory(path, kind)
+
+    @Slot()
+    def exportTranslationMemoryDialog(self) -> None:
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            path, selected = QFileDialog.getSaveFileName(
+                None, "Export translation memory",
+                str(Path.home() / "crescent-memory.csv"),
+                "CSV (*.csv);;TMX (*.tmx *.xml)")
+        except Exception as exc:
+            self.toastRequested.emit(f"Export dialog failed: {exc}")
+            return
+        if not path:
+            return
+        low = path.lower()
+        kind = "tmx" if (low.endswith((".tmx", ".xml"))
+                         or "TMX" in str(selected or "").upper()) else "csv"
+        if kind == "tmx" and not low.endswith((".tmx", ".xml")):
+            path += ".tmx"
+        elif kind == "csv" and not low.endswith(".csv"):
+            path += ".csv"
+        self.exportTranslationMemory(path, kind)
+
+    @Property("QVariantMap", notify=translationMemoryChanged)
+    def translationMemoryStats(self) -> dict:
+        try:
+            return self.translation_memory.stats()
+        except Exception:
+            return {"entries": 0, "count": 0, "lookups": 0,
+                    "hits": 0, "misses": 0}
+
     # -- misc ----------------------------------------------------------
     @Slot(str)
     def copyText(self, text: str) -> None:
@@ -3226,7 +3574,8 @@ class AppController(QObject):
             return
         self._input_cancel = InputCancellation()
         job.update(cfg=asdict(self.cfg), profile=asdict(self.profile),
-                   context=list(self._context), cancel=self._input_cancel)
+                   context=list(self._context), cancel=self._input_cancel,
+                   translation_memory_path=str(self.translation_memory.path))
         self._request_id += 1
         self._busy = True
         self._stage = "translate"
@@ -3249,13 +3598,14 @@ class AppController(QObject):
             self.stateChanged.emit()
         else:
             self._present_text(result["src"], result["dst"], result["provider"],
-                               engine=result["engine"], src_lang=result["src_lang"])
+                               engine=result["engine"], src_lang=result["src_lang"],
+                               dst_lang=result.get("dst_lang", ""))
             if result.get("message"):
                 self.toastRequested.emit(result["message"])
         self._maybe_pending()
 
     def _present_text(self, src: str, dst: str, provider: str, engine: str = "text",
-                      src_lang: str = "") -> None:
+                      src_lang: str = "", dst_lang: str = "") -> None:
         self._last_src = src
         self._last_dst = dst
         self._last_provider = provider
@@ -3263,8 +3613,17 @@ class AppController(QObject):
         self._last_conf = 1.0
         self._last_latency = 0
         self._error_text = ""
+        try:
+            if not src_lang:
+                src_lang, _ = self.cfg.resolve_src_lang(self.profile, src)
+            if not dst_lang:
+                dst_lang = self.cfg.dst_for(self.profile) or self.cfg.dst_lang or ""
+        except Exception:
+            pass
         self._overlay_text(src, dst, provider)
-        if self.history_model.add(src, dst, provider, engine):
+        if self.history_model.add(
+                src, dst, provider, engine, src_lang=src_lang,
+                dst_lang=dst_lang):
             self.historyChanged.emit()
             self._history_save_timer.start(2000)
             self._autosave_entry(src, dst, provider)
@@ -4926,6 +5285,10 @@ class AppController(QObject):
         except Exception:
             pass
         try:
+            self._update_tm_capability()
+        except Exception:
+            pass
+        try:
             from ..hook.frida_backend import FridaBackend, read_ptrace_scope
             from ..hook.preload_backend import find_preload_library
             from ..hook.wine_env import discover_wine_engines
@@ -4989,6 +5352,20 @@ class AppController(QObject):
         for cap in self._capabilities:
             lines.append(f"  [{'ok' if cap['ok'] else '--'}] {cap['name']}: {cap['detail']}")
         lines.append("")
+        try:
+            tm_stats = self.translation_memory.stats()
+            tm_line = (
+                f"Translation memory: {tm_stats.get('entries', 0)} entries · "
+                f"{tm_stats.get('path', '')}")
+            if tm_stats.get("hits") or tm_stats.get("lookups"):
+                tm_line += (
+                    f" · {tm_stats.get('hits', 0)}/"
+                    f"{tm_stats.get('lookups', 0)} hits")
+            if tm_stats.get("load_error"):
+                tm_line += f" · load error: {tm_stats.get('load_error')}"
+            lines.append(tm_line)
+        except Exception:
+            pass
         lines.append("Translators: " + ", ".join(self._providers.enabledNames))
         try:
             provider_instances = self.cfg.effective_providers()
