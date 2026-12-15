@@ -141,6 +141,7 @@ class AppController(QObject):
     dictImportRequested = Signal(int, str)
     dictRemoveRequested = Signal(int, str)
     ankiSendRequested = Signal(int, object)
+    ankiTestRequested = Signal(int, object)
     _hookSearchReady = Signal(object)
     _profileWatchReady = Signal(int, object)
 
@@ -327,6 +328,10 @@ class AppController(QObject):
         self._dict_import_id = 0
         self._dict_remove_id = 0
         self._anki_req_id = 0
+        self._anki_test_req_id = 0
+        self._anki_test_busy = False
+        self._anki_test_ok = False
+        self._anki_test_status = ""
         self._api = None
         self._blur_hooked = False
         self._auto_hide_seq = 0
@@ -368,6 +373,7 @@ class AppController(QObject):
         self.dictImportRequested.connect(self._worker.importYomitan)
         self.dictRemoveRequested.connect(self._worker.removeYomitan)
         self.ankiSendRequested.connect(self._worker.sendAnki)
+        self.ankiTestRequested.connect(self._worker.testAnki)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
         self._worker.failed.connect(self._on_failed)
@@ -396,6 +402,7 @@ class AppController(QObject):
         self._worker.dictImportReady.connect(self._on_dict_import_ready)
         self._worker.dictRemoveReady.connect(self._on_dict_remove_ready)
         self._worker.ankiReady.connect(self._on_anki_result)
+        self._worker.ankiTestReady.connect(self._on_anki_test_result)
         self._thread.start()
 
         self._timer = QTimer(self)
@@ -580,6 +587,18 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def dictTokenizerAvailable(self) -> bool:
         return bool((self._dict_status.get("tokenizer") or {}).get("available"))
+
+    @Property(bool, notify=stateChanged)
+    def ankiTestBusy(self) -> bool:
+        return bool(self._anki_test_busy)
+
+    @Property(bool, notify=stateChanged)
+    def ankiTestOk(self) -> bool:
+        return bool(self._anki_test_ok)
+
+    @Property(str, notify=stateChanged)
+    def ankiTestStatus(self) -> str:
+        return str(self._anki_test_status or "")
 
     @Property(bool, notify=stateChanged)
     def networkRunning(self) -> bool:
@@ -1107,6 +1126,11 @@ class AppController(QObject):
         self._dict_remove_id += 1
         self._dict_busy = False
         self._dict_operation = ""
+        self._anki_req_id += 1
+        self._anki_test_req_id += 1
+        self._anki_test_busy = False
+        self._anki_test_ok = False
+        self._anki_test_status = ""
         try:
             self._worker.cancelAllArgos()
         except Exception:
@@ -2054,6 +2078,15 @@ class AppController(QObject):
     @Slot()
     def pause(self) -> None:
         if not self._running and not self._busy:
+            # Even a paused pipeline can have an in-flight Anki test/send;
+            # invalidate its request id so the late result is dropped.
+            self._anki_req_id += 1
+            self._anki_test_req_id += 1
+            if self._anki_test_busy or self._anki_test_status:
+                self._anki_test_busy = False
+                self._anki_test_ok = False
+                self._anki_test_status = ""
+                self.stateChanged.emit()
             return
         self._running = False
         self._trigger_active = False
@@ -2062,6 +2095,10 @@ class AppController(QObject):
         self._compare_id += 1
         self._dict_req_id += 1
         self._anki_req_id += 1
+        self._anki_test_req_id += 1
+        self._anki_test_busy = False
+        self._anki_test_ok = False
+        self._anki_test_status = ""
         # Drop any in-flight capture: its result must not pop the
         # overlay back on after pausing.
         self._request_id += 1
@@ -4866,30 +4903,168 @@ class AppController(QObject):
                 self.toastRequested.emit(f"No dictionary entry for '{word[:20]}'")
         self.stateChanged.emit()
 
+    def _anki_setting(self, key: str, default=None):
+        # An unsaved settings draft wins (Test/send validate what is on
+        # screen); otherwise read the live cfg so direct runtime changes work.
+        try:
+            if (self._settings is not None
+                    and getattr(self._settings, "dirty", False)):
+                vals = self._settings.values
+                if isinstance(vals, dict) and key in vals:
+                    return vals.get(key)
+        except Exception:
+            pass
+        return getattr(self.cfg, key, default)
+
+    def _anki_common_payload(self) -> dict:
+        from ..config import (
+            _canon_anki_context_content,
+            _canon_anki_duplicate_policy,
+            _normalize_anki_tags,
+        )
+        host = (str(self._anki_setting(
+            "anki_host", "http://127.0.0.1:8765") or "").strip()
+            or "http://127.0.0.1:8765")
+        deck = (str(self._anki_setting("anki_deck", "Default") or "").strip()
+                or "Default")
+        model = (str(self._anki_setting("anki_model", "Basic") or "").strip()
+                 or "Basic")
+        front_field = (str(self._anki_setting(
+            "anki_front_field", "Front") or "").strip() or "Front")
+        back_field = (str(self._anki_setting(
+            "anki_back_field", "Back") or "").strip() or "Back")
+        context_enabled = bool(self._anki_setting(
+            "anki_context_enabled", False))
+        context_field = (str(self._anki_setting(
+            "anki_context_field", "Context") or "").strip() or "Context")
+        context_content = _canon_anki_context_content(
+            self._anki_setting("anki_context_content", "both"))
+        duplicate_policy = _canon_anki_duplicate_policy(
+            self._anki_setting("anki_duplicate_policy", "prevent"))
+        tags = _normalize_anki_tags(
+            self._anki_setting("anki_tags", ["crescent"]))
+        return {
+            "host": host,
+            "deck": deck,
+            "model": model,
+            "front_field": front_field,
+            "back_field": back_field,
+            "tags": tags,
+            "context_enabled": context_enabled,
+            "context_field": context_field,
+            "context_content": context_content,
+            "duplicate_policy": duplicate_policy,
+        }
+
+    def _anki_context_lines(self, front: str) -> list[str]:
+        lines = [str(item or "").strip() for item in list(self._context or [])]
+        lines = [line for line in lines if line]
+        clean_front = (front or "").strip()
+        if lines and clean_front and lines[-1] == clean_front:
+            lines = lines[:-1]
+        try:
+            limit = max(0, int(getattr(self.cfg, "context_lines", 5) or 0))
+        except (TypeError, ValueError):
+            limit = 5
+        if limit <= 0:
+            return []
+        return lines[-limit:]
+
+    def _anki_context_text(self, front: str, content: str) -> str:
+        sentence = (front or "").strip()
+        if content == "sentence":
+            return sentence
+        context = "\n".join(self._anki_context_lines(sentence))
+        if content == "context":
+            return context
+        parts = []
+        if context:
+            parts.append(context)
+        if sentence:
+            parts.append(sentence)
+        return "\n".join(parts)
+
     @Slot()
     def sendToAnki(self) -> None:
         self.sendLineToAnki(self._last_src, self._last_dst)
 
     @Slot(str, str)
     def sendLineToAnki(self, front: str, back: str) -> None:
+        if self._shutdown_done:
+            return
         front = (front or "").strip()
         back = (back or "").strip()
         if not front or not back:
             self.toastRequested.emit("Nothing to send yet")
             return
+        common = self._anki_common_payload()
+        extra_fields: dict[str, str] = {}
+        if common["context_enabled"]:
+            text = self._anki_context_text(
+                front, str(common["context_content"]))
+            if text:
+                extra_fields[str(common["context_field"])] = text
         self._anki_req_id += 1
         self.ankiSendRequested.emit(self._anki_req_id, {
-            "deck": str(getattr(self.cfg, "anki_deck", "Default") or "Default"),
-            "host": str(getattr(self.cfg, "anki_host", "http://127.0.0.1:8765")),
+            "deck": common["deck"],
+            "host": common["host"],
             "front": front,
             "back": back,
+            "model": common["model"],
+            "front_field": common["front_field"],
+            "back_field": common["back_field"],
+            "tags": list(common["tags"]),
+            "extra_fields": extra_fields,
+            "allow_duplicate": common["duplicate_policy"] == "allow",
+            "duplicate_scope": "deck",
         })
 
     @Slot(int, bool, str)
     def _on_anki_result(self, req_id: int, ok: bool, message: str) -> None:
         if self._shutdown_done or req_id != self._anki_req_id:
             return
-        self.toastRequested.emit(message)
+        self.toastRequested.emit(str(message or (
+            "Sent to Anki" if ok else "Anki request failed")))
+
+    def _anki_test_payload(self) -> dict:
+        common = self._anki_common_payload()
+        extra_fields = ([common["context_field"]]
+                        if common["context_enabled"] else [])
+        return {
+            "host": common["host"],
+            "deck": common["deck"],
+            "model": common["model"],
+            "front_field": common["front_field"],
+            "back_field": common["back_field"],
+            "extra_fields": extra_fields,
+        }
+
+    @Slot()
+    def testAnkiConnection(self) -> None:
+        if self._shutdown_done:
+            return
+        self._anki_test_req_id += 1
+        self._anki_test_busy = True
+        self._anki_test_ok = False
+        self._anki_test_status = "Testing AnkiConnect and note type…"
+        self.stateChanged.emit()
+        self.ankiTestRequested.emit(
+            self._anki_test_req_id, self._anki_test_payload())
+
+    @Slot()
+    def testAnki(self) -> None:
+        self.testAnkiConnection()
+
+    @Slot(int, bool, str)
+    def _on_anki_test_result(self, req_id: int, ok: bool, message: str) -> None:
+        if self._shutdown_done or req_id != self._anki_test_req_id:
+            return
+        self._anki_test_busy = False
+        self._anki_test_ok = bool(ok)
+        self._anki_test_status = str(message or (
+            "Anki connection OK" if ok else "Anki connection test failed"))
+        self.toastRequested.emit(self._anki_test_status)
+        self.stateChanged.emit()
 
     # -- network API -----------------------------------------------------
     @Slot(bool)

@@ -57,6 +57,14 @@ _SAFE_CONFIG_KEYS = (
     "tts_engine",
     "tts_target",
     "anki_deck",
+    "anki_model",
+    "anki_front_field",
+    "anki_back_field",
+    "anki_tags",
+    "anki_context_enabled",
+    "anki_context_field",
+    "anki_context_content",
+    "anki_duplicate_policy",
     "dict_source",
     "dict_jmdict_path",
     "dict_online_fallback",
@@ -389,7 +397,7 @@ def _safe_config_summary(cfg, secrets=None) -> dict:
             summary[key] = _redact_text(val, secret_values)[:300]
         elif isinstance(val, (list, tuple)):
             safe = [str(x)[:80] for x in val[:30] if isinstance(x, str)]
-            if safe and key in ("translators", "enabled_plugins"):
+            if safe and key in ("translators", "enabled_plugins", "anki_tags"):
                 summary[key] = [
                     _redact_text(x, secret_values) for x in safe
                 ]

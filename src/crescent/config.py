@@ -547,6 +547,73 @@ def _canon_mode(value: str) -> str:
     return _MODE_ALIASES.get(mode, mode)
 
 
+def _normalize_anki_tags(value) -> list[str]:
+    """Return a clean, ordered, case-insensitively deduplicated tag list."""
+    if value is None:
+        return ["crescent"]
+    if isinstance(value, str):
+        raw = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        raw = list(value)
+    else:
+        return ["crescent"]
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        tag = str(item or "").strip()
+        if not tag:
+            continue
+        key = tag.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(tag)
+    return out
+
+
+def _canon_anki_context_content(value) -> str:
+    raw = str(value or "").strip().lower()
+    aliases = {
+        "sentence": "sentence",
+        "context": "context",
+        "both": "both",
+        "all": "both",
+        "context+sentence": "both",
+        "sentence+context": "both",
+    }
+    return aliases.get(raw, "both")
+
+
+def _canon_anki_duplicate_policy(value) -> str:
+    raw = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if raw in ("allow", "allow_duplicate", "allow_duplicates", "duplicate"):
+        return "allow"
+    return "prevent"
+
+
+def _normalize_anki_config(cfg) -> None:
+    cfg.anki_host = (str(getattr(cfg, "anki_host", "") or "").strip()
+                     or "http://127.0.0.1:8765")
+    cfg.anki_deck = (str(getattr(cfg, "anki_deck", "") or "").strip()
+                     or "Default")
+    cfg.anki_model = (str(getattr(cfg, "anki_model", "") or "").strip()
+                      or "Basic")
+    cfg.anki_front_field = (
+        str(getattr(cfg, "anki_front_field", "") or "").strip() or "Front")
+    cfg.anki_back_field = (
+        str(getattr(cfg, "anki_back_field", "") or "").strip() or "Back")
+    cfg.anki_context_field = (
+        str(getattr(cfg, "anki_context_field", "") or "").strip() or "Context")
+    if cfg.anki_front_field.casefold() == cfg.anki_back_field.casefold():
+        cfg.anki_back_field = "Back"
+    cfg.anki_tags = _normalize_anki_tags(getattr(cfg, "anki_tags", None))
+    cfg.anki_context_enabled = bool(getattr(cfg, "anki_context_enabled", False))
+    cfg.anki_context_content = _canon_anki_context_content(
+        getattr(cfg, "anki_context_content", "both"))
+    cfg.anki_duplicate_policy = _canon_anki_duplicate_policy(
+        getattr(cfg, "anki_duplicate_policy", "prevent"))
+
+
 def _collapse_legacy_provider_name(name: str) -> str:
     """Collapse legacy ollama aliases the same way _migrate_providers does."""
     raw = str(name or "").strip()
@@ -1225,6 +1292,14 @@ class AppConfig:
     # AnkiConnect
     anki_host: str = "http://127.0.0.1:8765"
     anki_deck: str = "Default"
+    anki_model: str = "Basic"
+    anki_front_field: str = "Front"
+    anki_back_field: str = "Back"
+    anki_tags: list[str] = field(default_factory=lambda: ["crescent"])
+    anki_context_enabled: bool = False
+    anki_context_field: str = "Context"
+    anki_context_content: str = "both"  # both | context | sentence
+    anki_duplicate_policy: str = "prevent"  # prevent | allow
     # Dictionary (unified offline JMdict/Yomitan + online Jisho fallback)
     dict_source: str = "auto"  # auto | offline | jmdict | yomitan | jisho
     dict_jmdict_path: str = ""  # optional local EDICT/JMdict file or data dir
@@ -1330,6 +1405,7 @@ class AppConfig:
     profile_auto_switch: bool = True
 
     def __post_init__(self) -> None:
+        _normalize_anki_config(self)
         self._provider_diagnostics = list(
             getattr(self, "_provider_diagnostics", []) or [])
         self.enabled_plugins = _normalize_enabled_plugin_ids(
@@ -1483,6 +1559,7 @@ class AppConfig:
             cfg.ollama_model = ""
         # Legacy OCR trigger ids -> Luna's canonical names.
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
+        _normalize_anki_config(cfg)
         # Legacy hotkey_trigger -> unified hotkey_capture when customized.
         raw_trigger = str(data.get("hotkey_trigger", "") or "").strip()
         raw_capture = data.get("hotkey_capture")
@@ -1747,6 +1824,7 @@ class AppConfig:
         cfg.enabled_plugins = _normalize_enabled_plugin_ids(
             getattr(cfg, "enabled_plugins", []))
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
+        _normalize_anki_config(cfg)
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
 

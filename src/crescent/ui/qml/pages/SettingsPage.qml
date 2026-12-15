@@ -9,7 +9,7 @@ Item {
     id: page
 
     readonly property var categories: [
-        { icon: "sliders-horizontal", label: "General", keywords: "theme accent font live behavior tray clipboard history api dictionary jmdict edict yomitan jisho tokenizer furigana offline lookup tts speech duck ducking anki config" },
+        { icon: "sliders-horizontal", label: "General", keywords: "theme accent font live behavior tray clipboard history api dictionary jmdict edict yomitan jisho tokenizer furigana offline lookup tts speech duck ducking anki ankiconnect note type model deck fields tags duplicate context sentence config" },
         { icon: "monitor", label: "Capture", keywords: "backend portal grim mss interval poll trigger settle stability change threshold boxes window monitor" },
         { icon: "scan", label: "OCR", keywords: "engine rapid manga tesseract ocrspace gvision cuda gpu model onnx color filter vertical cleanup replace rules" },
         { icon: "languages", label: "Translation", keywords: "provider chain google deepl bing mymemory lingva libre ollama llm openai cache throttle context glossary prompt" },
