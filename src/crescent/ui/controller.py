@@ -100,6 +100,7 @@ class AppController(QObject):
     configureRequested = Signal(object, object)
     processRequested = Signal(int, object, object, bool)
     providerCheckRequested = Signal(str, str, str, str)
+    providerDraftProviders = Signal(object)
     ollamaModelsRequested = Signal(str)
     selfTestRequested = Signal(object)
     compareRequested = Signal(int, str, str, str, object)
@@ -241,6 +242,7 @@ class AppController(QObject):
         self._hookSearchReady.connect(self._on_hook_search_results)
         self.processRequested.connect(self._worker.process)
         self.providerCheckRequested.connect(self._worker.checkProvider)
+        self.providerDraftProviders.connect(self._worker.setProviderDraft)
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
         self.selfTestRequested.connect(self._worker.selfTest)
         self.compareRequested.connect(self._worker.compareAll)
@@ -2086,7 +2088,43 @@ class AppController(QObject):
         nl = (name or "").strip().lower()
         self._providers.setStatus(name, "checking", "Testing…")
         self._provider_test_results[nl] = {"status": "checking", "detail": "Testing…"}
-        if nl == "openai-compat" or nl.startswith("llm:"):
+        try:
+            draft_providers = self._settings.effectiveProviders()
+        except Exception:
+            draft_providers = []
+        try:
+            self.providerDraftProviders.emit(
+                [p.to_dict() for p in draft_providers])
+        except Exception:
+            pass
+        wanted = str(name or "").strip()
+        instance = None
+        for p in draft_providers:
+            if p.name == wanted or p.name.lower() == wanted.lower():
+                instance = p
+                break
+        if instance is not None:
+            itype = str(instance.type or "").strip().lower()
+            keys = list(getattr(instance, "keys", None) or [])
+            key = str(keys[0]) if keys else ""
+            if itype == "openai-compat" or itype.startswith(("llm:", "openai-compat:")):
+                host = instance.endpoint
+                model = instance.model
+            elif itype == "deepl":
+                host, model = "", ""
+            elif itype in ("libre", "lingva"):
+                host, model, key = instance.endpoint, "", ""
+            elif itype.startswith("ollama") or itype in ("milmmt", "translategemma"):
+                host = instance.endpoint
+                model = instance.model
+                key = ""
+            else:
+                host = instance.endpoint
+                model = instance.model
+            self.providerCheckRequested.emit(name, host, model, key)
+            self.providersChanged.emit()
+            return
+        if nl == "openai-compat" or nl.startswith(("llm:", "openai-compat:")):
             host = str(vals.get("openai_endpoint", "") or "")
             model = str(vals.get("openai_model", "") or "")
             key = str(vals.get("openai_api_key", "") or "")
@@ -2927,18 +2965,9 @@ class AppController(QObject):
                 from ..network.server import ApiServer
 
                 def _factory():
-                    from ..translate.chain import TranslatorChain
-                    return TranslatorChain.from_names(
-                        self.cfg.translators,
-                        ollama_host=self.cfg.ollama_host,
-                        ollama_model=self.cfg.ollama_model,
-                        deepl_key=self.cfg.deepl_api_key,
-                        openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
-                        openai_key=getattr(self.cfg, "openai_api_key", ""),
-                        openai_model=getattr(self.cfg, "openai_model", ""),
-                        libre_host=getattr(self.cfg, "libre_host", ""),
-                        lingva_host=getattr(self.cfg, "lingva_host", ""),
-                        use_cache=True)
+                    from ..pipeline import build_chain_from_config
+                    return build_chain_from_config(
+                        self.cfg, self.profile, use_cache=True)
                 self._api = ApiServer(port=port, chain_factory=_factory)
                 if self._api.start():
                     self.toastRequested.emit(f"API listening on 127.0.0.1:{self._api.port}")
@@ -4053,6 +4082,24 @@ class AppController(QObject):
             lines.append(f"  [{'ok' if cap['ok'] else '--'}] {cap['name']}: {cap['detail']}")
         lines.append("")
         lines.append("Translators: " + ", ".join(self._providers.enabledNames))
+        try:
+            provider_instances = self.cfg.effective_providers()
+        except Exception:
+            provider_instances = []
+        if provider_instances:
+            labels = []
+            for p in provider_instances:
+                state = "" if p.enabled else " (disabled)"
+                labels.append(f"{p.name}[{p.type}{state}]")
+            lines.append("Provider instances: " + ", ".join(labels))
+        try:
+            provider_warnings = list(self.cfg.provider_diagnostics)
+        except Exception:
+            provider_warnings = []
+        if provider_warnings:
+            lines.append("Provider migration/fallback warnings:")
+            for warning in provider_warnings[:20]:
+                lines.append(f"  - {warning}")
         if self._self_test:
             lines.append("")
             lines.append("Last self-test:")

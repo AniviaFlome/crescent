@@ -89,6 +89,7 @@ class PipelineWorker(QObject):
         self.cfg: AppConfig | None = None
         self.profile: Profile | None = None
         self.pipeline: TranslationPipeline | None = None
+        self._draft_providers = None
 
     @Slot(object, object)
     def configure(self, cfg_dict, profile_dict) -> None:
@@ -469,6 +470,73 @@ class PipelineWorker(QObject):
                 "provider": first_provider, "engine": "file", "src_lang": detected,
                 "failed": len(failures), "message": message}
 
+    @Slot(object)
+    def setProviderDraft(self, providers) -> None:
+        """Remember the unsaved settings draft provider instances."""
+        try:
+            from ..config import normalize_provider_instances
+            self._draft_providers = normalize_provider_instances(
+                providers or [], warnings=[])
+        except Exception:
+            self._draft_providers = []
+
+    def _provider_instance_for_check(self, name: str):
+        wanted = str(name or "").strip()
+        if not wanted:
+            return None
+        sources = []
+        if self._draft_providers is not None:
+            sources = [self._draft_providers]
+        else:
+            try:
+                providers = self.cfg.effective_providers()
+            except Exception:
+                providers = []
+            sources = [providers]
+        for providers in sources:
+            for p in providers or []:
+                if p.name == wanted or p.name.lower() == wanted.lower():
+                    return p
+        return None
+
+    def _check_provider_instance(self, name: str, instance, *,
+                                 host: str = "", model: str = "",
+                                 key: str = "") -> None:
+        """Test one configured provider instance with optional draft overrides."""
+        from ..translate.chain import TranslatorChain
+
+        inst = instance.clone()
+        inst.enabled = True
+        itype = str(inst.type or "").strip().lower()
+        endpoint_types = ("openai-compat", "libre", "lingva",
+                          "milmmt", "translategemma")
+        model_types = ("openai-compat", "milmmt", "translategemma")
+        if host and (
+                itype.startswith(("ollama", "llm:", "openai-compat:"))
+                or itype in endpoint_types) and host != inst.endpoint:
+            inst.endpoint = host
+        if model and (
+                itype.startswith(("ollama", "llm:", "openai-compat:"))
+                or itype in model_types) and model != inst.model:
+            inst.model = model
+        if key and (
+                itype in ("deepl", "openai-compat")
+                or itype.startswith(("llm:", "openai-compat:"))) and (
+                not inst.keys or inst.keys[0] != key):
+            inst.keys = [key]
+        chain = TranslatorChain.from_providers(
+            [inst],
+            ollama_num_predict=int(getattr(self.cfg, "ollama_num_predict", 512) or 512),
+            llm_system_prompt=str(getattr(self.cfg, "llm_system_prompt", "") or ""),
+            use_cache=False)
+        if not chain.translators:
+            self.providerStatus.emit(name, False, "Provider disabled")
+            return
+        out = chain.translators[0].translate("hello", "English", "Japanese")
+        sample = (out.text or "").strip().replace("\n", " ")[:40]
+        self.providerStatus.emit(
+            name, bool(sample), f"OK · {sample}" if sample else "Empty reply")
+
     @Slot(str, str, str, str)
     def checkProvider(self, name: str, ollama_host: str = "",
                       ollama_model: str = "", deepl_key: str = "") -> None:
@@ -477,6 +545,13 @@ class PipelineWorker(QObject):
             return
         nl = (name or "").lower()
         try:
+            instance = self._provider_instance_for_check(name)
+            if instance is not None:
+                # Instance identity/type wins over legacy-looking name prefixes.
+                self._check_provider_instance(
+                    name, instance,
+                    host=ollama_host, model=ollama_model, key=deepl_key)
+                return
             if nl.startswith("ollama"):
                 models = self._ollama_models(
                     ollama_host or self.cfg.ollama_host)
@@ -506,9 +581,9 @@ class PipelineWorker(QObject):
                 self.providerStatus.emit(
                     name, bool(sample), f"OK · {sample}" if sample else "Empty reply")
                 return
-            if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat") or nl.startswith("llm:"):
+            if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat") or nl.startswith(("llm:", "openai-compat:")):
                 from ..translate.chain import TranslatorChain
-                is_openai = nl == "openai-compat" or nl.startswith("llm:")
+                is_openai = nl == "openai-compat" or nl.startswith(("llm:", "openai-compat:"))
                 is_libre = nl == "libre"
                 is_lingva = nl == "lingva"
                 resolved_endpoint = (ollama_host if is_openai and ollama_host

@@ -20,11 +20,41 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..config import (
+    _PROVIDER_KNOWN_TYPES,
+    ProviderConfig,
+    _json_safe,
+    _legacy_provider_instance_for_name,
+    normalize_provider_instances,
+)
 from .base import TranslateError, TranslateResult, Translator, parse_retry_after
 
 
 def _ms(t0: float) -> int:
     return max(0, int((time.perf_counter() - t0) * 1000))
+
+
+class UnsupportedProviderTranslator(Translator):
+    """Placeholder for preserved unknown provider types.
+
+    Chain construction stays valid and other providers still run; invoking
+    the unknown instance yields an actionable non-retryable error instead of
+    crashing startup or silently dropping the configured entry.
+    """
+
+    def __init__(self, instance_name: str, provider_type: str):
+        self.name = instance_name or provider_type or "unsupported"
+        self.provider_type = provider_type
+        self.model = ""
+
+    def translate(self, text: str, src: str = "Japanese", dst: str = "English",
+                  context: list[str] | None = None) -> TranslateResult:
+        raise TranslateError(
+            f"provider instance '{self.name}': unsupported provider type "
+            f"'{self.provider_type}' — update it in Settings → Translation "
+            "or keep using the other configured providers",
+            retryable=False,
+        )
 
 
 @dataclass
@@ -177,6 +207,23 @@ class TranslatorChain:
         model = str(getattr(t, "model", "") or "").strip()
         return f"{name}:{model}" if model else name
 
+    @staticmethod
+    def _instance_id(t: Translator) -> str:
+        for attr in ("provider_instance_id", "provider_instance_name",
+                     "instance_id", "instance_name"):
+            value = getattr(t, attr, "")
+            if value:
+                return str(value)
+        return ""
+
+    @classmethod
+    def _health_key(cls, t: Translator) -> str:
+        # Named instances keep independent circuit/health state even when
+        # their display labels (type:model) are identical. Raw Translator
+        # objects retain the historical label-keyed health snapshot.
+        instance_id = cls._instance_id(t)
+        return instance_id or cls._provider_label(t)
+
     @classmethod
     def _cache_provider(cls, t: Translator, context: list[str] | None = None) -> str:
         label = cls._provider_label(t)
@@ -197,10 +244,22 @@ class TranslatorChain:
             "glossary": getattr(t, "glossary", None) or [],
             "context": [" ".join(c.split()) for c in ctx[-20:]],
         }
+        instance_id = cls._instance_id(t)
+        if instance_id:
+            # Task 3.1: named provider-instance identity scopes the cache,
+            # so two instances with the same backend type/model/endpoint but
+            # different names/options/credentials never collide.
+            parts["key_version"] = 3
+            parts["instance"] = {
+                "id": instance_id,
+                "type": str(getattr(t, "provider_instance_type", "") or ""),
+                "fingerprint": str(
+                    getattr(t, "provider_instance_fingerprint", "") or ""),
+            }
         has_extra = bool(
             parts["system_prompt"] or parts["prompt_template"]
             or parts["endpoint"] or parts["game_context"]
-            or parts["glossary"] or parts["context"]
+            or parts["glossary"] or parts["context"] or instance_id
         )
         if not has_extra:
             return label
@@ -323,9 +382,12 @@ class TranslatorChain:
             return ChainResult(TranslateResult("", "none"), [], [], 0)
         if src == dst:
             return ChainResult(TranslateResult(text, "passthrough"), [], [], 0)
+        if not self.translators:
+            return ChainResult(None, ["no translators configured"], [], _ms(t0))
         for t in self.translators:
             name = getattr(t, "name", type(t).__name__)
             label = self._provider_label(t)
+            health_key = self._health_key(t)
             ckey = self._cache_provider(t, context)
             a0 = time.perf_counter()
             hit = self._cached(ckey, text, src, dst)
@@ -333,13 +395,13 @@ class TranslatorChain:
                 cached = TranslateResult(hit, label)
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
                 return ChainResult(cached, errors, attempts, _ms(t0), [cached])
-            is_open, remaining = self._circuit_open(label)
+            is_open, remaining = self._circuit_open(health_key)
             if is_open:
                 msg = f"circuit open (retry in {remaining:.1f}s)"
                 attempts.append(TranslationAttempt(name, False, _ms(a0), msg))
                 errors.append(f"{name}: {msg}")
                 continue
-            res, err = self._call_translator(t, name, label, text, src, dst, context)
+            res, err = self._call_translator(t, name, health_key, text, src, dst, context)
             if res is not None:
                 attempts.append(TranslationAttempt(name, True, _ms(a0)))
                 self._store(ckey, text, src, dst, res.text)
@@ -371,19 +433,19 @@ class TranslatorChain:
         total = len(self.translators)
         deadline = self._clock() + timeout if timeout is not None else None
 
-        def _one(idx: int, t: Translator, name: str, label: str, a0: float,
-                 ckey: str) -> None:
+        def _one(idx: int, t: Translator, name: str, health_key: str,
+                 a0: float, ckey: str) -> None:
             try:
                 if abort.is_set():
                     return
-                open_now, remaining = self._circuit_open(label)
+                open_now, remaining = self._circuit_open(health_key)
                 if open_now:
                     if not abort.is_set():
                         out_q.put((idx, False, _ms(a0), None,
                                    f"circuit open (retry in {remaining:.1f}s)"))
                     return
                 res, err = self._call_translator(
-                    t, name, label, text, src, dst, context, abort=abort)
+                    t, name, health_key, text, src, dst, context, abort=abort)
                 if abort.is_set():
                     return
                 if res is not None:
@@ -402,6 +464,7 @@ class TranslatorChain:
         for idx, t in enumerate(self.translators):
             name = getattr(t, "name", type(t).__name__)
             label = self._provider_label(t)
+            health_key = self._health_key(t)
             ckey = self._cache_provider(t, context)
             a0 = time.perf_counter()
             pending[idx] = name
@@ -425,7 +488,7 @@ class TranslatorChain:
                 continue
             try:
                 th = threading.Thread(
-                    target=_one, args=(idx, t, name, label, a0, ckey),
+                    target=_one, args=(idx, t, name, health_key, a0, ckey),
                     daemon=True, name=f"crescent-translate-{idx}")
                 th.start()
             except Exception as exc:
@@ -490,18 +553,73 @@ class TranslatorChain:
             except Exception:
                 pass
 
+    @staticmethod
+    def _instance_fingerprint(instance: ProviderConfig) -> str:
+        keys = [str(k) for k in (instance.keys or []) if str(k)]
+        payload = {
+            "name": instance.name,
+            "type": instance.type,
+            "enabled": bool(instance.enabled),
+            "endpoint": instance.endpoint,
+            "model": instance.model,
+            "keys_digest": (hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest()
+                            if keys else ""),
+            "options": _json_safe(instance.options or {}),
+            "extra": _json_safe(instance.extra or {}),
+        }
+        encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":"), default=str)
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+
     @classmethod
-    def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
-                   ollama_model: str = "", ollama_num_predict: int = 512,
-                   deepl_key: str = "",
-                   openai_endpoint: str = "", openai_key: str = "",
-                   openai_model: str = "", libre_host: str = "", lingva_host: str = "",
-                   llm_system_prompt: str = "",
-                   game_context: str = "",
-                   glossary: list[dict] | None = None,
-                   use_cache: bool = True,
-                   request_interval: float = 0.0,
-                   cache_dir: Path | None = None) -> TranslatorChain:
+    def _stamp_provider(cls, translator: Translator,
+                        instance: ProviderConfig) -> Translator:
+        # Only non-secret identity metadata is attached to the runtime object.
+        fingerprint = cls._instance_fingerprint(instance)
+        translator.provider_instance_id = instance.name
+        translator.provider_instance_name = instance.name
+        translator.provider_instance_type = instance.type
+        translator.provider_instance_fingerprint = fingerprint
+        translator.instance_id = instance.name
+        translator.instance_name = instance.name
+        return translator
+
+    @staticmethod
+    def _opt_float(options: dict, key: str, default: float) -> float:
+        if key not in options or options.get(key) in (None, ""):
+            return default
+        try:
+            return float(options.get(key))
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _opt_int(options: dict, key: str, default: int) -> int:
+        if key not in options or options.get(key) in (None, ""):
+            return default
+        try:
+            return int(float(options.get(key)))
+        except (TypeError, ValueError):
+            return default
+
+    @classmethod
+    def _build_translator_for_instance(
+        cls,
+        instance: ProviderConfig,
+        *,
+        ollama_host: str = "http://127.0.0.1:11434",
+        ollama_model: str = "",
+        ollama_num_predict: int = 512,
+        deepl_key: str = "",
+        openai_endpoint: str = "",
+        openai_key: str = "",
+        openai_model: str = "",
+        libre_host: str = "",
+        lingva_host: str = "",
+        llm_system_prompt: str = "",
+        game_context: str = "",
+        glossary: list[dict] | None = None,
+    ) -> Translator | None:
         from .bing import BingFreeTranslator
         from .deepl import DeepLTranslator
         from .google import GoogleFreeTranslator
@@ -516,79 +634,274 @@ class TranslatorChain:
         )
         from .openai_compat import OpenAICompatTranslator
 
-        num_predict = max(64, int(ollama_num_predict or 512))
-        items: list[Translator] = []
-        for n in names:
-            nl = n.strip().lower()
-            if nl == "ollama":
-                if is_translategemma(ollama_model):
-                    items.append(OllamaTranslateGemmaTranslator(
-                        host=ollama_host, model=ollama_model, num_predict=num_predict))
+        options = dict(instance.options or {})
+        ptype = str(instance.type or "").strip()
+        low = ptype.lower()
+        if low.startswith("ollama:"):
+            suffix = ptype.split(":", 1)[1].strip()
+            ptype, low = "ollama", "ollama"
+            if suffix and not instance.model:
+                instance = instance.clone()
+                instance.model = suffix
+        elif low.startswith(("llm:", "openai-compat:")):
+            suffix = ptype.split(":", 1)[1].strip()
+            ptype, low = "openai-compat", "openai-compat"
+            if suffix and not instance.model:
+                instance = instance.clone()
+                instance.model = suffix
+
+        keys = [str(k) for k in (instance.keys or []) if str(k)]
+        option_key = options.get("api_key") or options.get("key") or ""
+
+        def resolve_system_prompt() -> str:
+            if "system_prompt" in options:
+                return str(options.get("system_prompt") or "")
+            return str(llm_system_prompt or "")
+
+        if "game_context" in options and options.get("game_context") is not None:
+            inst_context = str(options.get("game_context") or "").strip()
+        else:
+            inst_context = game_context
+        if "glossary" in options and isinstance(options.get("glossary"), list):
+            inst_glossary = list(options.get("glossary") or [])
+        else:
+            inst_glossary = glossary
+        prompt_template = str(options.get("prompt_template") or "")
+
+        if low == "google":
+            t: Translator = GoogleFreeTranslator(
+                timeout=cls._opt_float(options, "timeout", 15.0))
+        elif low == "bing":
+            t = BingFreeTranslator(
+                timeout=cls._opt_float(options, "timeout", 15.0))
+        elif low == "mymemory":
+            t = MyMemoryTranslator(
+                timeout=cls._opt_float(options, "timeout", 15.0),
+                email=str(options.get("email") or ""))
+        elif low in ("ollama", "ollama-generic", "ollama-milmmt",
+                     "milmmt", "ollama-translategemma", "translategemma"):
+            host = (instance.endpoint.strip() or str(ollama_host or "")
+                    or "http://127.0.0.1:11434")
+            num_predict = max(64, cls._opt_int(
+                options, "num_predict", int(ollama_num_predict or 512)))
+            base_model = (instance.model.strip()
+                          or str(ollama_model or "").strip())
+            timeout = cls._opt_float(options, "timeout", 120.0)
+            if low == "ollama":
+                if is_translategemma(base_model):
+                    t = OllamaTranslateGemmaTranslator(
+                        host=host, model=base_model,
+                        num_predict=num_predict, timeout=timeout)
                 else:
-                    items.append(OllamaGenericTranslator(
-                        host=ollama_host, model=ollama_model, num_predict=num_predict,
-                        system_prompt=llm_system_prompt, game_context=game_context,
-                        glossary=glossary))
-            elif nl in ("ollama-milmmt", "milmmt"):
-                items.append(OllamaMilmmtTranslator(
-                    host=ollama_host, model=ollama_model or "milmmt-46-1b",
-                    num_predict=num_predict))
-            elif nl in ("ollama-translategemma", "translategemma"):
-                model = (ollama_model if is_translategemma(ollama_model)
+                    t = OllamaGenericTranslator(
+                        host=host, model=base_model, num_predict=num_predict,
+                        timeout=timeout, system_prompt=resolve_system_prompt(),
+                        game_context=inst_context, glossary=inst_glossary)
+            elif low in ("ollama-milmmt", "milmmt"):
+                t = OllamaMilmmtTranslator(
+                    host=host, model=base_model or "milmmt-46-1b",
+                    num_predict=num_predict, timeout=timeout)
+            elif low in ("ollama-translategemma", "translategemma"):
+                model = (base_model if is_translategemma(base_model)
                          else "translategemma:4b")
-                items.append(OllamaTranslateGemmaTranslator(
-                    host=ollama_host, model=model, num_predict=num_predict))
-            elif nl.startswith("ollama:"):
-                model = n.split(":", 1)[1]
-                if is_translategemma(model):
-                    items.append(OllamaTranslateGemmaTranslator(
-                        host=ollama_host, model=model, num_predict=num_predict))
-                else:
-                    items.append(OllamaGenericTranslator(
-                        host=ollama_host, model=model, num_predict=num_predict,
-                        system_prompt=llm_system_prompt, game_context=game_context,
-                        glossary=glossary))
-            elif nl == "ollama-generic":
-                items.append(OllamaGenericTranslator(
-                    host=ollama_host, model=ollama_model or "qwen2.5:7b",
-                    num_predict=num_predict,
-                    system_prompt=llm_system_prompt, game_context=game_context,
-                    glossary=glossary))
-            elif nl == "google":
-                items.append(GoogleFreeTranslator())
-            elif nl == "deepl":
-                items.append(DeepLTranslator(api_key=deepl_key))
-            elif nl == "bing":
-                items.append(BingFreeTranslator())
-            elif nl == "mymemory":
-                items.append(MyMemoryTranslator())
-            elif nl == "lingva":
-                items.append(LingvaTranslator(host=lingva_host or "https://lingva.ml"))
-            elif nl == "libre":
-                items.append(LibreTranslator(host=libre_host or "http://127.0.0.1:5000"))
-            elif nl.startswith(("openai-compat", "llm:")):
-                model = (openai_model or "").strip()
-                if ":" in n:
-                    _, maybe = n.split(":", 1)
-                    if maybe.strip():
-                        model = maybe.strip()
-                items.append(OpenAICompatTranslator(
-                    api_key=openai_key, endpoint=openai_endpoint or
-                    "https://api.openai.com/v1", model=model,
-                    system_prompt=llm_system_prompt, game_context=game_context,
-                    glossary=glossary))
+                t = OllamaTranslateGemmaTranslator(
+                    host=host, model=model, num_predict=num_predict,
+                    timeout=timeout)
+            else:
+                t = OllamaGenericTranslator(
+                    host=host, model=base_model or "qwen2.5:7b",
+                    num_predict=num_predict, timeout=timeout,
+                    system_prompt=resolve_system_prompt(),
+                    game_context=inst_context, glossary=inst_glossary)
+        elif low == "deepl":
+            key = keys[0] if keys else (str(option_key) or str(deepl_key or ""))
+            free_opt = None
+            if "free" in options:
+                free_opt = bool(options.get("free"))
+            t = DeepLTranslator(
+                api_key=key, free=free_opt,
+                timeout=cls._opt_float(options, "timeout", 15.0))
+        elif low == "lingva":
+            host = (instance.endpoint.strip() or str(lingva_host or "")
+                    or "https://lingva.ml")
+            t = LingvaTranslator(
+                host=host, timeout=cls._opt_float(options, "timeout", 15.0))
+        elif low == "libre":
+            host = (instance.endpoint.strip() or str(libre_host or "")
+                    or "http://127.0.0.1:5000")
+            key = keys[0] if keys else str(option_key or "")
+            t = LibreTranslator(
+                host=host, api_key=key,
+                timeout=cls._opt_float(options, "timeout", 20.0))
+        elif low == "openai-compat":
+            endpoint = (instance.endpoint.strip() or str(openai_endpoint or "")
+                        or "https://api.openai.com/v1")
+            model = (instance.model.strip()
+                     or str(openai_model or "").strip())
+            all_keys = keys or ([str(openai_key)] if openai_key else [])
+            if not all_keys and option_key:
+                all_keys = [str(option_key)]
+            t = OpenAICompatTranslator(
+                keys=all_keys,
+                endpoint=endpoint,
+                model=model,
+                timeout=cls._opt_float(options, "timeout", 60.0),
+                temperature=cls._opt_float(options, "temperature", 0.0),
+                max_tokens=cls._opt_int(options, "max_tokens", 1024),
+                system_prompt=resolve_system_prompt(),
+                prompt_template=prompt_template,
+                game_context=inst_context,
+                glossary=inst_glossary,
+            )
+        else:
+            t = UnsupportedProviderTranslator(
+                instance.name, instance.type or "(missing type)")
+        return cls._stamp_provider(t, instance)
+
+    @staticmethod
+    def _build_cache(use_cache: bool, cache_dir: Path | None):
+        if not use_cache:
+            return None
+        try:
+            from .cache import TranslationCache
+            base = cache_dir or (
+                Path(os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache"))
+                / "crescent"
+            )
+            return TranslationCache(base)
+        except Exception:
+            return None
+
+    @classmethod
+    def from_providers(
+        cls,
+        providers: list,
+        *,
+        ollama_host: str = "http://127.0.0.1:11434",
+        ollama_model: str = "",
+        ollama_num_predict: int = 512,
+        deepl_key: str = "",
+        openai_endpoint: str = "",
+        openai_key: str = "",
+        openai_model: str = "",
+        libre_host: str = "",
+        lingva_host: str = "",
+        llm_system_prompt: str = "",
+        game_context: str = "",
+        glossary: list[dict] | None = None,
+        use_cache: bool = True,
+        request_interval: float = 0.0,
+        cache_dir: Path | None = None,
+        cache=None,
+    ) -> TranslatorChain:
+        """Build a chain from named, ordered provider instances.
+
+        Empty/no configured instances preserve the legacy default-Google
+        contract. A non-empty list whose instances are all disabled yields an
+        explicit empty chain (never a surprise external request). Unknown
+        instance types become per-instance error placeholders so other
+        providers keep working.
+        """
+        normalized = normalize_provider_instances(providers, warnings=[])
+        if not normalized:
+            normalized = [ProviderConfig(name="google", type="google", enabled=True)]
+        enabled = [p for p in normalized if p.enabled]
+        items: list[Translator] = []
+        for instance in enabled:
+            translator = cls._build_translator_for_instance(
+                instance,
+                ollama_host=ollama_host,
+                ollama_model=ollama_model,
+                ollama_num_predict=ollama_num_predict,
+                deepl_key=deepl_key,
+                openai_endpoint=openai_endpoint,
+                openai_key=openai_key,
+                openai_model=openai_model,
+                libre_host=libre_host,
+                lingva_host=lingva_host,
+                llm_system_prompt=llm_system_prompt,
+                game_context=game_context,
+                glossary=glossary,
+            )
+            if translator is not None:
+                items.append(translator)
+        if cache is None:
+            cache = cls._build_cache(use_cache, cache_dir)
+        return cls(items, cache=cache, use_cache=use_cache,
+                   request_interval=request_interval)
+
+    @classmethod
+    def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
+                   ollama_model: str = "", ollama_num_predict: int = 512,
+                   deepl_key: str = "",
+                   openai_endpoint: str = "", openai_key: str = "",
+                   openai_model: str = "", libre_host: str = "", lingva_host: str = "",
+                   llm_system_prompt: str = "",
+                   game_context: str = "",
+                   glossary: list[dict] | None = None,
+                   use_cache: bool = True,
+                   request_interval: float = 0.0,
+                   cache_dir: Path | None = None,
+                   cache=None) -> TranslatorChain:
+        """Legacy name-list constructor retained for callers and tests."""
+        flat = {
+            "ollama_host": ollama_host,
+            "ollama_model": ollama_model,
+            "ollama_num_predict": ollama_num_predict,
+            "deepl_api_key": deepl_key,
+            "openai_endpoint": openai_endpoint,
+            "openai_api_key": openai_key,
+            "openai_model": openai_model,
+            "libre_host": libre_host,
+            "lingva_host": lingva_host,
+            "llm_system_prompt": llm_system_prompt,
+        }
+        items: list[Translator] = []
+        for raw_name in names or []:
+            n = str(raw_name or "").strip()
+            if not n:
+                continue
+            instance = _legacy_provider_instance_for_name(
+                n, [n], flat, warnings=None)
+            if str(instance.type or "").strip().lower() not in _PROVIDER_KNOWN_TYPES:
+                continue
+            translator = cls._build_translator_for_instance(
+                instance,
+                ollama_host=ollama_host,
+                ollama_model=ollama_model,
+                ollama_num_predict=ollama_num_predict,
+                deepl_key=deepl_key,
+                openai_endpoint=openai_endpoint,
+                openai_key=openai_key,
+                openai_model=openai_model,
+                libre_host=libre_host,
+                lingva_host=lingva_host,
+                llm_system_prompt=llm_system_prompt,
+                game_context=game_context,
+                glossary=glossary,
+            )
+            if translator is not None:
+                items.append(translator)
         if not items:
-            items = [GoogleFreeTranslator()]
-        cache = None
-        if use_cache:
-            try:
-                from .cache import TranslationCache
-                base = cache_dir or (
-                    Path(os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache"))
-                    / "crescent"
-                )
-                cache = TranslationCache(base)
-            except Exception:
-                cache = None
+            default_instance = ProviderConfig(name="google", type="google", enabled=True)
+            translator = cls._build_translator_for_instance(
+                default_instance,
+                ollama_host=ollama_host,
+                ollama_model=ollama_model,
+                ollama_num_predict=ollama_num_predict,
+                deepl_key=deepl_key,
+                openai_endpoint=openai_endpoint,
+                openai_key=openai_key,
+                openai_model=openai_model,
+                libre_host=libre_host,
+                lingva_host=lingva_host,
+                llm_system_prompt=llm_system_prompt,
+                game_context=game_context,
+                glossary=glossary,
+            )
+            if translator is not None:
+                items = [translator]
+        if cache is None:
+            cache = cls._build_cache(use_cache, cache_dir)
         return cls(items, cache=cache, use_cache=use_cache,
                    request_interval=request_interval)

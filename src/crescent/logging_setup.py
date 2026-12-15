@@ -23,7 +23,11 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import __version__
-from .config import _SECRET_FIELDS, AppConfig
+from .config import (
+    _SECRET_FIELDS,
+    AppConfig,
+    _is_provider_secret_key,
+)
 
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
 DEFAULT_BACKUP_COUNT = 3
@@ -58,6 +62,8 @@ _SAFE_CONFIG_KEYS = (
     "close_to_tray",
     "context_lines",
     "translators",
+    "providers",
+    "provider_diagnostics",
 )
 
 _SECRET_PATTERNS = (
@@ -194,10 +200,44 @@ def _collect_secret_values(cfg=None) -> list[str]:
     values: list[str] = []
     if cfg is None:
         return values
-    for name in _SECRET_FIELDS:
-        val = str(getattr(cfg, name, "") or "")
-        if len(val) >= 4:
+
+    def add(val):
+        if isinstance(val, str) and len(val) >= 4 and val not in values:
             values.append(val)
+
+    def collect_leaves(value):
+        if isinstance(value, str):
+            add(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect_leaves(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                collect_leaves(item)
+
+    def walk(value):
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if _is_provider_secret_key(k):
+                    # Secret-named containers (e.g. api_key={"value": "..."})
+                    # contribute every leaf literal for redaction.
+                    collect_leaves(v)
+                else:
+                    walk(v)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                walk(item)
+
+    for name in _SECRET_FIELDS:
+        add(str(getattr(cfg, name, "") or ""))
+    for provider in (getattr(cfg, "providers", None) or []):
+        if isinstance(provider, dict):
+            walk(provider)
+            continue
+        for key in (getattr(provider, "keys", None) or []):
+            add(str(key))
+        walk(getattr(provider, "options", None) or {})
+        walk(getattr(provider, "extra", None) or {})
     return values
 
 
@@ -225,7 +265,7 @@ def _redact_obj(value, extra_secrets: list[str] | tuple[str, ...] = ()):
         return _redact_bytes(bytes(value), extra_secrets).decode("utf-8", errors="replace")
     if isinstance(value, dict):
         return {str(k): _redact_obj(v, extra_secrets) for k, v in value.items()
-                if str(k) not in _SECRET_FIELDS}
+                if not _is_provider_secret_key(k)}
     if isinstance(value, (list, tuple)):
         return [_redact_obj(v, extra_secrets) for v in value]
     return value
@@ -252,11 +292,75 @@ def _safe_environment() -> dict:
     }
 
 
-def _safe_config_summary(cfg) -> dict:
+def _safe_provider_summary(provider, secrets=()) -> dict:
+    """Diagnostics-safe provider summary: no key material or secret options."""
+    secret_values = list(secrets or ())
+    if hasattr(provider, "safe_dict") and callable(provider.safe_dict):
+        raw = provider.safe_dict()
+    elif isinstance(provider, dict):
+        keys = provider.get("keys") if isinstance(provider.get("keys"), list) else []
+        raw = {
+            "name": provider.get("name", ""),
+            "type": provider.get("type", ""),
+            "enabled": bool(provider.get("enabled", True)),
+            "endpoint": provider.get("endpoint", ""),
+            "model": provider.get("model", ""),
+            "key_count": len(keys),
+            "options": provider.get("options")
+            if isinstance(provider.get("options"), dict) else {},
+            "extra": provider.get("extra")
+            if isinstance(provider.get("extra"), dict) else {},
+        }
+    else:
+        return {}
+    raw_extra = None
+    if hasattr(provider, "extra"):
+        raw_extra = getattr(provider, "extra", None)
+    elif isinstance(provider, dict):
+        raw_extra = provider.get("extra")
+
+    def clean(value, depth=0):
+        if depth > 8:
+            return _redact_text(str(value), secret_values)[:200]
+        if isinstance(value, dict):
+            return {
+                str(k): clean(v, depth + 1)
+                for k, v in value.items()
+                if not _is_provider_secret_key(k)
+            }
+        if isinstance(value, (list, tuple)):
+            return [clean(item, depth + 1) for item in list(value)[:50]]
+        if isinstance(value, str):
+            return _redact_text(value, secret_values)[:300]
+        if isinstance(value, (bool, int, float)) or value is None:
+            return value
+        return _redact_text(str(value), secret_values)[:200]
+
+    out = {
+        "name": _redact_text(str(raw.get("name", "")), secret_values)[:80],
+        "type": _redact_text(str(raw.get("type", "")), secret_values)[:80],
+        "enabled": bool(raw.get("enabled", True)),
+        "endpoint": _redact_text(str(raw.get("endpoint", "")), secret_values)[:300],
+        "model": _redact_text(str(raw.get("model", "")), secret_values)[:120],
+        "key_count": int(raw.get("key_count", 0) or 0),
+    }
+    options = raw.get("options") if isinstance(raw.get("options"), dict) else {}
+    safe_options = clean(options)
+    if isinstance(safe_options, dict) and safe_options:
+        out["options"] = safe_options
+    safe_extra = clean(raw_extra if raw_extra is not None else raw.get("extra"))
+    if isinstance(safe_extra, dict) and safe_extra:
+        out["extra"] = safe_extra
+    return out
+
+
+def _safe_config_summary(cfg, secrets=None) -> dict:
     """Return only whitelisted, non-secret config fields."""
     summary: dict = {}
     if cfg is None:
         return summary
+    secret_values = (list(secrets) if secrets is not None
+                     else _collect_secret_values(cfg))
     try:
         names = [f.name for f in fields(cfg)] if is_dataclass(cfg) else _SAFE_CONFIG_KEYS
     except Exception:
@@ -268,14 +372,31 @@ def _safe_config_summary(cfg) -> dict:
             val = getattr(cfg, key)
         except Exception:
             continue
+        if key == "providers" and isinstance(val, (list, tuple)):
+            safe_providers = [
+                _safe_provider_summary(p, secret_values) for p in val[:50]
+            ]
+            summary[key] = [p for p in safe_providers if p]
+            continue
         if isinstance(val, (bool, int, float)):
             summary[key] = val
         elif isinstance(val, str):
-            summary[key] = _redact_text(val)[:300]
+            summary[key] = _redact_text(val, secret_values)[:300]
         elif isinstance(val, (list, tuple)):
             safe = [str(x)[:80] for x in val[:30] if isinstance(x, str)]
             if safe and key == "translators":
-                summary[key] = [_redact_text(x) for x in safe]
+                summary[key] = [
+                    _redact_text(x, secret_values) for x in safe
+                ]
+    try:
+        diagnostics = list(getattr(cfg, "provider_diagnostics", None) or [])
+    except Exception:
+        diagnostics = []
+    if diagnostics:
+        summary["provider_diagnostics"] = [
+            _redact_text(str(item), secret_values)[:300]
+            for item in diagnostics[:30]
+        ]
     return summary
 
 
@@ -371,7 +492,7 @@ def export_diagnostics(
     except Exception:
         env_bytes = _json_bytes(_safe_environment())
 
-    config_summary = _safe_config_summary(cfg)
+    config_summary = _safe_config_summary(cfg, secrets)
     try:
         config_bytes = _json_bytes(config_summary)
     except Exception:
@@ -391,6 +512,15 @@ def export_diagnostics(
         ]
         for key, val in (env.items() if isinstance(env, dict) else []):
             lines.append(f"  {key}: {val}")
+        try:
+            warnings = list(getattr(cfg, "provider_diagnostics", None) or [])
+        except Exception:
+            warnings = []
+        if warnings:
+            lines.append("")
+            lines.append("Provider migration/fallback warnings:")
+            for warning in warnings[:30]:
+                lines.append(f"  - {warning}")
         lines.append("")
         lines.append("Whitelisted configuration is in config.json.")
         diagnostics_text = "\n".join(lines)

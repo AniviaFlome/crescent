@@ -7,7 +7,9 @@ does on the GUI thread and passes in as ``portal_frame``.
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import re
 import subprocess
 import time
@@ -16,7 +18,13 @@ from dataclasses import dataclass, field
 from .capture.fallback import grab_region_grim, grab_region_mss, list_mss_monitors
 from .capture.region import RegionSelector, detect_textbox
 from .capture.screenshot import grab_screenshot
-from .config import AppConfig, Profile
+from .config import (
+    AppConfig,
+    Profile,
+    ProviderConfig,
+    _json_safe,
+    normalize_provider_instances,
+)
 from .ocr.pipeline import OcrPipeline
 from .ocr.rapid import RapidOcrEngine
 from .ocr.recmodels import engine_name_for, prepare_rec_model, select_preset
@@ -400,6 +408,103 @@ class CaptureService:
         return grab_region_mss(mon["left"], mon["top"], mon["width"], mon["height"])
 
 
+def _secret_digest(value) -> str:
+    text = str(value or "")
+    if not text:
+        return ""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _provider_config_key(provider: ProviderConfig) -> tuple:
+    """Canonical, hashable pipeline key component for one provider instance.
+
+    Credentials and option/extra values are represented by digests so edits
+    still invalidate the chain key without retaining plaintext secrets in the
+    in-memory key tuple or its repr.
+    """
+    options_raw = json.dumps(_json_safe(provider.options or {}), sort_keys=True,
+                             ensure_ascii=False, separators=(",", ":"), default=str)
+    extra_raw = json.dumps(_json_safe(provider.extra or {}), sort_keys=True,
+                           ensure_ascii=False, separators=(",", ":"), default=str)
+    keys = [str(k) for k in (provider.keys or [])]
+    option_keys = tuple(sorted(str(k) for k in (provider.options or {})))
+    return (
+        str(provider.name or ""),
+        str(provider.type or ""),
+        bool(provider.enabled),
+        str(provider.endpoint or ""),
+        str(provider.model or ""),
+        _secret_digest("\n".join(keys)) if keys else "",
+        option_keys,
+        hashlib.sha256(options_raw.encode("utf-8")).hexdigest(),
+        hashlib.sha256(extra_raw.encode("utf-8")).hexdigest(),
+    )
+
+
+def _effective_cfg_providers(cfg) -> list[ProviderConfig]:
+    effective = getattr(cfg, "effective_providers", None)
+    if callable(effective):
+        return effective()
+    return normalize_provider_instances(
+        getattr(cfg, "providers", None) or [], warnings=[])
+
+
+_UNSET = object()
+
+
+def build_chain_from_config(cfg, profile: Profile | None = None, *,
+                            use_cache: bool | None = None,
+                            request_interval: float | None = None,
+                            cache_dir=_UNSET) -> TranslatorChain:
+    """Construct a TranslatorChain from provider instances or legacy flats."""
+    from pathlib import Path
+    game_ctx, glossary = "", []
+    if profile is not None and callable(getattr(cfg, "effective_game_context", None)):
+        game_ctx, glossary = cfg.effective_game_context(profile)
+    providers = _effective_cfg_providers(cfg)
+    if use_cache is None:
+        use_cache = bool(getattr(cfg, "use_trans_cache", True))
+    if request_interval is None:
+        request_interval = float(getattr(cfg, "request_interval", 0.0) or 0.0)
+    if cache_dir is _UNSET:
+        try:
+            cache_dir = Path.home() / ".cache" / "crescent"
+        except Exception:
+            cache_dir = None
+    if providers:
+        # Instance fields are authoritative. Global prompt/context defaults
+        # remain fallbacks for options the instance does not override.
+        return TranslatorChain.from_providers(
+            providers,
+            ollama_num_predict=int(getattr(cfg, "ollama_num_predict", 512) or 512),
+            llm_system_prompt=str(getattr(cfg, "llm_system_prompt", "") or ""),
+            game_context=game_ctx,
+            glossary=glossary,
+            use_cache=bool(use_cache),
+            request_interval=float(request_interval or 0.0),
+            cache_dir=cache_dir,
+        )
+    # Legacy fallback when a config object only has flat provider fields.
+    return TranslatorChain.from_names(
+        list(getattr(cfg, "translators", []) or []),
+        ollama_host=str(getattr(cfg, "ollama_host", "") or "http://127.0.0.1:11434"),
+        ollama_model=str(getattr(cfg, "ollama_model", "") or ""),
+        ollama_num_predict=int(getattr(cfg, "ollama_num_predict", 512) or 512),
+        deepl_key=str(getattr(cfg, "deepl_api_key", "") or ""),
+        openai_endpoint=str(getattr(cfg, "openai_endpoint", "") or ""),
+        openai_key=str(getattr(cfg, "openai_api_key", "") or ""),
+        openai_model=str(getattr(cfg, "openai_model", "") or ""),
+        libre_host=str(getattr(cfg, "libre_host", "") or ""),
+        lingva_host=str(getattr(cfg, "lingva_host", "") or ""),
+        llm_system_prompt=str(getattr(cfg, "llm_system_prompt", "") or ""),
+        game_context=game_ctx,
+        glossary=glossary,
+        use_cache=bool(use_cache),
+        request_interval=float(request_interval or 0.0),
+        cache_dir=cache_dir,
+    )
+
+
 class TranslationPipeline:
     """OCR + translator chain with per-stage timings and fallback attempts."""
 
@@ -438,14 +543,16 @@ class TranslationPipeline:
     @staticmethod
     def chain_config_key(cfg: AppConfig, profile: Profile) -> tuple:
         game_ctx, glossary = cfg.effective_game_context(profile)
+        providers = _effective_cfg_providers(cfg)
         return (
             tuple(cfg.translators or []),
+            tuple(_provider_config_key(p) for p in providers),
             cfg.ollama_host,
             cfg.ollama_model,
             int(getattr(cfg, "ollama_num_predict", 512) or 512),
-            cfg.deepl_api_key,
+            _secret_digest(getattr(cfg, "deepl_api_key", "")),
             getattr(cfg, "openai_endpoint", ""),
-            getattr(cfg, "openai_api_key", ""),
+            _secret_digest(getattr(cfg, "openai_api_key", "")),
             getattr(cfg, "openai_model", ""),
             getattr(cfg, "libre_host", ""),
             getattr(cfg, "lingva_host", ""),
@@ -633,30 +740,7 @@ class TranslationPipeline:
         except Exception:
             return res
     def _build_chain(self) -> TranslatorChain:
-        from pathlib import Path
-        try:
-            cache_dir = Path.home() / ".cache" / "crescent"
-        except Exception:
-            cache_dir = None
-        game_ctx, glossary = self.cfg.effective_game_context(self.profile)
-        return TranslatorChain.from_names(
-            self.cfg.translators,
-            ollama_host=self.cfg.ollama_host,
-            ollama_model=self.cfg.ollama_model,
-            ollama_num_predict=int(getattr(self.cfg, "ollama_num_predict", 512) or 512),
-            deepl_key=self.cfg.deepl_api_key,
-            openai_endpoint=getattr(self.cfg, "openai_endpoint", ""),
-            openai_key=getattr(self.cfg, "openai_api_key", ""),
-            openai_model=getattr(self.cfg, "openai_model", ""),
-            libre_host=getattr(self.cfg, "libre_host", ""),
-            lingva_host=getattr(self.cfg, "lingva_host", ""),
-            llm_system_prompt=str(getattr(self.cfg, "llm_system_prompt", "") or ""),
-            game_context=game_ctx,
-            glossary=glossary,
-            use_cache=bool(getattr(self.cfg, "use_trans_cache", True)),
-            request_interval=float(getattr(self.cfg, "request_interval", 0.0) or 0.0),
-            cache_dir=cache_dir,
-        )
+        return build_chain_from_config(self.cfg, self.profile)
 
     def _clean_text(self, text: str) -> str:
         try:

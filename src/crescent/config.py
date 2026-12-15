@@ -1,6 +1,28 @@
-"""App config + generic profiles. Stdlib only, no game presets."""
+"""App config + generic profiles. Stdlib only, no game presets.
+
+Provider-instance migration/fallback contract (task 3.1)
+--------------------------------------------------------
+* ``providers`` is the canonical ordered list of named provider instances
+  (``name``/``id``, ``type``, ``enabled``, ``endpoint``, ``model``, ``keys``,
+  ``options``). ``translators`` remains a projection of enabled instance names
+  and the legacy flat provider fields are synchronized projections for older
+  UI/API callers.
+* Legacy configs without ``providers`` are migrated from ``translators`` and
+  the flat fields; the old flat fields remain populated so rollback to a
+  previous build keeps working. Saving writes both representations.
+* Anything migration cannot map is never silently dropped: unknown provider
+  instance fields are preserved under ``extra`` and unknown/unsupported
+  provider types stay as ordered instances that report an actionable error at
+  call time. Every such fallback is listed in ``provider_diagnostics`` and
+  surfaced by diagnostics/status reports. Malformed ``providers`` values fall
+  back to the legacy flat fields with a diagnostic instead of crashing load.
+* Provider-instance credentials (``keys`` and secret-named nested option/extra
+  fields) use the same ``enc:v1:`` at-rest encryption as the flat API keys and
+  are excluded/redacted from diagnostics.
+"""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import time
@@ -16,6 +38,218 @@ _SECRET_FIELDS = ("ocrspace_api_key", "gvision_api_key",
                   "deepl_api_key", "openai_api_key")
 _SECRET_PREFIX = "enc:v1:"
 _SECRET_KEY_FILE = "secret.key"
+
+# Provider-instance schema (task 3.1).  Instances are ordered and named; the
+# legacy flat provider fields below remain synchronized projections so older
+# UI paths and hand-edited configs keep working.
+PROVIDER_FIELDS = ("name", "type", "enabled", "endpoint", "model",
+                   "keys", "options", "extra")
+_PROVIDER_KNOWN_TYPES = {
+    "google", "bing", "mymemory", "deepl", "libre", "lingva",
+    "ollama", "ollama-generic", "ollama-milmmt", "milmmt",
+    "ollama-translategemma", "translategemma", "openai-compat",
+}
+_PROVIDER_OLLAMA_TYPES = {
+    "ollama", "ollama-generic", "ollama-milmmt", "milmmt",
+    "ollama-translategemma", "translategemma",
+}
+_PROVIDER_OPENAI_TYPES = {"openai-compat"}
+_PROVIDER_SECRET_OPTION_NAMES = {
+    "key", "keys", "api_key", "api-key", "apikey", "api_keys",
+    "token", "access_token", "secret", "password", "authorization",
+    "bearer", "credentials",
+}
+_PROVIDER_FLAT_FIELDS = (
+    "translators", "ollama_host", "ollama_model", "ollama_num_predict",
+    "deepl_api_key", "openai_endpoint", "openai_api_key", "openai_model",
+    "libre_host", "lingva_host", "llm_system_prompt",
+)
+
+
+def _normalize_secret_key_name(name) -> str:
+    """Casefold and strip separators so apiKeys/access-token variants match."""
+    return "".join(ch for ch in str(name or "").strip().lower() if ch.isalnum())
+
+
+_SECRET_KEY_EXACT = {
+    "key", "keys", "secret", "secrets", "token", "tokens", "auth",
+    "oauth", "password", "passwd", "credential", "credentials",
+    "authorization", "bearer", "passkey", "apikey", "apikeys",
+    "accesskey", "privatekey", "secretkey", "authkey", "sessionkey",
+    "signingkey", "encryptionkey", "masterkey", "clientkey",
+}
+_SECRET_KEY_SUBSTRINGS = (
+    "apikey", "secret", "password", "passwd", "credential",
+    "authorization", "accesstoken", "refreshtoken", "authtoken",
+    "apitoken", "bearertoken", "idtoken", "sessiontoken", "oauthtoken",
+    "accesskey", "privatekey", "authkey", "signingkey", "encryptionkey",
+    "masterkey", "clientkey", "sessionkey", "hmackey", "passkey",
+)
+_NORMALIZED_FLAT_SECRET_FIELDS = {
+    _normalize_secret_key_name(name) for name in _SECRET_FIELDS
+}
+
+
+def _is_provider_secret_key(name) -> bool:
+    """Detect credential-bearing keys across snake_case/camelCase variants."""
+    norm = _normalize_secret_key_name(name)
+    if not norm:
+        return False
+    if norm in _SECRET_KEY_EXACT or norm in _NORMALIZED_FLAT_SECRET_FIELDS:
+        return True
+    if any(fragment in norm for fragment in _SECRET_KEY_SUBSTRINGS):
+        return True
+    # A bare "*Token" suffix is credential-like, but token-budget labels such
+    # as max_tokens/token_count must stay visible in diagnostics.
+    if norm.endswith("token") and not norm.startswith((
+            "max", "min", "num", "context", "prompt", "completion",
+            "output", "input", "total", "token")):
+        return bool(norm.endswith("auth") and not norm.startswith(("author", "unauth")))
+
+
+def _json_safe(value, depth: int = 0):
+    """Best-effort JSON-safe copy for provider options/extra values."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if depth >= 12:
+        return str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v, depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(v, depth + 1) for v in value]
+    return str(value)
+
+
+def _map_secret_values(value, fn, *, secret: bool = False):
+    """Apply `fn` to string secret values nested in a provider payload."""
+    if isinstance(value, str):
+        return fn(value) if secret else value
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            is_secret = secret or _is_provider_secret_key(k)
+            out[k] = _map_secret_values(v, fn, secret=is_secret)
+        return out
+    if isinstance(value, list):
+        return [_map_secret_values(v, fn, secret=secret) for v in value]
+    return value
+
+
+def _strip_provider_secrets(value):
+    """Return a diagnostics-safe copy with secret-named keys removed."""
+    if isinstance(value, dict):
+        return {
+            str(k): _strip_provider_secrets(v)
+            for k, v in value.items()
+            if not _is_provider_secret_key(k)
+        }
+    if isinstance(value, list):
+        return [_strip_provider_secrets(v) for v in value]
+    return value
+
+
+def _encrypt_provider_payload(data: dict) -> dict:
+    out = copy.deepcopy(data)
+    keys = out.get("keys")
+    if isinstance(keys, list):
+        out["keys"] = [_encrypt_secret(k) for k in keys]
+    for field_name in ("options", "extra"):
+        if isinstance(out.get(field_name), dict):
+            out[field_name] = _map_secret_values(out[field_name], _encrypt_secret)
+    return out
+
+
+def _decrypt_provider_payload(data: dict) -> dict:
+    out = copy.deepcopy(data)
+    keys = out.get("keys")
+    if isinstance(keys, list):
+        out["keys"] = [_decrypt_secret(k) for k in keys]
+    for field_name in ("options", "extra"):
+        if isinstance(out.get(field_name), dict):
+            out[field_name] = _map_secret_values(out[field_name], _decrypt_secret)
+    return out
+
+
+@dataclass
+class ProviderConfig:
+    """One named, ordered translation provider instance.
+
+    ``name`` is the stable identity used for ordering, cache scoping and
+    display in status snapshots. ``type`` selects a built-in backend (legacy
+    aliases such as ``ollama:<model>`` and ``llm:<model>`` are accepted).
+    ``keys`` holds zero or more credentials (OpenAI-compatible backends rotate
+    them; single-key backends use the first one). ``options`` carries backend
+    options such as ``system_prompt``, ``num_predict``, ``prompt_template``,
+    ``temperature``, ``max_tokens`` and ``timeout``. Unrecognized instance
+    fields are preserved under ``extra`` and reported as migration fallbacks.
+    """
+    name: str = ""
+    type: str = ""
+    enabled: bool = True
+    endpoint: str = ""
+    model: str = ""
+    keys: list[str] = field(default_factory=list, repr=False)
+    options: dict = field(default_factory=dict, repr=False)
+    extra: dict = field(default_factory=dict, repr=False)
+
+    @property
+    def id(self) -> str:
+        return self.name
+
+    @property
+    def api_key(self) -> str:
+        return str(self.keys[0]) if self.keys else ""
+
+    @property
+    def provider_type(self) -> str:
+        return self.type
+
+    def clone(self) -> ProviderConfig:
+        return ProviderConfig(
+            name=self.name,
+            type=self.type,
+            enabled=bool(self.enabled),
+            endpoint=self.endpoint,
+            model=self.model,
+            keys=[str(k) for k in (self.keys or [])],
+            options=copy.deepcopy(self.options or {}),
+            extra=copy.deepcopy(self.extra or {}),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "type": self.type,
+            "enabled": bool(self.enabled),
+            "endpoint": self.endpoint,
+            "model": self.model,
+            "keys": list(self.keys or []),
+            "options": copy.deepcopy(self.options or {}),
+            "extra": copy.deepcopy(self.extra or {}),
+        }
+
+    def safe_dict(self) -> dict:
+        """Serialize for diagnostics/status without credential values."""
+        return {
+            "name": self.name,
+            "type": self.type,
+            "enabled": bool(self.enabled),
+            "endpoint": self.endpoint,
+            "model": self.model,
+            "key_count": len(self.keys or []),
+            "options": _strip_provider_secrets(self.options or {}),
+        }
+
+    def __repr__(self) -> str:
+        # Never leak keys or option secrets through logs/tracebacks.
+        return (f"ProviderConfig(name={self.name!r}, type={self.type!r}, "
+                f"enabled={self.enabled!r}, endpoint={self.endpoint!r}, "
+                f"model={self.model!r}, keys={len(self.keys or [])}x, "
+                f"options={sorted(str(k) for k in (self.options or {}))})")
+
+
+# Backwards-friendly alias for callers that prefer the word "instance".
+ProviderInstance = ProviderConfig
 
 
 def secrets_available() -> bool:
@@ -151,6 +385,597 @@ def _canon_mode(value: str) -> str:
     return _MODE_ALIASES.get(mode, mode)
 
 
+def _collapse_legacy_provider_name(name: str) -> str:
+    """Collapse legacy ollama aliases the same way _migrate_providers does."""
+    raw = str(name or "").strip()
+    nl = raw.lower()
+    if nl in ("ollama-milmmt", "milmmt", "ollama-generic") or nl.startswith("ollama:"):
+        return "ollama"
+    return raw
+
+
+def _parse_legacy_provider_name(name: str) -> tuple[str, str, str]:
+    """Return (canonical_type, model_override, provided_type) for a legacy name."""
+    raw = str(name or "").strip()
+    low = raw.lower()
+    if low.startswith("ollama:"):
+        suffix = raw.split(":", 1)[1].strip()
+        return "ollama", suffix, "ollama"
+    if low.startswith(("llm:", "openai-compat:")):
+        suffix = raw.split(":", 1)[1].strip()
+        return "openai-compat", suffix, "openai-compat"
+    if low in ("milmmt",):
+        return "ollama-milmmt", "", "milmmt"
+    if low in ("translategemma",):
+        return "ollama-translategemma", "", "translategemma"
+    if low in _PROVIDER_KNOWN_TYPES:
+        return low, "", low
+    return raw, "", raw
+
+
+def _collect_provider_keys(raw_keys, raw_single, raw_multi,
+                           warnings: list[str] | None = None) -> list[str]:
+    """Parse a provider's keys from list/string fields without losing order."""
+    out: list[str] = []
+
+    def add(value):
+        if value is None:
+            return
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return
+            # Allow newline/comma-separated convenience lists while keeping
+            # ordinary single keys intact.
+            parts = [p.strip() for p in text.replace("\r", "\n").split("\n") if p.strip()]
+            for part in parts:
+                if "," in part:
+                    for sub in part.split(","):
+                        sub = sub.strip()
+                        if sub and sub not in out:
+                            out.append(sub)
+                elif part not in out:
+                    out.append(part)
+            return
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                if isinstance(item, str):
+                    text = item.strip()
+                    if text and text not in out:
+                        out.append(text)
+                elif item is None:
+                    continue
+                elif isinstance(item, (int, float, bool)):
+                    text = str(item).strip()
+                    if text and text not in out:
+                        out.append(text)
+                elif warnings is not None:
+                    warnings.append(
+                        "provider instance: ignored malformed key entry")
+            return
+        if warnings is not None:
+            warnings.append("provider instance: ignored non-list keys value")
+
+    add(raw_keys)
+    add(raw_single)
+    add(raw_multi)
+    return out
+
+
+def normalize_provider_instances(raw, *, warnings: list[str] | None = None) -> list[ProviderConfig]:
+    """Validate and normalize provider instances, preserving unknown data.
+
+    Accepts ProviderConfig objects or plain dicts. Unknown dict fields are kept
+    under ``extra`` and reported in ``warnings``; duplicate names are made
+    unique deterministically; unknown types are preserved so the chain can
+    report an actionable per-instance error instead of dropping configuration.
+    """
+    warnings = warnings if warnings is not None else []
+    if raw is None:
+        return []
+    if isinstance(raw, (ProviderConfig, dict)):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        warnings.append("providers: expected a list; ignoring malformed value")
+        return []
+
+    out: list[ProviderConfig] = []
+    used: set[str] = set()
+    for index, item in enumerate(raw):
+        if isinstance(item, ProviderConfig):
+            data = item.to_dict()
+        elif isinstance(item, dict):
+            data = copy.deepcopy(item)
+        else:
+            warnings.append(
+                f"providers[{index}]: unsupported entry type {type(item).__name__}; ignored")
+            continue
+
+        name = data.get("name")
+        if name in (None, ""):
+            name = data.get("id")
+        type_raw = data.get("type")
+        if type_raw in (None, ""):
+            type_raw = data.get("provider")
+        if name in (None, ""):
+            name = type_raw
+        if type_raw in (None, ""):
+            type_raw = name
+        name = str(name or "").strip()
+        type_raw = str(type_raw or "").strip()
+        disp_name = name or f"providers[{index}]"
+
+        known = {"name", "id", "type", "provider", "enabled", "endpoint",
+                 "host", "base_url", "model", "keys", "api_key",
+                 "api_keys", "options", "extra"}
+        unknown = sorted(k for k in data if k not in known)
+        extra: dict = {}
+        if "extra" in data:
+            raw_extra = data.get("extra")
+            if isinstance(raw_extra, dict):
+                extra = copy.deepcopy(raw_extra)
+                for extra_key in sorted(extra):
+                    if str(extra_key) == "legacy_options":
+                        warnings.append(
+                            f"provider instance {disp_name!r}: preserved malformed options "
+                            "in extra.legacy_options fallback")
+                    elif str(extra_key) == "legacy_extra":
+                        warnings.append(
+                            f"provider instance {disp_name!r}: preserved malformed extra "
+                            "in extra.legacy_extra fallback")
+                    else:
+                        warnings.append(
+                            f"provider instance {disp_name!r}: preserved legacy/unknown field "
+                            f"{str(extra_key)!r} in extra fallback")
+            else:
+                extra["legacy_extra"] = copy.deepcopy(raw_extra)
+                warnings.append(
+                    f"provider instance {disp_name!r}: extra is not an object; "
+                    "preserved raw value in extra.legacy_extra fallback")
+        for key in unknown:
+            extra[str(key)] = copy.deepcopy(data.get(key))
+        if unknown:
+            warnings.append(
+                f"provider instance {disp_name!r}: unknown field(s) "
+                + ", ".join(repr(str(k)) for k in unknown)
+                + " preserved in extra fallback")
+
+        endpoint = data.get("endpoint")
+        if endpoint in (None, ""):
+            endpoint = data.get("host")
+        if endpoint in (None, ""):
+            endpoint = data.get("base_url")
+        endpoint = str(endpoint or "").strip()
+        model = str(data.get("model") or "").strip()
+
+        enabled_raw = data.get("enabled", True)
+        enabled = _opt_bool(enabled_raw)
+        if enabled is None:
+            warnings.append(
+                f"provider instance {disp_name!r}: invalid enabled value; defaulting to enabled")
+            enabled = True
+
+        keys = _collect_provider_keys(
+            data.get("keys"), data.get("api_key"), data.get("api_keys"),
+            warnings)
+
+        options_raw = data.get("options", {})
+        options: dict = {}
+        if isinstance(options_raw, dict):
+            options = _json_safe(options_raw)
+        elif "options" in data:
+            warnings.append(
+                f"provider instance {disp_name!r}: options is not an object; "
+                "preserved in extra.legacy_options fallback")
+            extra.setdefault("legacy_options", _json_safe(options_raw))
+
+        # Canonicalize legacy type aliases while preserving the model suffix.
+        low = type_raw.lower()
+        if low.startswith("ollama:"):
+            suffix = type_raw.split(":", 1)[1].strip()
+            if suffix and not model:
+                model = suffix
+            ptype = "ollama"
+        elif low.startswith(("llm:", "openai-compat:")):
+            suffix = type_raw.split(":", 1)[1].strip()
+            if suffix and not model:
+                model = suffix
+            ptype = "openai-compat"
+        elif low in _PROVIDER_KNOWN_TYPES:
+            ptype = low
+        elif not type_raw:
+            ptype = ""
+        else:
+            ptype = type_raw
+
+        if not name:
+            base_name = ptype or f"provider-{index + 1}"
+            name = base_name
+            warnings.append(
+                f"providers[{index}]: missing name; using {name!r}")
+        if not ptype:
+            warnings.append(
+                f"provider instance {name!r}: missing type; legacy fallback will report it as unsupported")
+
+        base = name
+        n = 2
+        while name in used:
+            name = f"{base}-{n}"
+            n += 1
+        if name != base:
+            warnings.append(
+                f"provider instance: duplicate name {base!r}; renamed to {name!r} without dropping data")
+        used.add(name)
+
+        if ptype and ptype.lower() not in _PROVIDER_KNOWN_TYPES:
+            # "ollama:*" / "llm:*" were canonicalized above, so only truly
+            # unknown types land here.
+            warnings.append(
+                f"provider instance {name!r}: unknown provider type {ptype!r}; "
+                "preserved as a legacy fallback that reports an actionable error when used")
+
+        out.append(ProviderConfig(
+            name=name,
+            type=ptype,
+            enabled=bool(enabled),
+            endpoint=endpoint,
+            model=model,
+            keys=keys,
+            options=options,
+            extra=extra,
+        ))
+    return out
+
+
+def _flat_get(source, key: str, default=None):
+    if isinstance(source, dict):
+        return source.get(key, default)
+    return getattr(source, key, default)
+
+
+def _flat_provider_snapshot(source) -> dict:
+    """Capture legacy flat provider fields for edit detection/coherence."""
+    translators_raw = _flat_get(source, "translators", []) or []
+    if isinstance(translators_raw, str):
+        translators = [s.strip() for s in translators_raw.split(",") if s.strip()]
+    else:
+        translators = [str(n).strip() for n in translators_raw if str(n).strip()]
+    try:
+        num_predict = int(_flat_get(source, "ollama_num_predict", 512) or 512)
+    except (TypeError, ValueError):
+        num_predict = 512
+    return {
+        "translators": translators,
+        "ollama_host": str(_flat_get(source, "ollama_host", "") or ""),
+        "ollama_model": str(_flat_get(source, "ollama_model", "") or ""),
+        "ollama_num_predict": num_predict,
+        "deepl_api_key": str(_flat_get(source, "deepl_api_key", "") or ""),
+        "openai_endpoint": str(_flat_get(source, "openai_endpoint", "") or ""),
+        "openai_api_key": str(_flat_get(source, "openai_api_key", "") or ""),
+        "openai_model": str(_flat_get(source, "openai_model", "") or ""),
+        "libre_host": str(_flat_get(source, "libre_host", "") or ""),
+        "lingva_host": str(_flat_get(source, "lingva_host", "") or ""),
+        "llm_system_prompt": str(_flat_get(source, "llm_system_prompt", "") or ""),
+    }
+
+
+def _legacy_provider_instance_for_name(
+    collapsed_name: str,
+    raw_names: list[str] | None,
+    flat,
+    warnings: list[str] | None = None,
+) -> ProviderConfig:
+    """Build one provider instance from legacy flat fields and a name list."""
+    name = str(collapsed_name or "").strip()
+    raws = [str(r).strip() for r in (raw_names or []) if str(r).strip()]
+    parsed = [_parse_legacy_provider_name(r) for r in raws]
+    if parsed:
+        ptype, model_override, _provided = parsed[0]
+    else:
+        ptype, model_override, _provided = _parse_legacy_provider_name(name)
+    for _candidate_type, candidate_model, _ in parsed[1:]:
+        if candidate_model and not model_override:
+            model_override = candidate_model
+    low_type = ptype.lower()
+    endpoint = ""
+    model = ""
+    keys: list[str] = []
+    options: dict = {}
+    system_prompt = str(_flat_get(flat, "llm_system_prompt", "") or "")
+    if low_type in _PROVIDER_OLLAMA_TYPES:
+        endpoint = str(_flat_get(flat, "ollama_host", "") or "")
+        model = model_override or str(_flat_get(flat, "ollama_model", "") or "")
+        try:
+            num_predict = int(_flat_get(flat, "ollama_num_predict", 512) or 512)
+        except (TypeError, ValueError):
+            num_predict = 512
+        options["num_predict"] = num_predict
+        if system_prompt:
+            options["system_prompt"] = system_prompt
+    elif low_type == "deepl":
+        key = str(_flat_get(flat, "deepl_api_key", "") or "")
+        if key:
+            keys = [key]
+    elif low_type in _PROVIDER_OPENAI_TYPES:
+        endpoint = str(_flat_get(flat, "openai_endpoint", "") or "")
+        model = model_override or str(_flat_get(flat, "openai_model", "") or "")
+        key = str(_flat_get(flat, "openai_api_key", "") or "")
+        if key:
+            keys = [key]
+        if system_prompt:
+            options["system_prompt"] = system_prompt
+    elif low_type == "libre":
+        endpoint = str(_flat_get(flat, "libre_host", "") or "")
+    elif low_type == "lingva":
+        endpoint = str(_flat_get(flat, "lingva_host", "") or "")
+
+    if low_type and low_type not in _PROVIDER_KNOWN_TYPES and warnings is not None:
+        warnings.append(
+            f"provider instance {name!r}: unknown provider type {ptype!r}; "
+            "preserved as a legacy fallback that reports an actionable error when used")
+    return ProviderConfig(
+        name=name,
+        type=ptype,
+        enabled=True,
+        endpoint=endpoint,
+        model=model,
+        keys=keys,
+        options=options,
+    )
+
+
+def providers_from_legacy(raw_names, flat, *, warnings: list[str] | None = None) -> list[ProviderConfig]:
+    """Migrate legacy translator names + flat fields into ordered instances."""
+    warnings = warnings if warnings is not None else []
+    if isinstance(raw_names, str):
+        raw_list = [s.strip() for s in raw_names.split(",") if s.strip()]
+    else:
+        raw_list = [str(n).strip() for n in (raw_names or []) if str(n).strip()]
+    collapsed = _migrate_providers(raw_list)
+    grouped: dict[str, list[str]] = {}
+    for raw in raw_list:
+        key = _collapse_legacy_provider_name(raw)
+        grouped.setdefault(key, []).append(raw)
+    out: list[ProviderConfig] = []
+    for name in collapsed:
+        raws = grouped.get(name, [])
+        # For case-preserved unknown names the dict key matches; fallback to
+        # the collapsed name itself so empty lists still produce google.
+        if not raws:
+            raws = [name]
+        out.append(_legacy_provider_instance_for_name(name, raws, flat, warnings))
+    return out
+
+
+def _instance_type_lower(provider: ProviderConfig) -> str:
+    return str(provider.type or "").strip().lower()
+
+
+def _select_legacy_targets(providers: list[ProviderConfig], types: set[str],
+                           preferred_names: set[str] = frozenset(),
+                           prefixes: tuple[str, ...] = ()) -> list[ProviderConfig]:
+    candidates = [p for p in providers if _instance_type_lower(p) in types]
+    if not candidates:
+        return []
+    preferred = []
+    for p in candidates:
+        name_l = p.name.lower()
+        if name_l in preferred_names or (prefixes and name_l.startswith(prefixes)):
+            preferred.append(p)
+    if preferred:
+        return preferred
+    if len(candidates) == 1:
+        return candidates
+    return []
+
+
+def _project_flat_from_providers(cfg, providers: list[ProviderConfig]) -> None:
+    """Synchronize legacy flat fields and translators from provider instances."""
+    cfg.translators = [p.name for p in providers if p.enabled]
+
+    ollama = _select_legacy_targets(
+        providers, _PROVIDER_OLLAMA_TYPES, {"ollama"}, ("ollama:",))
+    if ollama:
+        p = ollama[0]
+        cfg.ollama_host = p.endpoint or "http://127.0.0.1:11434"
+        cfg.ollama_model = p.model
+        if "num_predict" in (p.options or {}):
+            try:
+                cfg.ollama_num_predict = int(p.options.get("num_predict"))
+            except (TypeError, ValueError):
+                pass
+
+    deepl = _select_legacy_targets(providers, {"deepl"}, {"deepl"})
+    if deepl:
+        cfg.deepl_api_key = str(deepl[0].keys[0]) if deepl[0].keys else ""
+
+    openai = _select_legacy_targets(
+        providers, _PROVIDER_OPENAI_TYPES, {"openai-compat"}, ("llm:",))
+    if openai:
+        p = openai[0]
+        cfg.openai_endpoint = p.endpoint or "https://api.openai.com/v1"
+        cfg.openai_api_key = str(p.keys[0]) if p.keys else ""
+        cfg.openai_model = p.model
+
+    libre = _select_legacy_targets(providers, {"libre"}, {"libre"})
+    if libre:
+        cfg.libre_host = libre[0].endpoint or "http://127.0.0.1:5000"
+
+    lingva = _select_legacy_targets(providers, {"lingva"}, {"lingva"})
+    if lingva:
+        cfg.lingva_host = lingva[0].endpoint or "https://lingva.ml"
+
+    llm_targets = _select_legacy_targets(
+        providers, _PROVIDER_OLLAMA_TYPES | _PROVIDER_OPENAI_TYPES,
+        {"ollama", "openai-compat"}, ("ollama:", "llm:"))
+    for p in llm_targets:
+        if "system_prompt" in (p.options or {}):
+            cfg.llm_system_prompt = str(p.options.get("system_prompt") or "")
+            break
+
+
+def _reconcile_providers_with_flat(
+    providers: list[ProviderConfig],
+    old_flat: dict,
+    new_flat: dict,
+    *,
+    warnings: list[str] | None = None,
+) -> list[ProviderConfig]:
+    """Apply legacy flat-field/translator-list edits to provider instances."""
+    warnings = warnings if warnings is not None else []
+    result = [p.clone() for p in providers]
+
+    old_translators = list(old_flat.get("translators") or [])
+    new_translators = list(new_flat.get("translators") or [])
+    desired_providers: list[ProviderConfig] = []
+    if new_translators != old_translators:
+        desired_ids: list[int] = []
+        for raw in new_translators:
+            raw_s = str(raw or "").strip()
+            if not raw_s:
+                continue
+            collapsed = _collapse_legacy_provider_name(raw_s)
+            existing = None
+            for p in result:
+                if p.name == raw_s or p.name == collapsed or p.name.lower() == raw_s.lower():
+                    existing = p
+                    break
+            created = False
+            if existing is None:
+                existing = _legacy_provider_instance_for_name(
+                    collapsed, [raw_s], new_flat, warnings)
+                # Keep unique names if a new legacy name collides with an
+                # existing differently-cased instance.
+                used = {p.name for p in result}
+                if existing.name in used:
+                    base = existing.name
+                    n = 2
+                    while existing.name in used:
+                        existing.name = f"{base}-{n}"
+                        n += 1
+                result.append(existing)
+                created = True
+            existing.enabled = True
+            raw_low = raw_s.lower()
+            if raw_low.startswith("ollama:"):
+                suffix = raw_s.split(":", 1)[1].strip()
+                if suffix and (created or existing.name.lower() in ("ollama", collapsed.lower())):
+                    existing.model = suffix
+            elif raw_low.startswith("llm:"):
+                suffix = raw_s.split(":", 1)[1].strip()
+                if suffix and (created or not existing.model):
+                    existing.model = suffix
+            if id(existing) not in desired_ids:
+                desired_ids.append(id(existing))
+        # Preserve unmentioned instances as disabled rather than dropping them.
+        wanted = {id(p) for p in result if id(p) in desired_ids}
+        for p in result:
+            if id(p) not in wanted:
+                p.enabled = False
+        by_id = {id(p): p for p in result}
+        desired_providers = [by_id[i] for i in desired_ids if i in by_id]
+
+    changed_fields = [
+        k for k in _PROVIDER_FLAT_FIELDS
+        if k != "translators" and old_flat.get(k) != new_flat.get(k)
+    ]
+    if changed_fields:
+        # Ensure order is at least the translator order when it also changed.
+        ordered = desired_providers + [p for p in result if p not in desired_providers]
+
+        if "deepl_api_key" in changed_fields:
+            targets = _select_legacy_targets(ordered, {"deepl"}, {"deepl"})
+            if not targets:
+                warnings.append(
+                    "legacy setting 'deepl_api_key' changed but no unambiguous DeepL instance exists; "
+                    "legacy value preserved until a DeepL instance is selected")
+            for p in targets:
+                val = str(new_flat.get("deepl_api_key") or "")
+                p.keys = [val] if val else []
+
+        if "openai_endpoint" in changed_fields or "openai_api_key" in changed_fields or "openai_model" in changed_fields:
+            targets = _select_legacy_targets(
+                ordered, _PROVIDER_OPENAI_TYPES, {"openai-compat"}, ("llm:",))
+            if not targets:
+                warnings.append(
+                    "legacy OpenAI-compatible setting changed but no unambiguous instance exists; "
+                    "legacy value preserved until an instance is selected")
+            for p in targets:
+                if "openai_endpoint" in changed_fields:
+                    p.endpoint = str(new_flat.get("openai_endpoint") or "")
+                if "openai_api_key" in changed_fields:
+                    val = str(new_flat.get("openai_api_key") or "")
+                    p.keys = [val] if val else []
+                if "openai_model" in changed_fields and not p.name.lower().startswith("llm:"):
+                    p.model = str(new_flat.get("openai_model") or "")
+
+        if "ollama_host" in changed_fields or "ollama_model" in changed_fields or "ollama_num_predict" in changed_fields:
+            targets = _select_legacy_targets(
+                ordered, _PROVIDER_OLLAMA_TYPES, {"ollama"}, ("ollama:",))
+            if not targets:
+                warnings.append(
+                    "legacy Ollama setting changed but no unambiguous Ollama instance exists; "
+                    "legacy value preserved until an instance is selected")
+            for p in targets:
+                if "ollama_host" in changed_fields:
+                    p.endpoint = str(new_flat.get("ollama_host") or "")
+                if "ollama_model" in changed_fields:
+                    p.model = str(new_flat.get("ollama_model") or "")
+                if "ollama_num_predict" in changed_fields:
+                    try:
+                        p.options["num_predict"] = int(new_flat.get("ollama_num_predict") or 512)
+                    except (TypeError, ValueError):
+                        pass
+
+        if "libre_host" in changed_fields:
+            targets = _select_legacy_targets(ordered, {"libre"}, {"libre"})
+            if not targets:
+                warnings.append(
+                    "legacy setting 'libre_host' changed but no unambiguous LibreTranslate instance exists; "
+                    "legacy value preserved until an instance is selected")
+            for p in targets:
+                p.endpoint = str(new_flat.get("libre_host") or "")
+
+        if "lingva_host" in changed_fields:
+            targets = _select_legacy_targets(ordered, {"lingva"}, {"lingva"})
+            if not targets:
+                warnings.append(
+                    "legacy setting 'lingva_host' changed but no unambiguous Lingva instance exists; "
+                    "legacy value preserved until an instance is selected")
+            for p in targets:
+                p.endpoint = str(new_flat.get("lingva_host") or "")
+
+        if "llm_system_prompt" in changed_fields:
+            targets = _select_legacy_targets(
+                ordered, _PROVIDER_OLLAMA_TYPES | _PROVIDER_OPENAI_TYPES,
+                {"ollama", "openai-compat"}, ("ollama:", "llm:"))
+            if not targets:
+                warnings.append(
+                    "legacy setting 'llm_system_prompt' changed but no unambiguous LLM instance exists; "
+                    "legacy value preserved until an instance is selected")
+            val = str(new_flat.get("llm_system_prompt") or "")
+            for p in targets:
+                if val:
+                    p.options["system_prompt"] = val
+                else:
+                    p.options.pop("system_prompt", None)
+
+    if desired_providers:
+        desired_ids = {id(p) for p in desired_providers}
+        rest = [p for p in result if p.enabled and id(p) not in desired_ids]
+        # Build final ordering: desired enabled order, then any remaining
+        # enabled instances in prior order, then disabled instances.
+        disabled = [p for p in result if not p.enabled]
+        final: list[ProviderConfig] = []
+        seen: set[int] = set()
+        for p in desired_providers + rest + disabled:
+            if id(p) not in seen:
+                seen.add(id(p))
+                final.append(p)
+        return final
+    return result
+
+
 @dataclass
 class Region:
     x: int = 0
@@ -178,20 +1003,25 @@ class AppConfig:
     ocr_use_cuda: bool = False  # needs onnxruntime-gpu + NVIDIA; auto-degrades to CPU
     ocr_color_mode: str = "gray"  # gray | color | bright
     ocr_vertical_text: bool = False  # sort vertical Japanese columns right-to-left
-    ocrspace_api_key: str = ""
-    gvision_api_key: str = ""
+    ocrspace_api_key: str = field(default="", repr=False)
+    gvision_api_key: str = field(default="", repr=False)
     ocr_rec_model: str = ""  # auto by src lang | v5 | v5-server | v6-small | v6-medium | english | korean | bundled | custom .onnx path
     ocr_max_side: int = 1280  # longest side handed to detection (downscale-only cap)
     ocr_det_limit: int = 960  # detector long-side target; raise if tiny text is missed
     ocr_threads: int = 0  # onnxruntime intra-op threads; 0 = all CPU cores
     ocr_reuse_threshold: float = 0.9  # deprecated: ocr_text_diff (edit distance) replaces it
+    # Legacy projection of enabled provider instance names/order. Kept in
+    # sync with `providers` for existing UI/API consumers.
     translators: list[str] = field(default_factory=lambda: ["google"])
+    # Named, ordered provider instances (task 3.1). Empty in direct
+    # construction triggers migration from the legacy flat fields above.
+    providers: list[ProviderConfig] = field(default_factory=list)
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = ""
     ollama_num_predict: int = 512
-    deepl_api_key: str = ""
+    deepl_api_key: str = field(default="", repr=False)
     openai_endpoint: str = "https://api.openai.com/v1"
-    openai_api_key: str = ""
+    openai_api_key: str = field(default="", repr=False)
     openai_model: str = ""
     libre_host: str = "http://127.0.0.1:5000"
     lingva_host: str = "https://lingva.ml"
@@ -321,6 +1151,99 @@ class AppConfig:
     hook_auto_reselect: bool = True
     hook_skip_ocr_when_attached: bool = True
 
+    def __post_init__(self) -> None:
+        self._provider_diagnostics = list(
+            getattr(self, "_provider_diagnostics", []) or [])
+        raw_providers = getattr(self, "providers", None)
+        warnings: list[str] = []
+        if raw_providers is None:
+            warnings.append(
+                "providers: null value; falling back to legacy flat provider settings")
+        if raw_providers:
+            providers = normalize_provider_instances(raw_providers, warnings=warnings)
+            if not providers:
+                warnings.append(
+                    "providers: no valid provider instances found; "
+                    "falling back to legacy flat provider settings")
+                raw_providers = None
+            else:
+                self.providers = providers
+                self._provider_diagnostics.extend(warnings)
+                _project_flat_from_providers(self, providers)
+        if not raw_providers:
+            raw_names = list(self.translators or [])
+            providers = providers_from_legacy(raw_names, self, warnings=warnings)
+            self.providers = providers
+            self._provider_diagnostics.extend(warnings)
+            self.translators = [p.name for p in providers if p.enabled]
+        self._legacy_snapshot = _flat_provider_snapshot(self)
+
+    @property
+    def provider_diagnostics(self) -> list[str]:
+        """Migration/fallback notices surfaced in Diagnostics/status reports."""
+        return list(getattr(self, "_provider_diagnostics", []) or [])
+
+    @property
+    def provider_warnings(self) -> list[str]:
+        return self.provider_diagnostics
+
+    @property
+    def migration_warnings(self) -> list[str]:
+        return self.provider_diagnostics
+
+    def get_provider_instance(self, name: str) -> ProviderConfig | None:
+        wanted = str(name or "").strip()
+        if not wanted:
+            return None
+        for p in self.effective_providers():
+            if p.name == wanted:
+                return p
+        low = wanted.lower()
+        for p in self.effective_providers():
+            if p.name.lower() == low:
+                return p
+        return None
+
+    def effective_providers(self) -> list[ProviderConfig]:
+        """Provider instances including any unsaved legacy flat edits."""
+        providers = normalize_provider_instances(
+            getattr(self, "providers", None) or [], warnings=[])
+        if not providers:
+            return []
+        old = getattr(self, "_legacy_snapshot", None)
+        if old is not None:
+            current = _flat_provider_snapshot(self)
+            if current != old:
+                reconciled = _reconcile_providers_with_flat(
+                    providers, old, current, warnings=[])
+                providers = normalize_provider_instances(
+                    reconciled, warnings=[])
+        return providers
+
+    def sync_providers(self) -> list[ProviderConfig]:
+        """Reconcile legacy flat edits and provider instances in place."""
+        old = getattr(self, "_legacy_snapshot", None)
+        current = _flat_provider_snapshot(self)
+        warnings: list[str] = []
+        providers = normalize_provider_instances(
+            getattr(self, "providers", None) or [], warnings=warnings)
+        if old is not None and current != old:
+            providers = _reconcile_providers_with_flat(
+                providers, old, current, warnings=warnings)
+            providers = normalize_provider_instances(providers, warnings=warnings)
+            self.providers = providers
+            self.translators = [p.name for p in providers if p.enabled]
+        else:
+            self.providers = providers
+            _project_flat_from_providers(self, providers)
+        diags = list(getattr(self, "_provider_diagnostics", []) or [])
+        for item in warnings:
+            if item not in diags:
+                diags.append(item)
+        self._provider_diagnostics = diags
+        self._legacy_snapshot = _flat_provider_snapshot(self)
+        return self.providers
+
     # -- persistence -------------------------------------------------------
     @classmethod
     def load(cls) -> AppConfig:
@@ -335,8 +1258,14 @@ class AppConfig:
             return cls()
         cfg = cls()
         valid_fields = {f.name for f in fields(cls)}
+        warnings: list[str] = []
+        for key in sorted(set(data) - valid_fields):
+            warnings.append(
+                f"unknown config field {key!r} ignored (legacy compatibility)")
         for k, v in data.items():
             if k not in valid_fields:
+                continue
+            if k == "providers":
                 continue
             default = getattr(cfg, k)
             try:
@@ -364,7 +1293,8 @@ class AppConfig:
             except (TypeError, ValueError):
                 pass
         # Legacy provider names -> single "ollama".
-        cfg.translators = _migrate_providers(cfg.translators)
+        raw_translators = list(cfg.translators or [])
+        cfg.translators = _migrate_providers(raw_translators)
         # The old shipped ollama default was milmmt-46-1b; new installs ship
         # no default (the user picks a discovered tag). Drop the stale one.
         if (cfg.ollama_model or "").strip() == "milmmt-46-1b":
@@ -401,19 +1331,64 @@ class AppConfig:
                 migrated = True
             cfg.config_version = 2
             migrated = True
-        cfg._migrated = migrated  # type: ignore[attr-defined]
         # Decrypt API keys (plaintext values from older configs pass through).
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
+
+        raw_providers_present = "providers" in data
+        raw_providers = data.get("providers") if raw_providers_present else None
+        used_provider_list = False
+        if raw_providers_present and raw_providers is None:
+            warnings.append(
+                "providers: null value; falling back to legacy flat provider settings")
+        elif raw_providers is not None:
+            if not isinstance(raw_providers, list):
+                warnings.append(
+                    "providers: invalid value (expected a list); falling back to legacy flat provider settings")
+            else:
+                decrypted = []
+                for item in raw_providers:
+                    if isinstance(item, dict):
+                        decrypted.append(_decrypt_provider_payload(item))
+                    else:
+                        decrypted.append(item)
+                providers = normalize_provider_instances(decrypted, warnings=warnings)
+                if raw_providers and not providers:
+                    warnings.append(
+                        "providers: no valid provider instances found; "
+                        "falling back to legacy flat provider settings")
+                else:
+                    cfg.providers = providers
+                    _project_flat_from_providers(cfg, providers)
+                    used_provider_list = True
+        if not used_provider_list:
+            providers = providers_from_legacy(
+                raw_translators, cfg, warnings=warnings)
+            cfg.providers = providers
+            cfg.translators = [p.name for p in providers if p.enabled]
+            # Persist the one-time legacy-flat -> provider-instance schema
+            # migration on next controller startup, like the v1->v2 pass.
+            migrated = True
+        cfg._migrated = migrated  # type: ignore[attr-defined]
+        cfg._provider_diagnostics = warnings
+        cfg._legacy_snapshot = _flat_provider_snapshot(cfg)
         return cfg
 
     def save(self) -> None:
         # Atomic + 0600: a crash mid-write can never corrupt the config,
         # and the API keys inside stay private to this user. Secret values
-        # are encrypted before they reach the JSON file.
+        # (flat legacy fields and provider-instance keys/options) are
+        # encrypted before they reach the JSON file.
+        self.sync_providers()
         data = asdict(self)
         for name in _SECRET_FIELDS:
             data[name] = _encrypt_secret(data.get(name, ""))
+        providers_payload = []
+        for provider in data.get("providers") or []:
+            if isinstance(provider, dict):
+                providers_payload.append(
+                    _encrypt_provider_payload(_json_safe(provider)))
+        data["providers"] = providers_payload
         atomic_write_json(config_dir() / "config.json", data)
 
     # -- effective per-profile values -------------------------------------
@@ -547,13 +1522,61 @@ class AppConfig:
     @classmethod
     def from_dict(cls, data: dict) -> AppConfig:
         cfg = cls()
+        data = data if isinstance(data, dict) else {}
         valid_fields = {f.name for f in fields(cls)}
-        for k, v in (data or {}).items():
-            if k in valid_fields:
+        warnings: list[str] = []
+        for key in sorted(set(data) - valid_fields):
+            warnings.append(
+                f"unknown config field {key!r} ignored (legacy compatibility)")
+        for k, v in data.items():
+            if k in valid_fields and k != "providers":
                 setattr(cfg, k, v)
+        if isinstance(cfg.translators, str):
+            cfg.translators = [
+                s.strip() for s in cfg.translators.split(",") if s.strip()]
+        elif not isinstance(cfg.translators, (list, tuple)):
+            cfg.translators = ["google"]
+        cfg.translators = [str(x) for x in cfg.translators]
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
+
+        raw_translators = list(cfg.translators or [])
+        raw_providers_present = "providers" in data
+        raw_providers = data.get("providers") if raw_providers_present else None
+        used_provider_list = False
+        if raw_providers_present and raw_providers is None:
+            warnings.append(
+                "providers: null value; falling back to legacy flat provider settings")
+        elif raw_providers is not None:
+            if not isinstance(raw_providers, list):
+                warnings.append(
+                    "providers: invalid value (expected a list); falling back to legacy flat provider settings")
+            else:
+                decrypted = []
+                for item in raw_providers:
+                    if isinstance(item, dict):
+                        decrypted.append(_decrypt_provider_payload(item))
+                    elif isinstance(item, ProviderConfig):
+                        decrypted.append(item)
+                    else:
+                        decrypted.append(item)
+                providers = normalize_provider_instances(decrypted, warnings=warnings)
+                if raw_providers and not providers:
+                    warnings.append(
+                        "providers: no valid provider instances found; "
+                        "falling back to legacy flat provider settings")
+                else:
+                    cfg.providers = providers
+                    _project_flat_from_providers(cfg, providers)
+                    used_provider_list = True
+        if not used_provider_list:
+            providers = providers_from_legacy(
+                raw_translators, cfg, warnings=warnings)
+            cfg.providers = providers
+            cfg.translators = [p.name for p in providers if p.enabled]
+        cfg._provider_diagnostics = warnings
+        cfg._legacy_snapshot = _flat_provider_snapshot(cfg)
         return cfg
 
 

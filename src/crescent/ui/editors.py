@@ -11,7 +11,14 @@ from dataclasses import asdict, fields
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from ..config import AppConfig, Profile, _canon_mode
+from ..config import (
+    AppConfig,
+    Profile,
+    _canon_mode,
+    _flat_provider_snapshot,
+    _reconcile_providers_with_flat,
+    normalize_provider_instances,
+)
 
 _PROTECTED_SETTINGS = ("active_profile", "onboarding_done", "profile_order", "config_version")
 
@@ -134,6 +141,11 @@ class SettingsEditor(QObject):
         if isinstance(current, list):
             if isinstance(value, str):
                 value = [s.strip() for s in value.split(",") if s.strip()]
+            if (isinstance(value, list)
+                    and (any(isinstance(v, dict) for v in value)
+                         or any(isinstance(v, dict) for v in current))):
+                return [copy.deepcopy(v) if isinstance(v, (dict, list)) else v
+                        for v in value]
             return [str(v) for v in value]
         if isinstance(current, str):
             return str(value)
@@ -174,15 +186,52 @@ class SettingsEditor(QObject):
         if changed:
             self.valuesChanged.emit()
 
+    def effectiveProviders(self):
+        """Draft provider instances including unsaved legacy flat edits."""
+        old_flat = _flat_provider_snapshot(self._baseline)
+        new_flat = _flat_provider_snapshot(self._values)
+        warnings: list[str] = []
+        providers = normalize_provider_instances(
+            self._values.get("providers") or [], warnings=warnings)
+        providers_unchanged = (
+            self._values.get("providers") == self._baseline.get("providers"))
+        if providers_unchanged and old_flat != new_flat:
+            # Existing flat-field UI edits must update provider instances
+            # rather than silently diverging from the stored provider list.
+            providers = _reconcile_providers_with_flat(
+                providers, old_flat, new_flat, warnings=warnings)
+            providers = normalize_provider_instances(
+                providers, warnings=warnings)
+        return providers
+
     @Slot()
     def save(self) -> None:
         self.refresh()
+        old_values = copy.deepcopy(self._values)
+        old_flat = _flat_provider_snapshot(self._baseline)
+        new_flat = _flat_provider_snapshot(self._values)
+        providers = self.effectiveProviders()
+        if (old_flat != new_flat
+                or self._values.get("providers") != self._baseline.get("providers")):
+            self._values["providers"] = [p.to_dict() for p in providers]
+            self._values["translators"] = [p.name for p in providers if p.enabled]
         fresh = AppConfig.from_dict(self._values)
         fresh.save()
         for f in fields(AppConfig):
             setattr(self._cfg, f.name, getattr(fresh, f.name))
-        self._baseline = asdict(self._cfg)
+        # Keep runtime sync metadata coarse with the freshly saved config so
+        # repeated saves never reconcile stale flat fields over new instances.
+        self._cfg._legacy_snapshot = copy.deepcopy(
+            getattr(fresh, "_legacy_snapshot", _flat_provider_snapshot(self._cfg)))
+        self._cfg._provider_diagnostics = list(
+            getattr(fresh, "_provider_diagnostics", []) or [])
+        if hasattr(fresh, "_migrated"):
+            self._cfg._migrated = fresh._migrated  # type: ignore[attr-defined]
+        self._baseline = copy.deepcopy(asdict(self._cfg))
+        self._values = copy.deepcopy(self._baseline)
         self._set_dirty(False)
+        if old_values != self._values:
+            self.valuesChanged.emit()
         self.saved.emit()
 
     @Slot()

@@ -31,6 +31,12 @@ that is echoed on every response:
 Responses/events (engine -> client): pong, snapshot, ack, state,
 result, error, bye.
 
+Additive v1 snapshot fields (task 3.1): ``provider_details`` (secret-free
+name/type/enabled/model/key_count for configured provider instances) and
+``provider_warnings`` (migration/fallback diagnostics). The existing
+``providers`` field remains the ordered QStringList of enabled provider
+instance names.
+
 Wire rules, enforced in code:
 
 * **No pixel data.** Any request containing a png/frame/image/pixels
@@ -256,12 +262,55 @@ class EngineStdio(QObject):
     def _req_ping(self, message: dict) -> list[dict]:
         return [{"v": PROTOCOL_VERSION, "type": "pong", "id": message.get("id")}]
 
+    @staticmethod
+    def _provider_details(controller) -> tuple[list[dict], list[str]]:
+        """Additive, secret-free provider info for v1 snapshot consumers."""
+        cfg = getattr(controller, "cfg", None)
+        if cfg is None:
+            return [], []
+        providers = []
+        effective = getattr(cfg, "effective_providers", None)
+        try:
+            if callable(effective):
+                providers = list(effective() or [])
+            else:
+                raw = getattr(cfg, "providers", None) or []
+                providers = list(raw) if isinstance(raw, (list, tuple)) else []
+        except Exception:
+            providers = []
+        details = []
+        for p in providers[:50]:
+            if isinstance(p, dict):
+                keys = p.get("keys") if isinstance(p.get("keys"), list) else []
+                details.append({
+                    "name": str(p.get("name", "")),
+                    "type": str(p.get("type", "")),
+                    "enabled": bool(p.get("enabled", True)),
+                    "model": str(p.get("model", "")),
+                    "key_count": len(keys),
+                })
+            else:
+                keys = getattr(p, "keys", None) or []
+                details.append({
+                    "name": str(getattr(p, "name", "") or ""),
+                    "type": str(getattr(p, "type", "") or ""),
+                    "enabled": bool(getattr(p, "enabled", True)),
+                    "model": str(getattr(p, "model", "") or ""),
+                    "key_count": len(keys) if isinstance(keys, (list, tuple)) else 0,
+                })
+        try:
+            warnings = [str(w) for w in (getattr(cfg, "provider_diagnostics", None) or [])]
+        except Exception:
+            warnings = []
+        return details, warnings[:30]
+
     def _req_status(self, message: dict) -> list[dict]:
         c = self._controller
         stats = c.stats
         chain = stats.stageStats
         profile_vals = c.profileEditor.values or {}
         setting_vals = c.settings.values or {}
+        provider_details, provider_warnings = self._provider_details(c)
         return [{"v": PROTOCOL_VERSION, "type": "snapshot",
                  "id": message.get("id"),
                  "version": __version__,
@@ -276,6 +325,8 @@ class EngineStdio(QObject):
                      "dst": (profile_vals.get("dst_lang")
                              or setting_vals.get("dst_lang") or "")},
                  "providers": c.providers.enabledNames,
+                 "provider_details": provider_details,
+                 "provider_warnings": provider_warnings,
                  "stats": {"reads": stats.reads, "dropped": stats.dropped,
                            "errors": stats.errors,
                            "uptime_s": stats.uptimeSeconds,
