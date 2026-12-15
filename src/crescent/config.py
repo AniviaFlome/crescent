@@ -88,6 +88,12 @@ _SECRET_KEY_SUBSTRINGS = (
 _NORMALIZED_FLAT_SECRET_FIELDS = {
     _normalize_secret_key_name(name) for name in _SECRET_FIELDS
 }
+# Prefixes that mark token-related *budget/accounting* labels rather than a
+# credential (e.g. max_tokens, token_count, prompt_tokens, num_tokens).
+_SAFE_TOKEN_KEY_PREFIXES = (
+    "max", "min", "num", "context", "prompt", "completion",
+    "output", "input", "total", "token",
+)
 
 
 def _is_provider_secret_key(name) -> bool:
@@ -99,12 +105,11 @@ def _is_provider_secret_key(name) -> bool:
         return True
     if any(fragment in norm for fragment in _SECRET_KEY_SUBSTRINGS):
         return True
-    # A bare "*Token" suffix is credential-like, but token-budget labels such
-    # as max_tokens/token_count must stay visible in diagnostics.
-    if norm.endswith("token") and not norm.startswith((
-            "max", "min", "num", "context", "prompt", "completion",
-            "output", "input", "total", "token")):
-        return bool(norm.endswith("auth") and not norm.startswith(("author", "unauth")))
+    # A bare "*Token" suffix is credential-like (myToken, githubToken,
+    # access_token, ...), but token-budget labels such as max_tokens and
+    # token_count must stay visible in diagnostics.
+    return bool(norm.endswith("token")
+                and not norm.startswith(_SAFE_TOKEN_KEY_PREFIXES))
 
 
 def _json_safe(value, depth: int = 0):

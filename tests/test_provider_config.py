@@ -685,16 +685,21 @@ def test_secret_key_variants_encrypted_decrypted_and_redacted(cfg_dir, tmp_path)
         export_diagnostics,
     )
 
-    assert _is_provider_secret_key("secret_key")
-    assert _is_provider_secret_key("apiKeys")
-    assert _is_provider_secret_key("accessToken")
-    assert _is_provider_secret_key("openaiApiKey")
-    assert _is_provider_secret_key("Authorization")
-    assert _is_provider_secret_key("clientSecret")
-    assert not _is_provider_secret_key("key_count")
-    assert not _is_provider_secret_key("max_tokens")
-    assert not _is_provider_secret_key("token_count")
-    assert not _is_provider_secret_key("temperature")
+    assert _is_provider_secret_key("secret_key") is True
+    assert _is_provider_secret_key("apiKeys") is True
+    assert _is_provider_secret_key("accessToken") is True
+    assert _is_provider_secret_key("myToken") is True
+    assert _is_provider_secret_key("githubToken") is True
+    assert _is_provider_secret_key("openaiApiKey") is True
+    assert _is_provider_secret_key("Authorization") is True
+    assert _is_provider_secret_key("clientSecret") is True
+    assert _is_provider_secret_key("key_count") is False
+    assert _is_provider_secret_key("max_tokens") is False
+    assert _is_provider_secret_key("token_count") is False
+    assert _is_provider_secret_key("num_predict") is False
+    assert _is_provider_secret_key("temperature") is False
+    assert _is_provider_secret_key("") is False
+    assert _is_provider_secret_key(None) is False
 
     provider = ProviderConfig(
         name="main", type="openai-compat",
@@ -705,25 +710,40 @@ def test_secret_key_variants_encrypted_decrypted_and_redacted(cfg_dir, tmp_path)
             "apiKeys": ["secret-variant-beta"],
             "accessToken": "secret-variant-gamma",
             "openaiApiKey": {"value": "secret-variant-delta"},
+            "myToken": "secret-variant-epsilon",
+            "githubToken": "secret-variant-zeta",
             "key_count": 3,
             "max_tokens": 99,
+            "token_count": 4,
+            "num_predict": 64,
+            "temperature": 0.2,
             "note": "duplicated secret-variant-alpha value",
         },
     )
     cfg = AppConfig(providers=[provider])
     cfg.save()
-    raw = json.loads((cfg_dir / "config.json").read_text(encoding="utf-8"))
+    raw_text = (cfg_dir / "config.json").read_text(encoding="utf-8")
+    raw = json.loads(raw_text)
     raw_opts = raw["providers"][0]["options"]
     assert raw_opts["secret_key"].startswith("enc:v1:")
     assert raw_opts["apiKeys"][0].startswith("enc:v1:")
     assert raw_opts["accessToken"].startswith("enc:v1:")
     assert raw_opts["openaiApiKey"]["value"].startswith("enc:v1:")
+    assert raw_opts["myToken"].startswith("enc:v1:")
+    assert raw_opts["githubToken"].startswith("enc:v1:")
     assert raw_opts["key_count"] == 3
     assert raw_opts["max_tokens"] == 99
+    assert raw_opts["token_count"] == 4
+    assert raw_opts["num_predict"] == 64
+    assert raw_opts["temperature"] == 0.2
     assert "secret-variant-alpha" not in raw_opts["secret_key"]
     assert "secret-variant-beta" not in raw_opts["apiKeys"][0]
     assert "secret-variant-gamma" not in raw_opts["accessToken"]
     assert "secret-variant-delta" not in raw_opts["openaiApiKey"]["value"]
+    for secret in ("secret-variant-beta", "secret-variant-gamma",
+                   "secret-variant-delta", "secret-variant-epsilon",
+                   "secret-variant-zeta"):
+        assert secret not in raw_text
 
     loaded = AppConfig.load()
     opts = loaded.providers[0].options
@@ -731,40 +751,46 @@ def test_secret_key_variants_encrypted_decrypted_and_redacted(cfg_dir, tmp_path)
     assert opts["apiKeys"] == ["secret-variant-beta"]
     assert opts["accessToken"] == "secret-variant-gamma"
     assert opts["openaiApiKey"] == {"value": "secret-variant-delta"}
+    assert opts["myToken"] == "secret-variant-epsilon"
+    assert opts["githubToken"] == "secret-variant-zeta"
     assert loaded.providers[0].keys == ["top-level-secret-key"]
 
+    all_secrets = (
+        "top-level-secret-key", "secret-variant-alpha",
+        "secret-variant-beta", "secret-variant-gamma",
+        "secret-variant-delta", "secret-variant-epsilon",
+        "secret-variant-zeta",
+    )
     secrets = _collect_secret_values(loaded)
-    for secret in ("top-level-secret-key", "secret-variant-alpha",
-                   "secret-variant-beta", "secret-variant-gamma",
-                   "secret-variant-delta"):
+    for secret in all_secrets:
         assert secret in secrets
 
     summary = _safe_config_summary(loaded)
     blob = json.dumps(summary)
-    for secret in ("top-level-secret-key", "secret-variant-alpha",
-                   "secret-variant-beta", "secret-variant-gamma",
-                   "secret-variant-delta"):
+    for secret in all_secrets:
         assert secret not in blob
     assert summary["providers"][0]["options"]["key_count"] == 3
     assert summary["providers"][0]["options"]["max_tokens"] == 99
-    assert "secret_key" not in summary["providers"][0]["options"]
-    assert "apiKeys" not in summary["providers"][0]["options"]
-    assert "accessToken" not in summary["providers"][0]["options"]
-    assert "openaiApiKey" not in summary["providers"][0]["options"]
+    assert summary["providers"][0]["options"]["token_count"] == 4
+    assert summary["providers"][0]["options"]["num_predict"] == 64
+    assert summary["providers"][0]["options"]["temperature"] == 0.2
+    for key in ("secret_key", "apiKeys", "accessToken", "openaiApiKey",
+                "myToken", "githubToken"):
+        assert key not in summary["providers"][0]["options"]
     assert "secret-variant-alpha" not in summary["providers"][0]["options"]["note"]
     assert "secret-variant-alpha" not in repr(loaded.providers[0])
 
     zip_path = export_diagnostics(
         zip_path=tmp_path / "variants.zip",
-        log_content="secret-variant-alpha secret-variant-delta\n",
+        log_content=(
+            "secret-variant-alpha secret-variant-delta "
+            "secret-variant-epsilon secret-variant-zeta\n"),
     )
     with zipfile.ZipFile(str(zip_path), "r") as zf:
         all_text = "\n".join(
             zf.read(name).decode("utf-8", errors="replace")
             for name in zf.namelist())
-    for secret in ("top-level-secret-key", "secret-variant-alpha",
-                   "secret-variant-beta", "secret-variant-gamma",
-                   "secret-variant-delta"):
+    for secret in all_secrets:
         assert secret not in all_text
 
 
