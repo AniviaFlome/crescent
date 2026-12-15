@@ -7,6 +7,7 @@ theme changes.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -133,6 +134,11 @@ def _pick_on_color(bg: str, dark_fg: str, light_fg: str) -> str:
     return dark_fg if _contrast(bg, dark_fg) >= _contrast(bg, light_fg) else light_fg
 
 
+def _env_reduced_motion() -> bool:
+    raw = (os.environ.get("CRESCENT_REDUCE_MOTION") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
 class Colors(QObject):
     changed = Signal()
 
@@ -144,6 +150,8 @@ class Colors(QObject):
         self._font_family = "Inter"
         self._mono_family = "JetBrains Mono"
         self._display_family = "Space Grotesk"
+        self._env_reduced_motion = _env_reduced_motion()
+        self._user_reduced_motion = False
         self._colors = self._build_colors()
 
     # -- properties --------------------------------------------------------
@@ -186,6 +194,15 @@ class Colors(QObject):
     @Property(bool, notify=changed)
     def isDark(self):
         return self._flavor != "latte"
+
+    @Property(bool, notify=changed)
+    def reducedMotion(self):
+        """True when motion should be suppressed (env or user setting)."""
+        return self._env_reduced_motion or self._user_reduced_motion
+
+    @Property(bool, notify=changed)
+    def envReducedMotion(self):
+        return self._env_reduced_motion
 
     @Property(str, notify=changed)
     def fontFamily(self):
@@ -260,6 +277,18 @@ class Colors(QObject):
         if family:
             self._font_family = family
             self.changed.emit()
+
+    @Slot(bool)
+    def setReducedMotion(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if self._user_reduced_motion != enabled:
+            self._user_reduced_motion = enabled
+            self.changed.emit()
+
+    @Slot(int, result=int)
+    def motionDuration(self, ms: int) -> int:
+        """Animation duration in ms; 0 when reduced motion is active."""
+        return 0 if self.reducedMotion else max(0, int(ms))
 
     @Slot(str)
     def setMonoFamily(self, family: str) -> None:

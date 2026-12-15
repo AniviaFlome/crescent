@@ -9,6 +9,45 @@ Item {
     anchors.fill: parent
     visible: App.onboardingVisible
     z: 80
+    focus: visible
+    Accessible.role: Accessible.Dialog
+    Accessible.name: "Set up Crescent"
+    Accessible.description: "Guided setup wizard, step "
+                            + (App.onboardingStep + 1) + " of "
+                            + App.onboardingStepCount + ": " + currentStepName
+    Accessible.focusable: true
+
+    property Item previousFocus: null
+
+    Component.onCompleted: {
+        if (visible) {
+            previousFocus = Window.activeFocusItem
+            Qt.callLater(function() {
+                if (root.visible && onboardingCloseButton)
+                    onboardingCloseButton.forceActiveFocus(Qt.TabFocusReason)
+            })
+        }
+    }
+
+    onVisibleChanged: {
+        if (visible) {
+            previousFocus = Window.activeFocusItem
+            Qt.callLater(function() {
+                if (root.visible && onboardingCloseButton)
+                    onboardingCloseButton.forceActiveFocus(Qt.TabFocusReason)
+            })
+        } else {
+            var target = previousFocus
+            previousFocus = null
+            if (target && target.visible)
+                Qt.callLater(function() { target.forceActiveFocus(Qt.OtherFocusReason) })
+        }
+    }
+
+    Keys.onEscapePressed: function(event) {
+        App.skipOnboarding()
+        event.accepted = true
+    }
 
     readonly property var stepNames: [
         "Capabilities", "Capture source", "Languages",
@@ -49,8 +88,10 @@ Item {
     component WizardShortcutField: HotkeyField {
         id: field
         required property string fieldKey
+        property string accessibleLabel: ""
 
         Layout.preferredWidth: 210
+        label: accessibleLabel
         sequence: App.settings.values[fieldKey] || ""
         Connections {
             target: App.settings
@@ -84,6 +125,8 @@ Item {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 720)
         height: Math.min(parent.height - 48, 560)
+        Accessible.role: Accessible.Dialog
+        Accessible.name: "Setup wizard"
         radius: Colors.metrics.radiusMd
         color: Colors.colors.mantle
         border.width: 1
@@ -126,6 +169,7 @@ Item {
                     }
                 }
                 IconButton {
+                    id: onboardingCloseButton
                     objectName: "onboardingCloseButton"
                     iconName: "x"
                     tooltip: "Skip setup"
@@ -570,6 +614,17 @@ Item {
                                 text: "Hello, world!"
                                 placeholderText: "Type a phrase to test"
                                 Accessible.name: "Test phrase"
+                                Accessible.description: "Enter a phrase and press Enter or activate Translate test"
+                                Keys.onReturnPressed: function(event) {
+                                    if (!App.onboardingTestRunning)
+                                        App.testOnboardingTranslation(testInput.text)
+                                    event.accepted = true
+                                }
+                                Keys.onEnterPressed: function(event) {
+                                    if (!App.onboardingTestRunning)
+                                        App.testOnboardingTranslation(testInput.text)
+                                    event.accepted = true
+                                }
                             }
                             AppButton {
                                 objectName: "onboardingTestButton"
@@ -730,6 +785,7 @@ Item {
                                 }
                                 WizardShortcutField {
                                     fieldKey: modelData.key
+                                    accessibleLabel: modelData.label
                                 }
                             }
                         }
@@ -783,6 +839,7 @@ Item {
                                     objectName: "onboardingGlobalHotkeySwitch"
                                     configKey: "global_hotkey"
                                     Accessible.name: "System-wide capture shortcut"
+                                    Accessible.description: "Bind the capture shortcut through the GlobalShortcuts portal or X11"
                                 }
                             }
                         }

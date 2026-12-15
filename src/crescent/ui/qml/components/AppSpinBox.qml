@@ -12,9 +12,15 @@ SpinBox {
     implicitHeight: 36
     implicitWidth: 140
     hoverEnabled: true
+    activeFocusOnTab: true
     locale: Qt.locale("C")
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
+    Accessible.role: Accessible.SpinBox
+    Accessible.name: root.suffix !== "" ? "Numeric value (" + root.suffix.trim() + ")"
+                                        : "Numeric value"
+    Accessible.description: "Use up and down arrow keys to adjust the value"
+    Accessible.focusable: true
     // The displayed text may carry a unit suffix ("24 pt"), which the default
     // numeric validator would reject while editing.
     validator: null
@@ -33,8 +39,8 @@ SpinBox {
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
-        border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent
+        border.width: (root.activeFocus || root.visualFocus) ? 2 : 1
+        border.color: (root.activeFocus || root.visualFocus) ? Colors.colors.accent
                       : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 

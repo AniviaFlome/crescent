@@ -136,6 +136,8 @@ AppScrollView {
                 AppComboBox {
                     id: addProviderCombo
                     width: Math.min(220, parent.width)
+                    Accessible.name: "Provider type"
+                    Accessible.description: "Choose the translation provider type to add"
                     model: {
                         var base = [
                             "google", "bing", "mymemory", "lingva", "libre",
@@ -161,6 +163,8 @@ AppScrollView {
                     id: addProviderNameField
                     width: Math.min(200, parent.width)
                     placeholderText: "Name (optional)"
+                    Accessible.name: "Provider name"
+                    Accessible.description: "Optional unique name for the new provider; press Enter to add"
                     onAccepted: root.submitAddProvider()
                 }
                 AppButton {
@@ -757,6 +761,8 @@ AppScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(92, contentHeight + topPadding + bottomPadding)
                 placeholderText: "Genre, tone, setting, and translation rules for LLM models"
+                Accessible.name: "Global game context"
+                Accessible.description: "Genre, tone, setting, and translation rules for LLM models"
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.game_context || "", true)
@@ -786,6 +792,8 @@ AppScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
                 placeholderText: "Source = Target"
+                Accessible.name: "Global glossary"
+                Accessible.description: "One source = target glossary entry per line"
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.glossary_text || "", true)
@@ -812,6 +820,8 @@ AppScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(64, contentHeight + topPadding + bottomPadding)
                 placeholderText: "Leave empty for the default game translator prompt"
+                Accessible.name: "LLM system prompt"
+                Accessible.description: "Fallback system prompt for LLM providers without an instance-specific prompt"
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.llm_system_prompt || "", true)

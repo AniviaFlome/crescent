@@ -14,6 +14,9 @@ Rectangle {
     border.color: Colors.colors.border
     opacity: 0
     visible: opacity > 0
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: root.text
+    Accessible.description: "Notification"
 
     function show(message) {
         root.text = message
@@ -55,6 +58,6 @@ Rectangle {
     }
 
     Behavior on opacity {
-        NumberAnimation { duration: 160 }
+        NumberAnimation { duration: Colors.motionDuration(160) }
     }
 }

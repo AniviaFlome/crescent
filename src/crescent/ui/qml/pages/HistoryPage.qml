@@ -24,6 +24,23 @@ Item {
     readonly property bool filterActive: (App.historyFilter.searchText || "") !== ""
         || App.historyFilter.providerFilter !== "all"
         || App.historyFilter.sessionOnly
+    Accessible.name: "History"
+    Keys.onEscapePressed: function(event) {
+        if (page.editingTranslation) {
+            page.cancelEdit()
+            event.accepted = true
+        } else if (historySearchField.activeFocus && historySearchField.text !== "") {
+            App.historyFilter.setSearchText("")
+            historySearchField.text = ""
+            event.accepted = true
+        }
+    }
+
+    function activateCurrent() {
+        if (historyList.currentIndex < 0)
+            return
+        page.rememberSelection()
+    }
 
     function rememberSelection() {
         var e = App.historyFilter.entryAt(historyList.currentIndex)
@@ -162,6 +179,14 @@ Item {
                 text: App.historyFilter.searchText
                 onTextEdited: App.historyFilter.setSearchText(text)
                 Accessible.name: "Search history"
+                Accessible.description: "Filter history by source or translation; Escape clears"
+                Keys.onEscapePressed: function(event) {
+                    if (text !== "") {
+                        App.historyFilter.setSearchText("")
+                        text = ""
+                        event.accepted = true
+                    }
+                }
                 Connections {
                     target: App.historyFilter
                     function onChanged() {
@@ -274,8 +299,23 @@ Item {
                     focus: true
                     activeFocusOnTab: true
                     keyNavigationEnabled: true
+                    Accessible.role: Accessible.List
+                    Accessible.name: "History transcript"
+                    Accessible.description: "Use up and down arrows to select a line; Enter or Space activates the selected line"
                     model: App.historyFilter
                     ScrollBar.vertical: AppScrollBar {}
+                    Keys.onReturnPressed: function(event) {
+                        page.activateCurrent()
+                        event.accepted = true
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        page.activateCurrent()
+                        event.accepted = true
+                    }
+                    Keys.onSpacePressed: function(event) {
+                        page.activateCurrent()
+                        event.accepted = true
+                    }
                     Keys.onUpPressed: {
                         if (currentIndex > 0) {
                             currentIndex--
@@ -372,6 +412,11 @@ Item {
                             Layout.fillWidth: true
                             implicitHeight: contentHeight + topPadding + bottomPadding
                             visible: page.hasSelection
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: "History source line"
+                            Accessible.description: "Read-only original text"
+                            Accessible.focusable: true
+                            activeFocusOnTab: true
                             readOnly: true
                             selectByMouse: true
                             padding: 0
@@ -413,6 +458,11 @@ Item {
                             Layout.fillWidth: true
                             implicitHeight: contentHeight + topPadding + bottomPadding
                             visible: page.hasSelection && !page.editingTranslation
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: "History translation"
+                            Accessible.description: "Read-only translated text"
+                            Accessible.focusable: true
+                            activeFocusOnTab: true
                             readOnly: true
                             selectByMouse: true
                             padding: 0
@@ -440,6 +490,7 @@ Item {
                                 textFormat: TextEdit.PlainText
                                 placeholderText: "Edit translation…"
                                 Accessible.name: "Edit translation"
+                                Accessible.description: "Edit the translation for this line; Escape cancels"
                                 onTextChanged: {
                                     if (page.editError !== "")
                                         page.editError = ""
@@ -596,9 +647,16 @@ Item {
         width: Math.min(420, page.width - 32)
         standardButtons: Dialog.Ok | Dialog.Cancel
         implicitHeight: 240
+        onOpened: {
+            var cancelButton = clearDialog.standardButton(Dialog.Cancel)
+            if (cancelButton)
+                cancelButton.forceActiveFocus(Qt.OtherFocusReason)
+        }
         contentItem: Text {
             id: clearMessage
             width: clearDialog.availableWidth
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
             text: "Delete all " + App.historyModel.count + " transcript lines, including lines hidden by filters? This cannot be undone. Export first if you need a copy."
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
@@ -610,6 +668,9 @@ Item {
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.border
+            Accessible.role: Accessible.Dialog
+            Accessible.name: "Clear all history?"
+            Accessible.description: "Confirms clearing all transcript history; Escape cancels"
         }
         onAccepted: App.clearHistory()
     }

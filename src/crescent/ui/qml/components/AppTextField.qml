@@ -16,12 +16,17 @@ TextField {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     selectByMouse: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.EditableText
+    Accessible.name: root.placeholderText !== "" ? root.placeholderText : "Text field"
+    Accessible.description: root.readOnly ? "Read-only text field" : ""
+    Accessible.focusable: true
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
-        border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent
+        border.width: (root.activeFocus || root.visualFocus) ? 2 : 1
+        border.color: (root.activeFocus || root.visualFocus) ? Colors.colors.accent
                       : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 }

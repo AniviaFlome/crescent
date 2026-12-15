@@ -68,6 +68,7 @@ AppScrollView {
                 text: "Open diagnostics"
                 iconName: "activity"
                 variant: "secondary"
+                Accessible.description: "Open the Diagnostics page"
                 onClicked: App.setCurrentPage(4)
             }
         }

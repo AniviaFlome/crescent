@@ -12,9 +12,24 @@ AbstractButton {
     implicitHeight: 28
     padding: 0
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.RadioButton
     Accessible.name: root.label !== "" ? ("Accent color " + root.label) : "Accent color"
     Accessible.checkable: true
     Accessible.checked: root.selected
+    Accessible.focusable: true
+
+    function activate() {
+        root.clicked()
+    }
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
 
     background: Item {
         Rectangle {

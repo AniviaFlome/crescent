@@ -129,6 +129,7 @@ AppScrollView {
                     Layout.preferredWidth: 240
                     configKey: "hook_lunahook_dir"
                     placeholderText: "~/.local/share/crescent/hook-engines/lunahook"
+                    Accessible.name: "LunaHook directory"
                 }
             }
             SettingRow {
@@ -139,6 +140,7 @@ AppScrollView {
                     Layout.preferredWidth: 240
                     configKey: "hook_textractor_dir"
                     placeholderText: "~/.local/share/crescent/hook-engines/textractor"
+                    Accessible.name: "Textractor directory"
                 }
             }
             SettingRow {
@@ -161,6 +163,7 @@ AppScrollView {
                     Layout.preferredWidth: 240
                     configKey: "hook_ws_url"
                     placeholderText: "ws://127.0.0.1:6677"
+                    Accessible.name: "WebSocket hook URL"
                 }
             }
             SettingRow {

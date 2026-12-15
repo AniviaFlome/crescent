@@ -15,7 +15,31 @@ Switch {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+    activeFocusOnTab: true
     opacity: root.enabled ? 1.0 : 0.45
+    Accessible.role: Accessible.Switch
+    Accessible.name: root.text !== "" ? root.text : "Toggle"
+    Accessible.checkable: true
+    Accessible.checked: root.checked
+    Accessible.focusable: true
+
+    function activate() {
+        if (!root.enabled)
+            return
+        root.checked = !root.checked
+        root.toggled()
+        root.clicked()
+    }
+
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+
     // Label-less switches are used as bare toggles in SettingRow. The default
     // style still reserves a label box on the left, which pushed the pill
     // ~20 px left of the control column. Only reserve text space when a label
@@ -49,11 +73,14 @@ Switch {
             color: root.checked ? Colors.colors.onAccent : Colors.colors.textSecondary
 
             Behavior on x {
-                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    duration: Colors.motionDuration(120)
+                    easing.type: Easing.OutCubic
+                }
             }
         }
         Behavior on color {
-            ColorAnimation { duration: 120 }
+            ColorAnimation { duration: Colors.motionDuration(120) }
         }
     }
 

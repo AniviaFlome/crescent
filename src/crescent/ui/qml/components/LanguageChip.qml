@@ -15,7 +15,23 @@ AbstractButton {
     topPadding: 0
     bottomPadding: 0
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
     Accessible.name: "Change languages: " + root.text
+    Accessible.description: "Open the language selector"
+    Accessible.focusable: true
+
+    function activate() {
+        root.clicked()
+    }
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm

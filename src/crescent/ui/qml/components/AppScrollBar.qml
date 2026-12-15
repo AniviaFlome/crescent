@@ -26,7 +26,10 @@ ScrollBar {
         opacity: root.active ? 1.0 : 0.72
 
         Behavior on color {
-            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+            ColorAnimation {
+                duration: Colors.motionDuration(120)
+                easing.type: Easing.OutCubic
+            }
         }
     }
 

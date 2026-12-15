@@ -12,14 +12,32 @@ Button {
     implicitHeight: 32
     padding: 0
     hoverEnabled: true
+    activeFocusOnTab: true
     opacity: enabled ? 1 : 0.4
-    Accessible.name: tooltip
+    Accessible.role: Accessible.Button
+    Accessible.name: tooltip !== "" ? tooltip : (iconName !== "" ? iconName : "Icon button")
+    Accessible.focusable: true
+    Accessible.description: enabled ? "" : "Disabled"
+
+    function activate() {
+        if (root.enabled)
+            root.clicked()
+    }
+
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
 
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: root.down ? Colors.colors.surface1
                : (root.hovered ? Colors.colors.cardHover : "transparent")
-        border.width: root.visualFocus ? 1 : 0
+        border.width: root.visualFocus ? 2 : 0
         border.color: Colors.colors.accent
     }
 

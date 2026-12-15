@@ -19,8 +19,28 @@ ItemDelegate {
     rightPadding: 12
     clip: true
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.ListItem
+    Accessible.name: (model.dst || "") + (model.src ? ", source: " + model.src : "")
+    Accessible.description: (model.time || "") + (model.provider ? ", " + model.provider : "")
+                           + (model.edited ? ", edited" : "") + ". Enter or Space selects this line."
+    Accessible.checkable: true
+    Accessible.checked: selected
+    Accessible.focusable: true
 
     readonly property bool selected: ListView.view ? ListView.view.currentIndex === index : false
+
+    function activate() {
+        root.clicked()
+    }
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
 
     function shortProvider(raw) {
         var s = String(raw || "").trim()
@@ -39,8 +59,13 @@ ItemDelegate {
 
     background: Rectangle {
         color: root.selected || root.hovered ? Colors.colors.cardHover : "transparent"
+        border.width: (root.activeFocus || (ListView.view && ListView.view.activeFocus && root.selected)) ? 2 : 0
+        border.color: Colors.colors.accent
         Behavior on color {
-            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+            ColorAnimation {
+                duration: Colors.motionDuration(120)
+                easing.type: Easing.OutCubic
+            }
         }
 
         // Selection is a left rule + lighter fill, not a full-accent wash.

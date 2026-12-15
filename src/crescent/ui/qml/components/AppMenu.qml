@@ -7,6 +7,7 @@ Menu {
 
     padding: 4
     implicitWidth: 250
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     delegate: AppMenuItem {}
 
     background: Rectangle {

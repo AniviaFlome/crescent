@@ -15,6 +15,13 @@ Item {
     readonly property bool hasReads: (App.stats.reads + App.stats.dropped) > 0
     property bool liveEditing: false
     property string liveEditError: ""
+    Accessible.name: "Console"
+    Keys.onEscapePressed: function(event) {
+        if (page.liveEditing) {
+            page.cancelLiveEdit()
+            event.accepted = true
+        }
+    }
 
     function beginLiveEdit() {
         if (App.lastDst === "")
@@ -197,15 +204,38 @@ Item {
                                 implicitWidth: modeLabel.implicitWidth + 16
                                 implicitHeight: 24
                                 hoverEnabled: true
+                                activeFocusOnTab: true
                                 onClicked: App.setInputMode(modelData.id)
+                                Accessible.role: Accessible.RadioButton
                                 Accessible.name: "Input mode: " + modelData.label
+                                Accessible.description: selected ? "Selected input mode" : "Switch input mode to " + modelData.label
+                                Accessible.checkable: true
+                                Accessible.checked: selected
+                                Accessible.focusable: true
+
+                                function activate() {
+                                    modeBtn.clicked()
+                                }
+                                Keys.onReturnPressed: function(event) {
+                                    modeBtn.activate()
+                                    event.accepted = true
+                                }
+                                Keys.onEnterPressed: function(event) {
+                                    modeBtn.activate()
+                                    event.accepted = true
+                                }
 
                                 background: Rectangle {
                                     radius: 4
                                     color: modeBtn.selected ? Colors.colors.surface1
                                            : (modeBtn.hovered ? Colors.colors.cardHover : "transparent")
+                                    border.width: modeBtn.visualFocus ? 2 : 0
+                                    border.color: Colors.colors.accent
                                     Behavior on color {
-                                        ColorAnimation { duration: 100; easing.type: Easing.OutCubic }
+                                        ColorAnimation {
+                                            duration: Colors.motionDuration(100)
+                                            easing.type: Easing.OutCubic
+                                        }
                                     }
                                 }
                                 contentItem: Text {
@@ -788,6 +818,44 @@ Item {
                             visible: count > 0
                             clip: true
                             spacing: 0
+                            focus: false
+                            activeFocusOnTab: true
+                            keyNavigationEnabled: true
+                            Accessible.role: Accessible.List
+                            Accessible.name: "Session log"
+                            Accessible.description: "Use up and down arrows to select a line; Enter or Space copies it"
+                            Keys.onUpPressed: function(event) {
+                                if (recentList.currentIndex > 0)
+                                    recentList.currentIndex--
+                                else if (recentList.currentIndex < 0 && recentList.count > 0)
+                                    recentList.currentIndex = 0
+                                event.accepted = true
+                            }
+                            Keys.onDownPressed: function(event) {
+                                if (recentList.currentIndex < recentList.count - 1)
+                                    recentList.currentIndex++
+                                else if (recentList.currentIndex < 0 && recentList.count > 0)
+                                    recentList.currentIndex = 0
+                                event.accepted = true
+                            }
+                            Keys.onReturnPressed: function(event) {
+                                var entry = App.recentHistory.entryAt(recentList.currentIndex)
+                                if (entry && entry.dst !== undefined)
+                                    App.copyText(entry.dst)
+                                event.accepted = true
+                            }
+                            Keys.onEnterPressed: function(event) {
+                                var entry = App.recentHistory.entryAt(recentList.currentIndex)
+                                if (entry && entry.dst !== undefined)
+                                    App.copyText(entry.dst)
+                                event.accepted = true
+                            }
+                            Keys.onSpacePressed: function(event) {
+                                var entry = App.recentHistory.entryAt(recentList.currentIndex)
+                                if (entry && entry.dst !== undefined)
+                                    App.copyText(entry.dst)
+                                event.accepted = true
+                            }
                             model: App.recentHistory
                             onContentYChanged: {
                                 if (moving)
@@ -805,7 +873,27 @@ Item {
                                 bottomPadding: 0
                                 leftPadding: 8
                                 rightPadding: 12
-                                onClicked: App.copyText(model.dst)
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: model.dst
+                                Accessible.description: (model.src ? "Source: " + model.src + ". " : "") + "Copy translation"
+                                Accessible.checkable: true
+                                Accessible.checked: recentList.currentIndex === index
+                                Accessible.focusable: true
+                                onClicked: {
+                                    recentList.currentIndex = index
+                                    App.copyText(model.dst)
+                                }
+                                Keys.onReturnPressed: function(event) {
+                                    recentList.currentIndex = index
+                                    App.copyText(model.dst)
+                                    event.accepted = true
+                                }
+                                Keys.onEnterPressed: function(event) {
+                                    recentList.currentIndex = index
+                                    App.copyText(model.dst)
+                                    event.accepted = true
+                                }
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 350
                                 ToolTip.text: (model.src ? model.src + "\n" : "") + model.dst + "\n(Click to copy)"
@@ -844,9 +932,16 @@ Item {
 
                                 background: Rectangle {
                                     radius: 4
-                                    color: parent.hovered ? Colors.colors.cardHover : "transparent"
+                                    color: parent.hovered || recentList.currentIndex === index
+                                           ? Colors.colors.cardHover : "transparent"
+                                    border.width: (parent.activeFocus || (recentList.activeFocus
+                                                   && recentList.currentIndex === index)) ? 2 : 0
+                                    border.color: Colors.colors.accent
                                     Behavior on color {
-                                        ColorAnimation { duration: 100; easing.type: Easing.OutCubic }
+                                        ColorAnimation {
+                                            duration: Colors.motionDuration(100)
+                                            easing.type: Easing.OutCubic
+                                        }
                                     }
                                     Rectangle {
                                         anchors.bottom: parent.bottom
@@ -966,13 +1061,18 @@ Item {
                             width: 340
                             padding: 8
                             modal: false
+                            focus: true
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                            onOpened: liveThreadsList.forceActiveFocus(Qt.TabFocusReason)
 
                             background: Rectangle {
                                 color: Colors.colors.mantle
                                 radius: Colors.metrics.radiusMd
                                 border.width: 1
                                 border.color: Colors.colors.border
+                                Accessible.role: Accessible.Dialog
+                                Accessible.name: "Hook threads"
+                                Accessible.description: "Select a thread to attach; activate the circle to multi-select"
                             }
 
                             contentItem: ColumnLayout {
@@ -985,16 +1085,37 @@ Item {
                                     Layout.fillWidth: true
                                 }
                                 ListView {
+                                    id: liveThreadsList
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: Math.min(240, contentHeight)
                                     clip: true
+                                    focus: true
+                                    activeFocusOnTab: true
+                                    currentIndex: 0
+                                    Accessible.role: Accessible.List
+                                    Accessible.name: "Hook threads"
                                     model: App.hookThreads
                                     ScrollBar.vertical: AppScrollBar {}
                                     delegate: ItemDelegate {
                                         width: ListView.view ? ListView.view.width : 0
                                         height: 40
                                         hoverEnabled: true
+                                        activeFocusOnTab: true
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: model.name + (model.selected ? ", selected" : ", not selected")
+                                        Accessible.description: model.preview || ""
+                                        Accessible.checkable: true
+                                        Accessible.checked: !!model.selected
+                                        Accessible.focusable: true
                                         onClicked: App.selectHookThread(model.threadId, false)
+                                        Keys.onReturnPressed: function(event) {
+                                            App.selectHookThread(model.threadId, false)
+                                            event.accepted = true
+                                        }
+                                        Keys.onEnterPressed: function(event) {
+                                            App.selectHookThread(model.threadId, false)
+                                            event.accepted = true
+                                        }
                                         background: Rectangle {
                                             radius: 4
                                             color: model.selected ? Colors.colors.accentFaint
@@ -1008,7 +1129,24 @@ Item {
                                                 AbstractButton {
                                                     implicitWidth: 16
                                                     implicitHeight: 16
+                                                    activeFocusOnTab: true
                                                     onClicked: App.selectHookThread(model.threadId, true)
+                                                    Accessible.role: Accessible.CheckBox
+                                                    Accessible.name: "Multi-select thread " + model.name
+                                                    Accessible.checkable: true
+                                                    Accessible.checked: !!model.selected
+                                                    Accessible.focusable: true
+                                                    function activate() {
+                                                        clicked()
+                                                    }
+                                                    Keys.onReturnPressed: function(event) {
+                                                        activate()
+                                                        event.accepted = true
+                                                    }
+                                                    Keys.onEnterPressed: function(event) {
+                                                        activate()
+                                                        event.accepted = true
+                                                    }
                                                     contentItem: Text {
                                                         text: model.selected ? "●" : "○"
                                                         color: model.selected ? Colors.colors.accent : Colors.colors.textMuted
@@ -1265,6 +1403,7 @@ Item {
         width: Math.min(420, page.width - 32)
         padding: 14
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: overlayQuickCloseButton.forceActiveFocus(Qt.TabFocusReason)
 
         onClosed: {
             if (App.overlayQuickControlsVisible)
@@ -1276,6 +1415,9 @@ Item {
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.borderStrong
+            Accessible.role: Accessible.Dialog
+            Accessible.name: "Overlay quick controls"
+            Accessible.description: "Adjust overlay font size and position; Escape closes"
         }
 
         contentItem: ColumnLayout {
@@ -1294,6 +1436,7 @@ Item {
                     font.weight: Font.DemiBold
                 }
                 IconButton {
+                    id: overlayQuickCloseButton
                     objectName: "overlayQuickControlsCloseButton"
                     iconName: "x"
                     tooltip: "Close overlay quick controls"

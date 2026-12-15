@@ -16,9 +16,14 @@ Rectangle {
     }
 
     SequentialAnimation on opacity {
-        running: root.state === "active"
+        id: pulse
+        running: root.state === "active" && !Colors.reducedMotion
         loops: Animation.Infinite
-        NumberAnimation { to: 0.35; duration: 600 }
-        NumberAnimation { to: 1.0; duration: 600 }
+        onRunningChanged: {
+            if (!running)
+                root.opacity = 1.0
+        }
+        NumberAnimation { to: 0.35; duration: Colors.motionDuration(600) }
+        NumberAnimation { to: 1.0; duration: Colors.motionDuration(600) }
     }
 }

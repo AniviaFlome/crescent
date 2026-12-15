@@ -213,12 +213,14 @@ AppScrollView {
                     text: "Select window…"
                     iconName: "monitor"
                     enabled: App.portalAvailable
+                    Accessible.description: "Pin a game window with the desktop portal"
                     onClicked: App.selectPortalWindow()
                 }
                 AppButton {
                     text: "Pick window part…"
                     iconName: "crop"
                     enabled: App.portalPinned && App.portalSourceType === "window"
+                    Accessible.description: "Select the dialogue area inside the pinned window"
                     onClicked: App.pickWindowRegion()
                 }
                 AppButton {
@@ -226,6 +228,7 @@ AppScrollView {
                     iconName: "monitor"
                     enabled: App.portalAvailable
                     variant: "ghost"
+                    Accessible.description: "Pin a monitor with the desktop portal"
                     onClicked: App.selectPortalMonitor()
                 }
                 AppButton {
@@ -233,6 +236,7 @@ AppScrollView {
                     iconName: "x"
                     enabled: App.portalPinned
                     variant: "ghost"
+                    Accessible.description: "Remove the pinned window or monitor"
                     onClicked: App.clearPortalSource()
                 }
             }

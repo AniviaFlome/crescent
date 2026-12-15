@@ -44,6 +44,7 @@ AppScrollView {
                 SecretField {
                     fieldWidth: 240
                     configKey: "ocrspace_api_key"
+                    label: "OCR.space API key"
                 }
             }
             SettingRow {
@@ -56,6 +57,7 @@ AppScrollView {
                 SecretField {
                     fieldWidth: 240
                     configKey: "gvision_api_key"
+                    label: "Google Cloud Vision key"
                 }
             }
         }
@@ -256,6 +258,8 @@ AppScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
                 placeholderText: "e.g.  l'm => I'm"
+                Accessible.name: "Pre-translation replace rules"
+                Accessible.description: "One find and replace rule per line; prefix re: for regular expressions"
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.replace_rules_text || "", true)

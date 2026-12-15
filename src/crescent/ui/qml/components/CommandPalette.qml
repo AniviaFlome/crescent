@@ -17,6 +17,19 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     anchors.centerIn: Overlay.overlay
+    property Item previousFocus: null
+
+    onAboutToShow: {
+        buildActions()
+        search.text = ""
+        refresh()
+    }
+    onOpened: search.forceActiveFocus()
+    onClosed: {
+        if (previousFocus && previousFocus.visible)
+            previousFocus.forceActiveFocus(Qt.OtherFocusReason)
+        previousFocus = null
+    }
 
     function escapeHtml(text) {
         return String(text || "")
@@ -274,18 +287,14 @@ Popup {
         }
     }
 
-    onAboutToShow: {
-        buildActions()
-        search.text = ""
-        refresh()
-    }
-    onOpened: search.forceActiveFocus()
-
     background: Rectangle {
         color: Colors.colors.mantle
         radius: Colors.metrics.radiusLg
         border.width: 1
         border.color: Colors.colors.borderStrong
+        Accessible.role: Accessible.Dialog
+        Accessible.name: "Command palette"
+        Accessible.description: "Search pages, actions, and profiles. Use arrow keys to navigate, Enter to run, and Escape to close."
     }
 
     contentItem: ColumnLayout {
@@ -312,6 +321,8 @@ Popup {
             spacing: 0
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: AppScrollBar {}
+            Accessible.role: Accessible.List
+            Accessible.name: "Commands"
 
             Text {
                 anchors.centerIn: parent
@@ -336,6 +347,16 @@ Popup {
                 bottomPadding: 0
                 hoverEnabled: true
                 focusPolicy: Qt.NoFocus
+                Accessible.role: Accessible.ListItem
+                Accessible.name: (paletteDelegate.modelData.category || "") !== ""
+                                ? paletteDelegate.modelData.label + ", " + paletteDelegate.modelData.category
+                                : paletteDelegate.modelData.label
+                Accessible.description: (paletteDelegate.modelData.shortcut || "") !== ""
+                                        ? "Shortcut " + paletteDelegate.modelData.shortcut
+                                        : ""
+                Accessible.checkable: true
+                Accessible.checked: paletteDelegate.isCurrent
+                Accessible.focusable: true
 
                 HoverHandler {
                     onPointChanged: {
@@ -386,7 +407,10 @@ Popup {
                            ? Colors.colors.cardHover
                            : (paletteDelegate.hovered ? Colors.colors.accentFaint : "transparent")
                     Behavior on color {
-                        ColorAnimation { duration: 90; easing.type: Easing.OutCubic }
+                        ColorAnimation {
+                            duration: Colors.motionDuration(90)
+                            easing.type: Easing.OutCubic
+                        }
                     }
 
                     Rectangle {

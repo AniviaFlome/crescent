@@ -146,6 +146,8 @@ AppScrollView {
             AppTextArea {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(110, contentHeight + topPadding + bottomPadding)
+                Accessible.name: "Compositor shortcut snippet"
+                Accessible.description: "Read-only shortcut configuration snippet for the selected compositor"
                 textFormat: TextEdit.PlainText
                 readOnly: true
                 text: root.snippetFor(root.compositor)
@@ -162,8 +164,10 @@ AppScrollView {
             component ShortcutField: HotkeyField {
                 id: field
                 required property string fieldKey
+                property string accessibleLabel: ""
 
                 Layout.preferredWidth: 200
+                label: accessibleLabel
                 sequence: App.settings.values[fieldKey] || ""
                 Connections {
                     target: App.settings
@@ -188,6 +192,7 @@ AppScrollView {
                     description: modelData.hint
                     ShortcutField {
                         fieldKey: modelData.key
+                        accessibleLabel: modelData.label
                     }
                 }
             }

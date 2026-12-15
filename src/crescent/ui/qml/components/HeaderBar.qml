@@ -68,6 +68,7 @@ Rectangle {
             onModelChanged: syncIndex()
             onActivated: App.switchProfile(model[currentIndex])
             Accessible.name: "Active profile"
+            Accessible.description: "Switch the active translation profile"
             Connections {
                 target: App
                 function onStateChanged() { profileSelector.syncIndex() }
@@ -79,6 +80,9 @@ Rectangle {
             objectName: "languageChip"
             text: root.languageChipText
             Layout.maximumWidth: 220
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.description: "Change source and target languages"
             onClicked: languagePopup.open()
         }
 
@@ -91,13 +95,18 @@ Rectangle {
             width: 280
             padding: 12
             modal: false
+            focus: true
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            onOpened: headerSrcLangCombo.forceActiveFocus(Qt.TabFocusReason)
 
             background: Rectangle {
                 color: Colors.colors.mantle
                 radius: Colors.metrics.radiusMd
                 border.width: 1
                 border.color: Colors.colors.border
+                Accessible.role: Accessible.Dialog
+                Accessible.name: "Languages"
+                Accessible.description: "Choose the source and target translation languages"
             }
 
             contentItem: ColumnLayout {
@@ -195,8 +204,24 @@ Rectangle {
             hoverEnabled: true
             implicitWidth: runningRow.implicitWidth + 22
             implicitHeight: Colors.metrics.chipHeight + 4
+            activeFocusOnTab: true
             onClicked: App.togglePause()
+            Accessible.role: Accessible.Button
             Accessible.name: App.running ? "Pause translation" : "Start translating"
+            Accessible.description: "Toggle automatic translation"
+            Accessible.focusable: true
+
+            function activate() {
+                statusPill.clicked()
+            }
+            Keys.onReturnPressed: function(event) {
+                statusPill.activate()
+                event.accepted = true
+            }
+            Keys.onEnterPressed: function(event) {
+                statusPill.activate()
+                event.accepted = true
+            }
             ToolTip.visible: hovered
             ToolTip.delay: 350
             ToolTip.text: App.running ? "Click to pause translation" : "Click to start translating"
@@ -210,8 +235,13 @@ Rectangle {
                                : Qt.rgba(Colors.colors.success.r, Colors.colors.success.g, Colors.colors.success.b, 0.13)
                     return statusPill.hovered ? Colors.colors.cardHover : Colors.colors.surface0
                 }
+                border.width: statusPill.visualFocus ? 2 : 0
+                border.color: Colors.colors.accent
                 Behavior on color {
-                    ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                    ColorAnimation {
+                        duration: Colors.motionDuration(120)
+                        easing.type: Easing.OutCubic
+                    }
                 }
             }
 

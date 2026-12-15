@@ -5,6 +5,15 @@ Item {
     id: root
 
     property int nextId: 1
+    readonly property string lastMessage: {
+        if (toastModel.count <= 0)
+            return ""
+        return String(toastModel.get(toastModel.count - 1).message || "")
+    }
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: lastMessage
+    Accessible.description: lastMessage !== "" ? "Notification" : ""
+    Accessible.focusable: false
     ListModel { id: toastModel }
 
     function show(message) {

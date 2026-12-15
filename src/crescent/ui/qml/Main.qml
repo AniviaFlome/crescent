@@ -16,6 +16,15 @@ ApplicationWindow {
     title: "Crescent — " + App.activeProfile
     color: Colors.colors.windowBg
 
+    Component.onCompleted: Colors.setReducedMotion(!!App.settings.values.reduce_motion)
+
+    Connections {
+        target: App.settings
+        function onValuesChanged() {
+            Colors.setReducedMotion(!!App.settings.values.reduce_motion)
+        }
+    }
+
     palette.window: Colors.colors.base
     palette.windowText: Colors.colors.textPrimary
     palette.base: Colors.colors.inputBg
@@ -120,7 +129,14 @@ ApplicationWindow {
     Shortcut {
         sequence: App.shortcuts.palette
         enabled: !App.hotkeyCaptureActive
-        onActivated: commandPalette.visible ? commandPalette.close() : commandPalette.open()
+        onActivated: {
+            if (commandPalette.visible) {
+                commandPalette.close()
+            } else {
+                commandPalette.previousFocus = window.activeFocusItem
+                commandPalette.open()
+            }
+        }
     }
     Shortcut { sequence: App.shortcuts.minimize; enabled: !App.hotkeyCaptureActive; onActivated: App.minimizeWindow() }
 

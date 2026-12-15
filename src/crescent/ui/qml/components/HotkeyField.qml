@@ -5,11 +5,18 @@ import Crescent 1.0
 TextField {
     id: root
     property string sequence: ""
+    property string label: ""
     signal captured(string sequence)
 
     implicitHeight: 36
     readOnly: true
     activeFocusOnPress: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.HotkeyField
+    Accessible.name: (label !== "" ? label : "Shortcut")
+                     + (sequence !== "" ? ": " + sequence : ", not set")
+    Accessible.description: "Press a key combination to bind it; Escape clears it; Tab moves to the next field"
+    Accessible.focusable: true
     placeholderText: "Press a key combination"
     text: root.sequence
     horizontalAlignment: Text.AlignHCenter
@@ -30,8 +37,8 @@ TextField {
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: Colors.colors.inputBg
-        border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent : Colors.colors.inputBorder
+        border.width: (root.activeFocus || root.visualFocus) ? 2 : 1
+        border.color: (root.activeFocus || root.visualFocus) ? Colors.colors.accent : Colors.colors.inputBorder
     }
 
     function keyName(key) {

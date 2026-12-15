@@ -8,14 +8,38 @@ CheckBox {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: root.text
+    Accessible.checkable: true
+    Accessible.checked: root.checked
+    Accessible.focusable: true
+
+    function activate() {
+        if (!root.enabled)
+            return
+        root.checked = !root.checked
+        root.toggled()
+        root.clicked()
+    }
+
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
 
     indicator: Rectangle {
         implicitWidth: 18
         implicitHeight: 18
         radius: 4
         color: root.checked ? Colors.colors.accent : Colors.colors.inputBg
-        border.width: 1
-        border.color: root.checked ? Colors.colors.accent : Colors.colors.inputBorder
+        border.width: root.visualFocus ? 2 : 1
+        border.color: root.visualFocus ? Colors.colors.accent
+                      : (root.checked ? Colors.colors.accent : Colors.colors.inputBorder)
 
         IconImage {
             visible: root.checked

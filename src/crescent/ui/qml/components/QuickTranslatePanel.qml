@@ -10,7 +10,12 @@ Item {
     visible: App.quickTranslateVisible
     z: 70
     focus: visible
+    Accessible.role: Accessible.Dialog
+    Accessible.name: "Quick translate"
+    Accessible.description: "Translate typed, pasted, clipboard, subtitle, or image text. Escape closes."
+    Accessible.focusable: true
 
+    property Item previousFocus: null
     readonly property var quickProgress: App.quickTranslateProgress || ({})
 
     function submit() {
@@ -26,8 +31,18 @@ Item {
     }
 
     onVisibleChanged: {
-        if (visible)
-            Qt.callLater(function() { input.forceActiveFocus() })
+        if (visible) {
+            previousFocus = Window.activeFocusItem
+            Qt.callLater(function() {
+                if (root.visible && input)
+                    input.forceActiveFocus(Qt.TabFocusReason)
+            })
+        } else {
+            var target = previousFocus
+            previousFocus = null
+            if (target && target.visible)
+                Qt.callLater(function() { target.forceActiveFocus(Qt.OtherFocusReason) })
+        }
     }
 
     Keys.onEscapePressed: function(event) {
@@ -64,6 +79,8 @@ Item {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 660)
         height: Math.min(parent.height - 48, 580)
+        Accessible.role: Accessible.Dialog
+        Accessible.name: "Quick translate dialog"
         radius: Colors.metrics.radiusLg
         color: Colors.colors.mantle
         border.width: 1
@@ -121,6 +138,7 @@ Item {
                 textFormat: TextEdit.PlainText
                 placeholderText: "Type or paste text (or select a passage and press Translate)…"
                 Accessible.name: "Text to translate"
+                Accessible.description: "Press Ctrl+Enter to translate; Escape closes the panel"
                 Keys.onPressed: function(event) {
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                             && (event.modifiers & Qt.ControlModifier)) {
@@ -250,6 +268,8 @@ Item {
                 ProgressBar {
                     id: progressBar
                     objectName: "quickTranslateProgressBar"
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: "Translation progress"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 4
                     visible: App.quickTranslateBusy
@@ -339,6 +359,11 @@ Item {
                             objectName: "quickTranslateResultSrc"
                             Layout.fillWidth: true
                             visible: App.quickTranslateSrc !== ""
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: "Result source text"
+                            Accessible.description: "Read-only original text"
+                            Accessible.focusable: true
+                            activeFocusOnTab: true
                             implicitHeight: contentHeight
                             text: App.quickTranslateSrc
                             textFormat: TextEdit.PlainText
@@ -364,6 +389,11 @@ Item {
                             objectName: "quickTranslateResultDst"
                             Layout.fillWidth: true
                             visible: App.quickTranslateDst !== ""
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: "Translation result"
+                            Accessible.description: "Read-only translated text"
+                            Accessible.focusable: true
+                            activeFocusOnTab: true
                             implicitHeight: contentHeight
                             text: App.quickTranslateDst
                             textFormat: TextEdit.PlainText

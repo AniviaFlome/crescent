@@ -595,6 +595,7 @@ ColumnLayout {
                     configKey: "overlay_text_color"
                     trimmed: true
                     placeholderText: "#cdd6f4"
+                    Accessible.name: "Overlay text color"
                 }
             }
 
@@ -607,6 +608,7 @@ ColumnLayout {
                     configKey: "overlay_src_color"
                     trimmed: true
                     placeholderText: "#a6adc8"
+                    Accessible.name: "Overlay source color"
                 }
             }
 
@@ -619,6 +621,7 @@ ColumnLayout {
                     configKey: "overlay_plate_color"
                     trimmed: true
                     placeholderText: "#11111b"
+                    Accessible.name: "Overlay plate color"
                 }
             }
 
@@ -631,6 +634,7 @@ ColumnLayout {
                     configKey: "overlay_edge_color"
                     trimmed: true
                     placeholderText: "#cdd6f4"
+                    Accessible.name: "Overlay edge color"
                 }
             }
 
@@ -730,6 +734,7 @@ ColumnLayout {
                     configKey: "overlay_region_edge_color"
                     trimmed: true
                     placeholderText: "#cba6f7"
+                    Accessible.name: "Region edge color"
                 }
             }
 

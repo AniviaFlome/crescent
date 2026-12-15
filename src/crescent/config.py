@@ -1393,6 +1393,7 @@ class AppConfig:
     onboarding_wizard_version: int = 1
     theme: str = "graphite"  # graphite | mocha | macchiato | frappe | latte | system
     accent: str = "amber"
+    reduce_motion: bool = False  # disable UI transitions/animations
     active_profile: str = "default"
     profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
     config_version: int = 2  # schema version for one-time default migrations

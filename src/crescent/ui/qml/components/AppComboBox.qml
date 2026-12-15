@@ -13,7 +13,12 @@ ComboBox {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     hoverEnabled: true
+    activeFocusOnTab: true
     opacity: root.enabled ? 1.0 : 0.55
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: root.displayText
+    Accessible.description: "Use arrow keys to change the selection"
+    Accessible.focusable: true
 
     displayText: {
         var cur = currentText
@@ -23,8 +28,8 @@ ComboBox {
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
-        border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent
+        border.width: (root.activeFocus || root.visualFocus) ? 2 : 1
+        border.color: (root.activeFocus || root.visualFocus) ? Colors.colors.accent
                       : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 
@@ -50,6 +55,12 @@ ComboBox {
         id: itemDelegate
         width: ListView.view ? ListView.view.width : Math.max(0, root.width - 8)
         height: 28
+        activeFocusOnTab: true
+        Accessible.role: Accessible.ListItem
+        Accessible.name: root.displayFor ? root.displayFor(modelData) : String(modelData)
+        Accessible.checkable: true
+        Accessible.checked: root.currentIndex === index
+        Accessible.focusable: true
 
         contentItem: Text {
             text: root.displayFor ? root.displayFor(modelData) : modelData
@@ -69,12 +80,15 @@ ComboBox {
         y: root.height + 4
         width: root.width
         padding: 4
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
             color: Colors.colors.mantle
             radius: Colors.metrics.radiusSm
             border.width: 1
             border.color: Colors.colors.border
+            Accessible.role: Accessible.Dialog
+            Accessible.name: "Options"
         }
 
         contentItem: ListView {

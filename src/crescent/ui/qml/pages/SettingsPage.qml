@@ -7,6 +7,7 @@ import "../settings"
 
 Item {
     id: page
+    Accessible.name: "Settings"
 
     readonly property var categories: [
         { icon: "sliders-horizontal", label: "General", keywords: "theme accent font live behavior tray clipboard history api dictionary jmdict edict yomitan jisho tokenizer furigana offline lookup tts speech duck ducking anki ankiconnect note type model deck fields tags duplicate context sentence config" },
@@ -147,6 +148,13 @@ Item {
                         font.pixelSize: Colors.metrics.fontCaption
                         placeholderText: "Search settings…"
                         Accessible.name: "Filter settings categories"
+                        Accessible.description: "Search all settings by keyword; Escape clears"
+                        Keys.onEscapePressed: function(event) {
+                            if (text !== "") {
+                                text = ""
+                                event.accepted = true
+                            }
+                        }
                         onTextChanged: {
                             page.rebuildSearchResults(text)
                         }
@@ -189,15 +197,29 @@ Item {
                                     active: index === App.settingsPage
                                     opacity: page.matchesFilter(index) ? 1.0 : 0.38
                                     onClicked: App.setSettingsPage(index)
-                                    Keys.onUpPressed: {
+                                    Keys.onUpPressed: function(event) {
                                         var prev = (index + navRepeater.count - 1) % navRepeater.count
                                         App.setSettingsPage(prev)
                                         navRepeater.itemAt(prev).forceActiveFocus(Qt.TabFocusReason)
+                                        event.accepted = true
                                     }
-                                    Keys.onDownPressed: {
+                                    Keys.onDownPressed: function(event) {
                                         var next = (index + 1) % navRepeater.count
                                         App.setSettingsPage(next)
                                         navRepeater.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+                                        event.accepted = true
+                                    }
+                                    Keys.onPressed: function(event) {
+                                        if (event.key === Qt.Key_Home) {
+                                            App.setSettingsPage(0)
+                                            navRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+                                            event.accepted = true
+                                        } else if (event.key === Qt.Key_End) {
+                                            var last = navRepeater.count - 1
+                                            App.setSettingsPage(last)
+                                            navRepeater.itemAt(last).forceActiveFocus(Qt.TabFocusReason)
+                                            event.accepted = true
+                                        }
                                     }
                                 }
                             }
@@ -278,9 +300,34 @@ Item {
                             Layout.fillWidth: true
                             implicitHeight: hitCol.implicitHeight + 24
                             radius: Colors.metrics.radiusMd
-                            color: hitMouse.containsMouse ? Colors.colors.surface0 : Colors.colors.mantle
-                            border.width: 1
-                            border.color: hitMouse.containsMouse ? Colors.colors.accent : Colors.colors.border
+                            color: hitMouse.containsMouse || hitCard.activeFocus
+                                   ? Colors.colors.surface0 : Colors.colors.mantle
+                            border.width: (hitMouse.containsMouse || hitCard.activeFocus) ? 2 : 1
+                            border.color: (hitMouse.containsMouse || hitCard.activeFocus)
+                                          ? Colors.colors.accent : Colors.colors.border
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: hitCard.modelData.label
+                            Accessible.description: (hitCard.modelData.category || "")
+                                                    + (hitCard.modelData.card ? " · " + hitCard.modelData.card : "")
+                                                    + (hitCard.modelData.description ? ". " + hitCard.modelData.description : "")
+                            Accessible.focusable: true
+                            Accessible.onPressAction: page.jumpToResult(hitCard.modelData)
+                            function activate() {
+                                page.jumpToResult(hitCard.modelData)
+                            }
+                            Keys.onReturnPressed: function(event) {
+                                hitCard.activate()
+                                event.accepted = true
+                            }
+                            Keys.onEnterPressed: function(event) {
+                                hitCard.activate()
+                                event.accepted = true
+                            }
+                            Keys.onSpacePressed: function(event) {
+                                hitCard.activate()
+                                event.accepted = true
+                            }
 
                             ColumnLayout {
                                 id: hitCol
@@ -322,7 +369,10 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: page.jumpToResult(hitCard.modelData)
+                                onClicked: {
+                                    hitCard.forceActiveFocus(Qt.MouseFocusReason)
+                                    page.jumpToResult(hitCard.modelData)
+                                }
                             }
                         }
                     }
@@ -397,10 +447,14 @@ Item {
         anchors.centerIn: Overlay.overlay
         width: Math.min(420, page.width - 32)
         padding: 16
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: resetCancelButton.forceActiveFocus(Qt.OtherFocusReason)
         contentItem: ColumnLayout {
             spacing: 16
             Text {
                 Layout.fillWidth: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
                 text: "Reset every setting and the provider chain to their defaults? This updates the draft only — Discard restores your saved settings, or Save afterwards to apply. Your profiles and profile order are kept."
                 color: Colors.colors.textPrimary
                 font.family: Colors.fontFamily
@@ -412,6 +466,7 @@ Item {
                 spacing: 8
                 Item { Layout.fillWidth: true }
                 AppButton {
+                    id: resetCancelButton
                     text: "Cancel"
                     variant: "ghost"
                     onClicked: resetDialog.reject()
@@ -428,6 +483,9 @@ Item {
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.border
+            Accessible.role: Accessible.Dialog
+            Accessible.name: "Reset all settings?"
+            Accessible.description: "Confirms resetting all settings to defaults; Escape cancels"
         }
         onAccepted: App.resetSettingsToDefaults()
     }

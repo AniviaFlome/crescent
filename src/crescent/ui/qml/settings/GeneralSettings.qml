@@ -81,9 +81,24 @@ AppScrollView {
                             swatchColor: Colors.colors[modelData]
                             label: Colors.accentLabel(modelData)
                             selected: App.settings.values.accent === modelData
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.description: selected ? "Selected accent color" : "Select accent color"
                             onClicked: App.setAccent(modelData)
                         }
                     }
+                }
+            }
+
+            SettingRow {
+                resetKey: "reduce_motion"
+                label: "Reduce motion"
+                description: "Disable UI transitions and pulsing indicators"
+                SettingSwitch {
+                    objectName: "reduceMotionSwitch"
+                    configKey: "reduce_motion"
+                    Accessible.name: "Reduce motion"
+                    Accessible.description: "Disable UI transitions and pulsing indicators"
                 }
             }
         }
@@ -290,6 +305,7 @@ AppScrollView {
                     Layout.preferredWidth: 240
                     configKey: "dict_jmdict_path"
                     placeholderText: "Empty = default XDG dictionary folder"
+                    Accessible.name: "Local dictionary path"
                 }
             }
 
@@ -476,6 +492,8 @@ AppScrollView {
                     SettingTextField {
                         Layout.preferredWidth: 220
                         configKey: "tts_voice"
+                        Accessible.name: "TTS voice"
+                        Accessible.description: "eSpeak voice, spd-say voice, Piper ONNX path, or edge-tts voice"
                     }
                     AppButton {
                         objectName: "ttsRefreshVoicesButton"
@@ -766,6 +784,7 @@ AppScrollView {
                     Layout.preferredWidth: 220
                     configKey: "anki_host"
                     trimmed: true
+                    Accessible.name: "Anki host"
                 }
             }
             SettingRow {
@@ -776,6 +795,7 @@ AppScrollView {
                     Layout.preferredWidth: 200
                     configKey: "anki_deck"
                     trimmed: true
+                    Accessible.name: "Anki deck"
                 }
             }
             SettingRow {
@@ -786,6 +806,7 @@ AppScrollView {
                     Layout.preferredWidth: 200
                     configKey: "anki_model"
                     trimmed: true
+                    Accessible.name: "Anki note type"
                 }
             }
             SettingRow {
@@ -796,6 +817,7 @@ AppScrollView {
                     Layout.preferredWidth: 180
                     configKey: "anki_front_field"
                     trimmed: true
+                    Accessible.name: "Anki front field"
                 }
             }
             SettingRow {
@@ -806,6 +828,7 @@ AppScrollView {
                     Layout.preferredWidth: 180
                     configKey: "anki_back_field"
                     trimmed: true
+                    Accessible.name: "Anki back field"
                 }
             }
             SettingRow {
@@ -873,6 +896,7 @@ AppScrollView {
                     Layout.preferredWidth: 180
                     configKey: "anki_context_field"
                     trimmed: true
+                    Accessible.name: "Anki context field"
                 }
             }
             SettingRow {

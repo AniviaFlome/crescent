@@ -6,6 +6,7 @@ import "../components"
 
 Item {
     id: page
+    Accessible.name: "Diagnostics"
 
     function formatBytes(value) {
         var n = Number(value || 0)
@@ -453,6 +454,11 @@ Item {
                         Layout.preferredHeight: Math.max(260, contentHeight + topPadding + bottomPadding)
                         readOnly: true
                         selectByMouse: true
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: "Diagnostics report"
+                        Accessible.description: "Read-only diagnostic details"
+                        Accessible.focusable: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextArea.Wrap
                         text: App.diagnosticsReport
@@ -462,8 +468,9 @@ Item {
                         background: Rectangle {
                             radius: Colors.metrics.radiusSm
                             color: Colors.colors.inputBg
-                            border.width: 1
-                            border.color: Colors.colors.inputBorder
+                            border.width: (parent.activeFocus || parent.visualFocus) ? 2 : 1
+                            border.color: (parent.activeFocus || parent.visualFocus)
+                                          ? Colors.colors.accent : Colors.colors.inputBorder
                         }
                     }
                 }

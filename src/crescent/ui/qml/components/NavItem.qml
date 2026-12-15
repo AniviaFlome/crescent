@@ -11,7 +11,27 @@ ItemDelegate {
     property bool collapsed: false
 
     implicitHeight: 32
+    activeFocusOnTab: true
+    Accessible.role: Accessible.PageTab
     Accessible.name: label
+    Accessible.description: active ? "Current settings category" : ("Open " + label + " settings")
+    Accessible.checkable: true
+    Accessible.checked: active
+    Accessible.focusable: true
+
+    function activate() {
+        root.clicked()
+    }
+
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+
     ToolTip.visible: hovered && collapsed
     ToolTip.text: label
     ToolTip.delay: 400
@@ -53,7 +73,7 @@ ItemDelegate {
         radius: Colors.metrics.radiusSm
         color: root.active ? Colors.colors.accentFaint
                              : (root.hovered ? Colors.colors.cardHover : "transparent")
-        border.width: root.visualFocus ? 1 : 0
+        border.width: root.visualFocus ? 2 : 0
         border.color: Colors.colors.accent
 
         Rectangle {

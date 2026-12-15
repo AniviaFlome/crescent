@@ -10,6 +10,7 @@ RowLayout {
     property string configKey: ""
     property int fieldWidth: 240
     property bool revealed: false
+    property string label: ""
 
     spacing: 6
     onVisibleChanged: {
@@ -26,7 +27,8 @@ RowLayout {
     // with the card's right edge (same rule as SettingRow's reset slot).
     IconButton {
         iconName: root.revealed ? "eye-off" : "eye"
-        tooltip: root.revealed ? "Hide API key" : "Show API key"
+        tooltip: (root.label !== "" ? root.label + ": " : "")
+                 + (root.revealed ? "hide API key" : "show API key")
         onClicked: root.revealed = !root.revealed
     }
 
@@ -35,5 +37,7 @@ RowLayout {
         configKey: root.configKey
         secret: !root.revealed
         trimmed: true
+        Accessible.name: root.label !== "" ? root.label : "API key"
+        Accessible.description: root.revealed ? "API key, visible" : "API key, masked"
     }
 }

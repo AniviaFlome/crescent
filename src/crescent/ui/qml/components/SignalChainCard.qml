@@ -36,10 +36,15 @@ Rectangle {
                 opacity: root.active ? 1 : 0.6
 
                 SequentialAnimation on opacity {
-                    running: root.active
+                    id: chainPulse
+                    running: root.active && !Colors.reducedMotion
                     loops: Animation.Infinite
-                    NumberAnimation { to: 0.35; duration: 600 }
-                    NumberAnimation { to: 1.0; duration: 600 }
+                    onRunningChanged: {
+                        if (!running)
+                            parent.opacity = 1.0
+                    }
+                    NumberAnimation { to: 0.35; duration: Colors.motionDuration(600) }
+                    NumberAnimation { to: 1.0; duration: Colors.motionDuration(600) }
                 }
             }
             Text {

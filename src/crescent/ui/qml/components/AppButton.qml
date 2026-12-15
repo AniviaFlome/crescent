@@ -20,7 +20,25 @@ Button {
     font.weight: Font.Medium
     font.letterSpacing: 0.1
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
     Accessible.name: text
+    Accessible.focusable: true
+    Accessible.description: root.enabled ? "" : (text + " (disabled)")
+
+    function activate() {
+        if (root.enabled)
+            root.clicked()
+    }
+
+    Keys.onReturnPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
+    Keys.onEnterPressed: function(event) {
+        root.activate()
+        event.accepted = true
+    }
 
     readonly property color tint: {
         if (!root.enabled) return Colors.colors.textMuted
@@ -53,7 +71,10 @@ Button {
                              : (root.hovered ? Colors.colors.cardHover : Colors.colors.inputBg)
         }
         Behavior on color {
-            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+            ColorAnimation {
+                duration: Colors.motionDuration(120)
+                easing.type: Easing.OutCubic
+            }
         }
         border.width: !root.enabled ? 0
                       : (root.visualFocus ? 2

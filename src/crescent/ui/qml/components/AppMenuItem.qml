@@ -7,6 +7,12 @@ MenuItem {
 
     implicitHeight: 32
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.MenuItem
+    Accessible.name: root.text
+    Accessible.focusable: true
+    Accessible.checkable: root.checkable
+    Accessible.checked: root.checked
 
     contentItem: Text {
         text: root.text
@@ -21,6 +27,9 @@ MenuItem {
 
     background: Rectangle {
         radius: 4
-        color: root.hovered ? Colors.colors.cardHover : "transparent"
+        color: (root.highlighted || root.hovered || root.visualFocus)
+               ? Colors.colors.cardHover : "transparent"
+        border.width: root.visualFocus ? 1 : 0
+        border.color: Colors.colors.accent
     }
 }

@@ -7,7 +7,16 @@ import "../components"
 Item {
     id: page
     property int activeTab: 0
+    Accessible.name: "Profiles"
 
+    function focusSubTab(idx) {
+        var count = 4
+        var next = ((idx % count) + count) % count
+        page.activeTab = next
+        var item = profileSubTabs.itemAt(next)
+        if (item)
+            item.forceActiveFocus(Qt.TabFocusReason)
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -49,6 +58,10 @@ Item {
                     spacing: 0
                     focus: true
                     activeFocusOnTab: true
+                    keyNavigationEnabled: true
+                    Accessible.role: Accessible.List
+                    Accessible.name: "Profiles"
+                    Accessible.description: "Use arrow keys to select, Enter or Space to switch, Ctrl+Up and Ctrl+Down to reorder"
                     model: App.profiles
                     ScrollBar.vertical: AppScrollBar {}
                     property int dragFrom: -1
@@ -72,15 +85,35 @@ Item {
                         if (currentIndex < count - 1)
                             currentIndex++
                     }
-                    Keys.onReturnPressed: {
+                    Keys.onReturnPressed: function(event) {
                         var names = App.profiles.names || []
                         if (currentIndex >= 0 && currentIndex < names.length)
                             App.switchProfile(names[currentIndex])
+                        event.accepted = true
                     }
-                    Keys.onEnterPressed: {
+                    Keys.onEnterPressed: function(event) {
                         var names = App.profiles.names || []
                         if (currentIndex >= 0 && currentIndex < names.length)
                             App.switchProfile(names[currentIndex])
+                        event.accepted = true
+                    }
+                    Keys.onSpacePressed: function(event) {
+                        var names = App.profiles.names || []
+                        if (currentIndex >= 0 && currentIndex < names.length)
+                            App.switchProfile(names[currentIndex])
+                        event.accepted = true
+                    }
+                    Keys.onPressed: function(event) {
+                        if ((event.modifiers & Qt.ControlModifier)
+                                && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                            var from = currentIndex
+                            var target = from + (event.key === Qt.Key_Up ? -1 : 1)
+                            if (from >= 0 && target >= 0 && target < count) {
+                                App.moveProfile(from, target)
+                                currentIndex = target
+                            }
+                            event.accepted = true
+                        }
                     }
 
                     delegate: ItemDelegate {
@@ -91,18 +124,38 @@ Item {
                         leftPadding: 6
                         rightPadding: 12
                         hoverEnabled: true
+                        activeFocusOnTab: true
                         onClicked: App.switchProfile(model.name)
+                        Accessible.role: Accessible.ListItem
                         Accessible.name: model.name + (model.active ? ", active profile" : "")
+                        Accessible.description: (model.langText || "") + ", " + (model.regionText || "")
+                                               + (model.dirty ? ", unsaved changes" : "")
+                        Accessible.checkable: true
+                        Accessible.checked: !!model.active
+                        Accessible.focusable: true
+                        Keys.onReturnPressed: function(event) {
+                            App.switchProfile(model.name)
+                            event.accepted = true
+                        }
+                        Keys.onEnterPressed: function(event) {
+                            App.switchProfile(model.name)
+                            event.accepted = true
+                        }
 
                         background: Rectangle {
                             radius: Colors.metrics.radiusSm
                             color: model.active ? Colors.colors.accentFaint
                                 : (profileDelegate.hovered || (ListView.view && ListView.view.currentIndex === index)
                                    ? Colors.colors.cardHover : "transparent")
-                            border.width: profileDelegate.activeFocus ? 1 : 0
+                            border.width: (profileDelegate.activeFocus
+                                          || (ListView.view && ListView.view.activeFocus
+                                              && ListView.view.currentIndex === index)) ? 2 : 0
                             border.color: Colors.colors.accent
                             Behavior on color {
-                                ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                ColorAnimation {
+                                    duration: Colors.motionDuration(120)
+                                    easing.type: Easing.OutCubic
+                                }
                             }
 
                             Rectangle {
@@ -141,6 +194,9 @@ Item {
                                     anchors.fill: parent
                                     cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                     preventStealing: true
+                                    Accessible.role: Accessible.Grip
+                                    Accessible.name: "Drag to reorder " + model.name
+                                    Accessible.description: "Use Ctrl+Up or Ctrl+Down in the profile list for keyboard reordering"
                                     ToolTip.visible: containsMouse && !held
                                     ToolTip.text: "Drag to reorder"
                                     ToolTip.delay: 500
@@ -245,6 +301,7 @@ Item {
                     spacing: 4
 
                     Repeater {
+                        id: profileSubTabs
                         model: ["Capture & Region", "Overlay", "OCR & Glossary", "Game & Hooks"]
                         AbstractButton {
                             id: subTab
@@ -255,15 +312,43 @@ Item {
                             implicitWidth: subTabLabel.implicitWidth + 20
                             implicitHeight: 30
                             hoverEnabled: true
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.PageTab
+                            Accessible.name: modelData
+                            Accessible.description: selected ? "Current profile tab" : "Show " + modelData
+                            Accessible.checkable: true
+                            Accessible.checked: selected
+                            Accessible.focusable: true
                             onClicked: {
                                 page.activeTab = index
                                 if (detailScroll.contentItem)
                                     detailScroll.contentItem.contentY = 0
                             }
+                            function activate() {
+                                subTab.clicked()
+                            }
+                            Keys.onReturnPressed: function(event) {
+                                subTab.activate()
+                                event.accepted = true
+                            }
+                            Keys.onEnterPressed: function(event) {
+                                subTab.activate()
+                                event.accepted = true
+                            }
+                            Keys.onLeftPressed: function(event) {
+                                page.focusSubTab(index - 1)
+                                event.accepted = true
+                            }
+                            Keys.onRightPressed: function(event) {
+                                page.focusSubTab(index + 1)
+                                event.accepted = true
+                            }
                             background: Rectangle {
                                 radius: 6
                                 color: subTab.selected ? Colors.colors.surface0
                                        : (subTab.hovered ? Colors.colors.cardHover : "transparent")
+                                border.width: subTab.visualFocus ? 2 : 0
+                                border.color: Colors.colors.accent
                             }
                             contentItem: Text {
                                 id: subTabLabel
@@ -412,6 +497,8 @@ Item {
                 id: newName
                 Layout.fillWidth: true
                 placeholderText: "Profile name"
+                Accessible.name: "Profile name"
+                Accessible.description: "Enter a unique name for the new profile"
                 onTextChanged: {
                     if (newDialog.visible)
                         newDialog.standardButton(Dialog.Ok).enabled = newDialog.canCreate
@@ -436,6 +523,9 @@ Item {
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.border
+            Accessible.role: Accessible.Dialog
+            Accessible.name: "New profile"
+            Accessible.description: "Name the new profile; Enter creates it when valid, Escape cancels"
         }
         onAccepted: App.createProfile(newName.text.trim())
     }
@@ -446,8 +536,15 @@ Item {
         anchors.centerIn: Overlay.overlay
         width: Math.min(380, page.width - 32)
         standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var cancelButton = deleteDialog.standardButton(Dialog.Cancel)
+            if (cancelButton)
+                cancelButton.forceActiveFocus(Qt.OtherFocusReason)
+        }
         contentItem: Text {
             width: deleteDialog.availableWidth
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
             text: "Delete '" + App.activeProfile + "'? This cannot be undone."
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
@@ -459,6 +556,9 @@ Item {
             radius: Colors.metrics.radiusLg
             border.width: 1
             border.color: Colors.colors.border
+            Accessible.role: Accessible.Dialog
+            Accessible.name: "Delete profile?"
+            Accessible.description: "Confirms deleting the active profile; Escape cancels"
         }
         onAccepted: App.deleteProfile(App.activeProfile)
     }

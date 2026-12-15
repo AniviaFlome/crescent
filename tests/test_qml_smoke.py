@@ -881,6 +881,102 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         controller.setCurrentPage(0)
         QTest.qWait(20)
 
+        # Task 5.5: keyboard activation, Escape handling, focus order, focus
+        # restoration, and reduced-motion wiring on the real QML tree.
+        controller.resetOnboarding()
+        QTest.qWait(40)
+        assert item("onboardingWizard").isVisible()
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        QTest.qWait(40)
+        assert not controller.onboardingVisible
+        assert not item("onboardingWizard").isVisible()
+
+        controller.setCurrentPage(3)
+        controller.setSettingsPage(0)
+        QTest.qWait(40)
+        reduce_switch = item("reduceMotionSwitch")
+        reduce_switch.forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(20)
+        assert controller.colors.reducedMotion is False
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        QTest.qWait(30)
+        assert controller.settings.values["reduce_motion"] is True
+        assert reduce_switch.property("checked") is True
+        assert controller.colors.reducedMotion is True
+        assert controller.colors.motionDuration(120) == 0
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        QTest.qWait(30)
+        assert controller.settings.values["reduce_motion"] is False
+        assert controller.colors.reducedMotion is False
+        assert not controller.settings.dirty
+
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+        tab_two = item("navigationPage2")
+        tab_two.forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(20)
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        QTest.qWait(30)
+        assert controller.currentPage == 2
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+        tab_three = item("navigationPage3")
+        tab_three.forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(20)
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        QTest.qWait(30)
+        assert controller.currentPage == 3
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+
+        start_button = item("startCaptureButton")
+        was_running = controller.running
+        start_button.forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(20)
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        QTest.qWait(40)
+        assert controller.running is not was_running
+        if controller.running:
+            QTest.keyClick(window, Qt.Key.Key_Return)
+            QTest.qWait(40)
+            assert controller.running is was_running
+
+        item("liveProfileSelector").forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(20)
+        tab_names = []
+        for _ in range(20):
+            QTest.keyClick(window, Qt.Key.Key_Tab)
+            QTest.qWait(15)
+            focused = window.activeFocusItem()
+            tab_names.append(focused.objectName() if focused is not None else None)
+        assert "navigationPage0" in tab_names, tab_names
+        assert "captureOnceButton" in tab_names, tab_names
+        assert tab_names.index("navigationPage0") < tab_names.index("captureOnceButton")
+
+        capture_button = item("captureOnceButton")
+        capture_button.forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(20)
+        controller.openQuickTranslate()
+        QTest.qWait(50)
+        assert controller.quickTranslateVisible
+        assert item("quickTranslatePanel").isVisible()
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        QTest.qWait(40)
+        assert not controller.quickTranslateVisible
+        assert not item("quickTranslatePanel").isVisible()
+        assert capture_button.hasActiveFocus()
+
+        palette = window.findChild(QObject, "commandPalette")
+        assert palette is not None
+        assert QMetaObject.invokeMethod(palette, "open")
+        QTest.qWait(40)
+        assert palette.property("visible")
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        QTest.qWait(40)
+        assert not palette.property("visible")
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+
         # Close-to-tray and minimize hide the window when a tray host is
         # reported; the compositor's minimize support is not involved.
         controller.cfg.close_to_tray = True

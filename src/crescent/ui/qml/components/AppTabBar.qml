@@ -9,6 +9,8 @@ Rectangle {
     implicitHeight: Colors.metrics.tabBarHeight
     color: Colors.colors.base
     Layout.fillWidth: true
+    Accessible.role: Accessible.PageTabList
+    Accessible.name: "Main navigation"
 
     readonly property var tabs: [
         "Console", "Profiles", "History", "Settings", "Diagnostics"
@@ -39,9 +41,15 @@ Rectangle {
                 implicitWidth: tabLabel.implicitWidth + 24
                 implicitHeight: Colors.metrics.tabBarHeight
                 hoverEnabled: true
+                activeFocusOnTab: true
                 checked: App.currentPage === index
                 onClicked: App.setCurrentPage(index)
+                Accessible.role: Accessible.PageTab
                 Accessible.name: modelData
+                Accessible.description: tab.checked ? "Current page" : ("Switch to " + modelData)
+                Accessible.checkable: true
+                Accessible.checked: tab.checked
+                Accessible.focusable: true
 
                 Keys.onLeftPressed: {
                     var prev = (index + root.tabs.length - 1) % root.tabs.length
@@ -53,11 +61,35 @@ Rectangle {
                     App.setCurrentPage(next)
                     tabRepeater.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
                 }
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Home) {
+                        App.setCurrentPage(0)
+                        tabRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_End) {
+                        var last = root.tabs.length - 1
+                        App.setCurrentPage(last)
+                        tabRepeater.itemAt(last).forceActiveFocus(Qt.TabFocusReason)
+                        event.accepted = true
+                    }
+                }
+
+                function activate() {
+                    tab.clicked()
+                }
+                Keys.onReturnPressed: function(event) {
+                    tab.activate()
+                    event.accepted = true
+                }
+                Keys.onEnterPressed: function(event) {
+                    tab.activate()
+                    event.accepted = true
+                }
 
                 background: Rectangle {
                     color: tab.hovered && !tab.checked
                            ? Colors.colors.cardHover : "transparent"
-                    border.width: tab.visualFocus ? 1 : 0
+                    border.width: tab.visualFocus ? 2 : 0
                     border.color: Colors.colors.accent
                     radius: Colors.metrics.radiusSm
                 }

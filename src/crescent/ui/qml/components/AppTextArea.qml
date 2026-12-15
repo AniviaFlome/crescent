@@ -18,6 +18,11 @@ TextArea {
     font.pixelSize: Colors.metrics.fontBody
     padding: 10
     hoverEnabled: true
+    activeFocusOnTab: true
+    Accessible.role: Accessible.EditableText
+    Accessible.name: root.placeholderText !== "" ? root.placeholderText : "Text area"
+    Accessible.description: root.readOnly ? "Read-only text" : "Multiline text input; Tab moves to the next field"
+    Accessible.focusable: true
 
     function syncText(value, force) {
         var next = (value === undefined || value === null) ? "" : String(value)
@@ -30,8 +35,8 @@ TextArea {
     background: Rectangle {
         radius: Colors.metrics.radiusSm
         color: root.enabled ? Colors.colors.inputBg : Colors.colors.surface0
-        border.width: 1
-        border.color: root.activeFocus ? Colors.colors.accent
+        border.width: (root.activeFocus || root.visualFocus) ? 2 : 1
+        border.color: (root.activeFocus || root.visualFocus) ? Colors.colors.accent
                       : (root.hovered && root.enabled ? Colors.colors.borderStrong : Colors.colors.inputBorder)
     }
 
