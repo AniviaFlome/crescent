@@ -47,7 +47,7 @@ AppScrollView {
                 Layout.fillWidth: true
                 spacing: 8
                 Text {
-                    text: "Show the setup checklist on the Live page again."
+                    text: "Reopen the guided setup wizard for capabilities, capture, languages, test translation, and hotkeys."
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontSmall
@@ -55,7 +55,8 @@ AppScrollView {
                     Layout.fillWidth: true
                 }
                 AppButton {
-                    text: "Show onboarding"
+                    objectName: "openSetupWizardButton"
+                    text: "Open setup wizard"
                     variant: "secondary"
                     onClicked: App.resetOnboarding()
                 }

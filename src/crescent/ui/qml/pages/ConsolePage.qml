@@ -194,20 +194,15 @@ Item {
             }
         }
 
-        // -- onboarding + alerts (one gutter block) ------------------------
+        // -- alerts (one gutter block) -------------------------------------
         ColumnLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             Layout.topMargin: 12
             spacing: 8
-            visible: App.onboardingVisible || App.errorText !== ""
+            visible: App.errorText !== ""
                      || App.overlayOverlapsRegion || App.captureOverlapsApp || App.regionStale
-
-            OnboardingCard {
-                Layout.fillWidth: true
-                visible: App.onboardingVisible
-            }
 
             Banner {
                 Layout.fillWidth: true

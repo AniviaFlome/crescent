@@ -61,6 +61,11 @@ ApplicationWindow {
         }
     }
 
+    OnboardingWizard {
+        id: onboardingWizard
+        z: 80
+    }
+
     DropArea {
         id: fileDropArea
         objectName: "fileDropArea"

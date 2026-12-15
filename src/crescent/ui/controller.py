@@ -87,6 +87,14 @@ def _safe_portal_close(portal) -> None:
 
 class AppController(QObject):
     _WORKER_SHUTDOWN_WAIT_MS = 3000
+    _ONBOARDING_STEPS = 5
+    _ONBOARDING_HOTKEY_KEYS = (
+        "hotkey_region", "hotkey_capture", "hotkey_pause",
+        "hotkey_overlay", "hotkey_palette", "hotkey_minimize",
+    )
+    _ONBOARDING_SETTING_KEYS = (
+        "src_lang", "dst_lang", "global_hotkey",
+    ) + _ONBOARDING_HOTKEY_KEYS
     # UI state
     stateChanged = Signal()
     activeProfileChanged = Signal()
@@ -139,6 +147,7 @@ class AppController(QObject):
     piperCancelRequested = Signal()
     selfTestRequested = Signal(object)
     compareRequested = Signal(int, str, str, str, object)
+    onboardingTestRequested = Signal(int, object)
     resetStateRequested = Signal()
     triggerResetRequested = Signal()
     inputRequested = Signal(int, object)
@@ -248,7 +257,29 @@ class AppController(QObject):
         self._settings_page = 0
         self._tray_available = False
         self._region_stale_muted = False
-        self._onboarding_done = bool(self.cfg.onboarding_done)
+        # Guided onboarding wizard state. Legacy configs with onboarding_done
+        # set (or existing pre-wizard configs migrated on load) start done so
+        # upgraded users are never forced through setup.
+        self._onboarding_completed = bool(
+            getattr(self.cfg, "onboarding_completed", False)
+            or getattr(self.cfg, "onboarding_done", False))
+        self._onboarding_skipped = bool(
+            getattr(self.cfg, "onboarding_skipped", False))
+        self._onboarding_done = bool(
+            self._onboarding_completed or self._onboarding_skipped)
+        try:
+            self._onboarding_step = max(
+                0, min(4, int(getattr(self.cfg, "onboarding_step", 0) or 0)))
+        except (TypeError, ValueError):
+            self._onboarding_step = 0
+        self._onboarding_test_id = 0
+        self._onboarding_test_running = False
+        self._onboarding_test_cancel: InputCancellation | None = None
+        self._onboarding_test_src = ""
+        self._onboarding_test_dst = ""
+        self._onboarding_test_provider = ""
+        self._onboarding_test_error = ""
+        self._onboarding_hotkey_error = ""
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
         self._provider_test_results: dict[str, dict] = {}
@@ -418,6 +449,7 @@ class AppController(QObject):
         self.resetStateRequested.connect(self._worker.resetTranslationState)
         self.triggerResetRequested.connect(self._worker.resetTriggerState)
         self.inputRequested.connect(self._worker.translateInput)
+        self.onboardingTestRequested.connect(self._worker.translateInput)
         self.translationMemoryImportRequested.connect(
             self._worker.importTranslationMemory)
         self.translationMemoryExportRequested.connect(
@@ -881,12 +913,54 @@ class AppController(QObject):
 
     @Property(bool, notify=stateChanged)
     def onboardingVisible(self) -> bool:
-        if self._onboarding_done:
-            return False
-        need_region = self.inputMode == "ocr" and not self.hookAttached
-        return ((need_region and not self.profile.region.valid())
-                or (need_region and not self._ocr_available)
-                or not self._providers.enabledNames)
+        return not (
+            self._onboarding_done
+            or self._onboarding_completed
+            or self._onboarding_skipped)
+
+    @Property(bool, notify=stateChanged)
+    def onboardingCompleted(self) -> bool:
+        return self._onboarding_completed
+
+    @Property(bool, notify=stateChanged)
+    def onboardingSkipped(self) -> bool:
+        return self._onboarding_skipped
+
+    @Property(int, notify=stateChanged)
+    def onboardingStep(self) -> int:
+        return self._onboarding_step
+
+    @Property(int, constant=True)
+    def onboardingStepCount(self) -> int:
+        return 5
+
+    @Property("QVariantList", notify=stateChanged)
+    def onboardingCapabilities(self):
+        return self._capabilities
+
+    @Property(bool, notify=stateChanged)
+    def onboardingTestRunning(self) -> bool:
+        return self._onboarding_test_running
+
+    @Property(str, notify=stateChanged)
+    def onboardingTestSrc(self) -> str:
+        return self._onboarding_test_src
+
+    @Property(str, notify=stateChanged)
+    def onboardingTestDst(self) -> str:
+        return self._onboarding_test_dst
+
+    @Property(str, notify=stateChanged)
+    def onboardingTestProvider(self) -> str:
+        return self._onboarding_test_provider
+
+    @Property(str, notify=stateChanged)
+    def onboardingTestError(self) -> str:
+        return self._onboarding_test_error
+
+    @Property(str, notify=stateChanged)
+    def onboardingHotkeyError(self) -> str:
+        return self._onboarding_hotkey_error
 
     @Property(bool, notify=stateChanged)
     def overlayOverlapsRegion(self) -> bool:
@@ -1263,6 +1337,7 @@ class AppController(QObject):
             return
         self._shutdown_done = True
         self._cancel_input()
+        self._cancel_onboarding_test()
         self._request_id += 1
         self._compare_id += 1
         self._cache_stats_id += 1
@@ -1505,6 +1580,7 @@ class AppController(QObject):
 
     def _configure_worker(self) -> None:
         self._cancel_input()
+        self._cancel_onboarding_test()
         # Queued results from the previous configuration must not update the
         # overlay, history or context after a save/profile/region change.
         self._request_id += 1
@@ -4313,6 +4389,9 @@ class AppController(QObject):
 
     @Slot(int, object)
     def _on_input_result(self, request_id: int, result) -> None:
+        if request_id < 0:
+            self._on_onboarding_test_result(request_id, result)
+            return
         if self._shutdown_done or request_id != self._request_id:
             return
         self._input_cancel = None
@@ -5838,24 +5917,349 @@ class AppController(QObject):
         except Exception as exc:
             self.toastRequested.emit(f"Diagnostics export failed: {exc}")
 
-    @Slot()
-    def skipOnboarding(self) -> None:
-        self._onboarding_done = True
-        self.cfg.onboarding_done = True
-        self.cfg.save()
-        self._settings.refresh()
+    # -- onboarding wizard -------------------------------------------------
+    def _save_onboarding_state(self) -> None:
+        try:
+            self._onboarding_step = max(
+                0, min(self._ONBOARDING_STEPS - 1, int(self._onboarding_step)))
+        except (TypeError, ValueError):
+            self._onboarding_step = 0
+        self.cfg.onboarding_step = self._onboarding_step
+        self.cfg.onboarding_completed = bool(self._onboarding_completed)
+        self.cfg.onboarding_skipped = bool(self._onboarding_skipped)
+        self.cfg.onboarding_done = bool(
+            self._onboarding_completed or self._onboarding_skipped)
+        self.cfg.onboarding_wizard_version = 1
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            self._settings.refresh()
+        except Exception:
+            pass
+
+    def _onboarding_duplicate_hotkeys(self, values: dict) -> list[str]:
+        seen: dict[str, str] = {}
+        dups: list[str] = []
+        for key in self._ONBOARDING_HOTKEY_KEYS:
+            try:
+                seq = str((values or {}).get(key, "") or "").strip().upper()
+            except Exception:
+                seq = ""
+            if not seq:
+                continue
+            if seq in seen:
+                if seq not in dups:
+                    dups.append(seq)
+            else:
+                seen[seq] = key
+        return dups
+
+    def _onboarding_draft_updates(self, keys) -> dict:
+        values = getattr(self._settings, "values", {}) or {}
+        baseline = getattr(self._settings, "_baseline", {}) or {}
+        updates: dict = {}
+        for key in keys:
+            if key not in values:
+                continue
+            try:
+                current = getattr(self.cfg, key, None)
+                val = values.get(key)
+            except Exception:
+                continue
+            if val != baseline.get(key, current) and val != current:
+                updates[key] = val
+        return updates
+
+    def _sync_onboarding_languages_from_settings(self) -> None:
+        updates = self._onboarding_draft_updates(("src_lang", "dst_lang"))
+        if not updates:
+            return
+        try:
+            self._settings.commitValues(updates)
+        except Exception:
+            pass
+        for key, raw in updates.items():
+            val = str(raw or "")
+            if getattr(self.profile, key, "") != val:
+                setattr(self.profile, key, val)
+                try:
+                    self.profile.save()
+                except Exception:
+                    pass
+                try:
+                    self._profile_editor.commitField(key, val)
+                except Exception:
+                    pass
+
+    def _commit_onboarding_settings(self) -> None:
+        updates = self._onboarding_draft_updates(self._ONBOARDING_SETTING_KEYS)
+        if updates:
+            try:
+                self._settings.commitValues(updates)
+            except Exception:
+                pass
+            for key in ("src_lang", "dst_lang"):
+                if key in updates:
+                    val = str(updates[key] or "")
+                    if getattr(self.profile, key, "") != val:
+                        setattr(self.profile, key, val)
+                        try:
+                            self.profile.save()
+                        except Exception:
+                            pass
+                        try:
+                            self._profile_editor.commitField(key, val)
+                        except Exception:
+                            pass
+        self._onboarding_hotkey_error = ""
+        try:
+            dups = self._onboarding_duplicate_hotkeys(self._settings.values)
+        except Exception:
+            dups = []
+        if dups:
+            self._onboarding_hotkey_error = "Duplicate binding: " + ", ".join(dups)
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            self._profile_editor.refreshGlobals()
+        except Exception:
+            pass
+        try:
+            self.shortcutsChanged.emit()
+        except Exception:
+            pass
+        try:
+            self._configure_worker()
+        except Exception:
+            pass
+        try:
+            self._apply_overlay()
+            self._sync_poll_interval()
+        except Exception:
+            pass
+        try:
+            self._apply_global_hotkeys()
+        except Exception:
+            pass
+
+    @Slot(int)
+    def setOnboardingStep(self, step: int) -> None:
+        if not self.onboardingVisible:
+            return
+        try:
+            target = int(step)
+        except (TypeError, ValueError):
+            return
+        target = max(0, min(self._ONBOARDING_STEPS - 1, target))
+        if target == self._onboarding_step:
+            return
+        self._onboarding_step = target
+        self._save_onboarding_state()
         self.stateChanged.emit()
 
     @Slot()
-    def resetOnboarding(self) -> None:
-        self._onboarding_done = False
-        self.cfg.onboarding_done = False
-        self.cfg.save()
-        self._settings.refresh()
-        if self.onboardingVisible:
-            self.toastRequested.emit("Setup checklist restored on the Console page")
+    def onboardingNext(self) -> None:
+        if not self.onboardingVisible:
+            return
+        self.setOnboardingStep(self._onboarding_step + 1)
+
+    @Slot()
+    def onboardingBack(self) -> None:
+        if not self.onboardingVisible:
+            return
+        self.setOnboardingStep(self._onboarding_step - 1)
+
+    @Slot()
+    def skipOnboarding(self) -> None:
+        self._cancel_onboarding_test(clear=True)
+        self._onboarding_completed = False
+        self._onboarding_skipped = True
+        self._onboarding_done = True
+        self._onboarding_hotkey_error = ""
+        self._save_onboarding_state()
+        self.toastRequested.emit("Setup skipped — reopen it from Settings → Advanced")
+        self.stateChanged.emit()
+
+    @Slot()
+    def onboardingSkip(self) -> None:
+        self.skipOnboarding()
+
+    @Slot()
+    def finishOnboarding(self) -> None:
+        if self._shutdown_done:
+            return
+        self._cancel_onboarding_test(clear=True)
+        self._commit_onboarding_settings()
+        self._onboarding_completed = True
+        self._onboarding_skipped = False
+        self._onboarding_done = True
+        self._onboarding_step = 0
+        self._save_onboarding_state()
+        if self._current_page != 0:
+            self.setCurrentPage(0)
+        if self._onboarding_hotkey_error:
+            self.toastRequested.emit(self._onboarding_hotkey_error)
         else:
-            self.toastRequested.emit("Setup is already complete (region, OCR, and provider ready)")
+            self.toastRequested.emit("Setup complete — ready to translate")
+        self.stateChanged.emit()
+
+    @Slot()
+    def onboardingFinish(self) -> None:
+        self.finishOnboarding()
+
+    @Slot()
+    def resetOnboarding(self) -> None:
+        self._cancel_onboarding_test(clear=True)
+        self._onboarding_completed = False
+        self._onboarding_skipped = False
+        self._onboarding_done = False
+        self._onboarding_step = 0
+        self._onboarding_hotkey_error = ""
+        self._save_onboarding_state()
+        self.toastRequested.emit("Setup wizard opened")
+        self.stateChanged.emit()
+
+    @Slot()
+    def reopenOnboarding(self) -> None:
+        self.resetOnboarding()
+
+    @Slot(str, str)
+    def setOnboardingLanguage(self, field: str, value: str) -> None:
+        if field not in ("src_lang", "dst_lang"):
+            return
+        from ..languages import LANGUAGE_SET, LANGUAGES
+        v = str(value or "").strip()
+        if v in ("Not set", "Not Set"):
+            v = ""
+        if field == "src_lang" and v.lower() == "auto":
+            v = "auto"
+        elif v and v not in LANGUAGE_SET:
+            canonical = next(
+                (lang for lang in LANGUAGES if lang.lower() == v.lower()), None)
+            if canonical is None:
+                self.toastRequested.emit(f"Unsupported language: {value}")
+                return
+            v = canonical
+        setattr(self.profile, field, v)
+        self.profile.last_used = time.time()
+        try:
+            self.profile.save()
+        except Exception:
+            pass
+        try:
+            self._profile_editor.commitField(field, v)
+        except Exception:
+            pass
+        try:
+            self._settings.commitValues({field: v})
+        except Exception:
+            pass
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            self._configure_worker()
+            self._apply_overlay()
+            self._sync_poll_interval()
+        except Exception:
+            pass
+        self.stateChanged.emit()
+
+    def _cancel_onboarding_test(self, *, clear: bool = False) -> None:
+        cancel = getattr(self, "_onboarding_test_cancel", None)
+        if cancel is not None:
+            try:
+                cancel.set()
+            except Exception:
+                pass
+            self._onboarding_test_cancel = None
+        if getattr(self, "_onboarding_test_running", False):
+            self._onboarding_test_id -= 1
+            self._onboarding_test_running = False
+        if clear:
+            self._onboarding_test_src = ""
+            self._onboarding_test_dst = ""
+            self._onboarding_test_provider = ""
+            self._onboarding_test_error = ""
+
+    @Slot(str)
+    def testOnboardingTranslation(self, text: str = "") -> None:
+        if self._shutdown_done:
+            return
+        sample = str(text or "").strip()
+        if not sample:
+            self._cancel_onboarding_test(clear=True)
+            self._onboarding_test_error = "Enter some text to translate"
+            self.stateChanged.emit()
+            return
+        if self._onboarding_test_running:
+            self.toastRequested.emit("Test translation already running")
+            return
+        self._sync_onboarding_languages_from_settings()
+        self._onboarding_test_id -= 1
+        req_id = self._onboarding_test_id
+        cancel = InputCancellation()
+        self._onboarding_test_cancel = cancel
+        self._onboarding_test_running = True
+        self._onboarding_test_src = sample
+        self._onboarding_test_dst = ""
+        self._onboarding_test_provider = ""
+        self._onboarding_test_error = ""
+        job = {
+            "text": sample,
+            "engine": "text",
+            "onboarding_test": True,
+            "cfg": asdict(self.cfg),
+            "profile": asdict(self.profile),
+            "context": [],
+            "cancel": cancel,
+            "translation_memory_path": str(self.translation_memory.path),
+        }
+        self.stateChanged.emit()
+        self.onboardingTestRequested.emit(req_id, job)
+
+    @Slot(str)
+    def onboardingTestTranslation(self, text: str = "") -> None:
+        self.testOnboardingTranslation(text)
+
+    def _on_onboarding_test_result(self, request_id: int, result) -> None:
+        if self._shutdown_done:
+            return
+        if request_id != self._onboarding_test_id or not self._onboarding_test_running:
+            return
+        self._onboarding_test_running = False
+        self._onboarding_test_cancel = None
+        if not isinstance(result, dict):
+            result = {"error": "Invalid translation result"}
+        if result.get("error"):
+            self._onboarding_test_error = str(result.get("error"))
+            self._onboarding_test_dst = ""
+            self._onboarding_test_provider = ""
+        else:
+            self._onboarding_test_error = ""
+            src = str(result.get("src") or "")
+            if src:
+                self._onboarding_test_src = src
+            self._onboarding_test_dst = str(result.get("dst") or "")
+            self._onboarding_test_provider = str(result.get("provider") or "")
+            if not self._onboarding_test_dst:
+                self._onboarding_test_error = "No translation returned"
+        self.stateChanged.emit()
+
+    @Slot(result=str)
+    def applyOnboardingHotkeys(self) -> str:
+        self._commit_onboarding_settings()
+        self.stateChanged.emit()
+        return self._onboarding_hotkey_error or self._global_hotkey_status
+
+    @Slot()
+    def refreshOnboardingCapabilities(self) -> None:
+        self._refresh_capabilities()
         self.stateChanged.emit()
 
     @Slot()

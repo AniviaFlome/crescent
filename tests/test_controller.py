@@ -485,17 +485,18 @@ def test_revert_settings_restores_saved_values(controller, tmp_path):
 
 
 def test_onboarding_toggle(controller):
+    # A fresh profile shows the guided setup wizard independent of region.
     controller._ocr_available = True
     controller.profile.region.w = 800
     controller.profile.region.h = 200
-    assert controller.onboardingVisible is False
-
-    controller.profile.region.w = 0  # no region yet -> checklist appears
     assert controller.onboardingVisible is True
+    assert controller.onboardingStep == 0
+
     controller.skipOnboarding()
     assert controller.onboardingVisible is False
     controller.resetOnboarding()
     assert controller.onboardingVisible is True
+    assert controller.onboardingStep == 0
 
 
 def test_page_navigation(controller):
@@ -1435,7 +1436,7 @@ def test_hook_mode_latest_wins_queue_and_thread_selection(controller):
 
     controller.setInputMode("hook")
     assert controller.inputMode == "hook"
-    assert controller.onboardingVisible is False  # no OCR region required in hook mode
+    assert controller.onboardingVisible is True  # first-run wizard is not region-gated
 
     mgr = controller._ensure_hook_manager(backend=fake)
     controller.cfg.hook_flush_ms = 0

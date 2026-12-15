@@ -26,7 +26,16 @@ from ..config import (
     normalize_provider_instances,
 )
 
-_PROTECTED_SETTINGS = ("active_profile", "onboarding_done", "profile_order", "config_version")
+_PROTECTED_SETTINGS = (
+    "active_profile",
+    "onboarding_done",
+    "onboarding_step",
+    "onboarding_completed",
+    "onboarding_skipped",
+    "onboarding_wizard_version",
+    "profile_order",
+    "config_version",
+)
 
 _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "interval_ms": (100, 100000),
@@ -57,6 +66,7 @@ _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "live_src_pt": (9, 32),
     "live_translation_pt": (10, 40),
     "hook_flush_ms": (0, 2000),
+    "onboarding_step": (0, 4),
 }
 
 

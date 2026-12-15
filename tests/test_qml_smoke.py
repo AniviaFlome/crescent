@@ -92,6 +92,25 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
             qapp.processEvents()
 
+        # The guided setup wizard is the primary first-run experience. It
+        # starts visible on a fresh profile, navigates with saved state, and
+        # dismisses cleanly before the page layout/golden contracts run.
+        wizard = item("onboardingWizard")
+        assert wizard.isVisible()
+        assert controller.onboardingVisible
+        assert controller.onboardingStep == 0
+        step_label = item("onboardingStepLabel")
+        assert "Step 1 of 5" in str(step_label.property("text"))
+        click_item("onboardingNextButton")
+        assert controller.onboardingStep == 1
+        assert "Step 2 of 5" in str(step_label.property("text"))
+        click_item("onboardingBackButton")
+        assert controller.onboardingStep == 0
+        click_item("onboardingSkipButton")
+        assert not controller.onboardingVisible
+        assert not item("onboardingWizard").isVisible()
+        QTest.qWait(20)
+
         # Exercise actual layouts at the supported minimum and default sizes,
         # not just a tree that loaded successfully without ever rendering.
         for width, height in ((960, 640), (1180, 780), (1440, 900)):

@@ -1384,7 +1384,13 @@ class AppConfig:
     history_limit: int = 200
     start_minimized: bool = False
     close_to_tray: bool = False  # opt-in: closing hides instead of quitting
+    # Legacy setup-checklist dismissal flag, kept for old configs and tests.
     onboarding_done: bool = False
+    # Guided first-run setup wizard state (skippable + resumable across restart).
+    onboarding_step: int = 0
+    onboarding_completed: bool = False
+    onboarding_skipped: bool = False
+    onboarding_wizard_version: int = 1
     theme: str = "graphite"  # graphite | mocha | macchiato | frappe | latte | system
     accent: str = "amber"
     active_profile: str = "default"
@@ -1560,6 +1566,10 @@ class AppConfig:
         # Legacy OCR trigger ids -> Luna's canonical names.
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         _normalize_anki_config(cfg)
+        try:
+            cfg.onboarding_step = max(0, min(4, int(cfg.onboarding_step)))
+        except (TypeError, ValueError):
+            cfg.onboarding_step = 0
         # Legacy hotkey_trigger -> unified hotkey_capture when customized.
         raw_trigger = str(data.get("hotkey_trigger", "") or "").strip()
         raw_capture = data.get("hotkey_capture")
@@ -1589,6 +1599,14 @@ class AppConfig:
                 cfg.image_consistency_threshold = 0.95
                 migrated = True
             cfg.config_version = 2
+            migrated = True
+        # Pre-wizard configs on disk belong to existing installs. They must
+        # not be forced through the new setup wizard on upgrade, regardless
+        # of whether the old dismissible banner was ever dismissed.
+        if "onboarding_wizard_version" not in data:
+            cfg.onboarding_completed = True
+            cfg.onboarding_skipped = False
+            cfg.onboarding_wizard_version = 1
             migrated = True
         # Decrypt API keys (plaintext values from older configs pass through).
         for name in _SECRET_FIELDS:
@@ -1825,6 +1843,15 @@ class AppConfig:
             getattr(cfg, "enabled_plugins", []))
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         _normalize_anki_config(cfg)
+        try:
+            cfg.onboarding_step = max(0, min(4, int(cfg.onboarding_step)))
+        except (TypeError, ValueError):
+            cfg.onboarding_step = 0
+        if data and "onboarding_wizard_version" not in data:
+            # Legacy serialized config: existing install, do not force wizard.
+            cfg.onboarding_completed = True
+            cfg.onboarding_skipped = False
+            cfg.onboarding_wizard_version = 1
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
 
