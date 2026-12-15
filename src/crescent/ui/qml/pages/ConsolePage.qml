@@ -88,6 +88,8 @@ Item {
                     id: moreMenu
                     AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
                     AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
+                    AppMenuItem { text: "Open image…"; onTriggered: App.translateImageDialog() }
+                    AppMenuItem { text: "Translate screen area…"; onTriggered: App.translateRegionDialog() }
                     MenuSeparator {}
                     AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
                     AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }

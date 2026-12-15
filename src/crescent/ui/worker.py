@@ -16,9 +16,14 @@ from threading import Event, Lock, Thread
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from ..config import AppConfig, Profile
+from ..capture.imagefile import is_image_path, load_image_file
+from ..config import AppConfig, Profile, Region
 from ..frame_gate import FrameGate, frame_gray, frame_signature, frame_similarity
 from ..pipeline import CaptureService, TranslationPipeline
+
+
+class _JobCancelled(Exception):
+    """Internal signal: a queued one-shot job observed cancellation."""
 
 
 def _ms(t0: float) -> int:
@@ -318,11 +323,19 @@ class PipelineWorker(QObject):
 
     @Slot(int, object)
     def translateInput(self, request_id: int, job) -> None:
-        """Translate text/files using the configured chain, without capture/OCR."""
+        """Translate text/files/images using the configured pipeline, off-UI."""
         cancel = job["cancel"]
         if cancel.is_set():
             return
-        title = "File translation failed" if "path" in job else "Translation failed"
+        kind = str(job.get("kind") or "")
+        if kind == "image":
+            title = "Image translation failed"
+        elif kind == "region":
+            title = "Screen area translation failed"
+        elif "path" in job:
+            title = "File translation failed"
+        else:
+            title = "Translation failed"
         try:
             if self.pipeline is None:
                 raise RuntimeError("Pipeline not configured")
@@ -330,7 +343,15 @@ class PipelineWorker(QObject):
             profile = Profile.from_dict(job["profile"])
             chain = self.pipeline.chain
             memory_path = str(job.get("translation_memory_path", "") or "")
-            if "path" in job:
+            if kind == "" and "path" in job and is_image_path(job["path"]):
+                kind = "image"
+                title = "Image translation failed"
+                job = {**job, "kind": "image",
+                       "image_path": job["path"]}
+            if kind in ("image", "region"):
+                result = self._translate_oneshot(
+                    request_id, job, cfg, profile, cancel)
+            elif "path" in job:
                 result = self._translate_file(
                     job["path"], cfg, profile, chain, cancel,
                     memory_path=memory_path)
@@ -378,11 +399,91 @@ class PipelineWorker(QObject):
                     result = {"src": text, "dst": out.result.text,
                               "provider": out.result.provider, "engine": job["engine"],
                               "src_lang": detected, "dst_lang": dst}
-            if not cancel.is_set():
+            if result is not None and not cancel.is_set():
                 self.inputReady.emit(request_id, result)
         except Exception as e:
             if not cancel.is_set():
                 self.inputReady.emit(request_id, {"error": str(e), "title": title})
+
+    def _translate_oneshot(self, request_id: int, job: dict, cfg: AppConfig,
+                           profile: Profile, cancel: InputCancellation):
+        """One-shot OCR+translation for a temp screen rect or image file.
+
+        Never touches the active profile region, frame gate, periodic hash or
+        the pipeline's live dedup state; cancellation is checked at every
+        stage boundary and a cancelled job emits nothing.
+        """
+        kind = str(job.get("kind") or "")
+        title = ("Image translation failed" if kind == "image"
+                 else "Screen area translation failed")
+
+        def check_cancel() -> None:
+            if cancel.is_set():
+                raise _JobCancelled()
+
+        def on_stage(stage: str) -> None:
+            check_cancel()
+            self.stageChanged.emit(request_id, stage)
+
+        check_cancel()
+        if kind == "image":
+            path = str(job.get("image_path") or job.get("path") or "")
+            png = load_image_file(path)
+            check_cancel()
+            backend, capture_ms = "image", 0
+        elif kind == "region":
+            try:
+                x, y, w, h = (int(v) for v in (job.get("rect") or ()))
+            except Exception as exc:
+                raise ValueError("Invalid screen rectangle") from exc
+            if w <= 10 or h <= 10:
+                raise ValueError("Screen rectangle is too small")
+            tmp_profile = Profile.from_dict(dict(job.get("profile") or {}))
+            tmp_profile.region = Region(x=x, y=y, w=w, h=h)
+            tmp_profile.region_window_local = bool(job.get("window_local", False))
+            check_cancel()
+            self.stageChanged.emit(request_id, "capture")
+            cap = self.capture.grab(tmp_profile, job.get("portal_frame"))
+            check_cancel()
+            if cap is None:
+                raise RuntimeError(
+                    "No capture backend. Try Pick region, portal, grim or mss.")
+            png, backend, capture_ms = cap.png, cap.backend, cap.ms
+        else:
+            raise ValueError("Unknown one-shot job")
+
+        res = self.pipeline.run_oneshot(
+            png, list(job.get("context") or []),
+            capture_backend=backend, capture_ms=capture_ms,
+            on_stage=on_stage)
+        check_cancel()
+        if getattr(res, "error", ""):
+            return {"error": str(res.error), "title": title}
+        if not getattr(res, "dst", ""):
+            if getattr(res, "src", ""):
+                return {"error": "No translatable text detected", "title": title}
+            return {"error": "No text detected", "title": title}
+        try:
+            dst_lang = (cfg.dst_for(profile) or "").strip()
+        except Exception:
+            dst_lang = ""
+        return {
+            "src": res.src,
+            "dst": res.dst,
+            "provider": res.provider,
+            "engine": res.ocr_engine or ("image" if kind == "image" else "region"),
+            "src_lang": getattr(res, "detected_lang", "") or "",
+            "dst_lang": dst_lang,
+            "confidence": float(getattr(res, "confidence", 0.0) or 0.0),
+            "latency_ms": int((getattr(res, "timings", None) or {}).get("total", 0)),
+            "timings": dict(getattr(res, "timings", None) or {}),
+            "boxes": list(getattr(res, "boxes", None) or []),
+            "capture_png": bytes(getattr(res, "png", b"") or b""),
+            "capture_width": int(getattr(res, "capture_width", 0) or 0),
+            "capture_height": int(getattr(res, "capture_height", 0) or 0),
+            "ocr": True,
+            "kind": kind,
+        }
 
     def _translate_file(self, path: str, cfg: AppConfig, profile: Profile, chain, cancel,
                         *, memory_path: str | None = None):

@@ -18,6 +18,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from .. import __version__
 from ..capture.fallback import list_mss_monitors
+from ..capture.imagefile import IMAGE_EXTENSIONS, is_image_path
 from ..capture.portal import PortalCapture, portal_available
 from ..capture.screenshot import screenshot_available
 from ..config import (
@@ -1257,6 +1258,26 @@ class AppController(QObject):
 
             QTimer.singleShot(0, dispatch_missed)
 
+    def _store_capture_preview(self, png: bytes, width: int, height: int) -> None:
+        """Store raw capture bytes + dimensions; QImage decodes lazily."""
+        if not png:
+            return
+        emit_capture = False
+        with self._capture_lock:
+            if self._current_page == 1 or not self._running:
+                self._pending_capture = None
+                self._last_capture_png = png
+                self._capture_w = int(width or 0)
+                self._capture_h = int(height or 0)
+                self._capture_image = None
+                self._capture_image_rev = -1
+                self._capture_revision += 1
+                emit_capture = True
+            else:
+                self._pending_capture = (png, int(width or 0), int(height or 0))
+        if emit_capture:
+            self.captureImageChanged.emit()
+
     @Slot(int, str)
     def _on_stage(self, request_id: int, stage: str) -> None:
         if (self._shutdown_done or self._input_cancel is not None
@@ -1282,23 +1303,10 @@ class AppController(QObject):
         # while the Profiles preview is visible (or paused) so Live doesn't
         # pay QML image reloads; entering page 1 flushes pending frames.
         if getattr(result, "png", b""):
-            w = int(getattr(result, "capture_width", 0) or 0)
-            h = int(getattr(result, "capture_height", 0) or 0)
-            emit_capture = False
-            with self._capture_lock:
-                if self._current_page == 1 or not self._running:
-                    self._pending_capture = None
-                    self._last_capture_png = result.png
-                    self._capture_w = w
-                    self._capture_h = h
-                    self._capture_image = None
-                    self._capture_image_rev = -1
-                    self._capture_revision += 1
-                    emit_capture = True
-                else:
-                    self._pending_capture = (result.png, w, h)
-            if emit_capture:
-                self.captureImageChanged.emit()
+            self._store_capture_preview(
+                result.png,
+                int(getattr(result, "capture_width", 0) or 0),
+                int(getattr(result, "capture_height", 0) or 0))
         if getattr(result, "skipped", False):
             self.stateChanged.emit()
             self._maybe_pending()
@@ -3605,9 +3613,12 @@ class AppController(QObject):
     def translateFileDialog(self) -> None:
         try:
             from PySide6.QtWidgets import QFileDialog
+            images = " ".join(f"*{ext}" for ext in IMAGE_EXTENSIONS)
             path, _ = QFileDialog.getOpenFileName(
-                None, "Translate file",
+                None, "Translate file or image",
                 str(Path.home()),
+                "Text or images (*.txt *.json *.lrc *.srt *.vtt "
+                f"{images});;Images ({images});;"
                 "Text (*.txt *.json *.lrc *.srt *.vtt);;All (*)")
         except Exception as e:
             self.toastRequested.emit(f"File dialog failed: {e}")
@@ -3616,11 +3627,140 @@ class AppController(QObject):
             return
         self.translateFile(path)
 
+    @Slot()
+    def translateImageDialog(self) -> None:
+        """Open one image file for one-shot OCR + translation."""
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            images = " ".join(f"*{ext}" for ext in IMAGE_EXTENSIONS)
+            path, _ = QFileDialog.getOpenFileName(
+                None, "Translate image", str(Path.home()),
+                f"Images ({images});;All (*)")
+        except Exception as e:
+            self.toastRequested.emit(f"File dialog failed: {e}")
+            return
+        if path:
+            self.translateImage(path)
+
+    @Slot(str)
+    def translateImage(self, path: str) -> None:
+        """Queue a one-shot OCR+translation job for an image file."""
+        if path:
+            self._queue_oneshot({"kind": "image", "image_path": str(path)})
+
     @Slot(str)
     def translateFile(self, path: str) -> None:
-        """Queue batch translation; file I/O and network calls stay off the UI."""
-        if path:
+        """Queue batch translation; image files route to one-shot OCR."""
+        if not path:
+            return
+        if is_image_path(path):
+            self.translateImage(path)
+        else:
             self._queue_input({"path": path})
+
+    @Slot(object)
+    def translateRegion(self, rect) -> None:
+        """One-shot OCR+translation for a temporary screen rectangle."""
+        if self._shutdown_done:
+            return
+        if self._busy:
+            self.toastRequested.emit("Busy — try again in a moment")
+            return
+        try:
+            x, y, w, h = (int(v) for v in rect)
+        except Exception:
+            return
+        if w <= 10 or h <= 10:
+            return
+        window_local = bool(self.portalPinned and self._portal_source() == "window")
+        portal_frame = self._live_portal_frame() if self.portalPinned else None
+        self._queue_oneshot({
+            "kind": "region",
+            "rect": [x, y, w, h],
+            "window_local": window_local,
+            "portal_frame": portal_frame,
+        })
+
+    @Slot()
+    def translateScreenRegion(self) -> None:
+        """Alias for the temporary screen-rectangle picker action."""
+        self.translateRegionDialog()
+
+    @Slot()
+    def translateRegionDialog(self) -> None:
+        """Pick a temporary screen (or pinned-window) rectangle and OCR it."""
+        if self._shutdown_done:
+            return
+        if self._busy:
+            self.toastRequested.emit("Busy — try again in a moment")
+            return
+        window_local = bool(self.portalPinned and self._portal_source() == "window")
+        portal_frame = None
+        try:
+            from .selector import RegionDialog
+            if window_local:
+                portal_frame = self._live_portal_frame()
+                svc = CaptureService(self._wayland)
+                svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
+                full = svc.grab_full(portal_frame)
+                if full is None:
+                    self.toastRequested.emit(
+                        "No window frame yet — wait a second and retry")
+                    return
+                rect = RegionDialog().pick_from_image(full.png)
+            else:
+                rect = RegionDialog().pick()
+                if rect and self.portalPinned:
+                    portal_frame = self._live_portal_frame()
+        except Exception as e:
+            self.toastRequested.emit(f"Region picker failed: {e}")
+            return
+        if not rect:
+            return
+        try:
+            x, y, w, h = (int(v) for v in rect)
+        except Exception:
+            return
+        if w <= 10 or h <= 10:
+            return
+        self._queue_oneshot({
+            "kind": "region",
+            "rect": [x, y, w, h],
+            "window_local": window_local,
+            "portal_frame": portal_frame,
+        })
+
+    @Slot(object)
+    def handleDroppedUrls(self, urls) -> None:
+        """Route dropped local image/text files (QML DropArea urls)."""
+        if self._shutdown_done:
+            return
+        if isinstance(urls, (str, QUrl)):
+            urls = [urls]
+        paths: list[str] = []
+        for u in (urls or []):
+            try:
+                if (isinstance(u, QUrl)
+                        or (hasattr(u, "toLocalFile")
+                            and callable(u.toLocalFile))):
+                    p = u.toLocalFile()
+                else:
+                    s = str(u)
+                    p = QUrl(s).toLocalFile() if s.startswith("file:") else s
+            except Exception:
+                p = ""
+            if p and Path(p).is_file():
+                paths.append(p)
+        if not paths:
+            self.toastRequested.emit("Drop an image file or text file")
+            return
+        path = paths[0]
+        if is_image_path(path):
+            self.translateImage(path)
+        elif path.lower().endswith((".txt", ".json", ".lrc", ".srt", ".vtt")):
+            self.translateFile(path)
+        else:
+            self.toastRequested.emit("Drop an image file or text file")
 
     def _translate_text(self, text: str, engine: str = "text") -> None:
         """Queue arbitrary text without running capture or OCR."""
@@ -3628,7 +3768,10 @@ class AppController(QObject):
         if text:
             self._queue_input({"text": text, "engine": engine})
 
-    def _queue_input(self, job: dict) -> None:
+    def _queue_oneshot(self, job: dict) -> None:
+        self._queue_input(job, stage="ocr")
+
+    def _queue_input(self, job: dict, *, stage: str = "translate") -> None:
         if self._shutdown_done:
             return
         if self._busy:
@@ -3640,7 +3783,7 @@ class AppController(QObject):
                    translation_memory_path=str(self.translation_memory.path))
         self._request_id += 1
         self._busy = True
-        self._stage = "translate"
+        self._stage = stage
         self.stateChanged.emit()
         self.inputRequested.emit(self._request_id, job)
 
@@ -3653,28 +3796,63 @@ class AppController(QObject):
         self._stage = "idle"
         if result.get("error"):
             message = result["error"]
-            title = result["title"]
+            title = result.get("title", "Translation failed")
             self._set_error(message)
             self.errorRaised.emit(title, message)
             self.toastRequested.emit(f"{title}: {message}")
             self.stateChanged.emit()
         else:
+            extra = {}
+            if (result.get("ocr") or "capture_png" in result
+                    or "confidence" in result or "boxes" in result):
+                extra = {
+                    "confidence": result.get("confidence"),
+                    "latency_ms": result.get("latency_ms", 0),
+                    "boxes": result.get("boxes"),
+                    "capture_png": result.get("capture_png", b"") or b"",
+                    "capture_width": result.get("capture_width", 0) or 0,
+                    "capture_height": result.get("capture_height", 0) or 0,
+                }
             self._present_text(result["src"], result["dst"], result["provider"],
                                engine=result["engine"], src_lang=result["src_lang"],
-                               dst_lang=result.get("dst_lang", ""))
+                               dst_lang=result.get("dst_lang", ""), **extra)
             if result.get("message"):
                 self.toastRequested.emit(result["message"])
         self._maybe_pending()
 
     def _present_text(self, src: str, dst: str, provider: str, engine: str = "text",
-                      src_lang: str = "", dst_lang: str = "") -> None:
+                      src_lang: str = "", dst_lang: str = "", *,
+                      confidence=None, latency_ms=None, boxes=None,
+                      capture_png: bytes = b"", capture_width: int = 0,
+                      capture_height: int = 0) -> None:
         self._last_src = src
         self._last_dst = dst
         self._last_provider = provider
         self._last_src_lang = src_lang
-        self._last_conf = 1.0
-        self._last_latency = 0
+        self._last_conf = 1.0 if confidence is None else float(confidence)
+        self._last_latency = max(0, int(latency_ms or 0))
         self._error_text = ""
+        if (boxes is not None or capture_png
+                or confidence is not None or latency_ms is not None):
+            self._ocr_engine = engine or self._ocr_engine
+            self._ocr_boxes = []
+            for b in (boxes or []):
+                try:
+                    if isinstance(b, dict):
+                        x, y, w, h = (float(b[k]) for k in ("x", "y", "w", "h"))
+                    elif len(b) == 4:
+                        x, y, w, h = (float(v) for v in b)
+                    else:
+                        continue
+                    self._ocr_boxes.append(
+                        {"x": x, "y": y, "w": w, "h": h,
+                         "text": src[:80], "score": self._last_conf})
+                except (TypeError, ValueError, KeyError):
+                    continue
+            if capture_png:
+                self._store_capture_preview(
+                    bytes(capture_png), int(capture_width or 0),
+                    int(capture_height or 0))
         try:
             if not src_lang:
                 src_lang, _ = self.cfg.resolve_src_lang(self.profile, src)
@@ -3682,6 +3860,7 @@ class AppController(QObject):
                 dst_lang = self.cfg.dst_for(self.profile) or self.cfg.dst_lang or ""
         except Exception:
             pass
+        self._last_src_lang = src_lang or self._last_src_lang
         self._overlay_text(src, dst, provider)
         if self.history_model.add(
                 src, dst, provider, engine, src_lang=src_lang,

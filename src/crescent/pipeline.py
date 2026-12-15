@@ -957,6 +957,24 @@ class TranslationPipeline:
             )
         return self._translate_cleaned(res.text, base, context, t0, on_stage=on_stage)
 
+    def run_oneshot(self, png: bytes, context: list[str] | None = None, *,
+                    capture_backend: str = "image", capture_ms: int = 0,
+                    on_stage=None) -> PipelineResult:
+        """Run the shared OCR+translation path without polluting dedup state.
+
+        One-shot screen crops and dropped/opened images must translate even
+        when the text matches the last live capture, and must leave the
+        live capture's ``_last`` dedup memory untouched afterwards.
+        """
+        saved = self._last
+        self._last = None
+        try:
+            return self.run(
+                png, context, capture_backend=capture_backend,
+                capture_ms=capture_ms, on_stage=on_stage)
+        finally:
+            self._last = saved
+
     def run_all(self, pngs: list[bytes], context: list[str] | None = None, *,
                 capture_backend: str = "", capture_ms: int = 0,
                 on_stage=None) -> PipelineResult:

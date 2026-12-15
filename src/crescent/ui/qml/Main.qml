@@ -61,6 +61,13 @@ ApplicationWindow {
         }
     }
 
+    DropArea {
+        id: fileDropArea
+        objectName: "fileDropArea"
+        anchors.fill: parent
+        onDropped: function(drop) { App.handleDroppedUrls(drop.urls) }
+    }
+
     ToastHost {
         id: toastHost
         parent: Overlay.overlay
