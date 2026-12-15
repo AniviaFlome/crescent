@@ -591,6 +591,66 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         controller.revertSettings()
         QTest.qWait(40)
         assert not controller.settings.dirty
+
+        # Task 5.3: ProfilesPage is composed of focused cards, and its
+        # unsaved-changes bar persists across every profile sub-tab.
+        controller.setCurrentPage(1)
+        QTest.qWait(30)
+        for card_name in ("profileBasicsCard", "profileOverlayCard",
+                          "profileLearningCard", "profileHookCard"):
+            assert item(card_name) is not None, card_name
+        assert item("profileBasicsCard").isVisible()
+        assert not item("profileOverlayCard").isVisible()
+        assert not item("profileLearningCard").isVisible()
+        assert not item("profileHookCard").isVisible()
+        controller.profileEditor.setValue("dst_lang", "French")
+        QTest.qWait(30)
+        assert controller.profileEditor.dirty
+        for tab_index in range(4):
+            click_item(f"profileSubTab{tab_index}")
+            QTest.qWait(20)
+            assert item("profileUnsavedBar").isVisible()
+        assert not item("profileBasicsCard").isVisible()
+        assert item("profileHookCard").isVisible()
+        assert "Unsaved changes" in str(
+            item("profileUnsavedLabel").property("text"))
+        for button_name in ("profileResetButton", "profileDiscardButton",
+                            "profileSaveButton"):
+            assert item(button_name) is not None, button_name
+        click_item("profileDiscardButton")
+        QTest.qWait(30)
+        assert not controller.profileEditor.dirty
+        assert not item("profileUnsavedBar").isVisible()
+        click_item("profileSubTab0")
+        QTest.qWait(20)
+
+        # Task 5.3: the Settings unsaved-changes bar with explicit
+        # Discard/Reset/Save actions stays visible on every settings page.
+        controller.setCurrentPage(3)
+        QTest.qWait(20)
+        assert not item("settingsUnsavedBar").isVisible()
+        controller.setTheme("latte")
+        QTest.qWait(30)
+        assert controller.settings.dirty
+        assert controller.colors.flavor == "latte"
+        for settings_page in range(8):
+            controller.setSettingsPage(settings_page)
+            QTest.qWait(20)
+            assert item("settingsUnsavedBar").isVisible(), settings_page
+        label_text = str(item("settingsUnsavedLabel").property("text"))
+        assert "Discard" in label_text and "Save settings" in label_text
+        for button_name, expected in (
+                ("settingsResetButton", "Reset"),
+                ("settingsDiscardButton", "Discard"),
+                ("settingsSaveButton", "Save settings")):
+            button = item(button_name)
+            assert button is not None, button_name
+            assert expected in str(button.property("text")), button_name
+        click_item("settingsDiscardButton")
+        QTest.qWait(40)
+        assert not controller.settings.dirty
+        assert controller.colors.flavor == "graphite"
+        assert not item("settingsUnsavedBar").isVisible()
         controller.setCurrentPage(0)
         QTest.qWait(20)
 

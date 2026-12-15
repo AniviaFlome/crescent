@@ -458,6 +458,7 @@ class ProfileListModel(QAbstractListModel):
     ActiveRole = Qt.UserRole + 4
     LastUsedRole = Qt.UserRole + 5
     ValidRole = Qt.UserRole + 6
+    DirtyRole = Qt.UserRole + 7
 
     changed = Signal()
 
@@ -465,6 +466,7 @@ class ProfileListModel(QAbstractListModel):
         super().__init__(parent)
         self._profiles: list[Profile] = []
         self._active = active
+        self._dirty_active = False
         self.reload()
 
     def rowCount(self, parent=_ROOT) -> int:
@@ -490,6 +492,8 @@ class ProfileListModel(QAbstractListModel):
             return format_history_time(p.last_used)
         if role == self.ValidRole:
             return p.valid()
+        if role == self.DirtyRole:
+            return bool(self._dirty_active and p.name == self._active)
         if role == Qt.DisplayRole:
             return p.name
         return None
@@ -502,6 +506,7 @@ class ProfileListModel(QAbstractListModel):
             self.ActiveRole: b"active",
             self.LastUsedRole: b"lastUsedText",
             self.ValidRole: b"valid",
+            self.DirtyRole: b"dirty",
         }
 
     def profileAt(self, row: int) -> Profile | None:
@@ -554,11 +559,26 @@ class ProfileListModel(QAbstractListModel):
 
     @Slot(str)
     def setActive(self, name: str) -> None:
+        if name != self._active:
+            self._dirty_active = False
         self._active = name
         if self._profiles:
             top = self.index(0, 0)
             bottom = self.index(len(self._profiles) - 1, 0)
-            self.dataChanged.emit(top, bottom, [self.ActiveRole])
+            self.dataChanged.emit(top, bottom, [self.ActiveRole, self.DirtyRole])
+        self.changed.emit()
+
+    @Slot(bool)
+    def setDirty(self, dirty: bool) -> None:
+        """Mark the active profile row as having unsaved editor changes."""
+        value = bool(dirty)
+        if self._dirty_active == value:
+            return
+        self._dirty_active = value
+        if self._profiles:
+            top = self.index(0, 0)
+            bottom = self.index(len(self._profiles) - 1, 0)
+            self.dataChanged.emit(top, bottom, [self.DirtyRole])
         self.changed.emit()
 
     @Property("QStringList", notify=changed)

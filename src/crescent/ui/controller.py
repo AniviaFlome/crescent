@@ -214,6 +214,9 @@ class AppController(QObject):
         self._stats = StatsTracker(self)
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
+        self._settings.valuesChanged.connect(self._sync_theme_preview)
+        self._profile_editor.dirtyChanged.connect(
+            self._sync_profile_dirty_indicator)
 
         self.portal = None if self.headless else (PortalCapture() if portal_available() else None)
         self._portal_pinned_profile = ""
@@ -3160,6 +3163,7 @@ class AppController(QObject):
         self._profile_editor.reload(self.profile)
         self._ensure_profile_order()
         self.profiles_model.setActive(name)
+        self._sync_profile_dirty_indicator()
         self._clear_capture_preview()
         self._configure_worker()
         self._apply_overlay()
@@ -3370,8 +3374,43 @@ class AppController(QObject):
     @Slot()
     def discardProfile(self) -> None:
         self._profile_editor.discard()
+        self._sync_profile_dirty_indicator()
         self.toastRequested.emit("Profile changes discarded")
         self.stateChanged.emit()
+
+    @Slot()
+    def resetProfileOverrides(self) -> None:
+        """Reset every per-profile override in the draft (not saved yet)."""
+        self._profile_editor.resetAllOverrides()
+        self._sync_profile_dirty_indicator()
+        if self._profile_editor.dirty:
+            self.toastRequested.emit(
+                "Profile overrides reset — Save profile to apply")
+        else:
+            self.toastRequested.emit("Profile already uses global defaults")
+        self.stateChanged.emit()
+
+    def _sync_profile_dirty_indicator(self) -> None:
+        try:
+            self.profiles_model.setDirty(bool(self._profile_editor.dirty))
+        except Exception:
+            pass
+
+    def _sync_theme_preview(self) -> None:
+        """Mirror theme/accent draft as a preview without committing it."""
+        if getattr(self, "_shutdown_done", False):
+            return
+        try:
+            values = self._settings.values or {}
+            theme = str(values.get("theme", self.cfg.theme) or self.cfg.theme)
+            accent = str(values.get("accent", self.cfg.accent) or self.cfg.accent)
+        except Exception:
+            return
+        try:
+            self._colors.setFlavor(theme)
+            self._colors.setAccent(accent)
+        except Exception:
+            pass
 
     @Slot()
     def saveProfile(self) -> None:
@@ -3380,6 +3419,7 @@ class AppController(QObject):
         self.profile.save()
         self._ensure_profile_order()
         self.profiles_model.setActive(self.profile.name)
+        self._sync_profile_dirty_indicator()
         self._configure_worker()
         self._apply_overlay()
         self._unmute_overlap()
@@ -3463,6 +3503,11 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     @Slot()
+    def discardSettings(self) -> None:
+        """Explicit discard alias for the settings unsaved-changes bar."""
+        self.revertSettings()
+
+    @Slot()
     def revertSettings(self) -> None:
         self._settings.revert()
         self._colors.setFlavor(self.cfg.theme)
@@ -3522,12 +3567,14 @@ class AppController(QObject):
     @Slot(str)
     def setTheme(self, flavor: str) -> None:
         self._settings.setValue("theme", flavor)
+        # Live preview only; Save commits cfg.theme, Discard restores it.
         self._colors.setFlavor(flavor)
         self.stateChanged.emit()
 
     @Slot(str)
     def setAccent(self, accent: str) -> None:
         self._settings.setValue("accent", accent)
+        # Live preview only; Save commits cfg.accent, Discard restores it.
         self._colors.setAccent(accent)
         self.stateChanged.emit()
 

@@ -152,6 +152,12 @@ class SettingsEditor(QObject):
     @staticmethod
     def _coerce(current, value):
         if isinstance(current, bool):
+            if isinstance(value, str):
+                raw = value.strip().lower()
+                if raw in ("", "0", "false", "no", "off"):
+                    return False
+                if raw in ("1", "true", "yes", "on"):
+                    return True
             return bool(value)
         if isinstance(current, int):
             return int(value)
@@ -324,12 +330,15 @@ class SettingsEditor(QObject):
 
     @Slot()
     def revert(self) -> None:
-        fresh = AppConfig.load()
+        # Discard restores the last saved/baseline configuration only. Reading
+        # from disk could pick up unrelated external edits or a newer metadata
+        # save; the draft baseline is the exact state Save committed.
+        fresh = AppConfig.from_dict(copy.deepcopy(self._baseline))
         for f in fields(AppConfig):
             if f.name not in _PROTECTED_SETTINGS:
-                setattr(self._cfg, f.name, getattr(fresh, f.name))
+                setattr(self._cfg, f.name, copy.deepcopy(getattr(fresh, f.name)))
         self._values = asdict(self._cfg)
-        self._baseline = asdict(self._cfg)
+        self._baseline = copy.deepcopy(self._values)
         self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(False)
         self.valuesChanged.emit()
@@ -691,6 +700,20 @@ class ProfileEditor(QObject):
         self._rebuild()
         self._baseline = dict(self._values)
         self._set_dirty(False)
+        self.valuesChanged.emit()
+
+    @Slot()
+    def resetAllOverrides(self) -> None:
+        """Reset every per-profile override to inherit-global in the draft.
+
+        Name and region (identity/capture geometry) are preserved. The draft
+        stays dirty until Save, and Discard restores the saved profile.
+        """
+        for key in self._KEYS:
+            if key == "name" or key.startswith("region_"):
+                continue
+            self.resetValue(key)
+        self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 
     @Slot(str, result=bool)

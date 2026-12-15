@@ -113,6 +113,7 @@ Item {
             subtitle: "Configure capture, translation and subtitles."
 
             AppButton {
+                objectName: "settingsHeaderResetButton"
                 text: "Reset defaults"
                 iconName: "refresh-cw"
                 variant: "ghost"
@@ -328,8 +329,10 @@ Item {
                 }
             }
 
-                // Sticky bottom unsaved changes bar
+                // Sticky bottom unsaved changes bar (persists across every
+                // settings category and while scrolling).
                 Rectangle {
+                    objectName: "settingsUnsavedBar"
                     Layout.fillWidth: true
                     Layout.rightMargin: Colors.metrics.spacing16
                     visible: App.settings.dirty
@@ -346,24 +349,35 @@ Item {
                         spacing: 10
 
                         Badge {
+                            objectName: "settingsUnsavedBadge"
                             text: "Unsaved"
                             tone: "warning"
                         }
                         Text {
+                            objectName: "settingsUnsavedLabel"
                             Layout.fillWidth: true
-                            text: "Save to persist and apply settings"
+                            text: "Unsaved settings changes — Discard to revert, Save settings to apply"
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
                             elide: Text.ElideRight
                         }
                         AppButton {
-                            text: "Revert"
+                            objectName: "settingsResetButton"
+                            text: "Reset defaults"
                             variant: "ghost"
                             compact: true
-                            onClicked: App.revertSettings()
+                            onClicked: resetDialog.open()
                         }
                         AppButton {
+                            objectName: "settingsDiscardButton"
+                            text: "Discard"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: App.discardSettings()
+                        }
+                        AppButton {
+                            objectName: "settingsSaveButton"
                             text: "Save settings"
                             iconName: "check"
                             variant: "primary"
@@ -387,7 +401,7 @@ Item {
             spacing: 16
             Text {
                 Layout.fillWidth: true
-                text: "Reset every setting and the provider chain to their defaults? Save afterwards to apply. Your profiles and profile order are kept."
+                text: "Reset every setting and the provider chain to their defaults? This updates the draft only — Discard restores your saved settings, or Save afterwards to apply. Your profiles and profile order are kept."
                 color: Colors.colors.textPrimary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontBody

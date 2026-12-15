@@ -243,8 +243,17 @@ def test_packaging_bundles_bridge_and_environment():
     assert "crescent-lunabridge64.exe" in appimage
     assert "i686-w64-mingw32-gcc" in appimage
     assert "CRESCENT_LUNABRIDGE_DIR" in appimage
-    qml = (root / "src" / "crescent" / "ui" / "qml" / "pages" / "ProfilesPage.qml").read_text(
-        encoding="utf-8")
+    qml_dir = root / "src" / "crescent" / "ui" / "qml"
+    qml = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (
+            qml_dir / "pages" / "ProfilesPage.qml",
+            qml_dir / "components" / "ProfileHookCard.qml",
+            qml_dir / "components" / "ProfileBasicsCard.qml",
+            qml_dir / "components" / "ProfileOverlayCard.qml",
+            qml_dir / "components" / "ProfileLearningCard.qml",
+        )
+    )
     for marker in (
         "hookSetupRefreshButton", "hookSetupInstallBridgeButton",
         "hookSetupFlatpakBanner", "hookSetupLunaMissing",
