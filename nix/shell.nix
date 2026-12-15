@@ -35,6 +35,7 @@ mkShell {
     pkgs.qt6.qtwayland
     pkgs.qt6.qtdeclarative
     pkgs.qt6.qtsvg
+    pkgs.qt6.qttools
     pkgs.xdg-desktop-portal
     pkgs.xdg-desktop-portal-gtk
     pkgs.xdg-desktop-portal-gnome

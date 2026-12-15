@@ -7,17 +7,17 @@ import "../settings"
 
 Item {
     id: page
-    Accessible.name: "Settings"
+    Accessible.name: qsTr("Settings")
 
     readonly property var categories: [
-        { icon: "sliders-horizontal", label: "General", keywords: "theme accent font live behavior tray clipboard history api dictionary jmdict edict yomitan jisho tokenizer furigana offline lookup tts speech duck ducking anki ankiconnect note type model deck fields tags duplicate context sentence config" },
-        { icon: "monitor", label: "Capture", keywords: "backend portal grim mss interval poll trigger settle stability change threshold boxes window monitor" },
-        { icon: "scan", label: "OCR", keywords: "engine rapid manga tesseract ocrspace gvision cuda gpu model onnx color filter vertical cleanup replace rules" },
-        { icon: "languages", label: "Translation", keywords: "provider chain google deepl bing mymemory lingva libre ollama llm openai cache throttle context glossary prompt" },
-        { icon: "captions", label: "Overlay", keywords: "subtitle mode anchor inplace in-game inpaint hud offset width lines monitor fade font weight align line height opacity color plate radius padding edges click through blur preview" },
-        { icon: "keyboard", label: "Hotkeys", keywords: "shortcut global portal trigger niri hyprland sway kde gnome keybind capture pause overlay region palette minimize" },
-        { icon: "terminal", label: "Advanced", keywords: "config json onboarding experimental hook frida" },
-        { icon: "info", label: "About", keywords: "version license credits diagnostics troubleshooting" }
+        { icon: "sliders-horizontal", label: qsTr("General"), keywords: "theme accent font live behavior tray clipboard history api dictionary jmdict edict yomitan jisho tokenizer furigana offline lookup tts speech duck ducking anki ankiconnect note type model deck fields tags duplicate context sentence config" },
+        { icon: "monitor", label: qsTr("Capture"), keywords: "backend portal grim mss interval poll trigger settle stability change threshold boxes window monitor" },
+        { icon: "scan", label: qsTr("OCR"), keywords: "engine rapid manga tesseract ocrspace gvision cuda gpu model onnx color filter vertical cleanup replace rules" },
+        { icon: "languages", label: qsTr("Translation"), keywords: "provider chain google deepl bing mymemory lingva libre ollama llm openai cache throttle context glossary prompt" },
+        { icon: "captions", label: qsTr("Overlay"), keywords: "subtitle mode anchor inplace in-game inpaint hud offset width lines monitor fade font weight align line height opacity color plate radius padding edges click through blur preview" },
+        { icon: "keyboard", label: qsTr("Hotkeys"), keywords: "shortcut global portal trigger niri hyprland sway kde gnome keybind capture pause overlay region palette minimize" },
+        { icon: "terminal", label: qsTr("Advanced"), keywords: "config json onboarding experimental hook frida" },
+        { icon: "info", label: qsTr("About"), keywords: "version license credits diagnostics troubleshooting" }
     ]
 
     property var searchResults: []
@@ -110,12 +110,12 @@ Item {
 
         PageHeader {
             Layout.rightMargin: Colors.metrics.spacing16
-            title: "Settings"
-            subtitle: "Configure capture, translation and subtitles."
+            title: qsTr("Settings")
+            subtitle: qsTr("Configure capture, translation and subtitles.")
 
             AppButton {
                 objectName: "settingsHeaderResetButton"
-                text: "Reset defaults"
+                text: qsTr("Reset defaults")
                 iconName: "refresh-cw"
                 variant: "ghost"
                 onClicked: resetDialog.open()
@@ -146,9 +146,9 @@ Item {
                         leftPadding: 8
                         rightPadding: settingsFilter.text.length > 0 ? 28 : 8
                         font.pixelSize: Colors.metrics.fontCaption
-                        placeholderText: "Search settings…"
-                        Accessible.name: "Filter settings categories"
-                        Accessible.description: "Search all settings by keyword; Escape clears"
+                        placeholderText: qsTr("Search settings…")
+                        Accessible.name: qsTr("Filter settings categories")
+                        Accessible.description: qsTr("Search all settings by keyword; Escape clears")
                         Keys.onEscapePressed: function(event) {
                             if (text !== "") {
                                 text = ""
@@ -164,7 +164,7 @@ Item {
                             iconSize: 12
                             implicitWidth: 22
                             implicitHeight: 22
-                            tooltip: "Clear search"
+                            tooltip: qsTr("Clear search")
                             anchors.right: parent.right
                             anchors.rightMargin: 3
                             anchors.verticalCenter: parent.verticalCenter
@@ -269,14 +269,14 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
                         Text {
-                            text: page.searchResults.length + (page.searchResults.length === 1 ? " matching option" : " matching options")
+                            text: page.searchResults.length + (page.searchResults.length === 1 ? qsTr(" matching option") : qsTr(" matching options"))
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
                         }
                         Item { Layout.fillWidth: true }
                         AppButton {
-                            text: "Clear search"
+                            text: qsTr("Clear search")
                             variant: "ghost"
                             onClicked: settingsFilter.text = ""
                         }
@@ -285,7 +285,7 @@ Item {
                     Text {
                         visible: page.searchResults.length === 0
                         Layout.fillWidth: true
-                        text: "No matching options found. Try terms like \"in-place\", \"overlay\", \"duck\", \"hotkey\", or \"cuda\"."
+                        text: qsTr("No matching options found. Try terms like \"in-place\", \"overlay\", \"duck\", \"hotkey\", or \"cuda\".")
                         color: Colors.colors.textMuted
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontBody
@@ -400,13 +400,13 @@ Item {
 
                         Badge {
                             objectName: "settingsUnsavedBadge"
-                            text: "Unsaved"
+                            text: qsTr("Unsaved")
                             tone: "warning"
                         }
                         Text {
                             objectName: "settingsUnsavedLabel"
                             Layout.fillWidth: true
-                            text: "Unsaved settings changes — Discard to revert, Save settings to apply"
+                            text: qsTr("Unsaved settings changes — Discard to revert, Save settings to apply")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -414,21 +414,21 @@ Item {
                         }
                         AppButton {
                             objectName: "settingsResetButton"
-                            text: "Reset defaults"
+                            text: qsTr("Reset defaults")
                             variant: "ghost"
                             compact: true
                             onClicked: resetDialog.open()
                         }
                         AppButton {
                             objectName: "settingsDiscardButton"
-                            text: "Discard"
+                            text: qsTr("Discard")
                             variant: "ghost"
                             compact: true
                             onClicked: App.discardSettings()
                         }
                         AppButton {
                             objectName: "settingsSaveButton"
-                            text: "Save settings"
+                            text: qsTr("Save settings")
                             iconName: "check"
                             variant: "primary"
                             compact: true
@@ -442,7 +442,7 @@ Item {
 
     Dialog {
         id: resetDialog
-        title: "Reset all settings?"
+        title: qsTr("Reset all settings?")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(420, page.width - 32)
@@ -455,7 +455,7 @@ Item {
                 Layout.fillWidth: true
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
-                text: "Reset every setting and the provider chain to their defaults? This updates the draft only — Discard restores your saved settings, or Save afterwards to apply. Your profiles and profile order are kept."
+                text: qsTr("Reset every setting and the provider chain to their defaults? This updates the draft only — Discard restores your saved settings, or Save afterwards to apply. Your profiles and profile order are kept.")
                 color: Colors.colors.textPrimary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontBody
@@ -467,12 +467,12 @@ Item {
                 Item { Layout.fillWidth: true }
                 AppButton {
                     id: resetCancelButton
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     variant: "ghost"
                     onClicked: resetDialog.reject()
                 }
                 AppButton {
-                    text: "Reset defaults"
+                    text: qsTr("Reset defaults")
                     variant: "danger"
                     onClicked: resetDialog.accept()
                 }
@@ -484,8 +484,8 @@ Item {
             border.width: 1
             border.color: Colors.colors.border
             Accessible.role: Accessible.Dialog
-            Accessible.name: "Reset all settings?"
-            Accessible.description: "Confirms resetting all settings to defaults; Escape cancels"
+            Accessible.name: qsTr("Reset all settings?")
+            Accessible.description: qsTr("Confirms resetting all settings to defaults; Escape cancels")
         }
         onAccepted: App.resetSettingsToDefaults()
     }

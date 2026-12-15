@@ -11,9 +11,9 @@ Item {
     z: 80
     focus: visible
     Accessible.role: Accessible.Dialog
-    Accessible.name: "Set up Crescent"
-    Accessible.description: "Guided setup wizard, step "
-                            + (App.onboardingStep + 1) + " of "
+    Accessible.name: qsTr("Set up Crescent")
+    Accessible.description: qsTr("Guided setup wizard, step ")
+                            + (App.onboardingStep + 1) + qsTr(" of ")
                             + App.onboardingStepCount + ": " + currentStepName
     Accessible.focusable: true
 
@@ -50,18 +50,18 @@ Item {
     }
 
     readonly property var stepNames: [
-        "Capabilities", "Capture source", "Languages",
-        "Test translation", "Hotkeys"
+        qsTr("Capabilities"), qsTr("Capture source"), qsTr("Languages"),
+        qsTr("Test translation"), qsTr("Hotkeys")
     ]
     readonly property var allHotkeyKeys: [
         "hotkey_region", "hotkey_capture", "hotkey_pause",
         "hotkey_overlay", "hotkey_palette", "hotkey_minimize"
     ]
     readonly property var inAppBindings: [
-        { key: "hotkey_capture", label: "Capture / trigger", hint: "OCR the selected region" },
-        { key: "hotkey_region", label: "Pick region", hint: "Select the capture area" },
-        { key: "hotkey_pause", label: "Pause / resume", hint: "Start or stop automatic translation" },
-        { key: "hotkey_overlay", label: "Show / hide overlay", hint: "Toggle the subtitle plate" }
+        { key: "hotkey_capture", label: qsTr("Capture / trigger"), hint: qsTr("OCR the selected region") },
+        { key: "hotkey_region", label: qsTr("Pick region"), hint: qsTr("Select the capture area") },
+        { key: "hotkey_pause", label: qsTr("Pause / resume"), hint: qsTr("Start or stop automatic translation") },
+        { key: "hotkey_overlay", label: qsTr("Show / hide overlay"), hint: qsTr("Toggle the subtitle plate") }
     ]
     readonly property string duplicateText: {
         var seen = {}
@@ -76,7 +76,7 @@ Item {
                 seen[v] = true
             }
         }
-        return dup.length > 0 ? "Duplicate binding: " + dup.join(", ") : ""
+        return dup.length > 0 ? qsTr("Duplicate binding: ") + dup.join(", ") : ""
     }
     readonly property string srcLangValue: String(App.profileEditor.effectiveValues.src_lang || "")
     readonly property string dstLangValue: String(App.profileEditor.effectiveValues.dst_lang || "")
@@ -126,7 +126,7 @@ Item {
         width: Math.min(parent.width - 48, 720)
         height: Math.min(parent.height - 48, 560)
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Setup wizard"
+        Accessible.name: qsTr("Setup wizard")
         radius: Colors.metrics.radiusMd
         color: Colors.colors.mantle
         border.width: 1
@@ -152,7 +152,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Set up Crescent"
+                        text: qsTr("Set up Crescent")
                         color: Colors.colors.textPrimary
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontTitle3
@@ -161,7 +161,7 @@ Item {
                     Text {
                         objectName: "onboardingStepLabel"
                         Layout.fillWidth: true
-                        text: "Step " + (App.onboardingStep + 1) + " of "
+                        text: qsTr("Step ") + (App.onboardingStep + 1) + qsTr(" of ")
                               + App.onboardingStepCount + " · " + root.currentStepName
                         color: Colors.colors.textMuted
                         font.family: Colors.fontFamily
@@ -172,7 +172,7 @@ Item {
                     id: onboardingCloseButton
                     objectName: "onboardingCloseButton"
                     iconName: "x"
-                    tooltip: "Skip setup"
+                    tooltip: qsTr("Skip setup")
                     onClicked: App.skipOnboarding()
                 }
             }
@@ -217,7 +217,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Check your capabilities"
+                            text: qsTr("Check your capabilities")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBodyLarge
@@ -225,7 +225,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Crescent uses the tools below on this system. Optional items can be added later from Settings and Diagnostics."
+                            text: qsTr("Crescent uses the tools below on this system. Optional items can be added later from Settings and Diagnostics.")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -235,18 +235,18 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             Badge {
-                                text: App.ocrAvailable ? "OCR ready" : "OCR missing"
+                                text: App.ocrAvailable ? qsTr("OCR ready") : qsTr("OCR missing")
                                 tone: App.ocrAvailable ? "success" : "warning"
                             }
                             Badge {
-                                text: App.portalAvailable ? "Portal ready"
-                                      : (App.wayland ? "Fallback capture" : "X11 capture")
+                                text: App.portalAvailable ? qsTr("Portal ready")
+                                      : (App.wayland ? qsTr("Fallback capture") : qsTr("X11 capture"))
                                 tone: App.portalAvailable || App.wayland ? "success" : "info"
                             }
                             Badge {
                                 text: App.enabledProviderNames.length > 0
-                                      ? (App.enabledProviderNames.length + " provider(s)")
-                                      : "No provider"
+                                      ? (App.enabledProviderNames.length + qsTr(" provider(s)"))
+                                      : qsTr("No provider")
                                 tone: App.enabledProviderNames.length > 0 ? "success" : "warning"
                             }
                             Item { Layout.fillWidth: true }
@@ -281,7 +281,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: String(modelData.detail || "")
                                               + (modelData.tier === "optional"
-                                                 ? " · optional" : " · required")
+                                                 ? qsTr(" · optional") : qsTr(" · required"))
                                         color: Colors.colors.textMuted
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontCaption
@@ -292,7 +292,7 @@ Item {
                         }
                         AppButton {
                             objectName: "onboardingRefreshCapabilitiesButton"
-                            text: "Refresh check"
+                            text: qsTr("Refresh check")
                             iconName: "refresh-cw"
                             variant: "ghost"
                             compact: true
@@ -318,7 +318,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Choose what to capture"
+                            text: qsTr("Choose what to capture")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBodyLarge
@@ -326,7 +326,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Pick the dialogue area on screen, auto-detect a text box, or pin a window/monitor with the portal."
+                            text: qsTr("Pick the dialogue area on screen, auto-detect a text box, or pin a window/monitor with the portal.")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -358,7 +358,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: App.regionValid
                                               ? App.regionText
-                                              : "No region selected yet"
+                                              : qsTr("No region selected yet")
                                         color: Colors.colors.textPrimary
                                         font.family: Colors.monoFamily
                                         font.pixelSize: Colors.metrics.fontSmall
@@ -368,12 +368,12 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: App.portalPinned
-                                              ? ("Pinned " + (App.portalSourceType || "source")
+                                              ? (qsTr("Pinned ") + (App.portalSourceType || qsTr("source"))
                                                  + (App.portalSourceTitle
                                                     ? (": " + App.portalSourceTitle) : ""))
                                               : (App.portalAvailable
-                                                 ? "Desktop capture ready — portable screenshots or pick a region."
-                                                 : "Grim/MSS fallback capture — pick a region on screen.")
+                                                 ? qsTr("Desktop capture ready — portable screenshots or pick a region.")
+                                                 : qsTr("Grim/MSS fallback capture — pick a region on screen."))
                                         color: Colors.colors.textSecondary
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontCaption
@@ -388,7 +388,7 @@ Item {
 
                             AppButton {
                                 objectName: "onboardingPickRegionButton"
-                                text: "Pick region"
+                                text: qsTr("Pick region")
                                 iconName: "crop"
                                 variant: "primary"
                                 compact: true
@@ -396,7 +396,7 @@ Item {
                             }
                             AppButton {
                                 objectName: "onboardingAutoDetectButton"
-                                text: "Auto-detect textbox"
+                                text: qsTr("Auto-detect textbox")
                                 iconName: "scan"
                                 variant: "secondary"
                                 compact: true
@@ -404,7 +404,7 @@ Item {
                             }
                             AppButton {
                                 objectName: "onboardingPinWindowButton"
-                                text: "Pin window…"
+                                text: qsTr("Pin window…")
                                 iconName: "monitor"
                                 variant: "secondary"
                                 compact: true
@@ -413,7 +413,7 @@ Item {
                             }
                             AppButton {
                                 objectName: "onboardingPinMonitorButton"
-                                text: "Pin monitor…"
+                                text: qsTr("Pin monitor…")
                                 variant: "secondary"
                                 compact: true
                                 enabled: App.portalAvailable
@@ -421,7 +421,7 @@ Item {
                             }
                             AppButton {
                                 objectName: "onboardingClearSourceButton"
-                                text: "Clear source"
+                                text: qsTr("Clear source")
                                 variant: "ghost"
                                 compact: true
                                 visible: App.portalPinned
@@ -431,8 +431,8 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: App.wayland && App.portalAvailable
-                                  ? "Tip: pinning a game window makes capture follow it anywhere on Wayland. You can also continue and pick a region later."
-                                  : "You can also continue and pick a region later — the wizard remembers your progress."
+                                  ? qsTr("Tip: pinning a game window makes capture follow it anywhere on Wayland. You can also continue and pick a region later.")
+                                  : qsTr("You can also continue and pick a region later — the wizard remembers your progress.")
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -458,7 +458,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Pick your languages"
+                            text: qsTr("Pick your languages")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBodyLarge
@@ -466,7 +466,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Choose the language in your game and the language you want to read. Auto works best when the source language is unknown."
+                            text: qsTr("Choose the language in your game and the language you want to read. Auto works best when the source language is unknown.")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -482,7 +482,7 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Source language"
+                                    text: qsTr("Source language")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -491,9 +491,9 @@ Item {
                                     id: srcCombo
                                     objectName: "onboardingSrcLanguageCombo"
                                     Layout.fillWidth: true
-                                    Accessible.name: "Source language"
+                                    Accessible.name: qsTr("Source language")
                                     model: {
-                                        var list = ["Not set", "Auto"].concat(App.languages)
+                                        var list = [qsTr("Not set"), qsTr("Auto")].concat(App.languages)
                                         var v = root.srcLangValue
                                         if (v && v.toLowerCase() !== "auto"
                                                 && list.indexOf(v) < 0)
@@ -527,7 +527,7 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Target language"
+                                    text: qsTr("Target language")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -536,9 +536,9 @@ Item {
                                     id: dstCombo
                                     objectName: "onboardingDstLanguageCombo"
                                     Layout.fillWidth: true
-                                    Accessible.name: "Target language"
+                                    Accessible.name: qsTr("Target language")
                                     model: {
-                                        var list = ["Not set"].concat(App.languages)
+                                        var list = [qsTr("Not set")].concat(App.languages)
                                         var v = root.dstLangValue
                                         if (v && list.indexOf(v) < 0)
                                             list.push(v)
@@ -562,8 +562,8 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Applied to the active profile (" + App.activeProfile
-                                  + ") and used by the worker immediately."
+                            text: qsTr("Applied to the active profile (") + App.activeProfile
+                                  + qsTr(") and used by the worker immediately.")
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -589,7 +589,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Try a test translation"
+                            text: qsTr("Try a test translation")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBodyLarge
@@ -597,7 +597,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Send a short phrase through the configured provider chain. It runs in the background, so the window stays responsive."
+                            text: qsTr("Send a short phrase through the configured provider chain. It runs in the background, so the window stays responsive.")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -611,10 +611,10 @@ Item {
                                 id: testInput
                                 objectName: "onboardingTestInput"
                                 Layout.fillWidth: true
-                                text: "Hello, world!"
-                                placeholderText: "Type a phrase to test"
-                                Accessible.name: "Test phrase"
-                                Accessible.description: "Enter a phrase and press Enter or activate Translate test"
+                                text: qsTr("Hello, world!")
+                                placeholderText: qsTr("Type a phrase to test")
+                                Accessible.name: qsTr("Test phrase")
+                                Accessible.description: qsTr("Enter a phrase and press Enter or activate Translate test")
                                 Keys.onReturnPressed: function(event) {
                                     if (!App.onboardingTestRunning)
                                         App.testOnboardingTranslation(testInput.text)
@@ -628,7 +628,7 @@ Item {
                             }
                             AppButton {
                                 objectName: "onboardingTestButton"
-                                text: "Translate test"
+                                text: qsTr("Translate test")
                                 iconName: "zap"
                                 variant: "primary"
                                 loading: App.onboardingTestRunning
@@ -638,10 +638,10 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Provider chain: "
+                            text: qsTr("Provider chain: ")
                                   + (App.enabledProviderNames.length > 0
                                      ? App.enabledProviderNames.join(", ")
-                                     : "none enabled")
+                                     : qsTr("none enabled"))
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -675,7 +675,7 @@ Item {
                                 Text {
                                     visible: App.onboardingTestRunning
                                     Layout.fillWidth: true
-                                    text: "Translating…"
+                                    text: qsTr("Translating…")
                                     color: Colors.colors.textSecondary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontSmall
@@ -705,7 +705,7 @@ Item {
                                         elide: Text.ElideRight
                                     }
                                     Badge {
-                                        text: App.onboardingTestProvider || "auto"
+                                        text: App.onboardingTestProvider || qsTr("auto")
                                         tone: "accent"
                                     }
                                 }
@@ -714,7 +714,7 @@ Item {
                                              && App.onboardingTestDst === ""
                                              && App.onboardingTestError === ""
                                     Layout.fillWidth: true
-                                    text: "The result appears here. If translation fails, check Settings → Translation or go back to change languages."
+                                    text: qsTr("The result appears here. If translation fails, check Settings → Translation or go back to change languages.")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -742,7 +742,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Set up your hotkeys"
+                            text: qsTr("Set up your hotkeys")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBodyLarge
@@ -750,7 +750,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Rebind any in-app shortcut. Click a field and press a key combination; Escape clears it. Changes apply when you finish setup."
+                            text: qsTr("Rebind any in-app shortcut. Click a field and press a key combination; Escape clears it. Changes apply when you finish setup.")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -818,7 +818,7 @@ Item {
                                     spacing: 2
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "System-wide capture shortcut"
+                                        text: qsTr("System-wide capture shortcut")
                                         color: Colors.colors.textPrimary
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontSmall
@@ -826,9 +826,9 @@ Item {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "Bind "
-                                              + (App.settings.values.hotkey_capture || "the capture shortcut")
-                                              + " through the GlobalShortcuts portal or X11 so it works while the game has focus."
+                                        text: qsTr("Bind ")
+                                              + (App.settings.values.hotkey_capture || qsTr("the capture shortcut"))
+                                              + qsTr(" through the GlobalShortcuts portal or X11 so it works while the game has focus.")
                                         color: Colors.colors.textSecondary
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontCaption
@@ -838,8 +838,8 @@ Item {
                                 SettingSwitch {
                                     objectName: "onboardingGlobalHotkeySwitch"
                                     configKey: "global_hotkey"
-                                    Accessible.name: "System-wide capture shortcut"
-                                    Accessible.description: "Bind the capture shortcut through the GlobalShortcuts portal or X11"
+                                    Accessible.name: qsTr("System-wide capture shortcut")
+                                    Accessible.description: qsTr("Bind the capture shortcut through the GlobalShortcuts portal or X11")
                                 }
                             }
                         }
@@ -850,7 +850,7 @@ Item {
                                 visible: App.globalHotkeyStatus !== ""
                                 text: App.globalHotkeyStatus.indexOf("failed") >= 0
                                       || App.globalHotkeyStatus.indexOf("unavailable") >= 0
-                                      ? "Shortcut error" : "Shortcuts"
+                                      ? qsTr("Shortcut error") : qsTr("Shortcuts")
                                 tone: App.globalHotkeyStatus.indexOf("failed") >= 0
                                       || App.globalHotkeyStatus.indexOf("unavailable") >= 0
                                       ? "warning" : "success"
@@ -868,7 +868,7 @@ Item {
                         }
                         AppButton {
                             objectName: "onboardingApplyHotkeysButton"
-                            text: "Apply shortcuts"
+                            text: qsTr("Apply shortcuts")
                             iconName: "keyboard"
                             variant: "ghost"
                             compact: true
@@ -884,7 +884,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Progress is saved automatically. You can skip and reopen the wizard from Settings → Advanced."
+                    text: qsTr("Progress is saved automatically. You can skip and reopen the wizard from Settings → Advanced.")
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -892,20 +892,20 @@ Item {
                 }
                 AppButton {
                     objectName: "onboardingBackButton"
-                    text: "Back"
+                    text: qsTr("Back")
                     variant: "ghost"
                     visible: App.onboardingStep > 0
                     onClicked: App.onboardingBack()
                 }
                 AppButton {
                     objectName: "onboardingSkipButton"
-                    text: "Skip setup"
+                    text: qsTr("Skip setup")
                     variant: "ghost"
                     onClicked: App.onboardingSkip()
                 }
                 AppButton {
                     objectName: "onboardingNextButton"
-                    text: "Next"
+                    text: qsTr("Next")
                     iconName: "chevron-right"
                     variant: "primary"
                     visible: App.onboardingStep < App.onboardingStepCount - 1
@@ -913,7 +913,7 @@ Item {
                 }
                 AppButton {
                     objectName: "onboardingFinishButton"
-                    text: "Finish"
+                    text: qsTr("Finish")
                     iconName: "check"
                     variant: "primary"
                     visible: App.onboardingStep === App.onboardingStepCount - 1

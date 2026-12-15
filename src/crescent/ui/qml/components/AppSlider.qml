@@ -10,8 +10,8 @@ Slider {
     activeFocusOnTab: true
     opacity: root.enabled ? 1.0 : 0.45
     Accessible.role: Accessible.Slider
-    Accessible.name: "Slider"
-    Accessible.description: "Use arrow keys to adjust the value"
+    Accessible.name: qsTr("Slider")
+    Accessible.description: qsTr("Use arrow keys to adjust the value")
     Accessible.focusable: true
 
     background: Rectangle {

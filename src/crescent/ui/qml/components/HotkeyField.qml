@@ -13,11 +13,11 @@ TextField {
     activeFocusOnPress: true
     activeFocusOnTab: true
     Accessible.role: Accessible.HotkeyField
-    Accessible.name: (label !== "" ? label : "Shortcut")
-                     + (sequence !== "" ? ": " + sequence : ", not set")
-    Accessible.description: "Press a key combination to bind it; Escape clears it; Tab moves to the next field"
+    Accessible.name: (label !== "" ? label : qsTr("Shortcut"))
+                     + (sequence !== "" ? ": " + sequence : qsTr(", not set"))
+    Accessible.description: qsTr("Press a key combination to bind it; Escape clears it; Tab moves to the next field")
     Accessible.focusable: true
-    placeholderText: "Press a key combination"
+    placeholderText: qsTr("Press a key combination")
     text: root.sequence
     horizontalAlignment: Text.AlignHCenter
     color: Colors.colors.textPrimary

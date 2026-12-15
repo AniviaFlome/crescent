@@ -18,21 +18,21 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Crescent"
-            subtitle: "Linux LunaTranslator alternative · OCR-first"
+            title: qsTr("Crescent")
+            subtitle: qsTr("Linux LunaTranslator alternative · OCR-first")
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                Badge { text: "v" + App.version; tone: "accent" }
-                Badge { text: "GPL-3.0-only"; tone: "muted" }
+                Badge { text: qsTr("v") + App.version; tone: "accent" }
+                Badge { text: qsTr("GPL-3.0-only"); tone: "muted" }
                 Item { Layout.fillWidth: true }
             }
 
             Text {
-                text: "A game translator built around screen OCR: capture a dialogue box, "
-                      + "read it with RapidOCR or MangaOCR, translate it with a fallback "
-                      + "chain, and render a click-through subtitle above the game."
+                text: qsTr("A game translator built around screen OCR: capture a dialogue box, ")
+                      + qsTr("read it with RapidOCR or MangaOCR, translate it with a fallback ")
+                      + qsTr("chain, and render a click-through subtitle above the game.")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
@@ -43,13 +43,13 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Credits"
+            title: qsTr("Credits")
 
             Text {
-                text: "Catppuccin palette · MIT\n"
-                      + "Inter, JetBrains Mono, and Space Grotesk · SIL Open Font License\n"
-                      + "Lucide icons · ISC\n"
-                      + "PySide6 / Qt · LGPL-3.0"
+                text: qsTr("Catppuccin palette · MIT\n")
+                      + qsTr("Inter, JetBrains Mono, and Space Grotesk · SIL Open Font License\n")
+                      + qsTr("Lucide icons · ISC\n")
+                      + qsTr("PySide6 / Qt · LGPL-3.0")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
@@ -61,14 +61,14 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Troubleshooting"
-            subtitle: "Capabilities, provider checks and the self-test live in Diagnostics."
+            title: qsTr("Troubleshooting")
+            subtitle: qsTr("Capabilities, provider checks and the self-test live in Diagnostics.")
 
             AppButton {
-                text: "Open diagnostics"
+                text: qsTr("Open diagnostics")
                 iconName: "activity"
                 variant: "secondary"
-                Accessible.description: "Open the Diagnostics page"
+                Accessible.description: qsTr("Open the Diagnostics page")
                 onClicked: App.setCurrentPage(4)
             }
         }

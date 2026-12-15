@@ -10,12 +10,12 @@ Card {
     signal deleteRequested()
 
     Layout.fillWidth: true
-    title: "Profile"
+    title: qsTr("Profile")
     subtitle: App.activeProfile
 
                         SettingRow {
-                            label: "Name"
-                            description: "Renames the profile file"
+                            label: qsTr("Name")
+                            description: qsTr("Renames the profile file")
                             AppTextField {
                                 Layout.preferredWidth: 200
                                 text: App.profileEditor.values.name
@@ -29,7 +29,7 @@ Card {
                             Layout.fillWidth: true
                             spacing: 6
                             Text {
-                                text: "Region · " + App.profileEditor.regionText
+                                text: qsTr("Region · ") + App.profileEditor.regionText
                                 color: Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontSmall
@@ -38,17 +38,17 @@ Card {
                             }
                             Badge {
                                 visible: App.regionWindowLocal
-                                text: "Window-local"
+                                text: qsTr("Window-local")
                                 tone: "info"
                             }
                             Badge {
                                 visible: App.regionStale
-                                text: "Stale"
+                                text: qsTr("Stale")
                                 tone: "warning"
                             }
                             Badge {
                                 visible: App.extraRegionCount > 0
-                                text: "+" + App.extraRegionCount + " extra"
+                                text: "+" + App.extraRegionCount + qsTr(" extra")
                                 tone: "muted"
                             }
                         }
@@ -59,16 +59,16 @@ Card {
                             rowSpacing: Colors.metrics.spacing8
                             Repeater {
                                 model: [
-                                    { key: "region_x", label: "X", min: -16384 },
-                                    { key: "region_y", label: "Y", min: -16384 },
-                                    { key: "region_w", label: "Width", min: 0 },
-                                    { key: "region_h", label: "Height", min: 0 }
+                                    { key: "region_x", label: qsTr("X"), min: -16384 },
+                                    { key: "region_y", label: qsTr("Y"), min: -16384 },
+                                    { key: "region_w", label: qsTr("Width"), min: 0 },
+                                    { key: "region_h", label: qsTr("Height"), min: 0 }
                                 ]
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 4
                                     Text {
-                                        text: modelData.label + " (px)"
+                                        text: modelData.label + qsTr(" (px)")
                                         color: Colors.colors.textSecondary
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontCaption
@@ -97,13 +97,13 @@ Card {
                             Layout.fillWidth: true
                             spacing: 8
                             AppButton {
-                                text: App.regionStale ? "Fix region" : "Pick region"
+                                text: App.regionStale ? qsTr("Fix region") : qsTr("Pick region")
                                 iconName: "crop"
                                 variant: App.regionStale ? "primary" : "secondary"
                                 onClicked: App.pickRegion()
                             }
                             AppButton {
-                                text: "Auto-detect"
+                                text: qsTr("Auto-detect")
                                 iconName: "crosshair"
                                 onClicked: App.autoDetectRegion()
                             }
@@ -111,14 +111,14 @@ Card {
                         SettingRow {
                             resetKey: "src_lang"
                             resetTarget: "profile"
-                            label: "Source language"
-                            description: "Not set or Auto guesses from the OCR text when Auto-detect is enabled"
+                            label: qsTr("Source language")
+                            description: qsTr("Not set or Auto guesses from the OCR text when Auto-detect is enabled")
                             AppComboBox {
                                 id: profileSrcLangCombo
                                 Layout.preferredWidth: 200
-                                Accessible.name: "Source language"
+                                Accessible.name: qsTr("Source language")
                                 model: {
-                                    var list = ["Not set", "Auto"].concat(App.languages)
+                                    var list = [qsTr("Not set"), qsTr("Auto")].concat(App.languages)
                                     var v = App.profileEditor.effectiveValues.src_lang || ""
                                     if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
                                         list.push(v)
@@ -146,14 +146,14 @@ Card {
                         SettingRow {
                             resetKey: "dst_lang"
                             resetTarget: "profile"
-                            label: "Target language"
-                            description: "Language shown on the overlay"
+                            label: qsTr("Target language")
+                            description: qsTr("Language shown on the overlay")
                             AppComboBox {
                                 id: profileDstLangCombo
                                 Layout.preferredWidth: 200
-                                Accessible.name: "Target language"
+                                Accessible.name: qsTr("Target language")
                                 model: {
-                                    var list = ["Not set"].concat(App.languages)
+                                    var list = [qsTr("Not set")].concat(App.languages)
                                     var v = App.profileEditor.effectiveValues.dst_lang || ""
                                     if (v && list.indexOf(v) < 0)
                                         list.push(v)
@@ -176,8 +176,8 @@ Card {
                         SettingRow {
                             resetKey: "interval_ms"
                             resetTarget: "profile"
-                            label: "Poll interval"
-                            description: "Milliseconds between captures (Periodic mode, or Analysis without pinned portal)"
+                            label: qsTr("Poll interval")
+                            description: qsTr("Milliseconds between captures (Periodic mode, or Analysis without pinned portal)")
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "period"
                                      || (App.profileEditor.effectiveValues.ocr_auto_mode === "analysis" && !App.portalPinned)
                             AppSpinBox {
@@ -185,7 +185,7 @@ Card {
                                 editable: true
                                 from: 100; to: 100000; stepSize: 100
                                 suffix: " ms"
-                                Accessible.name: "Poll interval"
+                                Accessible.name: qsTr("Poll interval")
                                 function syncValue() { value = Number(App.profileEditor.effectiveValues.interval_ms || 1000) }
                                 Component.onCompleted: syncValue()
                                 Connections {
@@ -198,12 +198,12 @@ Card {
                         SettingRow {
                             resetKey: "ocr_auto_mode"
                             resetTarget: "profile"
-                            label: "OCR trigger"
-                            description: "Periodic polls the interval; analysis polls faster on change; trigger OCRs after a trigger once the frame settles"
+                            label: qsTr("OCR trigger")
+                            description: qsTr("Periodic polls the interval; analysis polls faster on change; trigger OCRs after a trigger once the frame settles")
                             AppComboBox {
                                 id: profileAutoModeCombo
                                 Layout.preferredWidth: 220
-                                Accessible.name: "OCR trigger"
+                                Accessible.name: qsTr("OCR trigger")
                                 model: ["period", "analysis", "trigger"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 function syncIndex() {
@@ -220,15 +220,15 @@ Card {
                         SettingRow {
                             resetKey: "fast_tick_ms"
                             resetTarget: "profile"
-                            label: "Settle poll"
-                            description: "Milliseconds between frame checks in analysis and trigger modes"
+                            label: qsTr("Settle poll")
+                            description: qsTr("Milliseconds between frame checks in analysis and trigger modes")
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode !== "period"
                             AppSpinBox {
                                 id: profileFastTickSpin
                                 editable: true
                                 from: 100; to: 2000; stepSize: 50
                                 suffix: " ms"
-                                Accessible.name: "Settle poll"
+                                Accessible.name: qsTr("Settle poll")
                                 function syncValue() { value = Number(App.profileEditor.effectiveValues.fast_tick_ms || 200) }
                                 Component.onCompleted: syncValue()
                                 Connections {
@@ -241,15 +241,15 @@ Card {
                         SettingRow {
                             resetKey: "ocr_trigger_delay_ms"
                             resetTarget: "profile"
-                            label: "Trigger delay"
-                            description: "Wait after the trigger before stability checks"
+                            label: qsTr("Trigger delay")
+                            description: qsTr("Wait after the trigger before stability checks")
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "trigger"
                             AppSpinBox {
                                 id: profileTriggerDelaySpin
                                 editable: true
                                 from: 0; to: 10000; stepSize: 100
                                 suffix: " ms"
-                                Accessible.name: "Trigger delay"
+                                Accessible.name: qsTr("Trigger delay")
                                 function syncValue() { value = Number(App.profileEditor.effectiveValues.ocr_trigger_delay_ms || 0) }
                                 Component.onCompleted: syncValue()
                                 Connections {
@@ -262,15 +262,15 @@ Card {
                         SettingRow {
                             resetKey: "ocr_trigger_stable_similarity"
                             resetTarget: "profile"
-                            label: "Stable threshold"
-                            description: "How alike two frames must be to count as stopped changing"
+                            label: qsTr("Stable threshold")
+                            description: qsTr("How alike two frames must be to count as stopped changing")
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "trigger"
                             AppSpinBox {
                                 id: profileStableSimSpin
                                 editable: true
                                 from: 50; to: 100; stepSize: 1
                                 suffix: "%"
-                                Accessible.name: "Stable threshold"
+                                Accessible.name: qsTr("Stable threshold")
                                 function syncValue() {
                                     var raw = App.profileEditor.effectiveValues.ocr_trigger_stable_similarity
                                     value = Math.round((raw !== undefined ? Number(raw) : 0.95) * 100)
@@ -286,13 +286,13 @@ Card {
                         SettingRow {
                             resetKey: "ocr_text_diff"
                             resetTarget: "profile"
-                            label: "Text difference"
-                            description: "Skip results within this edit distance of the last line (0 = off)"
+                            label: qsTr("Text difference")
+                            description: qsTr("Skip results within this edit distance of the last line (0 = off)")
                             AppSpinBox {
                                 id: profileTextDiffSpin
                                 editable: true
                                 from: 0; to: 100000; stepSize: 1
-                                Accessible.name: "Text difference"
+                                Accessible.name: qsTr("Text difference")
                                 function syncValue() { value = Number(App.profileEditor.effectiveValues.ocr_text_diff || 0) }
                                 Component.onCompleted: syncValue()
                                 Connections {
@@ -306,13 +306,13 @@ Card {
                             Layout.fillWidth: true
                             spacing: 8
                             AppButton {
-                                text: "Duplicate"
+                                text: qsTr("Duplicate")
                                 iconName: "copy"
                                 variant: "secondary"
                                 onClicked: App.duplicateProfile(App.activeProfile)
                             }
                             AppButton {
-                                text: "Delete"
+                                text: qsTr("Delete")
                                 iconName: "trash-2"
                                 variant: "danger"
                                 enabled: App.profiles.names.length > 1

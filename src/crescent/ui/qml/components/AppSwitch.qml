@@ -18,7 +18,7 @@ Switch {
     activeFocusOnTab: true
     opacity: root.enabled ? 1.0 : 0.45
     Accessible.role: Accessible.Switch
-    Accessible.name: root.text !== "" ? root.text : "Toggle"
+    Accessible.name: root.text !== "" ? root.text : qsTr("Toggle")
     Accessible.checkable: true
     Accessible.checked: root.checked
     Accessible.focusable: true

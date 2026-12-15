@@ -16,7 +16,7 @@ Rectangle {
     visible: opacity > 0
     Accessible.role: Accessible.AlertMessage
     Accessible.name: root.text
-    Accessible.description: "Notification"
+    Accessible.description: qsTr("Notification")
 
     function show(message) {
         root.text = message

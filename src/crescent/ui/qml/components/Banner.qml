@@ -61,7 +61,7 @@ Rectangle {
         }
         IconButton {
             iconName: "x"
-            tooltip: "Dismiss"
+            tooltip: qsTr("Dismiss")
             onClicked: root.dismissed()
         }
     }

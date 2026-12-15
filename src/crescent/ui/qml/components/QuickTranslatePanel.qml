@@ -11,8 +11,8 @@ Item {
     z: 70
     focus: visible
     Accessible.role: Accessible.Dialog
-    Accessible.name: "Quick translate"
-    Accessible.description: "Translate typed, pasted, clipboard, subtitle, or image text. Escape closes."
+    Accessible.name: qsTr("Quick translate")
+    Accessible.description: qsTr("Translate typed, pasted, clipboard, subtitle, or image text. Escape closes.")
     Accessible.focusable: true
 
     property Item previousFocus: null
@@ -80,7 +80,7 @@ Item {
         width: Math.min(parent.width - 48, 660)
         height: Math.min(parent.height - 48, 580)
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Quick translate dialog"
+        Accessible.name: qsTr("Quick translate dialog")
         radius: Colors.metrics.radiusLg
         color: Colors.colors.mantle
         border.width: 1
@@ -107,7 +107,7 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Quick translate"
+                        text: qsTr("Quick translate")
                         color: Colors.colors.textPrimary
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontTitle3
@@ -115,7 +115,7 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Translate typed or pasted text, clipboard content, subtitles, or images."
+                        text: qsTr("Translate typed or pasted text, clipboard content, subtitles, or images.")
                         color: Colors.colors.textMuted
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontCaption
@@ -125,7 +125,7 @@ Item {
                 IconButton {
                     objectName: "quickTranslateCloseButton"
                     iconName: "x"
-                    tooltip: "Close quick translate"
+                    tooltip: qsTr("Close quick translate")
                     onClicked: App.closeQuickTranslate()
                 }
             }
@@ -136,9 +136,9 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 104
                 textFormat: TextEdit.PlainText
-                placeholderText: "Type or paste text (or select a passage and press Translate)…"
-                Accessible.name: "Text to translate"
-                Accessible.description: "Press Ctrl+Enter to translate; Escape closes the panel"
+                placeholderText: qsTr("Type or paste text (or select a passage and press Translate)…")
+                Accessible.name: qsTr("Text to translate")
+                Accessible.description: qsTr("Press Ctrl+Enter to translate; Escape closes the panel")
                 Keys.onPressed: function(event) {
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                             && (event.modifiers & Qt.ControlModifier)) {
@@ -154,7 +154,7 @@ Item {
 
                 AppButton {
                     objectName: "quickTranslateSubmitButton"
-                    text: "Translate"
+                    text: qsTr("Translate")
                     iconName: "play"
                     variant: "primary"
                     compact: true
@@ -163,7 +163,7 @@ Item {
                 }
                 AppButton {
                     objectName: "quickTranslatePasteButton"
-                    text: "Paste"
+                    text: qsTr("Paste")
                     iconName: "copy"
                     variant: "secondary"
                     compact: true
@@ -177,7 +177,7 @@ Item {
                 }
                 AppButton {
                     objectName: "quickTranslateClipboardButton"
-                    text: "Translate clipboard"
+                    text: qsTr("Translate clipboard")
                     variant: "secondary"
                     compact: true
                     enabled: !App.quickTranslateBusy
@@ -185,7 +185,7 @@ Item {
                 }
                 AppButton {
                     objectName: "quickTranslateFileButton"
-                    text: "File…"
+                    text: qsTr("File…")
                     iconName: "folder-open"
                     variant: "ghost"
                     compact: true
@@ -194,7 +194,7 @@ Item {
                 }
                 AppButton {
                     objectName: "quickTranslateImageButton"
-                    text: "Image…"
+                    text: qsTr("Image…")
                     iconName: "image"
                     variant: "ghost"
                     compact: true
@@ -219,7 +219,7 @@ Item {
                     width: parent.width - 20
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    text: "Drop a text/subtitle file (.txt .md .json .lrc .srt .vtt .ass) or image here"
+                    text: qsTr("Drop a text/subtitle file (.txt .md .json .lrc .srt .vtt .ass) or image here")
                     color: quickDropArea.containsDrag
                            ? Colors.colors.accent : Colors.colors.textMuted
                     font.family: Colors.fontFamily
@@ -258,7 +258,7 @@ Item {
                     AppButton {
                         objectName: "quickTranslateCancelButton"
                         visible: App.quickTranslateBusy
-                        text: "Cancel"
+                        text: qsTr("Cancel")
                         variant: "ghostDanger"
                         compact: true
                         onClicked: App.cancelQuickTranslate()
@@ -269,7 +269,7 @@ Item {
                     id: progressBar
                     objectName: "quickTranslateProgressBar"
                     Accessible.role: Accessible.ProgressBar
-                    Accessible.name: "Translation progress"
+                    Accessible.name: qsTr("Translation progress")
                     Layout.fillWidth: true
                     Layout.preferredHeight: 4
                     visible: App.quickTranslateBusy
@@ -338,7 +338,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             Text {
-                                text: "Result"
+                                text: qsTr("Result")
                                 color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontMicro
@@ -360,8 +360,8 @@ Item {
                             Layout.fillWidth: true
                             visible: App.quickTranslateSrc !== ""
                             Accessible.role: Accessible.EditableText
-                            Accessible.name: "Result source text"
-                            Accessible.description: "Read-only original text"
+                            Accessible.name: qsTr("Result source text")
+                            Accessible.description: qsTr("Read-only original text")
                             Accessible.focusable: true
                             activeFocusOnTab: true
                             implicitHeight: contentHeight
@@ -390,8 +390,8 @@ Item {
                             Layout.fillWidth: true
                             visible: App.quickTranslateDst !== ""
                             Accessible.role: Accessible.EditableText
-                            Accessible.name: "Translation result"
-                            Accessible.description: "Read-only translated text"
+                            Accessible.name: qsTr("Translation result")
+                            Accessible.description: qsTr("Read-only translated text")
                             Accessible.focusable: true
                             activeFocusOnTab: true
                             implicitHeight: contentHeight
@@ -451,7 +451,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Ctrl+Enter translate · Esc close"
+                    text: qsTr("Ctrl+Enter translate · Esc close")
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontMicro
@@ -459,7 +459,7 @@ Item {
                 }
                 AppButton {
                     objectName: "quickTranslateClearButton"
-                    text: "Clear"
+                    text: qsTr("Clear")
                     variant: "ghost"
                     compact: true
                     enabled: input.text !== ""
@@ -470,7 +470,7 @@ Item {
                 }
                 AppButton {
                     objectName: "quickTranslateCopyButton"
-                    text: "Copy result"
+                    text: qsTr("Copy result")
                     iconName: "copy"
                     variant: "secondary"
                     compact: true

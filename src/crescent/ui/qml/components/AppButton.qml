@@ -24,7 +24,7 @@ Button {
     Accessible.role: Accessible.Button
     Accessible.name: text
     Accessible.focusable: true
-    Accessible.description: root.enabled ? "" : (text + " (disabled)")
+    Accessible.description: root.enabled ? "" : (text + qsTr(" (disabled)"))
 
     function activate() {
         if (root.enabled)

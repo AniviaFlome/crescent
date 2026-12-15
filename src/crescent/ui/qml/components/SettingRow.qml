@@ -77,7 +77,7 @@ RowLayout {
         ResetButton {
             anchors.centerIn: parent
             visible: root.canReset
-            tooltip: "Revert to default"
+            tooltip: qsTr("Revert to default")
             onClicked: root.doReset()
         }
     }

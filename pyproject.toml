@@ -94,6 +94,8 @@ crescent = [
   "ui/assets/icons/*.svg",
   "ui/assets/*.svg",
   "ui/assets/fonts/*",
+  "translations/*.qm",
+  "translations/*.ts",
 ]
 
 [tool.ruff]

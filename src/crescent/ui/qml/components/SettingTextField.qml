@@ -16,7 +16,7 @@ AppTextField {
     property bool trimmed: false
 
     echoMode: root.secret ? TextInput.Password : TextInput.Normal
-    placeholderText: root.secret ? "API key" : ""
+    placeholderText: root.secret ? qsTr("API key") : ""
 
     function value() {
         var v = root.configKey === "" ? "" : App.settings.values[root.configKey]

@@ -34,7 +34,7 @@ AppScrollView {
 
     function ttsVoiceLabel(id) {
         if (!id)
-            return "Default"
+            return qsTr("Default")
         var voices = App.ttsVoices || []
         for (var i = 0; i < voices.length; i++) {
             if (String(voices[i].id) === String(id))
@@ -51,26 +51,40 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Appearance"
-            subtitle: "Catppuccin flavors and accent colors"
+            title: qsTr("Appearance")
+            subtitle: qsTr("Catppuccin flavors and accent colors")
 
             SettingRow {
-                label: "Theme"
+                label: qsTr("Theme")
                 description: Colors.flavorLabel(App.settings.defaults["theme"])
-                             + " is the default. System follows the desktop."
+                             + qsTr(" is the default. System follows the desktop.")
                 SettingComboBox {
                     Layout.preferredWidth: 180
                     configKey: "theme"
                     model: Colors.availableFlavors
                     displayFor: function(name) { return Colors.flavorLabel(name) }
-                    Accessible.name: "Theme"
+                    Accessible.name: qsTr("Theme")
                     onSettingActivated: function(val) { App.setTheme(val) }
                 }
             }
 
             SettingRow {
-                label: "Accent"
-                description: "Selection, focus rings and the live indicator"
+                resetKey: "locale"
+                label: qsTr("Language")
+                description: qsTr("Interface language. System follows the desktop locale; Save applies it.")
+                SettingComboBox {
+                    objectName: "localeCombo"
+                    Layout.preferredWidth: 180
+                    configKey: "locale"
+                    model: ["system", "en", "tr"]
+                    displayFor: function(name) { return Labels.option(name) }
+                    Accessible.name: qsTr("Language")
+                }
+            }
+
+            SettingRow {
+                label: qsTr("Accent")
+                description: qsTr("Selection, focus rings and the live indicator")
                 Flow {
                     Layout.preferredWidth: 280
                     spacing: 6
@@ -83,7 +97,7 @@ AppScrollView {
                             selected: App.settings.values.accent === modelData
                             activeFocusOnTab: true
                             Accessible.role: Accessible.RadioButton
-                            Accessible.description: selected ? "Selected accent color" : "Select accent color"
+                            Accessible.description: selected ? qsTr("Selected accent color") : qsTr("Select accent color")
                             onClicked: App.setAccent(modelData)
                         }
                     }
@@ -92,106 +106,106 @@ AppScrollView {
 
             SettingRow {
                 resetKey: "reduce_motion"
-                label: "Reduce motion"
-                description: "Disable UI transitions and pulsing indicators"
+                label: qsTr("Reduce motion")
+                description: qsTr("Disable UI transitions and pulsing indicators")
                 SettingSwitch {
                     objectName: "reduceMotionSwitch"
                     configKey: "reduce_motion"
-                    Accessible.name: "Reduce motion"
-                    Accessible.description: "Disable UI transitions and pulsing indicators"
+                    Accessible.name: qsTr("Reduce motion")
+                    Accessible.description: qsTr("Disable UI transitions and pulsing indicators")
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Live view"
-            subtitle: "The translation workspace card"
+            title: qsTr("Live view")
+            subtitle: qsTr("The translation workspace card")
 
             SettingRow {
                 resetKey: "live_translation_pt"
-                label: "Translation size"
-                description: "Big translated line, in points"
+                label: qsTr("Translation size")
+                description: qsTr("Big translated line, in points")
                 SettingSpinBox {
                     configKey: "live_translation_pt"
                     from: 10; to: 40
                     suffix: " pt"
-                    Accessible.name: "Translation size"
+                    Accessible.name: qsTr("Translation size")
                 }
             }
 
             SettingRow {
                 resetKey: "live_src_pt"
-                label: "Source size"
-                description: "Original line above it, in points"
+                label: qsTr("Source size")
+                description: qsTr("Original line above it, in points")
                 SettingSpinBox {
                     configKey: "live_src_pt"
                     from: 9; to: 32
                     suffix: " pt"
-                    Accessible.name: "Source size"
+                    Accessible.name: qsTr("Source size")
                 }
             }
 
             SettingRow {
                 resetKey: "live_show_source"
-                label: "Show source text"
-                description: "Original line above the translation"
+                label: qsTr("Show source text")
+                description: qsTr("Original line above the translation")
                 SettingSwitch {
                     configKey: "live_show_source"
-                    Accessible.name: "Show source text"
+                    Accessible.name: qsTr("Show source text")
                 }
             }
 
             SettingRow {
                 resetKey: "live_show_meta"
-                label: "Show details line"
-                description: "Provider · latency · OCR confidence"
+                label: qsTr("Show details line")
+                description: qsTr("Provider · latency · OCR confidence")
                 SettingSwitch {
                     configKey: "live_show_meta"
-                    Accessible.name: "Show details line"
+                    Accessible.name: qsTr("Show details line")
                 }
             }
 
             SettingRow {
                 resetKey: "live_show_pipeline"
-                label: "Show signal chain"
-                description: "Capture / OCR / translate latency row"
+                label: qsTr("Show signal chain")
+                description: qsTr("Capture / OCR / translate latency row")
                 SettingSwitch {
                     configKey: "live_show_pipeline"
-                    Accessible.name: "Show signal chain"
+                    Accessible.name: qsTr("Show signal chain")
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Behavior"
+            title: qsTr("Behavior")
 
             SettingRow {
                 resetKey: "start_minimized"
-                label: "Start minimized"
-                description: "Open in the background"
+                label: qsTr("Start minimized")
+                description: qsTr("Open in the background")
                 SettingSwitch {
                     configKey: "start_minimized"
-                    Accessible.name: "Start minimized"
+                    Accessible.name: qsTr("Start minimized")
                 }
             }
 
             SettingRow {
                 resetKey: "close_to_tray"
-                label: "Close to tray"
-                description: "Closing the window keeps Crescent running in the tray"
+                label: qsTr("Close to tray")
+                description: qsTr("Closing the window keeps Crescent running in the tray")
                 SettingSwitch {
                     configKey: "close_to_tray"
-                    Accessible.name: "Close to tray"
+                    Accessible.name: qsTr("Close to tray")
                 }
             }
 
             SettingRow {
-                label: "Minimize now"
-                description: "Send the window to the background without restarting"
+                label: qsTr("Minimize now")
+                description: qsTr("Send the window to the background without restarting")
                 AppButton {
-                    text: "Minimize"
+                    text: qsTr("Minimize")
                     iconName: "chevron-down"
                     variant: "secondary"
                     onClicked: App.minimizeWindow()
@@ -200,52 +214,52 @@ AppScrollView {
 
             SettingRow {
                 resetKey: "clipboard_auto_output"
-                label: "Auto-output to clipboard"
-                description: "Copy results automatically as you translate"
+                label: qsTr("Auto-output to clipboard")
+                description: qsTr("Copy results automatically as you translate")
                 SettingComboBox {
                     Layout.preferredWidth: 160
                     configKey: "clipboard_auto_output"
                     model: ["off", "translation", "original", "both"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Auto-output to clipboard"
+                    Accessible.name: qsTr("Auto-output to clipboard")
                 }
             }
 
             SettingRow {
                 resetKey: "history_autosave"
-                label: "History autosave"
-                description: "Append every line to history/YYYY-MM-DD.txt"
+                label: qsTr("History autosave")
+                description: qsTr("Append every line to history/YYYY-MM-DD.txt")
                 SettingSwitch {
                     configKey: "history_autosave"
-                    Accessible.name: "History autosave"
+                    Accessible.name: qsTr("History autosave")
                 }
             }
             SettingRow {
                 resetKey: "network_enabled"
-                label: "Local API"
-                description: "127.0.0.1:45727 /api/translate + /api/dictionary" + (App.networkRunning ? " · running" : "")
+                label: qsTr("Local API")
+                description: qsTr("127.0.0.1:45727 /api/translate + /api/dictionary") + (App.networkRunning ? qsTr(" · running") : "")
                 SettingSwitch {
                     configKey: "network_enabled"
-                    Accessible.name: "Local API"
+                    Accessible.name: qsTr("Local API")
                 }
             }
 
             SettingRow {
                 resetKey: "history_limit"
-                label: "History limit"
-                description: "Lines kept in memory and in history.jsonl"
+                label: qsTr("History limit")
+                description: qsTr("Lines kept in memory and in history.jsonl")
                 SettingSpinBox {
                     configKey: "history_limit"
                     from: 20; to: 10000; stepSize: 20
-                    Accessible.name: "History limit"
+                    Accessible.name: qsTr("History limit")
                 }
             }
 
             SettingRow {
-                label: "Config folder"
-                description: "Stores config.json, profiles, and history.jsonl"
+                label: qsTr("Config folder")
+                description: qsTr("Stores config.json, profiles, and history.jsonl")
                 AppButton {
-                    text: "Open"
+                    text: qsTr("Open")
                     iconName: "folder-open"
                     onClicked: App.openConfigFolder()
                 }
@@ -255,57 +269,57 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "dictionaryCard"
-            title: "Dictionary"
-            subtitle: "Offline Japanese dictionary, imported Yomitan dictionaries, and online fallback"
+            title: qsTr("Dictionary")
+            subtitle: qsTr("Offline Japanese dictionary, imported Yomitan dictionaries, and online fallback")
 
             SettingRow {
                 resetKey: "dict_source"
-                label: "Lookup source"
-                description: "Auto uses offline JMdict/Yomitan first, then Jisho online for Japanese/English"
+                label: qsTr("Lookup source")
+                description: qsTr("Auto uses offline JMdict/Yomitan first, then Jisho online for Japanese/English")
                 SettingComboBox {
                     Layout.preferredWidth: 180
                     configKey: "dict_source"
                     fallbackValue: "auto"
                     model: ["auto", "offline", "jmdict", "yomitan", "jisho"]
                     displayFor: function(name) {
-                        if (name === "offline") return "Offline only"
-                        if (name === "jmdict") return "JMdict/EDICT"
-                        if (name === "yomitan") return "Yomitan imported"
-                        if (name === "jisho") return "Jisho (online)"
-                        return "Auto"
+                        if (name === "offline") return qsTr("Offline only")
+                        if (name === "jmdict") return qsTr("JMdict/EDICT")
+                        if (name === "yomitan") return qsTr("Yomitan imported")
+                        if (name === "jisho") return qsTr("Jisho (online)")
+                        return qsTr("Auto")
                     }
-                    Accessible.name: "Dictionary lookup source"
+                    Accessible.name: qsTr("Dictionary lookup source")
                 }
             }
             SettingRow {
                 resetKey: "dict_online_fallback"
-                label: "Online Jisho fallback"
-                description: "Query jisho.org when offline dictionaries have no entry"
+                label: qsTr("Online Jisho fallback")
+                description: qsTr("Query jisho.org when offline dictionaries have no entry")
                 SettingSwitch {
                     configKey: "dict_online_fallback"
-                    Accessible.name: "Online dictionary fallback"
+                    Accessible.name: qsTr("Online dictionary fallback")
                 }
             }
             SettingRow {
                 resetKey: "dict_tokenizer"
-                label: "Japanese tokens & furigana"
+                label: qsTr("Japanese tokens & furigana")
                 description: App.dictTokenizerAvailable
-                             ? "Fugashi tokenizer available; adds reading metadata to rows"
-                             : "Optional fugashi tokenizer not installed; tokens are disabled"
+                             ? qsTr("Fugashi tokenizer available; adds reading metadata to rows")
+                             : qsTr("Optional fugashi tokenizer not installed; tokens are disabled")
                 SettingSwitch {
                     configKey: "dict_tokenizer"
-                    Accessible.name: "Japanese tokenizer and furigana"
+                    Accessible.name: qsTr("Japanese tokenizer and furigana")
                 }
             }
             SettingRow {
                 resetKey: "dict_jmdict_path"
-                label: "Local dictionary path"
-                description: "Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)"
+                label: qsTr("Local dictionary path")
+                description: qsTr("Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)")
                 SettingTextField {
                     Layout.preferredWidth: 240
                     configKey: "dict_jmdict_path"
-                    placeholderText: "Empty = default XDG dictionary folder"
-                    Accessible.name: "Local dictionary path"
+                    placeholderText: qsTr("Empty = default XDG dictionary folder")
+                    Accessible.name: qsTr("Local dictionary path")
                 }
             }
 
@@ -319,7 +333,7 @@ AppScrollView {
                 Layout.fillWidth: true
                 spacing: 8
                 Badge {
-                    text: App.dictJmdictAvailable ? "JMdict ready" : "JMdict missing"
+                    text: App.dictJmdictAvailable ? qsTr("JMdict ready") : qsTr("JMdict missing")
                     tone: App.dictJmdictAvailable ? "success" : "muted"
                 }
                 Text {
@@ -333,7 +347,7 @@ AppScrollView {
                     elide: Text.ElideMiddle
                 }
                 AppButton {
-                    text: "Refresh"
+                    text: qsTr("Refresh")
                     iconName: "refresh-cw"
                     variant: "ghost"
                     compact: true
@@ -342,8 +356,8 @@ AppScrollView {
                 }
                 AppButton {
                     objectName: "dictDownloadButton"
-                    text: App.dictBusy && App.dictOperation === "download" ? "Downloading…"
-                          : (App.dictJmdictAvailable ? "Update" : "Download")
+                    text: App.dictBusy && App.dictOperation === "download" ? qsTr("Downloading…")
+                          : (App.dictJmdictAvailable ? qsTr("Update") : qsTr("Download"))
                     iconName: "download"
                     variant: "secondary"
                     compact: true
@@ -372,7 +386,7 @@ AppScrollView {
                 spacing: 6
                 visible: App.yomitanDictionaries.length > 0
                 Text {
-                    text: "Imported Yomitan dictionaries"
+                    text: qsTr("Imported Yomitan dictionaries")
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -387,14 +401,14 @@ AppScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: (modelData.title || modelData.name || modelData.id || "")
-                                  + " · " + (modelData.entries || 0) + " entries"
+                                  + " · " + (modelData.entries || 0) + qsTr(" entries")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
                             elide: Text.ElideRight
                         }
                         AppButton {
-                            text: "Remove"
+                            text: qsTr("Remove")
                             variant: "ghostDanger"
                             compact: true
                             enabled: !App.dictBusy
@@ -410,8 +424,8 @@ AppScrollView {
                 Text {
                     Layout.fillWidth: true
                     text: App.yomitanDictionaries.length === 0
-                          ? "No Yomitan dictionaries imported yet."
-                          : App.yomitanDictionaries.length + " imported dictionary file(s)"
+                          ? qsTr("No Yomitan dictionaries imported yet.")
+                          : App.yomitanDictionaries.length + qsTr(" imported dictionary file(s)")
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -420,7 +434,7 @@ AppScrollView {
                 AppButton {
                     objectName: "dictImportButton"
                     text: App.dictBusy && App.dictOperation === "import"
-                          ? "Importing…" : "Import Yomitan ZIP…"
+                          ? qsTr("Importing…") : qsTr("Import Yomitan ZIP…")
                     iconName: "upload"
                     variant: "secondary"
                     compact: true
@@ -434,70 +448,70 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "ttsSpeechCard"
-            title: "Speech (TTS)"
-            subtitle: "Offline espeak-ng / spd-say / Piper · optional online edge-tts"
+            title: qsTr("Speech (TTS)")
+            subtitle: qsTr("Offline espeak-ng / spd-say / Piper · optional online edge-tts")
 
             SettingRow {
                 resetKey: "tts_auto_read"
-                label: "Auto-read"
-                description: "Speak every line · Save before testing"
+                label: qsTr("Auto-read")
+                description: qsTr("Speak every line · Save before testing")
                 SettingSwitch {
                     configKey: "tts_auto_read"
-                    Accessible.name: "Auto-read"
+                    Accessible.name: qsTr("Auto-read")
                 }
             }
             SettingRow {
                 resetKey: "tts_target"
-                label: "Speak text"
-                description: "Read the translated line or the original source"
+                label: qsTr("Speak text")
+                description: qsTr("Read the translated line or the original source")
                 SettingComboBox {
                     Layout.preferredWidth: 160
                     configKey: "tts_target"
                     fallbackValue: "translation"
                     model: ["translation", "source"]
-                    displayFor: function(name) { return name === "source" ? "Source" : "Translation" }
-                    Accessible.name: "Speak text"
+                    displayFor: function(name) { return name === "source" ? qsTr("Source") : qsTr("Translation") }
+                    Accessible.name: qsTr("Speak text")
                 }
             }
             SettingRow {
                 resetKey: "tts_engine"
-                label: "Engine"
-                description: "Piper and edge-tts are optional; edge-tts needs network"
+                label: qsTr("Engine")
+                description: qsTr("Piper and edge-tts are optional; edge-tts needs network")
                 SettingComboBox {
                     Layout.preferredWidth: 180
                     configKey: "tts_engine"
                     model: ["auto", "espeak-ng", "espeak", "spd-say", "piper", "edge-tts"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "TTS engine"
+                    Accessible.name: qsTr("TTS engine")
                 }
             }
             SettingRow {
                 resetKey: "tts_rate"
-                label: "Speech rate"
-                description: "Words per minute (eSpeak / Piper · edge-tts percent)"
+                label: qsTr("Speech rate")
+                description: qsTr("Words per minute (eSpeak / Piper · edge-tts percent)")
                 SettingSpinBox {
                     objectName: "ttsRateSpin"
                     configKey: "tts_rate"
                     from: 80; to: 300
                     suffix: " wpm"
-                    Accessible.name: "Speech rate"
+                    Accessible.name: qsTr("Speech rate")
                 }
             }
             SettingRow {
                 resetKey: "tts_voice"
-                label: "Voice"
-                description: "eSpeak voice, spd-say voice, Piper .onnx path, or edge-tts voice"
+                label: qsTr("Voice")
+                description: qsTr("eSpeak voice, spd-say voice, Piper .onnx path, or edge-tts voice")
                 RowLayout {
                     spacing: 8
                     SettingTextField {
                         Layout.preferredWidth: 220
                         configKey: "tts_voice"
-                        Accessible.name: "TTS voice"
-                        Accessible.description: "eSpeak voice, spd-say voice, Piper ONNX path, or edge-tts voice"
+                        Accessible.name: qsTr("TTS voice")
+                        Accessible.description: qsTr("eSpeak voice, spd-say voice, Piper ONNX path, or edge-tts voice")
                     }
                     AppButton {
                         objectName: "ttsRefreshVoicesButton"
-                        text: "Refresh"
+                        text: qsTr("Refresh")
                         iconName: "refresh-cw"
                         variant: "ghost"
                         compact: true
@@ -506,8 +520,8 @@ AppScrollView {
                 }
             }
             SettingRow {
-                label: "Detected voices"
-                description: "Discovered for the selected engine"
+                label: qsTr("Detected voices")
+                description: qsTr("Discovered for the selected engine")
                 RowLayout {
                     spacing: 8
                     SettingComboBox {
@@ -517,10 +531,10 @@ AppScrollView {
                         firstItemIsEmpty: true
                         model: root.ttsVoiceModel()
                         displayFor: function(id) { return root.ttsVoiceLabel(id) }
-                        Accessible.name: "Detected voice"
+                        Accessible.name: qsTr("Detected voice")
                     }
                     Badge {
-                        text: (App.ttsVoices || []).length + " found"
+                        text: (App.ttsVoices || []).length + qsTr(" found")
                         tone: (App.ttsVoices || []).length > 0 ? "success" : "muted"
                     }
                 }
@@ -549,22 +563,22 @@ AppScrollView {
             }
             SettingRow {
                 resetKey: "tts_duck_audio"
-                label: "Duck game audio"
-                description: "Temporarily lower other PipeWire/PulseAudio streams while speaking"
+                label: qsTr("Duck game audio")
+                description: qsTr("Temporarily lower other PipeWire/PulseAudio streams while speaking")
                 SettingSwitch {
                     configKey: "tts_duck_audio"
-                    Accessible.name: "Duck game audio"
+                    Accessible.name: qsTr("Duck game audio")
                 }
             }
             SettingRow {
                 visible: Boolean(App.settings.values.tts_duck_audio)
                 resetKey: "tts_duck_volume"
-                label: "Ducked volume"
-                description: "Target volume percentage for other apps during TTS"
+                label: qsTr("Ducked volume")
+                description: qsTr("Target volume percentage for other apps during TTS")
                 SettingSpinBox {
                     configKey: "tts_duck_volume"
                     from: 10; to: 90
-                    Accessible.name: "Ducked volume"
+                    Accessible.name: qsTr("Ducked volume")
                     textFromValue: function(value, locale) { return value + "%" }
                     valueFromText: function(text, locale) {
                         var parsed = parseInt(String(text).replace(/[^\d]/g, ""), 10)
@@ -577,14 +591,14 @@ AppScrollView {
                 spacing: 8
                 AppButton {
                     objectName: "ttsSpeakTestButton"
-                    text: App.ttsSpeaking ? "Speaking…" : "Speak test"
+                    text: App.ttsSpeaking ? qsTr("Speaking…") : qsTr("Speak test")
                     iconName: "play"
                     loading: App.ttsSpeaking
                     onClicked: App.speakText("test")
                 }
                 AppButton {
                     objectName: "ttsStopButton"
-                    text: "Stop"
+                    text: qsTr("Stop")
                     variant: "ghost"
                     onClicked: App.stopSpeaking()
                 }
@@ -595,14 +609,14 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "piperManagerCard"
-            title: "Piper voice models"
-            subtitle: "Download, import, or remove local Piper .onnx voices (XDG data folder)"
+            title: qsTr("Piper voice models")
+            subtitle: qsTr("Download, import, or remove local Piper .onnx voices (XDG data folder)")
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
                 Badge {
-                    text: App.piperVoices.length + " installed"
+                    text: App.piperVoices.length + qsTr(" installed")
                     tone: App.piperVoices.length > 0 ? "success" : "muted"
                 }
                 Text {
@@ -617,7 +631,7 @@ AppScrollView {
                 }
                 AppButton {
                     objectName: "piperRefreshButton"
-                    text: "Refresh"
+                    text: qsTr("Refresh")
                     iconName: "refresh-cw"
                     variant: "ghost"
                     compact: true
@@ -629,7 +643,7 @@ AppScrollView {
             Text {
                 visible: App.piperVoices.length === 0
                 Layout.fillWidth: true
-                text: "No Piper voices found. Download a voice id or import a local .onnx model."
+                text: qsTr("No Piper voices found. Download a voice id or import a local .onnx model.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -658,7 +672,7 @@ AppScrollView {
                             Layout.fillWidth: true
                             text: (modelData.language || "")
                                   + (modelData.metadata && modelData.metadata.managed
-                                     ? " · managed" : " · custom")
+                                     ? qsTr(" · managed") : qsTr(" · custom"))
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -670,7 +684,7 @@ AppScrollView {
                                    + (modelData.metadata && modelData.metadata.voice_id
                                       ? modelData.metadata.voice_id
                                       : (modelData.name || modelData.id || ""))
-                        text: "Remove"
+                        text: qsTr("Remove")
                         variant: "ghostDanger"
                         compact: true
                         enabled: !App.piperBusy && modelData.metadata
@@ -723,13 +737,13 @@ AppScrollView {
                 AppTextField {
                     id: piperDownloadField
                     Layout.fillWidth: true
-                    placeholderText: "Voice id or .onnx URL (e.g. en_US-lessac-medium)"
-                    Accessible.name: "Piper voice id or URL"
+                    placeholderText: qsTr("Voice id or .onnx URL (e.g. en_US-lessac-medium)")
+                    Accessible.name: qsTr("Piper voice id or URL")
                 }
                 AppButton {
                     objectName: "piperDownloadButton"
                     text: App.piperBusy && App.piperOperation === "download"
-                          ? "Downloading…" : "Download"
+                          ? qsTr("Downloading…") : qsTr("Download")
                     iconName: "download"
                     variant: "secondary"
                     compact: true
@@ -740,7 +754,7 @@ AppScrollView {
                 AppButton {
                     objectName: "piperCancelButton"
                     visible: App.piperBusy
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     variant: "ghost"
                     compact: true
                     onClicked: App.cancelPiperOperation()
@@ -753,13 +767,13 @@ AppScrollView {
                 AppTextField {
                     id: piperImportField
                     Layout.fillWidth: true
-                    placeholderText: "Local .onnx path to import"
-                    Accessible.name: "Piper import path"
+                    placeholderText: qsTr("Local .onnx path to import")
+                    Accessible.name: qsTr("Piper import path")
                 }
                 AppButton {
                     objectName: "piperImportButton"
                     text: App.piperBusy && App.piperOperation === "import"
-                          ? "Importing…" : "Import"
+                          ? qsTr("Importing…") : qsTr("Import")
                     iconName: "upload"
                     variant: "secondary"
                     compact: true
@@ -773,73 +787,73 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "ankiCard"
-            title: "Anki"
-            subtitle: "Requires Anki + AnkiConnect add-on"
+            title: qsTr("Anki")
+            subtitle: qsTr("Requires Anki + AnkiConnect add-on")
 
             SettingRow {
                 resetKey: "anki_host"
-                label: "Host"
-                description: "AnkiConnect URL"
+                label: qsTr("Host")
+                description: qsTr("AnkiConnect URL")
                 SettingTextField {
                     Layout.preferredWidth: 220
                     configKey: "anki_host"
                     trimmed: true
-                    Accessible.name: "Anki host"
+                    Accessible.name: qsTr("Anki host")
                 }
             }
             SettingRow {
                 resetKey: "anki_deck"
-                label: "Deck"
-                description: "Target deck in Anki"
+                label: qsTr("Deck")
+                description: qsTr("Target deck in Anki")
                 SettingTextField {
                     Layout.preferredWidth: 200
                     configKey: "anki_deck"
                     trimmed: true
-                    Accessible.name: "Anki deck"
+                    Accessible.name: qsTr("Anki deck")
                 }
             }
             SettingRow {
                 resetKey: "anki_model"
-                label: "Note type"
-                description: "Anki note type (model) name"
+                label: qsTr("Note type")
+                description: qsTr("Anki note type (model) name")
                 SettingTextField {
                     Layout.preferredWidth: 200
                     configKey: "anki_model"
                     trimmed: true
-                    Accessible.name: "Anki note type"
+                    Accessible.name: qsTr("Anki note type")
                 }
             }
             SettingRow {
                 resetKey: "anki_front_field"
-                label: "Front field"
-                description: "Field that receives the source line"
+                label: qsTr("Front field")
+                description: qsTr("Field that receives the source line")
                 SettingTextField {
                     Layout.preferredWidth: 180
                     configKey: "anki_front_field"
                     trimmed: true
-                    Accessible.name: "Anki front field"
+                    Accessible.name: qsTr("Anki front field")
                 }
             }
             SettingRow {
                 resetKey: "anki_back_field"
-                label: "Back field"
-                description: "Field that receives the translation"
+                label: qsTr("Back field")
+                description: qsTr("Field that receives the translation")
                 SettingTextField {
                     Layout.preferredWidth: 180
                     configKey: "anki_back_field"
                     trimmed: true
-                    Accessible.name: "Anki back field"
+                    Accessible.name: qsTr("Anki back field")
                 }
             }
             SettingRow {
                 resetKey: "anki_tags"
-                label: "Tags"
-                description: "Comma-separated tags applied to new notes"
+                label: qsTr("Tags")
+                description: qsTr("Comma-separated tags applied to new notes")
                 AppTextField {
                     id: ankiTagsField
                     Layout.preferredWidth: 220
-                    placeholderText: "crescent, game"
-                    Accessible.name: "Anki tags"
+                    placeholderText: qsTr("crescent, game")
+                    Accessible.name: qsTr("Anki tags")
                     function syncTags() {
                         if (activeFocus)
                             return
@@ -867,48 +881,48 @@ AppScrollView {
             }
             SettingRow {
                 resetKey: "anki_context_enabled"
-                label: "Include context"
-                description: "Add surrounding lines and/or the source sentence to an extra field"
+                label: qsTr("Include context")
+                description: qsTr("Add surrounding lines and/or the source sentence to an extra field")
                 SettingSwitch {
                     configKey: "anki_context_enabled"
-                    Accessible.name: "Include context"
+                    Accessible.name: qsTr("Include context")
                 }
             }
             SettingRow {
                 visible: Boolean(App.settings.values.anki_context_enabled)
                 resetKey: "anki_context_content"
-                label: "Context content"
-                description: "What the extra field receives"
+                label: qsTr("Context content")
+                description: qsTr("What the extra field receives")
                 SettingComboBox {
                     Layout.preferredWidth: 180
                     configKey: "anki_context_content"
                     model: ["both", "context", "sentence"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Context content"
+                    Accessible.name: qsTr("Context content")
                 }
             }
             SettingRow {
                 visible: Boolean(App.settings.values.anki_context_enabled)
                 resetKey: "anki_context_field"
-                label: "Context field"
-                description: "Note type field that receives the context"
+                label: qsTr("Context field")
+                description: qsTr("Note type field that receives the context")
                 SettingTextField {
                     Layout.preferredWidth: 180
                     configKey: "anki_context_field"
                     trimmed: true
-                    Accessible.name: "Anki context field"
+                    Accessible.name: qsTr("Anki context field")
                 }
             }
             SettingRow {
                 resetKey: "anki_duplicate_policy"
-                label: "Duplicates"
-                description: "Prevent matches existing notes in the deck; Allow lets Anki create duplicates"
+                label: qsTr("Duplicates")
+                description: qsTr("Prevent matches existing notes in the deck; Allow lets Anki create duplicates")
                 SettingComboBox {
                     Layout.preferredWidth: 190
                     configKey: "anki_duplicate_policy"
                     model: ["prevent", "allow"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Duplicate policy"
+                    Accessible.name: qsTr("Duplicate policy")
                 }
             }
             RowLayout {
@@ -916,7 +930,7 @@ AppScrollView {
                 spacing: 8
                 AppButton {
                     objectName: "ankiTestButton"
-                    text: App.ankiTestBusy ? "Testing…" : "Test connection & note type"
+                    text: App.ankiTestBusy ? qsTr("Testing…") : qsTr("Test connection & note type")
                     iconName: "refresh-cw"
                     loading: App.ankiTestBusy
                     enabled: !App.ankiTestBusy

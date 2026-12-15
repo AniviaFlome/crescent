@@ -17,8 +17,8 @@ AbstractButton {
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: "Change languages: " + root.text
-    Accessible.description: "Open the language selector"
+    Accessible.name: qsTr("Change languages: ") + root.text
+    Accessible.description: qsTr("Open the language selector")
     Accessible.focusable: true
 
     function activate() {
@@ -72,6 +72,6 @@ AbstractButton {
     }
 
     ToolTip.visible: root.hovered
-    ToolTip.text: "Change languages (" + root.text + ")"
+    ToolTip.text: qsTr("Change languages (") + root.text + ")"
     ToolTip.delay: 500
 }

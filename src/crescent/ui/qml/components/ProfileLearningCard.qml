@@ -9,17 +9,17 @@ Card {
     objectName: "profileLearningCard"
 
     Layout.fillWidth: true
-    title: "Context, glossary & OCR overrides"
-    subtitle: "Per-profile overrides; leave inherited to follow global settings."
+    title: qsTr("Context, glossary & OCR overrides")
+    subtitle: qsTr("Per-profile overrides; leave inherited to follow global settings.")
 
                         SettingRow {
                             resetKey: "ocr_color_mode"
                             resetTarget: "profile"
-                            label: "OCR color filter"
+                            label: qsTr("OCR color filter")
                             AppComboBox {
                                 id: profileOcrColorCombo
                                 Layout.preferredWidth: 200
-                                Accessible.name: "OCR color filter"
+                                Accessible.name: qsTr("OCR color filter")
                                 model: ["gray", "color", "bright"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 function syncIndex() {
@@ -37,10 +37,10 @@ Card {
                         SettingRow {
                             resetKey: "ocr_vertical_text"
                             resetTarget: "profile"
-                            label: "Vertical text (RTL)"
+                            label: qsTr("Vertical text (RTL)")
                             AppSwitch {
                                 id: profileVertSwitch
-                                Accessible.name: "Vertical text (RTL)"
+                                Accessible.name: qsTr("Vertical text (RTL)")
                                 function syncChecked() { checked = !!App.profileEditor.effectiveValues.ocr_vertical_text }
                                 Component.onCompleted: syncChecked()
                                 Connections {
@@ -53,11 +53,11 @@ Card {
                         SettingRow {
                             resetKey: "game_context_enabled"
                             resetTarget: "profile"
-                            label: "Enable context & glossary"
-                            description: "LLM context and terminology for this profile"
+                            label: qsTr("Enable context & glossary")
+                            description: qsTr("LLM context and terminology for this profile")
                             AppSwitch {
                                 id: profileCtxSwitch
-                                Accessible.name: "Enable context & glossary"
+                                Accessible.name: qsTr("Enable context & glossary")
                                 function syncChecked() { checked = !!App.profileEditor.effectiveValues.game_context_enabled }
                                 Component.onCompleted: syncChecked()
                                 Connections {
@@ -68,18 +68,18 @@ Card {
                             }
                         }
                         SettingRow {
-                            label: "Preset"
-                            description: "Fill profile context from a template"
+                            label: qsTr("Preset")
+                            description: qsTr("Fill profile context from a template")
                             RowLayout {
                                 spacing: 8
                                 AppComboBox {
                                     id: profilePresetCombo
                                     Layout.preferredWidth: 190
-                                    Accessible.name: "Profile context preset"
+                                    Accessible.name: qsTr("Profile context preset")
                                     model: App.contextPresets.map(function(p) { return p.name })
                                 }
                                 AppButton {
-                                    text: "Apply"
+                                    text: qsTr("Apply")
                                     variant: "secondary"
                                     enabled: profilePresetCombo.currentIndex >= 0
                                              && profilePresetCombo.currentIndex < App.contextPresets.length
@@ -96,7 +96,7 @@ Card {
                             Layout.fillWidth: true
                             spacing: 6
                             Text {
-                                text: "Context"
+                                text: qsTr("Context")
                                 color: Colors.colors.textSecondary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontCaption
@@ -112,7 +112,7 @@ Card {
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(88, contentHeight + topPadding + bottomPadding)
-                            placeholderText: App.profileEditor.effectiveValues.game_context || "Genre, tone, setting, and translation rules for this profile"
+                            placeholderText: App.profileEditor.effectiveValues.game_context || qsTr("Genre, tone, setting, and translation rules for this profile")
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
                             Component.onCompleted: syncText(App.profileEditor.values.game_context || "", true)
@@ -135,7 +135,7 @@ Card {
                         }
                         Text {
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
-                            text: "Profile glossary"
+                            text: qsTr("Profile glossary")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -147,7 +147,7 @@ Card {
                             visible: !!App.profileEditor.effectiveValues.game_context_enabled
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(76, contentHeight + topPadding + bottomPadding)
-                            placeholderText: "Source = Target"
+                            placeholderText: qsTr("Source = Target")
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontSmall
                             Component.onCompleted: syncText(App.profileEditor.values.glossary_text || "", true)

@@ -25,6 +25,7 @@ from ..config import (
     _select_legacy_targets,
     normalize_provider_instances,
 )
+from ..i18n import normalize_locale_preference
 
 _PROTECTED_SETTINGS = (
     "active_profile",
@@ -185,6 +186,8 @@ class SettingsEditor(QObject):
             value = _clamp_setting(key, self._coerce(current, value))
         except (TypeError, ValueError):
             return
+        if key == "locale":
+            value = normalize_locale_preference(value)
         if self._values[key] == value:
             return
         self._values[key] = value
@@ -207,6 +210,8 @@ class SettingsEditor(QObject):
                 value = _clamp_setting(key, self._coerce(current, raw))
             except (TypeError, ValueError):
                 continue
+            if key == "locale":
+                value = normalize_locale_preference(value)
             if getattr(self._cfg, key) != value or self._values.get(key) != value:
                 changed = True
             stored = copy.deepcopy(value) if isinstance(value, list) else value

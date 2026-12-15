@@ -38,6 +38,7 @@ _GENERATED_ATTR = "_crescent_hook"
 _SAFE_CONFIG_KEYS = (
     "theme",
     "accent",
+    "locale",
     "src_lang",
     "dst_lang",
     "auto_detect_lang",

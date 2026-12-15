@@ -19,19 +19,19 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Configuration"
-            subtitle: "Copied JSON includes API keys. Share only with people you trust."
+            title: qsTr("Configuration")
+            subtitle: qsTr("Copied JSON includes API keys. Share only with people you trust.")
 
             Flow {
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
-                    text: "Open config folder"
+                    text: qsTr("Open config folder")
                     iconName: "folder-open"
                     onClicked: App.openConfigFolder()
                 }
                 AppButton {
-                    text: "Copy config JSON"
+                    text: qsTr("Copy config JSON")
                     iconName: "copy"
                     variant: "secondary"
                     onClicked: App.copyText(JSON.stringify(App.settings.values, null, 2))
@@ -41,13 +41,13 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Onboarding"
+            title: qsTr("Onboarding")
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
                 Text {
-                    text: "Reopen the guided setup wizard for capabilities, capture, languages, test translation, and hotkeys."
+                    text: qsTr("Reopen the guided setup wizard for capabilities, capture, languages, test translation, and hotkeys.")
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontSmall
@@ -56,7 +56,7 @@ AppScrollView {
                 }
                 AppButton {
                     objectName: "openSetupWizardButton"
-                    text: "Open setup wizard"
+                    text: qsTr("Open setup wizard")
                     variant: "secondary"
                     onClicked: App.resetOnboarding()
                 }
@@ -65,112 +65,112 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Text hooking (Proton & Native)"
-            subtitle: "Textractor / LunaHook behavior for offline single-player games. Configure per-game attach & threads in Profiles → Game & hooks."
+            title: qsTr("Text hooking (Proton & Native)")
+            subtitle: qsTr("Textractor / LunaHook behavior for offline single-player games. Configure per-game attach & threads in Profiles → Game & hooks.")
 
             SettingRow {
                 resetKey: "input_mode"
-                label: "Default input mode"
-                description: "OCR captures screen regions; Text Hook reads game memory; Clipboard Watch translates copied text"
+                label: qsTr("Default input mode")
+                description: qsTr("OCR captures screen regions; Text Hook reads game memory; Clipboard Watch translates copied text")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "input_mode"
                     model: ["ocr", "hook", "clipboard"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Default input mode"
+                    Accessible.name: qsTr("Default input mode")
                 }
             }
             SettingRow {
                 resetKey: "hook_backend"
-                label: "Default hook backend"
-                description: "Auto chooses LunaHook/TextractorCLI for Proton and CDP/Frida for native games"
+                label: qsTr("Default hook backend")
+                description: qsTr("Auto chooses LunaHook/TextractorCLI for Proton and CDP/Frida for native games")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "hook_backend"
                     model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "websocket", "procmem"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Default hook backend"
+                    Accessible.name: qsTr("Default hook backend")
                 }
             }
             SettingRow {
                 resetKey: "hook_flush_ms"
-                label: "Text flush delay"
-                description: "Milliseconds to coalesce character-by-character hook fragments"
+                label: qsTr("Text flush delay")
+                description: qsTr("Milliseconds to coalesce character-by-character hook fragments")
                 SettingSpinBox {
                     configKey: "hook_flush_ms"
                     from: 0; to: 2000; stepSize: 20
                     suffix: " ms"
-                    Accessible.name: "Text flush delay"
+                    Accessible.name: qsTr("Text flush delay")
                 }
             }
             SettingRow {
                 resetKey: "hook_skip_ocr_when_attached"
-                label: "Skip OCR while hook attached"
-                description: "Pause automatic screen OCR when a game hook is active (F8 still works)"
+                label: qsTr("Skip OCR while hook attached")
+                description: qsTr("Pause automatic screen OCR when a game hook is active (F8 still works)")
                 SettingSwitch {
                     configKey: "hook_skip_ocr_when_attached"
-                    Accessible.name: "Skip OCR while hook attached"
+                    Accessible.name: qsTr("Skip OCR while hook attached")
                 }
             }
             SettingRow {
                 resetKey: "hook_auto_reselect"
-                label: "Auto-reselect saved threads"
-                description: "Automatically select saved profile thread signatures on re-attach"
+                label: qsTr("Auto-reselect saved threads")
+                description: qsTr("Automatically select saved profile thread signatures on re-attach")
                 SettingSwitch {
                     configKey: "hook_auto_reselect"
-                    Accessible.name: "Auto-reselect saved threads"
+                    Accessible.name: qsTr("Auto-reselect saved threads")
                 }
             }
             SettingRow {
                 resetKey: "hook_lunahook_dir"
-                label: "LunaHook directory"
-                description: "Folder containing LunaHost32/64.dll and crescent-lunabridge32/64.exe"
+                label: qsTr("LunaHook directory")
+                description: qsTr("Folder containing LunaHost32/64.dll and crescent-lunabridge32/64.exe")
                 SettingTextField {
                     Layout.preferredWidth: 240
                     configKey: "hook_lunahook_dir"
-                    placeholderText: "~/.local/share/crescent/hook-engines/lunahook"
-                    Accessible.name: "LunaHook directory"
+                    placeholderText: qsTr("~/.local/share/crescent/hook-engines/lunahook")
+                    Accessible.name: qsTr("LunaHook directory")
                 }
             }
             SettingRow {
                 resetKey: "hook_textractor_dir"
-                label: "Textractor directory"
-                description: "Folder containing x86/TextractorCLI.exe and x64/TextractorCLI.exe"
+                label: qsTr("Textractor directory")
+                description: qsTr("Folder containing x86/TextractorCLI.exe and x64/TextractorCLI.exe")
                 SettingTextField {
                     Layout.preferredWidth: 240
                     configKey: "hook_textractor_dir"
-                    placeholderText: "~/.local/share/crescent/hook-engines/textractor"
-                    Accessible.name: "Textractor directory"
+                    placeholderText: qsTr("~/.local/share/crescent/hook-engines/textractor")
+                    Accessible.name: qsTr("Textractor directory")
                 }
             }
             SettingRow {
                 resetKey: "hook_ws_mode"
-                label: "WebSocket hook mode"
-                description: "Client connects to Textractor/Agent WS server; Server listens for external texthookers"
+                label: qsTr("WebSocket hook mode")
+                description: qsTr("Client connects to Textractor/Agent WS server; Server listens for external texthookers")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "hook_ws_mode"
                     model: ["client", "server"]
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "WebSocket hook mode"
+                    Accessible.name: qsTr("WebSocket hook mode")
                 }
             }
             SettingRow {
                 resetKey: "hook_ws_url"
-                label: "WebSocket hook URL"
-                description: "Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)"
+                label: qsTr("WebSocket hook URL")
+                description: qsTr("Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)")
                 SettingTextField {
                     Layout.preferredWidth: 240
                     configKey: "hook_ws_url"
-                    placeholderText: "ws://127.0.0.1:6677"
-                    Accessible.name: "WebSocket hook URL"
+                    placeholderText: qsTr("ws://127.0.0.1:6677")
+                    Accessible.name: qsTr("WebSocket hook URL")
                 }
             }
             SettingRow {
-                label: "Native Steam launch option"
-                description: "Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)"
+                label: qsTr("Native Steam launch option")
+                description: qsTr("Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)")
                 AppButton {
-                    text: "Copy: crescent --launch-hook %command%"
+                    text: qsTr("Copy: crescent --launch-hook %command%")
                     iconName: "copy"
                     variant: "secondary"
                     onClicked: App.copyText("crescent --launch-hook %command%")

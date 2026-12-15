@@ -20,8 +20,8 @@ TextArea {
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.role: Accessible.EditableText
-    Accessible.name: root.placeholderText !== "" ? root.placeholderText : "Text area"
-    Accessible.description: root.readOnly ? "Read-only text" : "Multiline text input; Tab moves to the next field"
+    Accessible.name: root.placeholderText !== "" ? root.placeholderText : qsTr("Text area")
+    Accessible.description: root.readOnly ? qsTr("Read-only text") : qsTr("Multiline text input; Tab moves to the next field")
     Accessible.focusable: true
 
     function syncText(value, force) {

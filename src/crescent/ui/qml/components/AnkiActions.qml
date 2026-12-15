@@ -46,33 +46,33 @@ ColumnLayout {
 
         AppButton {
             objectName: root.addButtonName
-            text: App.ankiSendBusy ? "Sending…" : "Add to Anki"
+            text: App.ankiSendBusy ? qsTr("Sending…") : qsTr("Add to Anki")
             iconName: "upload"
             variant: "secondary"
             compact: root.compact
             loading: App.ankiSendBusy
             enabled: root.canSend && !App.ankiSendBusy
             onClicked: App.sendLineToAnki(root.front, root.back)
-            Accessible.name: "Add to Anki"
+            Accessible.name: qsTr("Add to Anki")
         }
         AppButton {
             objectName: root.testButtonName
-            text: App.ankiTestBusy ? "Testing…" : "Test Anki"
+            text: App.ankiTestBusy ? qsTr("Testing…") : qsTr("Test Anki")
             iconName: "zap"
             variant: "ghost"
             compact: root.compact
             loading: App.ankiTestBusy
             enabled: !App.ankiTestBusy
             onClicked: App.testAnkiConnection()
-            Accessible.name: "Test Anki connection and note type"
+            Accessible.name: qsTr("Test Anki connection and note type")
         }
         AppSwitch {
             id: contextSwitch
             objectName: root.contextSwitchName
-            text: "Context"
+            text: qsTr("Context")
             checked: !!App.settings.values.anki_context_enabled
             onToggled: App.settings.setValue("anki_context_enabled", checked)
-            Accessible.name: "Include Anki context"
+            Accessible.name: qsTr("Include Anki context")
         }
         AppComboBox {
             id: contextModeCombo
@@ -82,12 +82,12 @@ ColumnLayout {
             visible: Boolean(App.settings.values.anki_context_enabled)
             model: root.contextModes
             displayFor: function(name) {
-                if (name === "context") return "Context lines"
-                if (name === "sentence") return "Sentence"
-                return "Context + sentence"
+                if (name === "context") return qsTr("Context lines")
+                if (name === "sentence") return qsTr("Sentence")
+                return qsTr("Context + sentence")
             }
             onActivated: App.settings.setValue("anki_context_content", model[currentIndex])
-            Accessible.name: "Anki context content"
+            Accessible.name: qsTr("Anki context content")
         }
         Item { Layout.fillWidth: true }
     }

@@ -281,11 +281,16 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         pass
     _install_quit_signals(app)
 
+    from ..i18n import apply_locale, register_engine
     from .controller import AppController
     from .icons import CaptureImageProvider, IconProvider
     from .theme import Colors, load_fonts
 
     controller = AppController(headless=headless or bool(screenshot_path) or dump)
+    try:
+        apply_locale(getattr(controller.cfg, "locale", "system"), app=app)
+    except Exception:
+        pass
     families = load_fonts()
     if families:
         try:
@@ -318,6 +323,7 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
 
     engine = QQmlApplicationEngine()
+    register_engine(engine)
     engine.addImageProvider("icons", IconProvider())
     engine.addImageProvider("capture", CaptureImageProvider(controller))
 

@@ -3,6 +3,7 @@
 # Run inside `nix develop` (needs python + pip) on x86_64 Linux.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash scripts/build-translations.sh || true
 APP=dist/Crescent-x86_64.AppImage
 APPDIR=dist/AppDir
 if [ "${SKIP_PIP:-0}" != 1 ]; then

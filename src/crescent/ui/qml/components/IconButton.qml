@@ -15,9 +15,9 @@ Button {
     activeFocusOnTab: true
     opacity: enabled ? 1 : 0.4
     Accessible.role: Accessible.Button
-    Accessible.name: tooltip !== "" ? tooltip : (iconName !== "" ? iconName : "Icon button")
+    Accessible.name: tooltip !== "" ? tooltip : (iconName !== "" ? iconName : qsTr("Icon button"))
     Accessible.focusable: true
-    Accessible.description: enabled ? "" : "Disabled"
+    Accessible.description: enabled ? "" : qsTr("Disabled")
 
     function activate() {
         if (root.enabled)

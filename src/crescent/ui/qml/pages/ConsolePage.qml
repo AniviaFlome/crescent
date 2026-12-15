@@ -15,7 +15,7 @@ Item {
     readonly property bool hasReads: (App.stats.reads + App.stats.dropped) > 0
     property bool liveEditing: false
     property string liveEditError: ""
-    Accessible.name: "Console"
+    Accessible.name: qsTr("Console")
     Keys.onEscapePressed: function(event) {
         if (page.liveEditing) {
             page.cancelLiveEdit()
@@ -40,7 +40,7 @@ Item {
     function saveLiveEdit() {
         var clean = String(liveTranslationEdit.text || "").trim()
         if (clean === "") {
-            page.liveEditError = "Translation cannot be empty"
+            page.liveEditError = qsTr("Translation cannot be empty")
             return
         }
         if (!App.editLastTranslation(clean)) {
@@ -97,7 +97,7 @@ Item {
                 AppButton {
                     objectName: "startCaptureButton"
                     compact: true
-                    text: App.running ? "Pause" : "Start translating"
+                    text: App.running ? qsTr("Pause") : qsTr("Start translating")
                     iconName: App.running ? "pause" : "play"
                     variant: App.running ? "danger" : "primary"
                     onClicked: App.togglePause()
@@ -105,7 +105,7 @@ Item {
                 AppButton {
                     objectName: "captureOnceButton"
                     compact: true
-                    text: "Capture once"
+                    text: qsTr("Capture once")
                     iconName: "scan"
                     onClicked: App.ocrOnce()
                 }
@@ -113,7 +113,7 @@ Item {
                     objectName: "pickRegionButton"
                     compact: true
                     text: App.portalPinned && App.portalSourceType === "window"
-                          ? "Pick window part" : "Pick region"
+                          ? qsTr("Pick window part") : qsTr("Pick region")
                     iconName: "crop"
                     variant: "ghost"
                     onClicked: App.pickRegion()
@@ -122,7 +122,7 @@ Item {
                     id: moreButton
                     objectName: "moreActionsButton"
                     iconName: "ellipsis"
-                    tooltip: "More translation actions"
+                    tooltip: qsTr("More translation actions")
                     implicitWidth: 30
                     implicitHeight: 30
                     iconSize: 15
@@ -131,42 +131,42 @@ Item {
 
                 AppMenu {
                     id: moreMenu
-                    AppMenuItem { text: "Quick translate…"; onTriggered: App.openQuickTranslate() }
+                    AppMenuItem { text: qsTr("Quick translate…"); onTriggered: App.openQuickTranslate() }
                     MenuSeparator {}
-                    AppMenuItem { text: "Translate clipboard"; onTriggered: App.readClipboard() }
-                    AppMenuItem { text: "Translate file…"; onTriggered: App.translateFileDialog() }
-                    AppMenuItem { text: "Open image…"; onTriggered: App.translateImageDialog() }
-                    AppMenuItem { text: "Translate screen area…"; onTriggered: App.translateRegionDialog() }
+                    AppMenuItem { text: qsTr("Translate clipboard"); onTriggered: App.readClipboard() }
+                    AppMenuItem { text: qsTr("Translate file…"); onTriggered: App.translateFileDialog() }
+                    AppMenuItem { text: qsTr("Open image…"); onTriggered: App.translateImageDialog() }
+                    AppMenuItem { text: qsTr("Translate screen area…"); onTriggered: App.translateRegionDialog() }
                     MenuSeparator {}
-                    AppMenuItem { text: "Auto-detect text region"; onTriggered: App.autoDetectRegion() }
-                    AppMenuItem { text: "Pin window…"; onTriggered: App.selectPortalWindow() }
-                    AppMenuItem { text: "Pin monitor…"; onTriggered: App.selectPortalMonitor() }
+                    AppMenuItem { text: qsTr("Auto-detect text region"); onTriggered: App.autoDetectRegion() }
+                    AppMenuItem { text: qsTr("Pin window…"); onTriggered: App.selectPortalWindow() }
+                    AppMenuItem { text: qsTr("Pin monitor…"); onTriggered: App.selectPortalMonitor() }
                     AppMenuItem {
                         text: App.portalPinned
-                              ? ("Unpin " + (App.portalSourceTitle || App.portalSourceType || "portal"))
-                              : "Unpin portal"
+                              ? (qsTr("Unpin ") + (App.portalSourceTitle || App.portalSourceType || qsTr("portal")))
+                              : qsTr("Unpin portal")
                         enabled: App.portalPinned
                         onTriggered: App.clearPortalSource()
                     }
                     MenuSeparator {}
                     AppMenuItem {
                         objectName: "openDictionaryPanelItem"
-                        text: "Dictionary & offline…"
+                        text: qsTr("Dictionary & offline…")
                         onTriggered: App.openDictionaryPanel()
                     }
                     AppMenuItem {
                         objectName: "openOverlayQuickControlsItem"
-                        text: "Overlay font & position…"
+                        text: qsTr("Overlay font & position…")
                         onTriggered: App.openOverlayQuickControls()
                     }
-                    AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
+                    AppMenuItem { text: qsTr("Add capture region…"); onTriggered: App.addExtraRegion() }
                     AppMenuItem {
-                        text: "Clear extra regions (" + App.extraRegionCount + ")"
+                        text: qsTr("Clear extra regions (") + App.extraRegionCount + ")"
                         enabled: App.extraRegionCount > 0
                         onTriggered: App.clearExtraRegions()
                     }
                     MenuSeparator {}
-                    AppMenuItem { text: "Minimize window"; onTriggered: App.minimizeWindow() }
+                    AppMenuItem { text: qsTr("Minimize window"); onTriggered: App.minimizeWindow() }
                 }
 
                 Rectangle {
@@ -193,9 +193,9 @@ Item {
 
                         Repeater {
                             model: [
-                                { id: "ocr", label: "OCR" },
-                                { id: "hook", label: "Hook" },
-                                { id: "clipboard", label: "Clipboard" }
+                                { id: "ocr", label: qsTr("OCR") },
+                                { id: "hook", label: qsTr("Hook") },
+                                { id: "clipboard", label: qsTr("Clipboard") }
                             ]
                             AbstractButton {
                                 id: modeBtn
@@ -207,8 +207,8 @@ Item {
                                 activeFocusOnTab: true
                                 onClicked: App.setInputMode(modelData.id)
                                 Accessible.role: Accessible.RadioButton
-                                Accessible.name: "Input mode: " + modelData.label
-                                Accessible.description: selected ? "Selected input mode" : "Switch input mode to " + modelData.label
+                                Accessible.name: qsTr("Input mode: ") + modelData.label
+                                Accessible.description: selected ? qsTr("Selected input mode") : qsTr("Switch input mode to ") + modelData.label
                                 Accessible.checkable: true
                                 Accessible.checked: selected
                                 Accessible.focusable: true
@@ -257,7 +257,7 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 AppButton {
-                    text: App.overlayVisible ? "Hide overlay" : "Show overlay"
+                    text: App.overlayVisible ? qsTr("Hide overlay") : qsTr("Show overlay")
                     iconName: App.overlayVisible ? "eye-off" : "eye"
                     variant: "ghost"
                     compact: true
@@ -265,7 +265,7 @@ Item {
                 }
                 IconButton {
                     iconName: "activity"
-                    tooltip: App.settings.values.live_show_pipeline ? "Hide telemetry" : "Show telemetry"
+                    tooltip: App.settings.values.live_show_pipeline ? qsTr("Hide telemetry") : qsTr("Show telemetry")
                     implicitWidth: 30
                     implicitHeight: 30
                     iconSize: 15
@@ -289,7 +289,7 @@ Item {
                 visible: App.errorText !== ""
                 text: App.errorText
                 tone: "danger"
-                actionText: "Diagnostics"
+                actionText: qsTr("Diagnostics")
                 onActionClicked: App.setCurrentPage(4)
                 onDismissed: App.clearError()
             }
@@ -299,10 +299,10 @@ Item {
                 Layout.fillWidth: true
                 visible: App.regionStale
                 text: (App.portalPinned && App.portalSourceType === "window")
-                      ? "The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again."
-                      : "The saved region belongs to a pinned window. Pin a window, or pick a screen region again."
+                      ? qsTr("The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again.")
+                      : qsTr("The saved region belongs to a pinned window. Pin a window, or pick a screen region again.")
                 tone: "warning"
-                actionText: "Pick region"
+                actionText: qsTr("Pick region")
                 onActionClicked: App.pickRegion()
                 onDismissed: App.dismissRegionStale()
             }
@@ -311,9 +311,9 @@ Item {
                 objectName: "overlayOverlapBanner"
                 Layout.fillWidth: true
                 visible: App.overlayOverlapsRegion
-                text: "The overlay overlaps the capture region — it may feed back into OCR."
+                text: qsTr("The overlay overlaps the capture region — it may feed back into OCR.")
                 tone: "warning"
-                actionText: "Move overlay"
+                actionText: qsTr("Move overlay")
                 onActionClicked: App.pickOverlayPosition()
                 onDismissed: App.dismissOverlap()
             }
@@ -322,9 +322,9 @@ Item {
                 objectName: "captureOverlapAppBanner"
                 Layout.fillWidth: true
                 visible: App.captureOverlapsApp
-                text: "The capture region covers Crescent itself — you're OCR'ing the app's own text. Move it onto the game."
+                text: qsTr("The capture region covers Crescent itself — you're OCR'ing the app's own text. Move it onto the game.")
                 tone: "danger"
-                actionText: "Pick region"
+                actionText: qsTr("Pick region")
                 onActionClicked: App.pickRegion()
                 onDismissed: App.dismissAppOverlap()
             }
@@ -360,8 +360,8 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: page.activeWork
-                                  ? "Working · " + App.stage
-                                  : "Live translation"
+                                  ? qsTr("Working · ") + App.stage
+                                  : qsTr("Live translation")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -370,8 +370,8 @@ Item {
                         ChipLabel {
                             visible: App.running
                             text: App.ocrAutoMode === "trigger"
-                                  ? ("Manual · " + (App.shortcuts.trigger || App.shortcuts.capture || "F8"))
-                                  : (App.ocrAutoMode === "period" ? "Auto · Periodic" : "Auto · Analysis")
+                                  ? (qsTr("Manual · ") + (App.shortcuts.trigger || App.shortcuts.capture || qsTr("F8")))
+                                  : (App.ocrAutoMode === "period" ? qsTr("Auto · Periodic") : qsTr("Auto · Analysis"))
                             tone: (App.ocrAutoMode === "trigger" && !App.settings.values.global_hotkey)
                                   ? "warning" : "success"
                             mono: true
@@ -393,7 +393,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: App.regionValid ? "Ready when you are" : "Your next adventure, translated."
+                            text: App.regionValid ? qsTr("Ready when you are") : qsTr("Your next adventure, translated.")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontTitle3
@@ -402,10 +402,10 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            readonly property string captureHint: App.shortcuts.capture || "Capture once"
+                            readonly property string captureHint: App.shortcuts.capture || qsTr("Capture once")
                             text: App.regionValid
-                                  ? ("Press " + captureHint + " to capture a line, or start translating automatically.")
-                                  : "Pick the dialogue region on your screen, then capture a line."
+                                  ? (qsTr("Press ") + captureHint + qsTr(" to capture a line, or start translating automatically."))
+                                  : qsTr("Pick the dialogue region on your screen, then capture a line.")
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -431,7 +431,7 @@ Item {
 
                             Text {
                                 visible: App.lastSrc !== "" && App.settings.values.live_show_source
-                                text: "Source" + (App.lastSrcLang ? " · " + App.lastSrcLang.toUpperCase() : "")
+                                text: qsTr("Source") + (App.lastSrcLang ? " · " + App.lastSrcLang.toUpperCase() : "")
                                 color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontMicro
@@ -470,13 +470,13 @@ Item {
                                 ChipLabel {
                                     visible: App.lastProvider === "memory"
                                     objectName: "liveOverrideBadge"
-                                    text: "TM override"
+                                    text: qsTr("TM override")
                                     tone: "accent"
                                 }
                                 Text {
                                     Layout.fillWidth: true
                                     visible: page.liveEditing
-                                    text: "Editing current translation"
+                                    text: qsTr("Editing current translation")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontMicro
@@ -512,8 +512,8 @@ Item {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 92
                                     textFormat: TextEdit.PlainText
-                                    placeholderText: "Edit translation…"
-                                    Accessible.name: "Edit current translation"
+                                    placeholderText: qsTr("Edit translation…")
+                                    Accessible.name: qsTr("Edit current translation")
                                     onTextChanged: {
                                         if (page.liveEditError !== "")
                                             page.liveEditError = ""
@@ -524,7 +524,7 @@ Item {
                                     spacing: 6
                                     AppButton {
                                         objectName: "liveSaveOverrideButton"
-                                        text: "Save override"
+                                        text: qsTr("Save override")
                                         iconName: "check"
                                         variant: "primary"
                                         compact: true
@@ -532,14 +532,14 @@ Item {
                                     }
                                     AppButton {
                                         objectName: "liveCancelOverrideButton"
-                                        text: "Cancel"
+                                        text: qsTr("Cancel")
                                         variant: "ghost"
                                         compact: true
                                         onClicked: page.cancelLiveEdit()
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "Saves a translation memory override for this source line."
+                                        text: qsTr("Saves a translation memory override for this source line.")
                                         color: Colors.colors.textMuted
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontMicro
@@ -575,14 +575,14 @@ Item {
                             Layout.fillWidth: true
                             Text {
                                 Layout.fillWidth: true
-                                text: "Compare providers"
+                                text: qsTr("Compare providers")
                                 color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontCaption
                                 font.weight: Font.Medium
                             }
                             IconButton {
-                                tooltip: "Hide comparison"
+                                tooltip: qsTr("Hide comparison")
                                 iconName: "x"
                                 implicitWidth: 22
                                 implicitHeight: 22
@@ -651,7 +651,7 @@ Item {
                         spacing: 6
 
                         AppButton {
-                            text: "Copy"
+                            text: qsTr("Copy")
                             iconName: "copy"
                             variant: "secondary"
                             compact: true
@@ -666,7 +666,7 @@ Item {
                             Layout.rightMargin: 2
                         }
                         IconButton {
-                            tooltip: "Speak line"
+                            tooltip: qsTr("Speak line")
                             iconName: "play"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -676,7 +676,7 @@ Item {
                         }
                         IconButton {
                             objectName: "liveEditTranslationButton"
-                            tooltip: "Edit translation (saves TM override)"
+                            tooltip: qsTr("Edit translation (saves TM override)")
                             iconName: "settings"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -686,7 +686,7 @@ Item {
                             onClicked: page.beginLiveEdit()
                         }
                         IconButton {
-                            tooltip: "Re-translate line"
+                            tooltip: qsTr("Re-translate line")
                             iconName: "refresh-cw"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -695,7 +695,7 @@ Item {
                             onClicked: App.retranslateText(App.lastSrc)
                         }
                         IconButton {
-                            tooltip: "Compare all enabled providers"
+                            tooltip: qsTr("Compare all enabled providers")
                             iconName: "layers"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -704,7 +704,7 @@ Item {
                             onClicked: App.compareAllProviders()
                         }
                         IconButton {
-                            tooltip: "Look up selected word or source (Jisho)"
+                            tooltip: qsTr("Look up selected word or source (Jisho)")
                             iconName: "search"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -716,7 +716,7 @@ Item {
                             }
                         }
                         IconButton {
-                            tooltip: "Add line to Anki"
+                            tooltip: qsTr("Add line to Anki")
                             iconName: "upload"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -757,34 +757,34 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
                         Text {
-                            text: "Session log"
+                            text: qsTr("Session log")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
                             font.weight: Font.DemiBold
                         }
                         Text {
-                            text: App.recentHistory.count + " lines"
+                            text: App.recentHistory.count + qsTr(" lines")
                             color: Colors.colors.textMuted
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontMicro
                         }
                         Item { Layout.fillWidth: true }
                         AppButton {
-                            text: "History"
+                            text: qsTr("History")
                             iconName: "history"
                             variant: "ghost"
                             compact: true
                             onClicked: App.setCurrentPage(2)
                         }
                         AppButton {
-                            text: "Clear"
+                            text: qsTr("Clear")
                             variant: "ghost"
                             compact: true
                             enabled: App.contextCount > 0 || recentList.count > 0
                             ToolTip.visible: hovered
                             ToolTip.delay: 400
-                            ToolTip.text: "Clears the session log and resets LLM dialogue context"
+                            ToolTip.text: qsTr("Clears the session log and resets LLM dialogue context")
                             onClicked: App.clearContext()
                         }
                     }
@@ -802,7 +802,7 @@ Item {
                             width: Math.min(parent.width - 32, 360)
                             visible: recentList.count === 0
                             horizontalAlignment: Text.AlignHCenter
-                            text: "Translated dialogue collects here. Your full transcript is saved in History."
+                            text: qsTr("Translated dialogue collects here. Your full transcript is saved in History.")
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -822,8 +822,8 @@ Item {
                             activeFocusOnTab: true
                             keyNavigationEnabled: true
                             Accessible.role: Accessible.List
-                            Accessible.name: "Session log"
-                            Accessible.description: "Use up and down arrows to select a line; Enter or Space copies it"
+                            Accessible.name: qsTr("Session log")
+                            Accessible.description: qsTr("Use up and down arrows to select a line; Enter or Space copies it")
                             Keys.onUpPressed: function(event) {
                                 if (recentList.currentIndex > 0)
                                     recentList.currentIndex--
@@ -876,7 +876,7 @@ Item {
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: model.dst
-                                Accessible.description: (model.src ? "Source: " + model.src + ". " : "") + "Copy translation"
+                                Accessible.description: (model.src ? qsTr("Source: ") + model.src + ". " : "") + qsTr("Copy translation")
                                 Accessible.checkable: true
                                 Accessible.checked: recentList.currentIndex === index
                                 Accessible.focusable: true
@@ -896,7 +896,7 @@ Item {
                                 }
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 350
-                                ToolTip.text: (model.src ? model.src + "\n" : "") + model.dst + "\n(Click to copy)"
+                                ToolTip.text: (model.src ? model.src + qsTr("\n") : "") + model.dst + qsTr("\n(Click to copy)")
 
                                 contentItem: RowLayout {
                                     spacing: 10
@@ -921,7 +921,7 @@ Item {
                                     }
                                     Text {
                                         visible: model.latency > 0
-                                        text: model.latency + " ms"
+                                        text: model.latency + qsTr(" ms")
                                         color: model.latency > 2000 ? Colors.colors.warning : Colors.colors.textMuted
                                         font.family: Colors.monoFamily
                                         font.pixelSize: Colors.metrics.fontMicro
@@ -982,7 +982,7 @@ Item {
                         spacing: 8
                         Text {
                             Layout.fillWidth: true
-                            text: "Source"
+                            text: qsTr("Source")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -990,10 +990,10 @@ Item {
                         }
                         ChipLabel {
                             text: App.inputMode === "clipboard"
-                                  ? (App.running ? "Clipboard watch" : "Clipboard")
+                                  ? (App.running ? qsTr("Clipboard watch") : qsTr("Clipboard"))
                                   : ((App.inputMode === "hook" || App.hookAttached)
-                                     ? (App.hookAttached ? "Hook attached" : "Hook ready")
-                                     : (App.regionValid ? "Region locked" : "No region"))
+                                     ? (App.hookAttached ? qsTr("Hook attached") : qsTr("Hook ready"))
+                                     : (App.regionValid ? qsTr("Region locked") : qsTr("No region")))
                             tone: App.inputMode === "clipboard"
                                   ? (App.running ? "accent" : "muted")
                                   : ((App.inputMode === "hook" || App.hookAttached)
@@ -1012,24 +1012,24 @@ Item {
                         text: {
                             if (App.inputMode === "clipboard") {
                                 return App.running
-                                       ? "Watching clipboard for new text"
-                                       : "Press Start translating to watch clipboard"
+                                       ? qsTr("Watching clipboard for new text")
+                                       : qsTr("Press Start translating to watch clipboard")
                             }
                             if (App.inputMode === "hook" || App.hookAttached) {
                                 if (!App.hookAttached)
-                                    return "Attach a game in Profiles → Game & Hooks"
-                                var hp = [App.hookBackendActive || "Hook",
-                                          App.hookStatusText === "detached" ? "Detached" : App.hookStatusText]
+                                    return qsTr("Attach a game in Profiles → Game & Hooks")
+                                var hp = [App.hookBackendActive || qsTr("Hook"),
+                                          App.hookStatusText === "detached" ? qsTr("Detached") : App.hookStatusText]
                                 if (App.hookSelectedName) hp.push(App.hookSelectedName)
                                 return hp.join(" · ")
                             }
                             if (!App.regionValid)
-                                return "No capture region selected"
+                                return qsTr("No capture region selected")
                             var parts = [App.regionText]
                             if (App.captureBackend) parts.push(App.captureBackend)
                             if (App.ocrEngine) parts.push(App.ocrEngine)
                             if (App.portalPinned)
-                                parts.push("pinned: " + (App.portalSourceTitle || App.portalSourceType || "window"))
+                                parts.push(qsTr("pinned: ") + (App.portalSourceTitle || App.portalSourceType || qsTr("window")))
                             return parts.join(" · ")
                         }
                         color: Colors.colors.textMuted
@@ -1047,7 +1047,7 @@ Item {
                         AppButton {
                             id: liveThreadsButton
                             visible: App.hookAttached && App.hookThreadCount > 0
-                            text: "Threads (" + App.hookThreadCount + ")"
+                            text: qsTr("Threads (") + App.hookThreadCount + ")"
                             variant: "secondary"
                             compact: true
                             onClicked: liveThreadsPopup.open()
@@ -1071,14 +1071,14 @@ Item {
                                 border.width: 1
                                 border.color: Colors.colors.border
                                 Accessible.role: Accessible.Dialog
-                                Accessible.name: "Hook threads"
-                                Accessible.description: "Select a thread to attach; activate the circle to multi-select"
+                                Accessible.name: qsTr("Hook threads")
+                                Accessible.description: qsTr("Select a thread to attach; activate the circle to multi-select")
                             }
 
                             contentItem: ColumnLayout {
                                 spacing: 6
                                 Text {
-                                    text: "Select hook thread (click ●/○ to multi-select)"
+                                    text: qsTr("Select hook thread (click ●/○ to multi-select)")
                                     color: Colors.colors.textSecondary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -1093,7 +1093,7 @@ Item {
                                     activeFocusOnTab: true
                                     currentIndex: 0
                                     Accessible.role: Accessible.List
-                                    Accessible.name: "Hook threads"
+                                    Accessible.name: qsTr("Hook threads")
                                     model: App.hookThreads
                                     ScrollBar.vertical: AppScrollBar {}
                                     delegate: ItemDelegate {
@@ -1102,7 +1102,7 @@ Item {
                                         hoverEnabled: true
                                         activeFocusOnTab: true
                                         Accessible.role: Accessible.ListItem
-                                        Accessible.name: model.name + (model.selected ? ", selected" : ", not selected")
+                                        Accessible.name: model.name + (model.selected ? qsTr(", selected") : qsTr(", not selected"))
                                         Accessible.description: model.preview || ""
                                         Accessible.checkable: true
                                         Accessible.checked: !!model.selected
@@ -1132,7 +1132,7 @@ Item {
                                                     activeFocusOnTab: true
                                                     onClicked: App.selectHookThread(model.threadId, true)
                                                     Accessible.role: Accessible.CheckBox
-                                                    Accessible.name: "Multi-select thread " + model.name
+                                                    Accessible.name: qsTr("Multi-select thread ") + model.name
                                                     Accessible.checkable: true
                                                     Accessible.checked: !!model.selected
                                                     Accessible.focusable: true
@@ -1181,7 +1181,7 @@ Item {
 
                         AppButton {
                             visible: App.wayland && App.portalAvailable && !App.portalPinned && App.inputMode !== "hook" && !App.hookAttached
-                            text: "Pin window"
+                            text: qsTr("Pin window")
                             iconName: "monitor"
                             variant: "secondary"
                             compact: true
@@ -1202,7 +1202,7 @@ Item {
                         spacing: 8
                         Text {
                             Layout.fillWidth: true
-                            text: "Active chain"
+                            text: qsTr("Active chain")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -1210,11 +1210,11 @@ Item {
                         }
                         Badge {
                             visible: App.settings.dirty
-                            text: "Draft unsaved"
+                            text: qsTr("Draft unsaved")
                             tone: "warning"
                         }
                         AppButton {
-                            text: "Edit"
+                            text: qsTr("Edit")
                             variant: "ghost"
                             compact: true
                             onClicked: {
@@ -1227,7 +1227,7 @@ Item {
                     Text {
                         visible: page.activeChain.length === 0
                         Layout.fillWidth: true
-                        text: "No active providers"
+                        text: qsTr("No active providers")
                         color: Colors.colors.textMuted
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontCaption
@@ -1272,7 +1272,7 @@ Item {
                     Text {
                         visible: App.settings.dirty
                         Layout.fillWidth: true
-                        text: "Settings changed — save Settings to apply the draft chain."
+                        text: qsTr("Settings changed — save Settings to apply the draft chain.")
                         color: Colors.colors.warning
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontMicro
@@ -1304,10 +1304,10 @@ Item {
 
                             Repeater {
                                 model: [
-                                    { label: "Capture", stat: page.chainStats.capture, active: page.activeWork && (App.stage === "capture" || App.stage === "settling") },
-                                    { label: "OCR", stat: page.chainStats.ocr, active: page.activeWork && App.stage === "ocr" },
-                                    { label: "Translate", stat: page.chainStats.translate, active: page.activeWork && App.stage === "translate" },
-                                    { label: "Total", stat: page.chainStats.total, active: false, accent: true }
+                                    { label: qsTr("Capture"), stat: page.chainStats.capture, active: page.activeWork && (App.stage === "capture" || App.stage === "settling") },
+                                    { label: qsTr("OCR"), stat: page.chainStats.ocr, active: page.activeWork && App.stage === "ocr" },
+                                    { label: qsTr("Translate"), stat: page.chainStats.translate, active: page.activeWork && App.stage === "translate" },
+                                    { label: qsTr("Total"), stat: page.chainStats.total, active: false, accent: true }
                                 ]
                                 ColumnLayout {
                                     required property var modelData
@@ -1347,7 +1347,7 @@ Item {
                             rowSpacing: 0
 
                             MetricPanel {
-                                label: "LATENCY · 60S"
+                                label: qsTr("LATENCY · 60S")
                                 Sparkline {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 32
@@ -1360,7 +1360,7 @@ Item {
                                          : "no samples yet"
                             }
                             MetricPanel {
-                                label: "READABILITY"
+                                label: qsTr("READABILITY")
                                 value: page.hasReads ? (Math.round(App.stats.readability * 100) + "%") : "—"
                                 valueColor: page.hasReads ? Colors.colors.success : Colors.colors.textMuted
                                 barValue: page.hasReads ? App.stats.readability : 0
@@ -1368,14 +1368,14 @@ Item {
                                 caption: App.stats.reads + " ok · " + App.stats.dropped + " drop"
                             }
                             MetricPanel {
-                                label: "OCR CONFIDENCE"
+                                label: qsTr("OCR CONFIDENCE")
                                 value: App.lastConfidence > 0 ? Math.round(App.lastConfidence * 100) + "%" : "—"
                                 barValue: App.lastConfidence
                                 barColor: Colors.colors.accent
                                 caption: App.ocrEngine ? App.ocrEngine : "no read yet"
                             }
                             MetricPanel {
-                                label: "SESSION"
+                                label: qsTr("SESSION")
                                 value: {
                                     var u = App.stats.uptimeSeconds
                                     var m = Math.floor(u / 60)
@@ -1416,8 +1416,8 @@ Item {
             border.width: 1
             border.color: Colors.colors.borderStrong
             Accessible.role: Accessible.Dialog
-            Accessible.name: "Overlay quick controls"
-            Accessible.description: "Adjust overlay font size and position; Escape closes"
+            Accessible.name: qsTr("Overlay quick controls")
+            Accessible.description: qsTr("Adjust overlay font size and position; Escape closes")
         }
 
         contentItem: ColumnLayout {
@@ -1429,7 +1429,7 @@ Item {
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
-                    text: "Overlay quick controls"
+                    text: qsTr("Overlay quick controls")
                     color: Colors.colors.textPrimary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontTitle3
@@ -1439,7 +1439,7 @@ Item {
                     id: overlayQuickCloseButton
                     objectName: "overlayQuickControlsCloseButton"
                     iconName: "x"
-                    tooltip: "Close overlay quick controls"
+                    tooltip: qsTr("Close overlay quick controls")
                     onClicked: App.closeOverlayQuickControls()
                 }
             }

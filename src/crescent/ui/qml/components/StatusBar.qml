@@ -53,22 +53,22 @@ Rectangle {
 
         KeycapChip {
             key: App.shortcuts.capture || ""
-            label: "Capture"
+            label: qsTr("Capture")
             visible: key !== ""
         }
         KeycapChip {
             key: App.shortcuts.pause || ""
-            label: "Pause"
+            label: qsTr("Pause")
             visible: key !== ""
         }
         KeycapChip {
             key: App.shortcuts.overlay || ""
-            label: "Overlay"
+            label: qsTr("Overlay")
             visible: key !== ""
         }
         KeycapChip {
             key: App.shortcuts.palette || ""
-            label: "Commands"
+            label: qsTr("Commands")
             visible: key !== ""
         }
     }

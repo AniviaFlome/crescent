@@ -8,7 +8,7 @@ Rectangle {
     property int sourceHeight: 0
     property var boxes: []
     property bool showBoxes: true
-    property string placeholder: "No capture yet"
+    property string placeholder: qsTr("No capture yet")
     property int revision: 0
     property color boxColor: Colors.colors.accent
     property int boxWidth: 1

@@ -102,7 +102,10 @@ FOCUS_RING_COMPONENTS = (
 def _text(rel: str) -> str:
     path = _qml_dir() / rel
     assert path.is_file(), f"missing QML file: {rel}"
-    return path.read_text(encoding="utf-8")
+    source = path.read_text(encoding="utf-8")
+    # Accessible copy is localized with qsTr(); inventory checks target the
+    # English source strings, which remain the literal argument.
+    return re.sub(r'qsTr\(("(?:\\.|[^"\\])*")\)', r"\1", source)
 
 
 def test_enumerated_qml_files_exist_and_shell_is_wired():

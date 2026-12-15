@@ -18,8 +18,8 @@ TextField {
     selectByMouse: true
     activeFocusOnTab: true
     Accessible.role: Accessible.EditableText
-    Accessible.name: root.placeholderText !== "" ? root.placeholderText : "Text field"
-    Accessible.description: root.readOnly ? "Read-only text field" : ""
+    Accessible.name: root.placeholderText !== "" ? root.placeholderText : qsTr("Text field")
+    Accessible.description: root.readOnly ? qsTr("Read-only text field") : ""
     Accessible.focusable: true
 
     background: Rectangle {

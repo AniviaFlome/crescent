@@ -36,12 +36,12 @@ AppScrollView {
     }
 
     readonly property var inAppBindings: [
-        { key: "hotkey_region", label: "Pick region", hint: "Select the capture area" },
-        { key: "hotkey_capture", label: "Capture / trigger", hint: "OCR the selected region (also bound globally when portal shortcut is enabled)" },
-        { key: "hotkey_pause", label: "Pause / resume", hint: "Start or stop automatic translation" },
-        { key: "hotkey_overlay", label: "Show / hide overlay", hint: "Toggle the subtitle plate" },
-        { key: "hotkey_palette", label: "Command palette", hint: "Search pages and actions" },
-        { key: "hotkey_minimize", label: "Minimize window", hint: "Send Crescent to the background" }
+        { key: "hotkey_region", label: qsTr("Pick region"), hint: qsTr("Select the capture area") },
+        { key: "hotkey_capture", label: qsTr("Capture / trigger"), hint: qsTr("OCR the selected region (also bound globally when portal shortcut is enabled)") },
+        { key: "hotkey_pause", label: qsTr("Pause / resume"), hint: qsTr("Start or stop automatic translation") },
+        { key: "hotkey_overlay", label: qsTr("Show / hide overlay"), hint: qsTr("Toggle the subtitle plate") },
+        { key: "hotkey_palette", label: qsTr("Command palette"), hint: qsTr("Search pages and actions") },
+        { key: "hotkey_minimize", label: qsTr("Minimize window"), hint: qsTr("Send Crescent to the background") }
     ]
 
     readonly property string duplicateText: {
@@ -57,7 +57,7 @@ AppScrollView {
                 seen[v] = true
             }
         }
-        return dup.length > 0 ? "Duplicate binding: " + dup.join(", ")
+        return dup.length > 0 ? qsTr("Duplicate binding: ") + dup.join(", ")
                               : ""
     }
 
@@ -67,18 +67,18 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Global shortcut"
-            subtitle: "Wayland has no key grab; the portal asks once and remembers"
+            title: qsTr("Global shortcut")
+            subtitle: qsTr("Wayland has no key grab; the portal asks once and remembers")
 
             SettingRow {
                 resetKey: "global_hotkey"
-                label: "Enable portal shortcut"
-                description: "Binds the Capture / trigger shortcut ("
-                             + (App.settings.values.hotkey_capture || "none")
-                             + ") system-wide · shows a compositor dialog the first time"
+                label: qsTr("Enable portal shortcut")
+                description: qsTr("Binds the Capture / trigger shortcut (")
+                             + (App.settings.values.hotkey_capture || qsTr("none"))
+                             + qsTr(") system-wide · shows a compositor dialog the first time")
                 SettingSwitch {
                     configKey: "global_hotkey"
-                    Accessible.name: "Enable portal shortcut"
+                    Accessible.name: qsTr("Enable portal shortcut")
                 }
             }
 
@@ -89,7 +89,7 @@ AppScrollView {
                 Badge {
                     text: App.globalHotkeyStatus.indexOf("failed") >= 0
                           || App.globalHotkeyStatus.indexOf("unavailable") >= 0
-                          ? "Portal error" : "Portal"
+                          ? qsTr("Portal error") : qsTr("Portal")
                     tone: App.globalHotkeyStatus.indexOf("failed") >= 0
                           || App.globalHotkeyStatus.indexOf("unavailable") >= 0
                           ? "warning" : "success"
@@ -107,8 +107,8 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Overlay quick controls"
-            subtitle: "Adjust the live overlay font size and position without leaving the game view. Also available in Console → More actions and the command palette."
+            title: qsTr("Overlay quick controls")
+            subtitle: qsTr("Adjust the live overlay font size and position without leaving the game view. Also available in Console → More actions and the command palette.")
 
             OverlayQuickControls {
                 id: hotkeyOverlayQuickControls
@@ -120,8 +120,8 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Compositor bind"
-            subtitle: "Recommended: no dialog and no portal dependency"
+            title: qsTr("Compositor bind")
+            subtitle: qsTr("Recommended: no dialog and no portal dependency")
 
             RowLayout {
                 Layout.fillWidth: true
@@ -132,10 +132,10 @@ AppScrollView {
                     model: ["Niri", "Hyprland", "Sway", "KDE", "GNOME"]
                     currentIndex: Math.max(0, model.indexOf(root.compositor))
                     onActivated: root.compositor = model[currentIndex]
-                    Accessible.name: "Compositor preset"
+                    Accessible.name: qsTr("Compositor preset")
                 }
                 AppButton {
-                    text: "Copy snippet"
+                    text: qsTr("Copy snippet")
                     iconName: "copy"
                     variant: "secondary"
                     onClicked: App.copyText(root.snippetFor(root.compositor))
@@ -146,8 +146,8 @@ AppScrollView {
             AppTextArea {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(110, contentHeight + topPadding + bottomPadding)
-                Accessible.name: "Compositor shortcut snippet"
-                Accessible.description: "Read-only shortcut configuration snippet for the selected compositor"
+                Accessible.name: qsTr("Compositor shortcut snippet")
+                Accessible.description: qsTr("Read-only shortcut configuration snippet for the selected compositor")
                 textFormat: TextEdit.PlainText
                 readOnly: true
                 text: root.snippetFor(root.compositor)
@@ -158,8 +158,8 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "In-app shortcuts"
-            subtitle: "Rebind any action; Escape clears a binding. Changes apply after Save settings."
+            title: qsTr("In-app shortcuts")
+            subtitle: qsTr("Rebind any action; Escape clears a binding. Changes apply after Save settings.")
 
             component ShortcutField: HotkeyField {
                 id: field

@@ -24,7 +24,7 @@ Item {
     readonly property bool filterActive: (App.historyFilter.searchText || "") !== ""
         || App.historyFilter.providerFilter !== "all"
         || App.historyFilter.sessionOnly
-    Accessible.name: "History"
+    Accessible.name: qsTr("History")
     Keys.onEscapePressed: function(event) {
         if (page.editingTranslation) {
             page.cancelEdit()
@@ -74,16 +74,16 @@ Item {
 
     function saveEdit() {
         if (!page.hasSelection || page.selected.sourceRow === undefined) {
-            page.editError = "Select a history line to edit"
+            page.editError = qsTr("Select a history line to edit")
             return
         }
         var clean = String(historyTranslationEdit.text || "").trim()
         if (clean === "") {
-            page.editError = "Translation cannot be empty"
+            page.editError = qsTr("Translation cannot be empty")
             return
         }
         if (!App.editHistoryTranslation(page.selected.sourceRow, clean)) {
-            page.editError = App.translationOverrideError || "Could not save translation override"
+            page.editError = App.translationOverrideError || qsTr("Could not save translation override")
             return
         }
         page.editingTranslation = false
@@ -133,31 +133,31 @@ Item {
         spacing: Colors.metrics.spacing16
 
         PageHeader {
-            title: "History"
-            subtitle: "Search the transcript or select a line to copy it."
+            title: qsTr("History")
+            subtitle: qsTr("Search the transcript or select a line to copy it.")
             AppButton {
-                text: "Config folder"
+                text: qsTr("Config folder")
                 iconName: "folder-open"
                 variant: "ghost"
                 onClicked: App.openConfigFolder()
             }
             AppButton {
                 visible: page.filterActive
-                text: "Export filtered"
+                text: qsTr("Export filtered")
                 iconName: "download"
                 variant: "ghost"
                 enabled: historyList.count > 0
                 onClicked: App.exportFilteredHistoryDialog()
             }
             AppButton {
-                text: "Export all"
+                text: qsTr("Export all")
                 iconName: "download"
                 variant: "secondary"
                 enabled: App.historyModel.count > 0
                 onClicked: App.exportHistoryDialog()
             }
             AppButton {
-                text: "Clear all"
+                text: qsTr("Clear all")
                 iconName: "trash-2"
                 variant: "ghostDanger"
                 enabled: App.historyModel.count > 0
@@ -175,11 +175,11 @@ Item {
                 Layout.minimumWidth: 160
                 Layout.maximumWidth: 360
                 rightPadding: historySearchField.text.length > 0 ? 32 : 12
-                placeholderText: "Search source or translation… (Ctrl+F)"
+                placeholderText: qsTr("Search source or translation… (Ctrl+F)")
                 text: App.historyFilter.searchText
                 onTextEdited: App.historyFilter.setSearchText(text)
-                Accessible.name: "Search history"
-                Accessible.description: "Filter history by source or translation; Escape clears"
+                Accessible.name: qsTr("Search history")
+                Accessible.description: qsTr("Filter history by source or translation; Escape clears")
                 Keys.onEscapePressed: function(event) {
                     if (text !== "") {
                         App.historyFilter.setSearchText("")
@@ -200,7 +200,7 @@ Item {
                     iconSize: 13
                     implicitWidth: 24
                     implicitHeight: 24
-                    tooltip: "Clear search"
+                    tooltip: qsTr("Clear search")
                     anchors.right: parent.right
                     anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
@@ -239,15 +239,15 @@ Item {
                     function onChanged() { providerFilterCombo.syncIndex() }
                 }
                 displayFor: function(name) {
-                    return name === "all" ? "All providers" : Labels.option(name)
+                    return name === "all" ? qsTr("All providers") : Labels.option(name)
                 }
-                Accessible.name: "Filter by provider"
+                Accessible.name: qsTr("Filter by provider")
                 onActivated: App.historyFilter.setProviderFilter(model[currentIndex])
             }
             AppSwitch {
                 id: sessionOnlySwitch
                 Layout.alignment: Qt.AlignVCenter
-                text: "This session"
+                text: qsTr("This session")
                 checked: App.historyFilter.sessionOnly
                 onToggled: App.historyFilter.setSessionOnly(checked)
                 Connections {
@@ -258,7 +258,7 @@ Item {
             AppSwitch {
                 id: followNewest
                 Layout.alignment: Qt.AlignVCenter
-                text: "Follow newest"
+                text: qsTr("Follow newest")
                 checked: true
                 onToggled: {
                     if (checked && historyList.count > 0) {
@@ -300,8 +300,8 @@ Item {
                     activeFocusOnTab: true
                     keyNavigationEnabled: true
                     Accessible.role: Accessible.List
-                    Accessible.name: "History transcript"
-                    Accessible.description: "Use up and down arrows to select a line; Enter or Space activates the selected line"
+                    Accessible.name: qsTr("History transcript")
+                    Accessible.description: qsTr("Use up and down arrows to select a line; Enter or Space activates the selected line")
                     model: App.historyFilter
                     ScrollBar.vertical: AppScrollBar {}
                     Keys.onReturnPressed: function(event) {
@@ -353,11 +353,11 @@ Item {
                     width: Math.max(0, parent.width - 24)
                     visible: historyList.count === 0
                     iconName: "history"
-                    title: App.historyModel.count > 0 ? "No matching lines" : "No lines yet"
+                    title: App.historyModel.count > 0 ? qsTr("No matching lines") : qsTr("No lines yet")
                     description: App.historyModel.count > 0
-                        ? "Try another search, provider or session filter."
-                        : "Start translating to keep a transcript here."
-                    actionText: App.historyModel.count > 0 ? "Clear filters" : "Open console"
+                        ? qsTr("Try another search, provider or session filter.")
+                        : qsTr("Start translating to keep a transcript here.")
+                    actionText: App.historyModel.count > 0 ? qsTr("Clear filters") : qsTr("Open console")
                     onActionClicked: {
                         if (App.historyModel.count > 0) {
                             App.historyFilter.setSearchText("")
@@ -402,19 +402,19 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
-                        title: "Line"
+                        title: qsTr("Line")
                         subtitle: page.hasSelection
-                            ? page.selected.time + " · " + page.selected.provider + " · " + (page.selected.engine || "ocr")
-                              + (page.selected.latency > 0 ? " · " + page.selected.latency + " ms" : "")
-                            : "Select a line from the transcript"
+                            ? page.selected.time + " · " + page.selected.provider + " · " + (page.selected.engine || qsTr("ocr"))
+                              + (page.selected.latency > 0 ? " · " + page.selected.latency + qsTr(" ms") : "")
+                            : qsTr("Select a line from the transcript")
                         TextArea {
                             id: historySourceArea
                             Layout.fillWidth: true
                             implicitHeight: contentHeight + topPadding + bottomPadding
                             visible: page.hasSelection
                             Accessible.role: Accessible.EditableText
-                            Accessible.name: "History source line"
-                            Accessible.description: "Read-only original text"
+                            Accessible.name: qsTr("History source line")
+                            Accessible.description: qsTr("Read-only original text")
                             Accessible.focusable: true
                             activeFocusOnTab: true
                             readOnly: true
@@ -442,12 +442,12 @@ Item {
                             spacing: 6
                             ChipLabel {
                                 objectName: "historyEditedBadge"
-                                text: "Edited override"
+                                text: qsTr("Edited override")
                                 tone: "accent"
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Stored in translation memory"
+                                text: qsTr("Stored in translation memory")
                                 color: Colors.colors.textMuted
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontMicro
@@ -459,8 +459,8 @@ Item {
                             implicitHeight: contentHeight + topPadding + bottomPadding
                             visible: page.hasSelection && !page.editingTranslation
                             Accessible.role: Accessible.EditableText
-                            Accessible.name: "History translation"
-                            Accessible.description: "Read-only translated text"
+                            Accessible.name: qsTr("History translation")
+                            Accessible.description: qsTr("Read-only translated text")
                             Accessible.focusable: true
                             activeFocusOnTab: true
                             readOnly: true
@@ -488,9 +488,9 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 96
                                 textFormat: TextEdit.PlainText
-                                placeholderText: "Edit translation…"
-                                Accessible.name: "Edit translation"
-                                Accessible.description: "Edit the translation for this line; Escape cancels"
+                                placeholderText: qsTr("Edit translation…")
+                                Accessible.name: qsTr("Edit translation")
+                                Accessible.description: qsTr("Edit the translation for this line; Escape cancels")
                                 onTextChanged: {
                                     if (page.editError !== "")
                                         page.editError = ""
@@ -501,7 +501,7 @@ Item {
                                 spacing: 6
                                 AppButton {
                                     objectName: "historySaveOverrideButton"
-                                    text: "Save override"
+                                    text: qsTr("Save override")
                                     iconName: "check"
                                     variant: "primary"
                                     compact: true
@@ -509,14 +509,14 @@ Item {
                                 }
                                 AppButton {
                                     objectName: "historyCancelOverrideButton"
-                                    text: "Cancel"
+                                    text: qsTr("Cancel")
                                     variant: "ghost"
                                     compact: true
                                     onClicked: page.cancelEdit()
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: "Saves a translation memory override for this source line."
+                                    text: qsTr("Saves a translation memory override for this source line.")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontMicro
@@ -544,7 +544,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
                             AppButton {
-                                text: "Copy translation"
+                                text: qsTr("Copy translation")
                                 iconName: "copy"
                                 variant: "secondary"
                                 compact: true
@@ -552,7 +552,7 @@ Item {
                                 onClicked: App.copyText(page.selected.dst)
                             }
                             AppButton {
-                                text: "Copy source"
+                                text: qsTr("Copy source")
                                 iconName: "copy"
                                 variant: "ghost"
                                 compact: true
@@ -560,7 +560,7 @@ Item {
                                 onClicked: App.copyText(page.selected.src)
                             }
                             AppButton {
-                                text: "Copy both"
+                                text: qsTr("Copy both")
                                 iconName: "copy"
                                 variant: "ghost"
                                 compact: true
@@ -568,7 +568,7 @@ Item {
                                 onClicked: App.copyText((page.selected.src || "") + "\n" + (page.selected.dst || ""))
                             }
                             AppButton {
-                                text: "Speak"
+                                text: qsTr("Speak")
                                 iconName: "play"
                                 variant: "ghost"
                                 compact: true
@@ -578,7 +578,7 @@ Item {
                                     ? page.selected.src : page.selected.dst)
                             }
                             AppButton {
-                                text: "Re-translate"
+                                text: qsTr("Re-translate")
                                 iconName: "refresh-cw"
                                 variant: "ghost"
                                 compact: true
@@ -587,7 +587,7 @@ Item {
                             }
                             AppButton {
                                 objectName: "historyEditTranslationButton"
-                                text: page.editingTranslation ? "Editing…" : "Edit translation"
+                                text: page.editingTranslation ? qsTr("Editing…") : qsTr("Edit translation")
                                 iconName: "settings"
                                 variant: "ghost"
                                 compact: true
@@ -599,7 +599,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
                             AppButton {
-                                text: "Lookup"
+                                text: qsTr("Lookup")
                                 iconName: "search"
                                 variant: "ghost"
                                 compact: true
@@ -611,7 +611,7 @@ Item {
                             }
                             Item { Layout.fillWidth: true }
                             AppButton {
-                                text: "Delete line"
+                                text: qsTr("Delete line")
                                 iconName: "trash-2"
                                 variant: "ghostDanger"
                                 compact: true
@@ -641,7 +641,7 @@ Item {
 
     Dialog {
         id: clearDialog
-        title: "Clear all history?"
+        title: qsTr("Clear all history?")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(420, page.width - 32)
@@ -657,7 +657,7 @@ Item {
             width: clearDialog.availableWidth
             Accessible.role: Accessible.StaticText
             Accessible.name: text
-            text: "Delete all " + App.historyModel.count + " transcript lines, including lines hidden by filters? This cannot be undone. Export first if you need a copy."
+            text: qsTr("Delete all ") + App.historyModel.count + qsTr(" transcript lines, including lines hidden by filters? This cannot be undone. Export first if you need a copy.")
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontBody
@@ -669,8 +669,8 @@ Item {
             border.width: 1
             border.color: Colors.colors.border
             Accessible.role: Accessible.Dialog
-            Accessible.name: "Clear all history?"
-            Accessible.description: "Confirms clearing all transcript history; Escape cancels"
+            Accessible.name: qsTr("Clear all history?")
+            Accessible.description: qsTr("Confirms clearing all transcript history; Escape cancels")
         }
         onAccepted: App.clearHistory()
     }

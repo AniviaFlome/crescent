@@ -114,6 +114,7 @@ py.buildPythonApplication (finalAttrs: {
       ../assets
       ../tests
       ../scripts/benchmark.py
+      ../scripts/build-translations.sh
     ];
   };
 
@@ -122,6 +123,7 @@ py.buildPythonApplication (finalAttrs: {
   nativeBuildInputs = [
     gobject-introspection
     qt6.wrapQtAppsHook
+    qt6.qttools
     wrapGAppsNoGuiHook
   ];
 
@@ -168,6 +170,10 @@ py.buildPythonApplication (finalAttrs: {
       py.edge-tts
     ];
 
+  preBuild = ''
+    bash scripts/build-translations.sh
+  '';
+
   postBuild = ''
     ${stdenv.cc.targetPrefix}cc -shared -fPIC -O2 \
       csrc/crescent_hook_preload.c -ldl -pthread -o libcrescent_hook.so
@@ -182,6 +188,8 @@ py.buildPythonApplication (finalAttrs: {
     install -Dm644 assets/crescent.svg $out/share/icons/hicolor/scalable/apps/crescent.svg
     install -Dm644 assets/crescent.desktop $out/share/applications/io.github.aniviaflome.Crescent.desktop
     install -Dm644 assets/io.github.aniviaflome.Crescent.metainfo.xml $out/share/metainfo/io.github.aniviaflome.Crescent.metainfo.xml
+    install -d $out/share/crescent/translations
+    install -m644 src/crescent/translations/*.qm $out/share/crescent/translations/
   '';
 
   # Avoid double-wrapping: merge Qt + GApps wrapper args into wrapPythonPrograms.

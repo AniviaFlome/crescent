@@ -115,46 +115,46 @@ Popup {
     function buildActions() {
         var sc = App.shortcuts || {}
         allActions = [
-            { label: "Go to Live", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(0) } },
-            { label: "Go to Profiles", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(1) } },
-            { label: "Go to History", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(2) } },
-            { label: "Go to Settings", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(3) } },
-            { label: "Go to Diagnostics", category: "Navigate", shortcut: "", run: function() { App.setCurrentPage(4) } },
-            { label: "Open setup wizard", category: "Navigate", shortcut: "", run: function() { App.resetOnboarding() } },
-            { label: "Quick translate", category: "Translate", shortcut: "", run: function() { App.openQuickTranslate() } },
-            { label: "OCR once", category: "Capture", shortcut: sc.capture || "", run: function() { App.ocrOnce() } },
-            { label: "Pause / resume", category: "Capture", shortcut: sc.pause || "", run: function() { App.togglePause() } },
-            { label: "Show / hide overlay", category: "Overlay", shortcut: sc.overlay || "", run: function() { App.toggleOverlay() } },
-            { label: "Overlay quick controls", category: "Overlay", shortcut: "", run: function() { App.setCurrentPage(0); App.openOverlayQuickControls() } },
-            { label: "Overlay font larger", category: "Overlay", shortcut: "", run: function() { App.adjustOverlayFont(1) } },
-            { label: "Overlay font smaller", category: "Overlay", shortcut: "", run: function() { App.adjustOverlayFont(-1) } },
-            { label: "Overlay position above", category: "Overlay", shortcut: "", run: function() { App.setOverlayAnchor("above") } },
-            { label: "Overlay position below", category: "Overlay", shortcut: "", run: function() { App.setOverlayAnchor("below") } },
-            { label: "Overlay position top", category: "Overlay", shortcut: "", run: function() { App.setOverlayAnchor("top") } },
-            { label: "Overlay position bottom", category: "Overlay", shortcut: "", run: function() { App.setOverlayAnchor("bottom") } },
-            { label: "Pick region", category: "Capture", shortcut: sc.region || "", run: function() { App.pickRegion() } },
-            { label: "Minimize window", category: "Window", shortcut: sc.minimize || "", run: function() { App.minimizeWindow() } },
-            { label: "Auto-detect textbox", category: "Capture", shortcut: "", run: function() { App.autoDetectRegion() } },
-            { label: "Clear context", category: "Translate", shortcut: "", run: function() { App.clearContext() } },
-            { label: "Compare all providers", category: "Translate", shortcut: "", run: function() { App.setCurrentPage(0); App.compareAllProviders() } },
-            { label: "Re-translate current line", category: "Translate", shortcut: "", run: function() { App.retranslateText(App.lastSrc) } },
-            { label: "Speak current line", category: "Translate", shortcut: "", run: function() { App.speakCurrent() } },
-            { label: "Look up word (dictionary)", category: "Translate", shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel(); App.lookupWord(App.lastSrc) } },
-            { label: "Open dictionary & offline dictionaries", category: "Translate", shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel() } },
-            { label: "Send to Anki", category: "Translate", shortcut: "", run: function() { App.sendToAnki() } },
-            { label: "Test Anki connection", category: "Translate", shortcut: "", run: function() { App.testAnkiConnection() } },
-            { label: "Switch to OCR mode", category: "Input", shortcut: "", run: function() { App.setInputMode("ocr") } },
-            { label: "Switch to Text Hook mode", category: "Input", shortcut: "", run: function() { App.setInputMode("hook") } },
-            { label: "Switch to Clipboard Watch mode", category: "Input", shortcut: "", run: function() { App.setInputMode("clipboard") } },
-            { label: "Listen for --launch-hook games", category: "Input", shortcut: "", run: function() { App.hookListenPreload() } },
-            { label: "Detach hook", category: "Input", shortcut: "", run: function() { App.hookDetach() } }
+            { label: qsTr("Go to Live"), category: qsTr("Navigate"), shortcut: "", run: function() { App.setCurrentPage(0) } },
+            { label: qsTr("Go to Profiles"), category: qsTr("Navigate"), shortcut: "", run: function() { App.setCurrentPage(1) } },
+            { label: qsTr("Go to History"), category: qsTr("Navigate"), shortcut: "", run: function() { App.setCurrentPage(2) } },
+            { label: qsTr("Go to Settings"), category: qsTr("Navigate"), shortcut: "", run: function() { App.setCurrentPage(3) } },
+            { label: qsTr("Go to Diagnostics"), category: qsTr("Navigate"), shortcut: "", run: function() { App.setCurrentPage(4) } },
+            { label: qsTr("Open setup wizard"), category: qsTr("Navigate"), shortcut: "", run: function() { App.resetOnboarding() } },
+            { label: qsTr("Quick translate"), category: qsTr("Translate"), shortcut: "", run: function() { App.openQuickTranslate() } },
+            { label: qsTr("OCR once"), category: qsTr("Capture"), shortcut: sc.capture || "", run: function() { App.ocrOnce() } },
+            { label: qsTr("Pause / resume"), category: qsTr("Capture"), shortcut: sc.pause || "", run: function() { App.togglePause() } },
+            { label: qsTr("Show / hide overlay"), category: qsTr("Overlay"), shortcut: sc.overlay || "", run: function() { App.toggleOverlay() } },
+            { label: qsTr("Overlay quick controls"), category: qsTr("Overlay"), shortcut: "", run: function() { App.setCurrentPage(0); App.openOverlayQuickControls() } },
+            { label: qsTr("Overlay font larger"), category: qsTr("Overlay"), shortcut: "", run: function() { App.adjustOverlayFont(1) } },
+            { label: qsTr("Overlay font smaller"), category: qsTr("Overlay"), shortcut: "", run: function() { App.adjustOverlayFont(-1) } },
+            { label: qsTr("Overlay position above"), category: qsTr("Overlay"), shortcut: "", run: function() { App.setOverlayAnchor("above") } },
+            { label: qsTr("Overlay position below"), category: qsTr("Overlay"), shortcut: "", run: function() { App.setOverlayAnchor("below") } },
+            { label: qsTr("Overlay position top"), category: qsTr("Overlay"), shortcut: "", run: function() { App.setOverlayAnchor("top") } },
+            { label: qsTr("Overlay position bottom"), category: qsTr("Overlay"), shortcut: "", run: function() { App.setOverlayAnchor("bottom") } },
+            { label: qsTr("Pick region"), category: qsTr("Capture"), shortcut: sc.region || "", run: function() { App.pickRegion() } },
+            { label: qsTr("Minimize window"), category: qsTr("Window"), shortcut: sc.minimize || "", run: function() { App.minimizeWindow() } },
+            { label: qsTr("Auto-detect textbox"), category: qsTr("Capture"), shortcut: "", run: function() { App.autoDetectRegion() } },
+            { label: qsTr("Clear context"), category: qsTr("Translate"), shortcut: "", run: function() { App.clearContext() } },
+            { label: qsTr("Compare all providers"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.compareAllProviders() } },
+            { label: qsTr("Re-translate current line"), category: qsTr("Translate"), shortcut: "", run: function() { App.retranslateText(App.lastSrc) } },
+            { label: qsTr("Speak current line"), category: qsTr("Translate"), shortcut: "", run: function() { App.speakCurrent() } },
+            { label: qsTr("Look up word (dictionary)"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel(); App.lookupWord(App.lastSrc) } },
+            { label: qsTr("Open dictionary & offline dictionaries"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel() } },
+            { label: qsTr("Send to Anki"), category: qsTr("Translate"), shortcut: "", run: function() { App.sendToAnki() } },
+            { label: qsTr("Test Anki connection"), category: qsTr("Translate"), shortcut: "", run: function() { App.testAnkiConnection() } },
+            { label: qsTr("Switch to OCR mode"), category: qsTr("Input"), shortcut: "", run: function() { App.setInputMode("ocr") } },
+            { label: qsTr("Switch to Text Hook mode"), category: qsTr("Input"), shortcut: "", run: function() { App.setInputMode("hook") } },
+            { label: qsTr("Switch to Clipboard Watch mode"), category: qsTr("Input"), shortcut: "", run: function() { App.setInputMode("clipboard") } },
+            { label: qsTr("Listen for --launch-hook games"), category: qsTr("Input"), shortcut: "", run: function() { App.hookListenPreload() } },
+            { label: qsTr("Detach hook"), category: qsTr("Input"), shortcut: "", run: function() { App.hookDetach() } }
         ]
         var names = App.profiles.names || []
         for (var i = 0; i < names.length; i++) {
             (function(name) {
                 allActions.push({
-                    label: "Switch profile: " + name,
-                    category: "Profile",
+                    label: qsTr("Switch profile: ") + name,
+                    category: qsTr("Profile"),
                     shortcut: "",
                     run: function() { App.switchProfile(name) }
                 })
@@ -293,8 +293,8 @@ Popup {
         border.width: 1
         border.color: Colors.colors.borderStrong
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Command palette"
-        Accessible.description: "Search pages, actions, and profiles. Use arrow keys to navigate, Enter to run, and Escape to close."
+        Accessible.name: qsTr("Command palette")
+        Accessible.description: qsTr("Search pages, actions, and profiles. Use arrow keys to navigate, Enter to run, and Escape to close.")
     }
 
     contentItem: ColumnLayout {
@@ -305,7 +305,7 @@ Popup {
             id: search
             objectName: "commandSearch"
             Layout.fillWidth: true
-            placeholderText: "Search pages, actions, profiles…"
+            placeholderText: qsTr("Search pages, actions, profiles…")
             onTextChanged: root.refresh()
             Keys.onPressed: function(event) { root.handleNavigationKey(event) }
         }
@@ -322,12 +322,12 @@ Popup {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: AppScrollBar {}
             Accessible.role: Accessible.List
-            Accessible.name: "Commands"
+            Accessible.name: qsTr("Commands")
 
             Text {
                 anchors.centerIn: parent
                 visible: list.count === 0
-                text: "No matching commands"
+                text: qsTr("No matching commands")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontBody
@@ -352,7 +352,7 @@ Popup {
                                 ? paletteDelegate.modelData.label + ", " + paletteDelegate.modelData.category
                                 : paletteDelegate.modelData.label
                 Accessible.description: (paletteDelegate.modelData.shortcut || "") !== ""
-                                        ? "Shortcut " + paletteDelegate.modelData.shortcut
+                                        ? qsTr("Shortcut ") + paletteDelegate.modelData.shortcut
                                         : ""
                 Accessible.checkable: true
                 Accessible.checked: paletteDelegate.isCurrent
@@ -450,7 +450,7 @@ Popup {
             spacing: 12
 
             Text {
-                text: "↑↓ / Tab navigate  ·  ↵ run  ·  PgUp/PgDn jump  ·  Esc close"
+                text: qsTr("↑↓ / Tab navigate  ·  ↵ run  ·  PgUp/PgDn jump  ·  Esc close")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontMicro
@@ -459,7 +459,7 @@ Popup {
             }
 
             Text {
-                text: list.count + (list.count === 1 ? " command" : " commands")
+                text: list.count + (list.count === 1 ? qsTr(" command") : qsTr(" commands"))
                 color: Colors.colors.textMuted
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontMicro

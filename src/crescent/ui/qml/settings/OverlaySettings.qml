@@ -73,17 +73,17 @@ ColumnLayout {
             spacing: 6
 
             Text {
-                text: "Live preview"
+                text: qsTr("Live preview")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
                 font.weight: Font.DemiBold
                 Layout.fillWidth: true
             }
-            AppButton { text: "Minimal"; variant: "ghost"; compact: true; onClicked: root.applyPreset("minimal") }
-            AppButton { text: "Cinema"; variant: "ghost"; compact: true; onClicked: root.applyPreset("cinema") }
-            AppButton { text: "High contrast"; variant: "ghost"; compact: true; onClicked: root.applyPreset("contrast") }
-            AppButton { text: "In-place"; variant: "ghost"; compact: true; onClicked: root.applyPreset("inplace") }
+            AppButton { text: qsTr("Minimal"); variant: "ghost"; compact: true; onClicked: root.applyPreset("minimal") }
+            AppButton { text: qsTr("Cinema"); variant: "ghost"; compact: true; onClicked: root.applyPreset("cinema") }
+            AppButton { text: qsTr("High contrast"); variant: "ghost"; compact: true; onClicked: root.applyPreset("contrast") }
+            AppButton { text: qsTr("In-place"); variant: "ghost"; compact: true; onClicked: root.applyPreset("inplace") }
         }
 
         Rectangle {
@@ -215,101 +215,101 @@ ColumnLayout {
 
         Card {
             Layout.fillWidth: true
-            title: "In-Place (In-Game)"
-            subtitle: "Replaces game text directly, matching font, color, and background"
+            title: qsTr("In-Place (In-Game)")
+            subtitle: qsTr("Replaces game text directly, matching font, color, and background")
 
             SettingRow {
                 resetKey: "overlay_anchor"
-                label: "Enable in-place mode"
-                description: "Draw translations directly over original game text instead of a subtitle bar"
+                label: qsTr("Enable in-place mode")
+                description: qsTr("Draw translations directly over original game text instead of a subtitle bar")
                 AppSwitch {
                     checked: App.settings.values.overlay_anchor === "inplace"
                     onToggled: App.settings.setValue("overlay_anchor", checked ? "inplace" : "above")
-                    Accessible.name: "Enable in-place mode"
+                    Accessible.name: qsTr("Enable in-place mode")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_inplace_bg"
-                label: "Background blend"
-                description: "Auto uses solid match on boxes and smart inpaint on 3D scenes"
+                label: qsTr("Background blend")
+                description: qsTr("Auto uses solid match on boxes and smart inpaint on 3D scenes")
                 SettingComboBox {
                     Layout.preferredWidth: 170
                     configKey: "overlay_inplace_bg"
                     model: root.inplaceBgModes
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "In-place background blend"
+                    Accessible.name: qsTr("In-place background blend")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_inplace_match_font"
-                label: "Match game font"
-                description: "Auto-select sans, serif, condensed, sci-fi, or monospace archetype"
+                label: qsTr("Match game font")
+                description: qsTr("Auto-select sans, serif, condensed, sci-fi, or monospace archetype")
                 SettingSwitch {
                     configKey: "overlay_inplace_match_font"
-                    Accessible.name: "Match game font"
+                    Accessible.name: qsTr("Match game font")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_inplace_hide_on_capture"
-                label: "Hide during capture"
-                description: "Briefly hides in-place overlay on monitor capture to avoid self-OCR"
+                label: qsTr("Hide during capture")
+                description: qsTr("Briefly hides in-place overlay on monitor capture to avoid self-OCR")
                 SettingSwitch {
                     configKey: "overlay_inplace_hide_on_capture"
-                    Accessible.name: "Hide overlay during capture"
+                    Accessible.name: qsTr("Hide overlay during capture")
                 }
             }
 
             SettingRow {
                 resetKey: "ocr_filter_hud_noise"
-                label: "Filter HUD noise"
-                description: "Skip pure numbers, timers, and FPS counters"
+                label: qsTr("Filter HUD noise")
+                description: qsTr("Skip pure numbers, timers, and FPS counters")
                 SettingSwitch {
                     configKey: "ocr_filter_hud_noise"
-                    Accessible.name: "Filter HUD noise"
+                    Accessible.name: qsTr("Filter HUD noise")
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Content"
-            subtitle: "What the subtitle shows"
+            title: qsTr("Content")
+            subtitle: qsTr("What the subtitle shows")
 
             SettingRow {
                 resetKey: "overlay_mode"
-                label: "Mode"
-                description: "Translation only is the least intrusive"
+                label: qsTr("Mode")
+                description: qsTr("Translation only is the least intrusive")
                 SettingComboBox {
                     Layout.preferredWidth: 170
                     configKey: "overlay_mode"
                     model: root.overlayModes
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Overlay mode"
+                    Accessible.name: qsTr("Overlay mode")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_show_provider"
-                label: "Show provider tag"
-                description: "Prefix lines with [google], [deepl], …"
+                label: qsTr("Show provider tag")
+                description: qsTr("Prefix lines with [google], [deepl], …")
                 SettingSwitch {
                     configKey: "overlay_show_provider"
-                    Accessible.name: "Show provider tag"
+                    Accessible.name: qsTr("Show provider tag")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_auto_hide_s"
-                label: "Auto-hide"
-                description: "Hide again after N seconds · 0 keeps it visible"
+                label: qsTr("Auto-hide")
+                description: qsTr("Hide again after N seconds · 0 keeps it visible")
                 SettingSpinBox {
                     configKey: "overlay_auto_hide_s"
                     from: 0; to: 600
                     scaleFactor: 10
-                    Accessible.name: "Auto-hide"
+                    Accessible.name: qsTr("Auto-hide")
                     textFromValue: function(value, locale) { return (value / 10).toFixed(1) + " s" }
                     valueFromText: function(text, locale) {
                         var cleaned = String(text).replace(/[^\d.-]/g, "")
@@ -322,18 +322,18 @@ ColumnLayout {
 
         Card {
             Layout.fillWidth: true
-            title: "Position"
+            title: qsTr("Position")
             subtitle: (App.profileEditor.overrides.overlay_anchor
                        || App.profileEditor.overrides.overlay_offset_x
                        || App.profileEditor.overrides.overlay_offset_y)
-                      ? ("Profile '" + App.activeProfile + "' overrides position — Move overlay edits that profile.")
-                      : "Where the subtitle sits relative to the region"
+                      ? (qsTr("Profile '") + App.activeProfile + qsTr("' overrides position — Move overlay edits that profile."))
+                      : qsTr("Where the subtitle sits relative to the region")
 
             SettingRow {
-                label: "Move with mouse"
-                description: "Drag the whole plate; numbers stay in sync"
+                label: qsTr("Move with mouse")
+                description: qsTr("Drag the whole plate; numbers stay in sync")
                 AppButton {
-                    text: "Move overlay…"
+                    text: qsTr("Move overlay…")
                     iconName: "crosshair"
                     onClicked: App.pickOverlayPosition()
                 }
@@ -341,70 +341,70 @@ ColumnLayout {
 
             SettingRow {
                 resetKey: "overlay_anchor"
-                label: "Anchor"
-                description: "Above / below follow the capture region; In-place replaces game text directly"
+                label: qsTr("Anchor")
+                description: qsTr("Above / below follow the capture region; In-place replaces game text directly")
                 SettingComboBox {
                     Layout.preferredWidth: 170
                     configKey: "overlay_anchor"
                     model: root.overlayAnchors
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Overlay anchor"
+                    Accessible.name: qsTr("Overlay anchor")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_offset_x"
-                label: "Offset X"
+                label: qsTr("Offset X")
                 description: App.settings.values.overlay_anchor === "manual"
-                             ? "Horizontal position from left edge in pixels"
-                             : "Only used with Manual anchor (other anchors center horizontally)"
+                             ? qsTr("Horizontal position from left edge in pixels")
+                             : qsTr("Only used with Manual anchor (other anchors center horizontally)")
                 SettingSpinBox {
                     configKey: "overlay_offset_x"
                     enabled: App.settings.values.overlay_anchor === "manual"
                     from: -2000; to: 2000
                     suffix: " px"
-                    Accessible.name: "Offset X"
+                    Accessible.name: qsTr("Offset X")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_offset_y"
-                label: "Offset Y"
-                description: "Vertical nudge in pixels"
+                label: qsTr("Offset Y")
+                description: qsTr("Vertical nudge in pixels")
                 SettingSpinBox {
                     configKey: "overlay_offset_y"
                     from: -2000; to: 2000
                     suffix: " px"
-                    Accessible.name: "Offset Y"
+                    Accessible.name: qsTr("Offset Y")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_max_width_pct"
-                label: "Max width"
-                description: "Percent of the monitor width"
+                label: qsTr("Max width")
+                description: qsTr("Percent of the monitor width")
                 SettingSpinBox {
                     configKey: "overlay_max_width_pct"
                     from: 10; to: 100; stepSize: 5
                     suffix: "%"
-                    Accessible.name: "Maximum width"
+                    Accessible.name: qsTr("Maximum width")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_max_lines"
-                label: "Max lines"
+                label: qsTr("Max lines")
                 SettingSpinBox {
                     configKey: "overlay_max_lines"
                     from: 1; to: 8
-                    Accessible.name: "Maximum lines"
+                    Accessible.name: qsTr("Maximum lines")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_monitor"
-                label: "Monitor"
-                description: "Auto follows the capture region"
+                label: qsTr("Monitor")
+                description: qsTr("Auto follows the capture region")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "overlay_monitor"
@@ -417,26 +417,26 @@ ColumnLayout {
                         return list
                     }
                     displayFor: function(name) {
-                        return String(name || "").toLowerCase() === "auto" ? "Auto" : name
+                        return String(name || "").toLowerCase() === "auto" ? qsTr("Auto") : name
                     }
-                    Accessible.name: "Overlay monitor"
+                    Accessible.name: qsTr("Overlay monitor")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_fade_ms"
-                label: "Fade"
-                description: "Crossfade duration, 0 disables animation"
+                label: qsTr("Fade")
+                description: qsTr("Crossfade duration, 0 disables animation")
                 RowLayout {
                     spacing: 8
                     SettingSlider {
                         Layout.preferredWidth: 180
                         configKey: "overlay_fade_ms"
                         from: 0; to: 1000; stepSize: 10
-                        Accessible.name: "Fade duration"
+                        Accessible.name: qsTr("Fade duration")
                     }
                     Text {
-                        text: App.settings.values.overlay_fade_ms + " ms"
+                        text: App.settings.values.overlay_fade_ms + qsTr(" ms")
                         color: Colors.colors.textSecondary
                         font.family: Colors.monoFamily
                         font.pixelSize: Colors.metrics.fontCaption
@@ -448,23 +448,23 @@ ColumnLayout {
 
         Card {
             Layout.fillWidth: true
-            title: "Text"
+            title: qsTr("Text")
 
             SettingRow {
                 resetKey: "overlay_font_pt"
-                label: "Font size"
+                label: qsTr("Font size")
                 SettingSpinBox {
                     configKey: "overlay_font_pt"
                     from: 8; to: 64
                     suffix: " pt"
-                    Accessible.name: "Overlay font size"
+                    Accessible.name: qsTr("Overlay font size")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_font_family"
-                label: "Font family"
-                description: "Empty uses the UI font"
+                label: qsTr("Font family")
+                description: qsTr("Empty uses the UI font")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "overlay_font_family"
@@ -478,42 +478,42 @@ ColumnLayout {
                         return list
                     }
                     displayFor: function(name) {
-                        if (name === "monospace") return "Monospace"
-                        if (name === "serif") return "Serif"
+                        if (name === "monospace") return qsTr("Monospace")
+                        if (name === "serif") return qsTr("Serif")
                         return name
                     }
-                    Accessible.name: "Overlay font family"
+                    Accessible.name: qsTr("Overlay font family")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_font_weight"
-                label: "Font weight"
+                label: qsTr("Font weight")
                 SettingComboBox {
                     Layout.preferredWidth: 150
                     configKey: "overlay_font_weight"
                     model: root.fontWeights
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Overlay font weight"
+                    Accessible.name: qsTr("Overlay font weight")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_text_align"
-                label: "Alignment"
+                label: qsTr("Alignment")
                 SettingComboBox {
                     Layout.preferredWidth: 150
                     configKey: "overlay_text_align"
                     model: root.textAligns
                     displayFor: function(name) { return Labels.option(name) }
-                    Accessible.name: "Overlay text alignment"
+                    Accessible.name: qsTr("Overlay text alignment")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_line_height"
-                label: "Line height"
-                description: "Spacing between wrapped lines"
+                label: qsTr("Line height")
+                description: qsTr("Spacing between wrapped lines")
                 RowLayout {
                     spacing: 8
                     SettingSlider {
@@ -522,7 +522,7 @@ ColumnLayout {
                         fallbackValue: 1.25
                         decimals: 2
                         from: 1.0; to: 2.0; stepSize: 0.05
-                        Accessible.name: "Line height"
+                        Accessible.name: qsTr("Line height")
                     }
                     Text {
                         text: Number(App.settings.values.overlay_line_height).toFixed(2)
@@ -536,7 +536,7 @@ ColumnLayout {
 
             SettingRow {
                 resetKey: "overlay_text_opacity"
-                label: "Text opacity"
+                label: qsTr("Text opacity")
                 RowLayout {
                     spacing: 8
                     SettingSlider {
@@ -545,7 +545,7 @@ ColumnLayout {
                         fallbackValue: 1.0
                         decimals: 2
                         from: 0.1; to: 1; stepSize: 0.01
-                        Accessible.name: "Text opacity"
+                        Accessible.name: qsTr("Text opacity")
                     }
                     Text {
                         text: Math.round(App.settings.values.overlay_text_opacity * 100) + "%"
@@ -559,8 +559,8 @@ ColumnLayout {
 
             SettingRow {
                 resetKey: "overlay_src_opacity"
-                label: "Source opacity"
-                description: "Original line in bilingual mode"
+                label: qsTr("Source opacity")
+                description: qsTr("Original line in bilingual mode")
                 RowLayout {
                     spacing: 8
                     SettingSlider {
@@ -569,7 +569,7 @@ ColumnLayout {
                         fallbackValue: 0.85
                         decimals: 2
                         from: 0.1; to: 1; stepSize: 0.01
-                        Accessible.name: "Source opacity"
+                        Accessible.name: qsTr("Source opacity")
                     }
                     Text {
                         text: Math.round(App.settings.values.overlay_src_opacity * 100) + "%"
@@ -584,63 +584,63 @@ ColumnLayout {
 
         Card {
             Layout.fillWidth: true
-            title: "Colors"
-            subtitle: "Empty uses dark Mocha subtitle defaults (#RRGGBB)"
+            title: qsTr("Colors")
+            subtitle: qsTr("Empty uses dark Mocha subtitle defaults (#RRGGBB)")
 
             SettingRow {
                 resetKey: "overlay_text_color"
-                label: "Text"
+                label: qsTr("Text")
                 SettingTextField {
                     Layout.preferredWidth: 160
                     configKey: "overlay_text_color"
                     trimmed: true
-                    placeholderText: "#cdd6f4"
-                    Accessible.name: "Overlay text color"
+                    placeholderText: qsTr("#cdd6f4")
+                    Accessible.name: qsTr("Overlay text color")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_src_color"
-                label: "Source"
-                description: "Original line; falls back to Text"
+                label: qsTr("Source")
+                description: qsTr("Original line; falls back to Text")
                 SettingTextField {
                     Layout.preferredWidth: 160
                     configKey: "overlay_src_color"
                     trimmed: true
-                    placeholderText: "#a6adc8"
-                    Accessible.name: "Overlay source color"
+                    placeholderText: qsTr("#a6adc8")
+                    Accessible.name: qsTr("Overlay source color")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_plate_color"
-                label: "Plate"
-                description: "Background behind the subtitle"
+                label: qsTr("Plate")
+                description: qsTr("Background behind the subtitle")
                 SettingTextField {
                     Layout.preferredWidth: 160
                     configKey: "overlay_plate_color"
                     trimmed: true
-                    placeholderText: "#11111b"
-                    Accessible.name: "Overlay plate color"
+                    placeholderText: qsTr("#11111b")
+                    Accessible.name: qsTr("Overlay plate color")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_edge_color"
-                label: "Edge"
-                description: "Outline color when edges are on"
+                label: qsTr("Edge")
+                description: qsTr("Outline color when edges are on")
                 SettingTextField {
                     Layout.preferredWidth: 160
                     configKey: "overlay_edge_color"
                     trimmed: true
-                    placeholderText: "#cdd6f4"
-                    Accessible.name: "Overlay edge color"
+                    placeholderText: qsTr("#cdd6f4")
+                    Accessible.name: qsTr("Overlay edge color")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_plate_opacity"
-                label: "Plate opacity"
+                label: qsTr("Plate opacity")
                 RowLayout {
                     spacing: 8
                     SettingSlider {
@@ -649,7 +649,7 @@ ColumnLayout {
                         fallbackValue: 0.72
                         decimals: 2
                         from: 0; to: 1; stepSize: 0.01
-                        Accessible.name: "Plate opacity"
+                        Accessible.name: qsTr("Plate opacity")
                     }
                     Text {
                         text: Math.round(App.settings.values.overlay_plate_opacity * 100) + "%"
@@ -663,26 +663,26 @@ ColumnLayout {
 
             SettingRow {
                 resetKey: "overlay_radius"
-                label: "Corner radius"
+                label: qsTr("Corner radius")
                 SettingSpinBox {
                     configKey: "overlay_radius"
                     from: 0; to: 24
                     suffix: " px"
-                    Accessible.name: "Corner radius"
+                    Accessible.name: qsTr("Corner radius")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_pad_x"
-                label: "Padding"
-                description: "Horizontal × vertical"
+                label: qsTr("Padding")
+                description: qsTr("Horizontal × vertical")
                 RowLayout {
                     spacing: 6
                     SettingSpinBox {
                         configKey: "overlay_pad_x"
                         from: 0; to: 48
                         suffix: " px"
-                        Accessible.name: "Horizontal padding"
+                        Accessible.name: qsTr("Horizontal padding")
                     }
                     Text {
                         text: "×"
@@ -694,85 +694,85 @@ ColumnLayout {
                         configKey: "overlay_pad_y"
                         from: 0; to: 48
                         suffix: " px"
-                        Accessible.name: "Vertical padding"
+                        Accessible.name: qsTr("Vertical padding")
                     }
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_show_edges"
-                label: "Show edges"
-                description: "Outline the subtitle plate"
+                label: qsTr("Show edges")
+                description: qsTr("Outline the subtitle plate")
                 SettingSwitch {
                     configKey: "overlay_show_edges"
-                    Accessible.name: "Show plate edges"
+                    Accessible.name: qsTr("Show plate edges")
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Region edges"
-            subtitle: "Outline the picked capture area on screen"
+            title: qsTr("Region edges")
+            subtitle: qsTr("Outline the picked capture area on screen")
 
             SettingRow {
                 resetKey: "overlay_show_region_edges"
-                label: "Show picked area"
-                description: "Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)"
+                label: qsTr("Show picked area")
+                description: qsTr("Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)")
                 SettingSwitch {
                     configKey: "overlay_show_region_edges"
-                    Accessible.name: "Show picked capture area"
+                    Accessible.name: qsTr("Show picked capture area")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_region_edge_color"
-                label: "Edge color"
-                description: "Empty means #cba6f7"
+                label: qsTr("Edge color")
+                description: qsTr("Empty means #cba6f7")
                 SettingTextField {
                     Layout.preferredWidth: 160
                     configKey: "overlay_region_edge_color"
                     trimmed: true
-                    placeholderText: "#cba6f7"
-                    Accessible.name: "Region edge color"
+                    placeholderText: qsTr("#cba6f7")
+                    Accessible.name: qsTr("Region edge color")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_region_edge_width"
-                label: "Edge width"
-                description: "Thickness in pixels"
+                label: qsTr("Edge width")
+                description: qsTr("Thickness in pixels")
                 SettingSpinBox {
                     configKey: "overlay_region_edge_width"
                     fallbackValue: 2
                     from: 1; to: 20
                     suffix: " px"
-                    Accessible.name: "Region edge width"
+                    Accessible.name: qsTr("Region edge width")
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Behavior"
+            title: qsTr("Behavior")
 
             SettingRow {
                 resetKey: "overlay_click_through"
-                label: "Click-through"
-                description: "Never swallow game clicks"
+                label: qsTr("Click-through")
+                description: qsTr("Never swallow game clicks")
                 SettingSwitch {
                     configKey: "overlay_click_through"
-                    Accessible.name: "Click-through"
+                    Accessible.name: qsTr("Click-through")
                 }
             }
 
             SettingRow {
                 resetKey: "overlay_hide_on_blur"
-                label: "Hide while configuring"
-                description: "Hide while Crescent itself is focused"
+                label: qsTr("Hide while configuring")
+                description: qsTr("Hide while Crescent itself is focused")
                 SettingSwitch {
                     configKey: "overlay_hide_on_blur"
-                    Accessible.name: "Hide while configuring"
+                    Accessible.name: qsTr("Hide while configuring")
                 }
             }
         }

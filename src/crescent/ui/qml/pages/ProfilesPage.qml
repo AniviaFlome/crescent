@@ -7,7 +7,7 @@ import "../components"
 Item {
     id: page
     property int activeTab: 0
-    Accessible.name: "Profiles"
+    Accessible.name: qsTr("Profiles")
 
     function focusSubTab(idx) {
         var count = 4
@@ -28,11 +28,11 @@ Item {
 
         PageHeader {
             Layout.rightMargin: Colors.metrics.spacing16
-            title: "Profiles"
-            subtitle: "Capture regions and per-game overrides."
+            title: qsTr("Profiles")
+            subtitle: qsTr("Capture regions and per-game overrides.")
 
             AppButton {
-                text: "New profile"
+                text: qsTr("New profile")
                 iconName: "plus"
                 onClicked: newDialog.open()
             }
@@ -60,8 +60,8 @@ Item {
                     activeFocusOnTab: true
                     keyNavigationEnabled: true
                     Accessible.role: Accessible.List
-                    Accessible.name: "Profiles"
-                    Accessible.description: "Use arrow keys to select, Enter or Space to switch, Ctrl+Up and Ctrl+Down to reorder"
+                    Accessible.name: qsTr("Profiles")
+                    Accessible.description: qsTr("Use arrow keys to select, Enter or Space to switch, Ctrl+Up and Ctrl+Down to reorder")
                     model: App.profiles
                     ScrollBar.vertical: AppScrollBar {}
                     property int dragFrom: -1
@@ -127,9 +127,9 @@ Item {
                         activeFocusOnTab: true
                         onClicked: App.switchProfile(model.name)
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: model.name + (model.active ? ", active profile" : "")
+                        Accessible.name: model.name + (model.active ? qsTr(", active profile") : "")
                         Accessible.description: (model.langText || "") + ", " + (model.regionText || "")
-                                               + (model.dirty ? ", unsaved changes" : "")
+                                               + (model.dirty ? qsTr(", unsaved changes") : "")
                         Accessible.checkable: true
                         Accessible.checked: !!model.active
                         Accessible.focusable: true
@@ -195,10 +195,10 @@ Item {
                                     cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                     preventStealing: true
                                     Accessible.role: Accessible.Grip
-                                    Accessible.name: "Drag to reorder " + model.name
-                                    Accessible.description: "Use Ctrl+Up or Ctrl+Down in the profile list for keyboard reordering"
+                                    Accessible.name: qsTr("Drag to reorder ") + model.name
+                                    Accessible.description: qsTr("Use Ctrl+Up or Ctrl+Down in the profile list for keyboard reordering")
                                     ToolTip.visible: containsMouse && !held
-                                    ToolTip.text: "Drag to reorder"
+                                    ToolTip.text: qsTr("Drag to reorder")
                                     ToolTip.delay: 500
                                     property bool held: false
                                     property bool moved: false
@@ -262,13 +262,13 @@ Item {
                                     }
                                     Badge {
                                         visible: !model.valid
-                                        text: "No region"
+                                        text: qsTr("No region")
                                         tone: "warning"
                                     }
                                     Badge {
                                         objectName: "profileDirtyBadge"
                                         visible: !!model.dirty
-                                        text: "Unsaved"
+                                        text: qsTr("Unsaved")
                                         tone: "warning"
                                     }
                                     StatusDot { state: model.active ? "active" : "idle" }
@@ -315,7 +315,7 @@ Item {
                             activeFocusOnTab: true
                             Accessible.role: Accessible.PageTab
                             Accessible.name: modelData
-                            Accessible.description: selected ? "Current profile tab" : "Show " + modelData
+                            Accessible.description: selected ? qsTr("Current profile tab") : qsTr("Show ") + modelData
                             Accessible.checkable: true
                             Accessible.checked: selected
                             Accessible.focusable: true
@@ -397,8 +397,8 @@ Item {
                     Card {
                         Layout.fillWidth: true
                         visible: page.activeTab === 0
-                        title: "Region preview"
-                        subtitle: "Last captured frame · capture again after changing the region"
+                        title: qsTr("Region preview")
+                        subtitle: qsTr("Last captured frame · capture again after changing the region")
                         CapturePreview {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 170
@@ -407,7 +407,7 @@ Item {
                             boxes: App.ocrBoxes
                             showBoxes: App.settings.values.show_ocr_boxes
                             revision: App.lastCaptureRevision
-                            placeholder: "No capture yet"
+                            placeholder: qsTr("No capture yet")
                         }
                     }
                 }
@@ -434,14 +434,14 @@ Item {
                         StatusDot { state: "warn" }
                         Badge {
                             objectName: "profileUnsavedBadge"
-                            text: "Unsaved"
+                            text: qsTr("Unsaved")
                             tone: "warning"
                         }
                         Text {
                             objectName: "profileUnsavedLabel"
                             Layout.fillWidth: true
-                            text: "Unsaved changes to " + App.activeProfile
-                                  + " — Discard to revert, Save profile to apply"
+                            text: qsTr("Unsaved changes to ") + App.activeProfile
+                                  + qsTr(" — Discard to revert, Save profile to apply")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -450,21 +450,21 @@ Item {
                         }
                         AppButton {
                             objectName: "profileResetButton"
-                            text: "Reset overrides"
+                            text: qsTr("Reset overrides")
                             variant: "ghost"
                             compact: true
                             onClicked: App.resetProfileOverrides()
                         }
                         AppButton {
                             objectName: "profileDiscardButton"
-                            text: "Discard"
+                            text: qsTr("Discard")
                             variant: "ghost"
                             compact: true
                             onClicked: App.discardProfile()
                         }
                         AppButton {
                             objectName: "profileSaveButton"
-                            text: "Save profile"
+                            text: qsTr("Save profile")
                             iconName: "check"
                             variant: "primary"
                             compact: true
@@ -478,7 +478,7 @@ Item {
 
     Dialog {
         id: newDialog
-        title: "New profile"
+        title: qsTr("New profile")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(380, page.width - 32)
@@ -496,9 +496,9 @@ Item {
             AppTextField {
                 id: newName
                 Layout.fillWidth: true
-                placeholderText: "Profile name"
-                Accessible.name: "Profile name"
-                Accessible.description: "Enter a unique name for the new profile"
+                placeholderText: qsTr("Profile name")
+                Accessible.name: qsTr("Profile name")
+                Accessible.description: qsTr("Enter a unique name for the new profile")
                 onTextChanged: {
                     if (newDialog.visible)
                         newDialog.standardButton(Dialog.Ok).enabled = newDialog.canCreate
@@ -510,7 +510,7 @@ Item {
             }
             Text {
                 visible: newDialog.isDuplicate
-                text: "A profile named '" + newDialog.trimmedName + "' already exists."
+                text: qsTr("A profile named '") + newDialog.trimmedName + qsTr("' already exists.")
                 color: Colors.colors.warning
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -524,14 +524,14 @@ Item {
             border.width: 1
             border.color: Colors.colors.border
             Accessible.role: Accessible.Dialog
-            Accessible.name: "New profile"
-            Accessible.description: "Name the new profile; Enter creates it when valid, Escape cancels"
+            Accessible.name: qsTr("New profile")
+            Accessible.description: qsTr("Name the new profile; Enter creates it when valid, Escape cancels")
         }
         onAccepted: App.createProfile(newName.text.trim())
     }
     Dialog {
         id: deleteDialog
-        title: "Delete profile?"
+        title: qsTr("Delete profile?")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(380, page.width - 32)
@@ -545,7 +545,7 @@ Item {
             width: deleteDialog.availableWidth
             Accessible.role: Accessible.StaticText
             Accessible.name: text
-            text: "Delete '" + App.activeProfile + "'? This cannot be undone."
+            text: qsTr("Delete '") + App.activeProfile + qsTr("'? This cannot be undone.")
             color: Colors.colors.textPrimary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontBody
@@ -557,8 +557,8 @@ Item {
             border.width: 1
             border.color: Colors.colors.border
             Accessible.role: Accessible.Dialog
-            Accessible.name: "Delete profile?"
-            Accessible.description: "Confirms deleting the active profile; Escape cancels"
+            Accessible.name: qsTr("Delete profile?")
+            Accessible.description: qsTr("Confirms deleting the active profile; Escape cancels")
         }
         onAccepted: App.deleteProfile(App.activeProfile)
     }

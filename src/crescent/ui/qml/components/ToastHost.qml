@@ -12,7 +12,7 @@ Item {
     }
     Accessible.role: Accessible.AlertMessage
     Accessible.name: lastMessage
-    Accessible.description: lastMessage !== "" ? "Notification" : ""
+    Accessible.description: lastMessage !== "" ? qsTr("Notification") : ""
     Accessible.focusable: false
     ListModel { id: toastModel }
 

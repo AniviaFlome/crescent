@@ -21,9 +21,9 @@ ItemDelegate {
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.role: Accessible.ListItem
-    Accessible.name: (model.dst || "") + (model.src ? ", source: " + model.src : "")
+    Accessible.name: (model.dst || "") + (model.src ? qsTr(", source: ") + model.src : "")
     Accessible.description: (model.time || "") + (model.provider ? ", " + model.provider : "")
-                           + (model.edited ? ", edited" : "") + ". Enter or Space selects this line."
+                           + (model.edited ? qsTr(", edited") : "") + qsTr(". Enter or Space selects this line.")
     Accessible.checkable: true
     Accessible.checked: selected
     Accessible.focusable: true
@@ -105,7 +105,7 @@ ItemDelegate {
             }
             Text {
                 visible: !!model.edited
-                text: "edited"
+                text: qsTr("edited")
                 color: Colors.colors.accent
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontMicro

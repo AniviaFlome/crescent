@@ -17,7 +17,7 @@ ComboBox {
     opacity: root.enabled ? 1.0 : 0.55
     Accessible.role: Accessible.ComboBox
     Accessible.name: root.displayText
-    Accessible.description: "Use arrow keys to change the selection"
+    Accessible.description: qsTr("Use arrow keys to change the selection")
     Accessible.focusable: true
 
     displayText: {
@@ -88,7 +88,7 @@ ComboBox {
             border.width: 1
             border.color: Colors.colors.border
             Accessible.role: Accessible.Dialog
-            Accessible.name: "Options"
+            Accessible.name: qsTr("Options")
         }
 
         contentItem: ListView {

@@ -25,26 +25,26 @@ AppScrollView {
     function cacheSummary() {
         var s = App.cacheStats || ({})
         if (s.status === "disabled")
-            return "Cache disabled — enable it and save to start collecting entries"
+            return qsTr("Cache disabled — enable it and save to start collecting entries")
         if (s.status === "unavailable" || s.status === "error")
-            return "Cache unavailable" + (s.error ? " — " + s.error : "")
+            return qsTr("Cache unavailable") + (s.error ? " — " + s.error : "")
         var diskEntries = (s.disk_entries === null || s.disk_entries === undefined)
                           ? "—" : String(s.disk_entries)
-        return "Memory " + (s.memory_entries || 0) + "/" + (s.memory_limit || 0)
-               + " entries · Disk " + diskEntries + " entries · "
+        return qsTr("Memory ") + (s.memory_entries || 0) + "/" + (s.memory_limit || 0)
+               + qsTr(" entries · Disk ") + diskEntries + qsTr(" entries · ")
                + root.formatBytes(s.disk_bytes || 0)
-               + " · " + (s.hits || 0) + " hits / " + (s.misses || 0) + " misses"
+               + " · " + (s.hits || 0) + qsTr(" hits / ") + (s.misses || 0) + qsTr(" misses")
     }
 
     function argosStatusLabel() {
         if (App.argosBusy)
-            return App.argosOperation === "remove" ? "Removing…"
-                   : (App.argosOperation === "install" ? "Installing…" : "Working…")
+            return App.argosOperation === "remove" ? qsTr("Removing…")
+                   : (App.argosOperation === "install" ? qsTr("Installing…") : qsTr("Working…"))
         if (!App.argosAvailable)
-            return "Not installed"
+            return qsTr("Not installed")
         if (App.argosStatus === "error")
-            return "Error"
-        return "Available"
+            return qsTr("Error")
+        return qsTr("Available")
     }
 
     function argosStatusTone() {
@@ -71,25 +71,25 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "In-Place (In-Game) Display"
-            subtitle: "Render translations directly over game text, matching font, color, and background"
+            title: qsTr("In-Place (In-Game) Display")
+            subtitle: qsTr("Render translations directly over game text, matching font, color, and background")
 
             SettingRow {
                 resetKey: "overlay_anchor"
-                label: "Enable in-place mode"
-                description: "Replaces original sentences in-game instead of showing a subtitle bar"
+                label: qsTr("Enable in-place mode")
+                description: qsTr("Replaces original sentences in-game instead of showing a subtitle bar")
                 AppSwitch {
                     checked: App.settings.values.overlay_anchor === "inplace"
                     onToggled: App.settings.setValue("overlay_anchor", checked ? "inplace" : "above")
-                    Accessible.name: "Enable in-place mode"
+                    Accessible.name: qsTr("Enable in-place mode")
                 }
             }
 
             SettingRow {
-                label: "In-place blending & font matching"
-                description: "Configure smart inpaint, font archetype matching, and HUD noise filtering"
+                label: qsTr("In-place blending & font matching")
+                description: qsTr("Configure smart inpaint, font archetype matching, and HUD noise filtering")
                 AppButton {
-                    text: "Open Overlay settings…"
+                    text: qsTr("Open Overlay settings…")
                     variant: "ghost"
                     onClicked: App.setSettingsPage(4)
                 }
@@ -98,8 +98,8 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Provider chain"
-            subtitle: "Draft order — tried in order, first success wins. Save settings to apply."
+            title: qsTr("Provider chain")
+            subtitle: qsTr("Draft order — tried in order, first success wins. Save settings to apply.")
 
             Repeater {
                 model: App.providers
@@ -122,7 +122,7 @@ AppScrollView {
             Text {
                 visible: App.providers.count === 0
                 Layout.fillWidth: true
-                text: "No provider instances configured. Add one below before saving."
+                text: qsTr("No provider instances configured. Add one below before saving.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
@@ -136,8 +136,8 @@ AppScrollView {
                 AppComboBox {
                     id: addProviderCombo
                     width: Math.min(220, parent.width)
-                    Accessible.name: "Provider type"
-                    Accessible.description: "Choose the translation provider type to add"
+                    Accessible.name: qsTr("Provider type")
+                    Accessible.description: qsTr("Choose the translation provider type to add")
                     model: {
                         var base = [
                             "google", "bing", "mymemory", "lingva", "libre",
@@ -162,15 +162,15 @@ AppScrollView {
                 AppTextField {
                     id: addProviderNameField
                     width: Math.min(200, parent.width)
-                    placeholderText: "Name (optional)"
-                    Accessible.name: "Provider name"
-                    Accessible.description: "Optional unique name for the new provider; press Enter to add"
+                    placeholderText: qsTr("Name (optional)")
+                    Accessible.name: qsTr("Provider name")
+                    Accessible.description: qsTr("Optional unique name for the new provider; press Enter to add")
                     onAccepted: root.submitAddProvider()
                 }
                 AppButton {
                     id: addProviderButton
                     objectName: "addProviderButton"
-                    text: "Add provider"
+                    text: qsTr("Add provider")
                     iconName: "plus"
                     variant: "secondary"
                     enabled: addProviderCombo.currentIndex >= 0
@@ -182,8 +182,8 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "pluginManagerCard"
-            title: "Translator plugins"
-            subtitle: "Opt-in Python plugins in the Crescent config folder. Disabled by default; enabling runs plugin code with your user permissions."
+            title: qsTr("Translator plugins")
+            subtitle: qsTr("Opt-in Python plugins in the Crescent config folder. Disabled by default; enabling runs plugin code with your user permissions.")
 
             RowLayout {
                 Layout.fillWidth: true
@@ -191,8 +191,8 @@ AppScrollView {
                 Badge {
                     objectName: "pluginCountBadge"
                     text: App.pluginsBusy
-                          ? "Scanning…"
-                          : App.plugins.length + " installed"
+                          ? qsTr("Scanning…")
+                          : App.plugins.length + qsTr(" installed")
                     tone: App.pluginsBusy ? "accent" : "muted"
                 }
                 Text {
@@ -207,7 +207,7 @@ AppScrollView {
                 }
                 AppButton {
                     objectName: "refreshPluginsButton"
-                    text: "Refresh"
+                    text: qsTr("Refresh")
                     iconName: "refresh-cw"
                     variant: "ghost"
                     compact: true
@@ -218,7 +218,7 @@ AppScrollView {
             Text {
                 visible: App.plugins.length === 0 && !App.pluginsBusy
                 Layout.fillWidth: true
-                text: "No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract."
+                text: qsTr("No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -272,9 +272,9 @@ AppScrollView {
                             }
                         }
                         Badge {
-                            text: pluginRow.modelData.status === "ready" ? "Loaded"
-                                  : (pluginRow.modelData.status === "error" ? "Error"
-                                  : (pluginRow.modelData.status === "disabled" ? "Disabled"
+                            text: pluginRow.modelData.status === "ready" ? qsTr("Loaded")
+                                  : (pluginRow.modelData.status === "error" ? qsTr("Error")
+                                  : (pluginRow.modelData.status === "disabled" ? qsTr("Disabled")
                                   : pluginRow.modelData.status))
                             tone: pluginRow.modelData.status === "ready" ? "success"
                                   : (pluginRow.modelData.status === "error" ? "danger" : "muted")
@@ -283,7 +283,7 @@ AppScrollView {
                             objectName: "pluginEnableSwitch-" + (pluginRow.modelData.id || "")
                             checked: !!pluginRow.modelData.enabled
                             onToggled: App.setPluginEnabled(pluginRow.modelData.id, checked)
-                            Accessible.name: "Enable plugin " + (pluginRow.modelData.id || "")
+                            Accessible.name: qsTr("Enable plugin ") + (pluginRow.modelData.id || "")
                         }
                     }
 
@@ -352,7 +352,7 @@ AppScrollView {
                                     objectName: "pluginAddProviderButton-"
                                                 + (pluginRow.modelData.id || "") + "-"
                                                 + (modelData.id || "")
-                                    text: "Add provider"
+                                    text: qsTr("Add provider")
                                     variant: "secondary"
                                     compact: true
                                     enabled: !!(pluginRow.modelData.enabled && pluginRow.modelData.loaded)
@@ -369,7 +369,7 @@ AppScrollView {
                                  && pluginRow.modelData.loaded
                                  && (pluginRow.modelData.providers || []).length === 0
                         Layout.fillWidth: true
-                        text: "This plugin loaded but did not register any translator providers."
+                        text: qsTr("This plugin loaded but did not register any translator providers.")
                         color: Colors.colors.warning
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontCaption
@@ -382,8 +382,8 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "argosManagerCard"
-            title: "Argos Translate (offline)"
-            subtitle: "Optional local translation models. Installs and removals run in the background."
+            title: qsTr("Argos Translate (offline)")
+            subtitle: qsTr("Optional local translation models. Installs and removals run in the background.")
 
             RowLayout {
                 Layout.fillWidth: true
@@ -398,10 +398,10 @@ AppScrollView {
                     Layout.minimumWidth: 0
                     text: App.argosBusy
                           ? (App.argosStage !== "" ? App.argosStage
-                                                   : "Working on Argos language package…")
+                                                   : qsTr("Working on Argos language package…"))
                           : (App.argosAvailable
-                             ? "Installed language pairs can be removed below; add Argos to the provider chain above."
-                             : "Argos Translate is an optional offline provider.")
+                             ? qsTr("Installed language pairs can be removed below; add Argos to the provider chain above.")
+                             : qsTr("Argos Translate is an optional offline provider."))
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -409,7 +409,7 @@ AppScrollView {
                 }
                 AppButton {
                     objectName: "argosRefreshButton"
-                    text: "Refresh"
+                    text: qsTr("Refresh")
                     iconName: "refresh-cw"
                     variant: "ghost"
                     compact: true
@@ -449,7 +449,7 @@ AppScrollView {
                 spacing: 6
                 visible: App.argosInstalledPairs.length > 0
                 Text {
-                    text: "Installed language pairs"
+                    text: qsTr("Installed language pairs")
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -474,7 +474,7 @@ AppScrollView {
                             tone: "muted"
                         }
                         AppButton {
-                            text: "Remove"
+                            text: qsTr("Remove")
                             variant: "ghostDanger"
                             compact: true
                             enabled: !App.argosBusy
@@ -488,7 +488,7 @@ AppScrollView {
             Text {
                 visible: App.argosAvailable && App.argosInstalledPairs.length === 0
                 Layout.fillWidth: true
-                text: "No Argos language pairs installed yet. Pick a source and target language and install a pair."
+                text: qsTr("No Argos language pairs installed yet. Pick a source and target language and install a pair.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -506,7 +506,7 @@ AppScrollView {
                     model: App.languages
                     currentIndex: 0
                     enabled: !App.argosBusy
-                    Accessible.name: "Argos source language"
+                    Accessible.name: qsTr("Argos source language")
                 }
                 AppComboBox {
                     id: argosToCombo
@@ -516,12 +516,12 @@ AppScrollView {
                     model: App.languages
                     currentIndex: Math.min(1, Math.max(0, App.languages.length - 1))
                     enabled: !App.argosBusy
-                    Accessible.name: "Argos target language"
+                    Accessible.name: qsTr("Argos target language")
                 }
                 AppButton {
                     objectName: "argosInstallPairButton"
                     text: App.argosBusy && App.argosOperation === "install"
-                          ? "Installing…" : "Install pair"
+                          ? qsTr("Installing…") : qsTr("Install pair")
                     iconName: "download"
                     variant: "secondary"
                     compact: true
@@ -535,7 +535,7 @@ AppScrollView {
                 AppButton {
                     objectName: "argosCancelButton"
                     visible: App.argosBusy
-                    text: "Cancel"
+                    text: qsTr("Cancel")
                     variant: "ghost"
                     compact: true
                     onClicked: App.cancelArgosOperation()
@@ -545,87 +545,87 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Languages"
+            title: qsTr("Languages")
 
             SettingRow {
                 resetKey: "src_lang"
-                label: "Source language"
-                description: "Not set or Auto guesses from the OCR text when Auto-detect is enabled"
+                label: qsTr("Source language")
+                description: qsTr("Not set or Auto guesses from the OCR text when Auto-detect is enabled")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "src_lang"
                     firstItemIsEmpty: true
                     secondItemIsAuto: true
                     model: {
-                        var list = ["Not set", "Auto"].concat(App.languages)
+                        var list = [qsTr("Not set"), qsTr("Auto")].concat(App.languages)
                         var v = App.settings.values.src_lang
                         if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
                             list.push(v)
                         return list
                     }
-                    Accessible.name: "Source language"
+                    Accessible.name: qsTr("Source language")
                 }
             }
             SettingRow {
                 resetKey: "dst_lang"
-                label: "Target language"
+                label: qsTr("Target language")
                 SettingComboBox {
                     Layout.preferredWidth: 200
                     configKey: "dst_lang"
                     firstItemIsEmpty: true
                     model: {
-                        var list = ["Not set"].concat(App.languages)
+                        var list = [qsTr("Not set")].concat(App.languages)
                         var v = App.settings.values.dst_lang
                         if (v && list.indexOf(v) < 0)
                             list.push(v)
                         return list
                     }
-                    Accessible.name: "Target language"
+                    Accessible.name: qsTr("Target language")
                 }
             }
             SettingRow {
                 resetKey: "auto_detect_lang"
-                label: "Auto-detect language"
-                description: "Guess the source language from the OCR text"
+                label: qsTr("Auto-detect language")
+                description: qsTr("Guess the source language from the OCR text")
                 SettingSwitch {
                     configKey: "auto_detect_lang"
-                    Accessible.name: "Auto-detect language"
+                    Accessible.name: qsTr("Auto-detect language")
                 }
             }
             SettingRow {
                 resetKey: "context_lines"
-                label: "Context lines"
-                description: "Previous source lines sent to local models"
+                label: qsTr("Context lines")
+                description: qsTr("Previous source lines sent to local models")
                 SettingSpinBox {
                     configKey: "context_lines"
                     from: 0; to: 20
-                    Accessible.name: "Context lines"
+                    Accessible.name: qsTr("Context lines")
                 }
             }
         }
 
         Card {
             Layout.fillWidth: true
-            title: "Caching & throttling"
-            subtitle: "SQLite cache, in-memory LRU, and delay between requests"
+            title: qsTr("Caching & throttling")
+            subtitle: qsTr("SQLite cache, in-memory LRU, and delay between requests")
 
             SettingRow {
                 resetKey: "use_trans_cache"
-                label: "Use translation cache"
+                label: qsTr("Use translation cache")
                 SettingSwitch {
                     configKey: "use_trans_cache"
-                    Accessible.name: "Use translation cache"
+                    Accessible.name: qsTr("Use translation cache")
                 }
             }
             SettingRow {
                 resetKey: "request_interval"
-                label: "Request interval"
-                description: "Seconds to wait between translator calls"
+                label: qsTr("Request interval")
+                description: qsTr("Seconds to wait between translator calls")
                 SettingSpinBox {
                     configKey: "request_interval"
                     from: 0; to: 50
                     scaleFactor: 10
-                    Accessible.name: "Request interval"
+                    Accessible.name: qsTr("Request interval")
                     textFromValue: function(value, locale) { return (value / 10).toFixed(1) + " s" }
                     valueFromText: function(text, locale) {
                         var cleaned = String(text).replace(/[^\d.-]/g, "")
@@ -651,7 +651,7 @@ AppScrollView {
                     RowLayout {
                         spacing: 8
                         Text {
-                            text: "Translation cache"
+                            text: qsTr("Translation cache")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -660,9 +660,9 @@ AppScrollView {
                         Badge {
                             text: {
                                 var s = App.cacheStats || ({})
-                                if (s.status === "disabled") return "Disabled"
-                                if (s.status === "unavailable" || s.status === "error") return "Unavailable"
-                                return "Active"
+                                if (s.status === "disabled") return qsTr("Disabled")
+                                if (s.status === "unavailable" || s.status === "error") return qsTr("Unavailable")
+                                return qsTr("Active")
                             }
                             tone: {
                                 var s = App.cacheStats || ({})
@@ -682,7 +682,7 @@ AppScrollView {
                     }
                 }
                 AppButton {
-                    text: "Refresh"
+                    text: qsTr("Refresh")
                     iconName: "refresh-cw"
                     variant: "ghost"
                     compact: true
@@ -690,7 +690,7 @@ AppScrollView {
                 }
                 AppButton {
                     objectName: "clearCacheButton"
-                    text: App.cacheClearing ? "Clearing…" : "Clear cache"
+                    text: App.cacheClearing ? qsTr("Clearing…") : qsTr("Clear cache")
                     iconName: "trash-2"
                     variant: "secondary"
                     compact: true
@@ -703,31 +703,31 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Context & glossary"
-            subtitle: "Sent to LLM translators (global fallback for all LLM instances)"
+            title: qsTr("Context & glossary")
+            subtitle: qsTr("Sent to LLM translators (global fallback for all LLM instances)")
 
             SettingRow {
                 resetKey: "game_context_enabled"
-                label: "Enable context & glossary"
-                description: "Send context and glossary to Ollama and OpenAI-compatible models"
+                label: qsTr("Enable context & glossary")
+                description: qsTr("Send context and glossary to Ollama and OpenAI-compatible models")
                 SettingSwitch {
                     configKey: "game_context_enabled"
-                    Accessible.name: "Enable context and glossary"
+                    Accessible.name: qsTr("Enable context and glossary")
                 }
             }
             SettingRow {
-                label: "Preset"
-                description: "Fill context from a template"
+                label: qsTr("Preset")
+                description: qsTr("Fill context from a template")
                 RowLayout {
                     spacing: 8
                     AppComboBox {
                         id: globalPresetCombo
                         Layout.preferredWidth: 190
-                        Accessible.name: "Context preset"
+                        Accessible.name: qsTr("Context preset")
                         model: App.contextPresets.map(function(p) { return p.name })
                     }
                     AppButton {
-                        text: "Apply"
+                        text: qsTr("Apply")
                         variant: "secondary"
                         enabled: globalPresetCombo.currentIndex >= 0
                                  && globalPresetCombo.currentIndex < App.contextPresets.length
@@ -744,7 +744,7 @@ AppScrollView {
                 Layout.fillWidth: true
                 spacing: 6
                 Text {
-                    text: "Context"
+                    text: qsTr("Context")
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -760,9 +760,9 @@ AppScrollView {
                 visible: App.settings.values.game_context_enabled
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(92, contentHeight + topPadding + bottomPadding)
-                placeholderText: "Genre, tone, setting, and translation rules for LLM models"
-                Accessible.name: "Global game context"
-                Accessible.description: "Genre, tone, setting, and translation rules for LLM models"
+                placeholderText: qsTr("Genre, tone, setting, and translation rules for LLM models")
+                Accessible.name: qsTr("Global game context")
+                Accessible.description: qsTr("Genre, tone, setting, and translation rules for LLM models")
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.game_context || "", true)
@@ -779,7 +779,7 @@ AppScrollView {
             }
             Text {
                 visible: App.settings.values.game_context_enabled
-                text: "Glossary"
+                text: qsTr("Glossary")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -791,9 +791,9 @@ AppScrollView {
                 visible: App.settings.values.game_context_enabled
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(80, contentHeight + topPadding + bottomPadding)
-                placeholderText: "Source = Target"
-                Accessible.name: "Global glossary"
-                Accessible.description: "One source = target glossary entry per line"
+                placeholderText: qsTr("Source = Target")
+                Accessible.name: qsTr("Global glossary")
+                Accessible.description: qsTr("One source = target glossary entry per line")
                 font.family: Colors.monoFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.glossary_text || "", true)
@@ -812,16 +812,16 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "LLM system prompt"
-            subtitle: "Fallback for Ollama and OpenAI-compatible instances without an instance-specific prompt"
+            title: qsTr("LLM system prompt")
+            subtitle: qsTr("Fallback for Ollama and OpenAI-compatible instances without an instance-specific prompt")
 
             AppTextArea {
                 id: llmPromptField
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(64, contentHeight + topPadding + bottomPadding)
-                placeholderText: "Leave empty for the default game translator prompt"
-                Accessible.name: "LLM system prompt"
-                Accessible.description: "Fallback system prompt for LLM providers without an instance-specific prompt"
+                placeholderText: qsTr("Leave empty for the default game translator prompt")
+                Accessible.name: qsTr("LLM system prompt")
+                Accessible.description: qsTr("Fallback system prompt for LLM providers without an instance-specific prompt")
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontSmall
                 Component.onCompleted: syncText(App.settings.values.llm_system_prompt || "", true)

@@ -758,7 +758,7 @@ def test_argos_packaging_extras_nix_and_appimage_opt_in():
 def test_argos_qml_wiring_present():
     labels = (ROOT / "src/crescent/ui/qml/components/Labels.js").read_text(
         encoding="utf-8")
-    assert '"argos": "Argos Translate"' in labels
+    assert '"argos": qsTr("Argos Translate")' in labels
     card = (ROOT / "src/crescent/ui/qml/components/ProviderInstanceCard.qml").read_text(
         encoding="utf-8")
     assert "isArgos" in card

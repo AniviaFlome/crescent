@@ -14,7 +14,7 @@ ItemDelegate {
     activeFocusOnTab: true
     Accessible.role: Accessible.PageTab
     Accessible.name: label
-    Accessible.description: active ? "Current settings category" : ("Open " + label + " settings")
+    Accessible.description: active ? qsTr("Current settings category") : (qsTr("Open ") + label + qsTr(" settings"))
     Accessible.checkable: true
     Accessible.checked: active
     Accessible.focusable: true

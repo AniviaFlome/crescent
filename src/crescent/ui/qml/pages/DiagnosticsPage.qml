@@ -6,7 +6,7 @@ import "../components"
 
 Item {
     id: page
-    Accessible.name: "Diagnostics"
+    Accessible.name: qsTr("Diagnostics")
 
     function formatBytes(value) {
         var n = Number(value || 0)
@@ -20,15 +20,15 @@ Item {
     function cacheSummary() {
         var s = App.cacheStats || ({})
         if (s.status === "disabled")
-            return "Cache disabled — enable it in Settings → Translation and save"
+            return qsTr("Cache disabled — enable it in Settings → Translation and save")
         if (s.status === "unavailable" || s.status === "error")
-            return "Cache unavailable" + (s.error ? " — " + s.error : "")
+            return qsTr("Cache unavailable") + (s.error ? " — " + s.error : "")
         var diskEntries = (s.disk_entries === null || s.disk_entries === undefined)
                           ? "—" : String(s.disk_entries)
-        return "Memory " + (s.memory_entries || 0) + "/" + (s.memory_limit || 0)
-               + " entries · Disk " + diskEntries + " entries · "
+        return qsTr("Memory ") + (s.memory_entries || 0) + "/" + (s.memory_limit || 0)
+               + qsTr(" entries · Disk ") + diskEntries + qsTr(" entries · ")
                + page.formatBytes(s.disk_bytes || 0)
-               + " · " + (s.hits || 0) + " hits / " + (s.misses || 0) + " misses"
+               + " · " + (s.hits || 0) + qsTr(" hits / ") + (s.misses || 0) + qsTr(" misses")
     }
 
     ColumnLayout {
@@ -41,22 +41,22 @@ Item {
 
         PageHeader {
             Layout.rightMargin: Colors.metrics.spacing16
-            title: "Diagnostics"
-            subtitle: "Check capabilities and inspect complete error details."
+            title: qsTr("Diagnostics")
+            subtitle: qsTr("Check capabilities and inspect complete error details.")
             AppButton {
-                text: "Refresh"
+                text: qsTr("Refresh")
                 iconName: "refresh-cw"
                 variant: "ghost"
                 onClicked: App.refreshDiagnostics()
             }
             AppButton {
-                text: "Copy report"
+                text: qsTr("Copy report")
                 iconName: "copy"
                 variant: "secondary"
                 onClicked: App.copyDiagnostics()
             }
             AppButton {
-                text: "Export bundle…"
+                text: qsTr("Export bundle…")
                 iconName: "download"
                 variant: "ghost"
                 onClicked: App.exportDiagnostics()
@@ -87,10 +87,10 @@ Item {
                         spacing: 16
                         Repeater {
                             model: [
-                                { label: "Profile", value: App.activeProfile || "default" },
-                                { label: "Session", value: App.wayland ? "Wayland" : "X11" },
-                                { label: "Capture", value: App.captureBackend || (App.portalAvailable ? "Portal ready" : "Fallback") },
-                                { label: "OCR", value: App.ocrEngine || "RapidOCR" }
+                                { label: qsTr("Profile"), value: App.activeProfile || "default" },
+                                { label: qsTr("Session"), value: App.wayland ? "Wayland" : "X11" },
+                                { label: qsTr("Capture"), value: App.captureBackend || (App.portalAvailable ? "Portal ready" : "Fallback") },
+                                { label: qsTr("OCR"), value: App.ocrEngine || "RapidOCR" }
                             ]
                             ColumnLayout {
                                 required property var modelData
@@ -120,24 +120,24 @@ Item {
                 Card {
                     objectName: "diagnosticsActiveChainCard"
                     Layout.fillWidth: true
-                    title: "Active chain"
-                    subtitle: "Applied provider order from the saved configuration. Secrets are never shown."
+                    title: qsTr("Active chain")
+                    subtitle: qsTr("Applied provider order from the saved configuration. Secrets are never shown.")
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
                         Badge {
-                            text: App.activeChain.length + " active"
+                            text: App.activeChain.length + qsTr(" active")
                             tone: "accent"
                         }
                         Badge {
                             visible: App.settings.dirty
-                            text: "Draft unsaved"
+                            text: qsTr("Draft unsaved")
                             tone: "warning"
                         }
                         Item { Layout.fillWidth: true }
                         AppButton {
-                            text: "Edit chain"
+                            text: qsTr("Edit chain")
                             variant: "ghost"
                             compact: true
                             onClicked: {
@@ -150,7 +150,7 @@ Item {
                     Text {
                         visible: App.activeChain.length === 0
                         Layout.fillWidth: true
-                        text: "No active providers. Add and enable one in Settings → Translation."
+                        text: qsTr("No active providers. Add and enable one in Settings → Translation.")
                         color: Colors.colors.warning
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontSmall
@@ -187,7 +187,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: modelData.type
                                           + (modelData.model ? " · " + modelData.model : "")
-                                          + (modelData.keyCount > 0 ? " · " + modelData.keyCount + " key(s)" : "")
+                                          + (modelData.keyCount > 0 ? " · " + modelData.keyCount + qsTr(" key(s)") : "")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.monoFamily
                                     font.pixelSize: Colors.metrics.fontMicro
@@ -200,7 +200,7 @@ Item {
                     Text {
                         visible: App.settings.dirty
                         Layout.fillWidth: true
-                        text: "Settings draft has unsaved changes; these are not applied to the active chain yet."
+                        text: qsTr("Settings draft has unsaved changes; these are not applied to the active chain yet.")
                         color: Colors.colors.warning
                         font.family: Colors.fontFamily
                         font.pixelSize: Colors.metrics.fontCaption
@@ -223,7 +223,7 @@ Item {
                             RowLayout {
                                 spacing: 8
                                 Text {
-                                    text: "Translation cache"
+                                    text: qsTr("Translation cache")
                                     color: Colors.colors.textPrimary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontSmall
@@ -232,9 +232,9 @@ Item {
                                 Badge {
                                     text: {
                                         var s = App.cacheStats || ({})
-                                        if (s.status === "disabled") return "Disabled"
-                                        if (s.status === "unavailable" || s.status === "error") return "Unavailable"
-                                        return "Active"
+                                        if (s.status === "disabled") return qsTr("Disabled")
+                                        if (s.status === "unavailable" || s.status === "error") return qsTr("Unavailable")
+                                        return qsTr("Active")
                                     }
                                     tone: {
                                         var s = App.cacheStats || ({})
@@ -254,7 +254,7 @@ Item {
                             }
                         }
                         AppButton {
-                            text: "Refresh"
+                            text: qsTr("Refresh")
                             iconName: "refresh-cw"
                             variant: "ghost"
                             compact: true
@@ -262,7 +262,7 @@ Item {
                         }
                         AppButton {
                             objectName: "diagnosticsClearCacheButton"
-                            text: App.cacheClearing ? "Clearing…" : "Clear cache"
+                            text: App.cacheClearing ? qsTr("Clearing…") : qsTr("Clear cache")
                             iconName: "trash-2"
                             variant: "secondary"
                             compact: true
@@ -277,7 +277,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 4
                         Text {
-                            text: "Provider migration / fallback warnings"
+                            text: qsTr("Provider migration / fallback warnings")
                             color: Colors.colors.warning
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -301,8 +301,8 @@ Item {
 
                 Card {
                     Layout.fillWidth: true
-                    title: "Core stack"
-                    subtitle: "Capture, overlay, and primary OCR runtime."
+                    title: qsTr("Core stack")
+                    subtitle: qsTr("Capture, overlay, and primary OCR runtime.")
                     Repeater {
                         model: (App.capabilities || []).filter(function(c) { return (c.tier || "core") === "core" })
                         ColumnLayout {
@@ -332,7 +332,7 @@ Item {
                                     wrapMode: Text.WrapAnywhere
                                 }
                                 Badge {
-                                    text: modelData.ok ? "OK" : "Missing"
+                                    text: modelData.ok ? qsTr("OK") : qsTr("Missing")
                                     tone: modelData.ok ? "success" : "warning"
                                 }
                             }
@@ -353,8 +353,8 @@ Item {
 
                 Card {
                     Layout.fillWidth: true
-                    title: "Optional engines & hooks"
-                    subtitle: "Alternative OCR backends and game text hooks — only needed if you use them."
+                    title: qsTr("Optional engines & hooks")
+                    subtitle: qsTr("Alternative OCR backends and game text hooks — only needed if you use them.")
                     Repeater {
                         model: (App.capabilities || []).filter(function(c) { return c.tier === "optional" })
                         RowLayout {
@@ -381,7 +381,7 @@ Item {
                                 wrapMode: Text.WrapAnywhere
                             }
                             Badge {
-                                text: modelData.ok ? "Ready" : "Optional"
+                                text: modelData.ok ? qsTr("Ready") : qsTr("Optional")
                                 tone: modelData.ok ? "success" : "muted"
                             }
                         }
@@ -389,10 +389,10 @@ Item {
                 }
                 Card {
                     Layout.fillWidth: true
-                    title: "Providers"
+                    title: qsTr("Providers")
                     subtitle: App.providers.count > 0
-                              ? "Draft provider instances (including disabled) — testing uses the current settings draft."
-                              : "No providers configured. Add one in Settings → Translation."
+                              ? qsTr("Draft provider instances (including disabled) — testing uses the current settings draft.")
+                              : qsTr("No providers configured. Add one in Settings → Translation.")
                     Repeater {
                         model: App.providers
                         ColumnLayout {
@@ -408,10 +408,10 @@ Item {
                                 }
                                 Badge {
                                     text: {
-                                        if (model.status === "ok") return "OK"
-                                        if (model.status === "error" || model.status === "down") return "Failed"
-                                        if (model.status === "checking") return "Testing"
-                                        return "Not tested"
+                                        if (model.status === "ok") return qsTr("OK")
+                                        if (model.status === "error" || model.status === "down") return qsTr("Failed")
+                                        if (model.status === "checking") return qsTr("Testing")
+                                        return qsTr("Not tested")
                                     }
                                     tone: {
                                         if (model.status === "ok") return "success"
@@ -421,11 +421,11 @@ Item {
                                     }
                                 }
                                 Badge {
-                                    text: model.enabled ? "Enabled" : "Disabled"
+                                    text: model.enabled ? qsTr("Enabled") : qsTr("Disabled")
                                     tone: model.enabled ? "accent" : "muted"
                                 }
                                 AppButton {
-                                    text: model.status === "checking" ? "Testing…" : "Test"
+                                    text: model.status === "checking" ? qsTr("Testing…") : qsTr("Test")
                                     variant: "ghost"
                                     enabled: model.status !== "checking"
                                     onClicked: App.testProvider(model.name)
@@ -447,8 +447,8 @@ Item {
                 }
                 Card {
                     Layout.fillWidth: true
-                    title: "Report"
-                    subtitle: "Refresh or copy full diagnostic details."
+                    title: qsTr("Report")
+                    subtitle: qsTr("Refresh or copy full diagnostic details.")
                     TextArea {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Math.max(260, contentHeight + topPadding + bottomPadding)
@@ -456,8 +456,8 @@ Item {
                         selectByMouse: true
                         activeFocusOnTab: true
                         Accessible.role: Accessible.EditableText
-                        Accessible.name: "Diagnostics report"
-                        Accessible.description: "Read-only diagnostic details"
+                        Accessible.name: qsTr("Diagnostics report")
+                        Accessible.description: qsTr("Read-only diagnostic details")
                         Accessible.focusable: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextArea.Wrap

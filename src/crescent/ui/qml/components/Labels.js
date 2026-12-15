@@ -2,79 +2,83 @@
 
 // User-facing labels for enum-ish config values. Stored ids stay lowercase
 // (and profile-compatible); only what the combo shows changes.
-var OPTIONS = {
-    "auto": "Auto",
-    "portal": "Portal",
-    "grim": "Grim",
-    "mss": "MSS",
-    "periodic": "Periodic",
-    "period": "Periodic",
-    "image_update": "Image update",
-    "analysis": "Analyze image update",
-    "trigger": "Trigger + wait stable",
-    "above": "Above",
-    "below": "Below",
-    "top": "Top",
-    "bottom": "Bottom",
-    "manual": "Manual",
-    "inplace": "In-place (in-game)",
-    "solid": "Solid match",
-    "inpaint": "Smart inpaint",
-    "translation": "Translation",
-    "bilingual": "Bilingual",
-    "source": "Source only",
-    "regular": "Regular",
-    "medium": "Medium",
-    "bold": "Bold",
-    "left": "Left",
-    "center": "Center",
-    "right": "Right",
-    "off": "Off",
-    "on": "On",
-    "lenient": "Lenient",
-    "balanced": "Balanced",
-    "strict": "Strict",
-    "original": "Original",
-    "both": "Both",
-    "prevent": "Prevent duplicates",
-    "allow": "Allow duplicates",
-    "sentence": "Sentence only",
-    "context": "Previous lines",
-    "google": "Google",
-    "bing": "Bing",
-    "mymemory": "MyMemory",
-    "lingva": "Lingva",
-    "libre": "LibreTranslate",
-    "deepl": "DeepL",
-    "ollama": "Ollama",
-    "openai-compat": "OpenAI-compatible",
-    "argos": "Argos Translate",
-    "rapid": "RapidOCR",
-    "manga": "MangaOCR",
-    "tesseract": "Tesseract",
-    "ocrspace": "OCR.space",
-    "gvision": "Google Vision",
-    "espeak-ng": "eSpeak NG",
-    "espeak": "eSpeak",
-    "spd-say": "spd-say",
-    "piper": "Piper",
-    "edge-tts": "edge-tts (online)",
-    "gray": "Grayscale",
-    "color": "Preserve color",
-    "bright": "Bright text only",
-    "system": "System",
-    "ocr": "OCR (screen capture)",
-    "hook": "Text Hook (Proton / Native)",
-    "clipboard": "Clipboard watch",
-    "lunahook": "Proton: LunaHook",
-    "textractor": "Proton: TextractorCLI",
-    "frida": "Native: Frida",
-    "ldpreload": "Native: LD_PRELOAD",
-    "cdp": "Native: RPG Maker / CDP",
-    "websocket": "WebSocket (ws://)",
-    "procmem": "Memory scan (/proc)",
-    "client": "Client (connect)",
-    "server": "Server (listen)"
+function options() {
+    return {
+        "auto": qsTr("Auto"),
+        "portal": qsTr("Portal"),
+        "grim": qsTr("Grim"),
+        "mss": qsTr("MSS"),
+        "periodic": qsTr("Periodic"),
+        "period": qsTr("Periodic"),
+        "image_update": qsTr("Image update"),
+        "analysis": qsTr("Analyze image update"),
+        "trigger": qsTr("Trigger + wait stable"),
+        "above": qsTr("Above"),
+        "below": qsTr("Below"),
+        "top": qsTr("Top"),
+        "bottom": qsTr("Bottom"),
+        "manual": qsTr("Manual"),
+        "inplace": qsTr("In-place (in-game)"),
+        "solid": qsTr("Solid match"),
+        "inpaint": qsTr("Smart inpaint"),
+        "translation": qsTr("Translation"),
+        "bilingual": qsTr("Bilingual"),
+        "source": qsTr("Source only"),
+        "regular": qsTr("Regular"),
+        "medium": qsTr("Medium"),
+        "bold": qsTr("Bold"),
+        "left": qsTr("Left"),
+        "center": qsTr("Center"),
+        "right": qsTr("Right"),
+        "off": qsTr("Off"),
+        "on": qsTr("On"),
+        "lenient": qsTr("Lenient"),
+        "balanced": qsTr("Balanced"),
+        "strict": qsTr("Strict"),
+        "original": qsTr("Original"),
+        "both": qsTr("Both"),
+        "prevent": qsTr("Prevent duplicates"),
+        "allow": qsTr("Allow duplicates"),
+        "sentence": qsTr("Sentence only"),
+        "context": qsTr("Previous lines"),
+        "google": qsTr("Google"),
+        "bing": qsTr("Bing"),
+        "mymemory": qsTr("MyMemory"),
+        "lingva": qsTr("Lingva"),
+        "libre": qsTr("LibreTranslate"),
+        "deepl": qsTr("DeepL"),
+        "ollama": qsTr("Ollama"),
+        "openai-compat": qsTr("OpenAI-compatible"),
+        "argos": qsTr("Argos Translate"),
+        "rapid": qsTr("RapidOCR"),
+        "manga": qsTr("MangaOCR"),
+        "tesseract": qsTr("Tesseract"),
+        "ocrspace": qsTr("OCR.space"),
+        "gvision": qsTr("Google Vision"),
+        "espeak-ng": qsTr("eSpeak NG"),
+        "espeak": qsTr("eSpeak"),
+        "spd-say": qsTr("spd-say"),
+        "piper": qsTr("Piper"),
+        "edge-tts": qsTr("edge-tts (online)"),
+        "gray": qsTr("Grayscale"),
+        "color": qsTr("Preserve color"),
+        "bright": qsTr("Bright text only"),
+        "system": qsTr("System"),
+        "en": qsTr("English"),
+        "tr": qsTr("Türkçe"),
+        "ocr": qsTr("OCR (screen capture)"),
+        "hook": qsTr("Text Hook (Proton / Native)"),
+        "clipboard": qsTr("Clipboard watch"),
+        "lunahook": qsTr("Proton: LunaHook"),
+        "textractor": qsTr("Proton: TextractorCLI"),
+        "frida": qsTr("Native: Frida"),
+        "ldpreload": qsTr("Native: LD_PRELOAD"),
+        "cdp": qsTr("Native: RPG Maker / CDP"),
+        "websocket": qsTr("WebSocket (ws://)"),
+        "procmem": qsTr("Memory scan (/proc)"),
+        "client": qsTr("Client (connect)"),
+        "server": qsTr("Server (listen)")
+    }
 }
 
 function title(value) {
@@ -88,15 +92,16 @@ function title(value) {
 
 function option(value) {
     var key = String(value === undefined || value === null ? "" : value)
-    if (OPTIONS.hasOwnProperty(key))
-        return OPTIONS[key]
+    var opts = options()
+    if (opts.hasOwnProperty(key))
+        return opts[key]
     if (key.toLowerCase().indexOf("plugin:") === 0) {
         var parts = key.split(":")
         if (parts.length >= 3)
-            return "Plugin · " + parts.slice(2).join(":")
+            return qsTr("Plugin · ") + parts.slice(2).join(":")
         if (parts.length === 2)
-            return "Plugin · " + parts[1]
-        return "Plugin"
+            return qsTr("Plugin · ") + parts[1]
+        return qsTr("Plugin")
     }
     return title(key)
 }

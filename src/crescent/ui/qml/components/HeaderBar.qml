@@ -12,10 +12,10 @@ Rectangle {
 
     readonly property string srcLangValue: String(App.profileEditor.effectiveValues.src_lang || "")
     readonly property string dstLangValue: String(App.profileEditor.effectiveValues.dst_lang || "")
-    readonly property string srcLang: srcLangValue ? srcLangValue.toUpperCase() : "NOT SET"
-    readonly property string dstLang: dstLangValue ? dstLangValue.toUpperCase() : "NOT SET"
+    readonly property string srcLang: srcLangValue ? srcLangValue.toUpperCase() : qsTr("NOT SET")
+    readonly property string dstLang: dstLangValue ? dstLangValue.toUpperCase() : qsTr("NOT SET")
     readonly property string languageChipText: (srcLangValue === "" && dstLangValue === "")
-                                               ? "SET LANGUAGES"
+                                               ? qsTr("SET LANGUAGES")
                                                : (srcLang + " → " + dstLang)
 
     Rectangle {
@@ -37,7 +37,7 @@ Rectangle {
             size: 16
         }
         Text {
-            text: "CRESCENT"
+            text: qsTr("CRESCENT")
             color: Colors.colors.accent
             font.family: Colors.displayFamily
             font.pixelSize: 15
@@ -67,8 +67,8 @@ Rectangle {
             Component.onCompleted: syncIndex()
             onModelChanged: syncIndex()
             onActivated: App.switchProfile(model[currentIndex])
-            Accessible.name: "Active profile"
-            Accessible.description: "Switch the active translation profile"
+            Accessible.name: qsTr("Active profile")
+            Accessible.description: qsTr("Switch the active translation profile")
             Connections {
                 target: App
                 function onStateChanged() { profileSelector.syncIndex() }
@@ -82,7 +82,7 @@ Rectangle {
             Layout.maximumWidth: 220
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
-            Accessible.description: "Change source and target languages"
+            Accessible.description: qsTr("Change source and target languages")
             onClicked: languagePopup.open()
         }
 
@@ -105,8 +105,8 @@ Rectangle {
                 border.width: 1
                 border.color: Colors.colors.border
                 Accessible.role: Accessible.Dialog
-                Accessible.name: "Languages"
-                Accessible.description: "Choose the source and target translation languages"
+                Accessible.name: qsTr("Languages")
+                Accessible.description: qsTr("Choose the source and target translation languages")
             }
 
             contentItem: ColumnLayout {
@@ -114,7 +114,7 @@ Rectangle {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Languages"
+                    text: qsTr("Languages")
                     color: Colors.colors.textPrimary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontBody
@@ -122,7 +122,7 @@ Rectangle {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "Source"
+                    text: qsTr("Source")
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -130,9 +130,9 @@ Rectangle {
                 AppComboBox {
                     id: headerSrcLangCombo
                     Layout.fillWidth: true
-                    Accessible.name: "Source language"
+                    Accessible.name: qsTr("Source language")
                     model: {
-                        var list = ["Not set", "Auto"].concat(App.languages)
+                        var list = [qsTr("Not set"), qsTr("Auto")].concat(App.languages)
                         var v = root.srcLangValue
                         if (v && v.toLowerCase() !== "auto" && list.indexOf(v) < 0)
                             list.push(v)
@@ -158,7 +158,7 @@ Rectangle {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "Target"
+                    text: qsTr("Target")
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -166,9 +166,9 @@ Rectangle {
                 AppComboBox {
                     id: headerDstLangCombo
                     Layout.fillWidth: true
-                    Accessible.name: "Target language"
+                    Accessible.name: qsTr("Target language")
                     model: {
-                        var list = ["Not set"].concat(App.languages)
+                        var list = [qsTr("Not set")].concat(App.languages)
                         var v = root.dstLangValue
                         if (v && list.indexOf(v) < 0)
                             list.push(v)
@@ -189,7 +189,7 @@ Rectangle {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "Applies to " + App.activeProfile
+                    text: qsTr("Applies to ") + App.activeProfile
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontMicro
@@ -207,8 +207,8 @@ Rectangle {
             activeFocusOnTab: true
             onClicked: App.togglePause()
             Accessible.role: Accessible.Button
-            Accessible.name: App.running ? "Pause translation" : "Start translating"
-            Accessible.description: "Toggle automatic translation"
+            Accessible.name: App.running ? qsTr("Pause translation") : qsTr("Start translating")
+            Accessible.description: qsTr("Toggle automatic translation")
             Accessible.focusable: true
 
             function activate() {
@@ -224,7 +224,7 @@ Rectangle {
             }
             ToolTip.visible: hovered
             ToolTip.delay: 350
-            ToolTip.text: App.running ? "Click to pause translation" : "Click to start translating"
+            ToolTip.text: App.running ? qsTr("Click to pause translation") : qsTr("Click to start translating")
 
             background: Rectangle {
                 radius: height / 2
@@ -258,8 +258,8 @@ Rectangle {
                 }
                 Text {
                     text: {
-                        if (!App.running) return "Paused"
-                        if (!App.busy || App.stage === "idle") return "Running"
+                        if (!App.running) return qsTr("Paused")
+                        if (!App.busy || App.stage === "idle") return qsTr("Running")
                         return App.stage.charAt(0).toUpperCase() + App.stage.slice(1)
                     }
                     color: App.running ? Colors.colors.success : Colors.colors.textSecondary

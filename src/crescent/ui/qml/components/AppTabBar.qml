@@ -10,10 +10,11 @@ Rectangle {
     color: Colors.colors.base
     Layout.fillWidth: true
     Accessible.role: Accessible.PageTabList
-    Accessible.name: "Main navigation"
+    Accessible.name: qsTr("Main navigation")
 
     readonly property var tabs: [
-        "Console", "Profiles", "History", "Settings", "Diagnostics"
+        qsTr("Console"), qsTr("Profiles"), qsTr("History"),
+        qsTr("Settings"), qsTr("Diagnostics")
     ]
 
     Rectangle {
@@ -46,7 +47,7 @@ Rectangle {
                 onClicked: App.setCurrentPage(index)
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData
-                Accessible.description: tab.checked ? "Current page" : ("Switch to " + modelData)
+                Accessible.description: tab.checked ? qsTr("Current page") : (qsTr("Switch to ") + modelData)
                 Accessible.checkable: true
                 Accessible.checked: tab.checked
                 Accessible.focusable: true

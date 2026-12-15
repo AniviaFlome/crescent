@@ -10,12 +10,12 @@ ColumnLayout {
     property string objectNamePrefix: "overlay"
     property bool showHint: true
     property var positionPresets: [
-        { key: "above", label: "Above", suffix: "Above" },
-        { key: "below", label: "Below", suffix: "Below" },
-        { key: "top", label: "Top", suffix: "Top" },
-        { key: "bottom", label: "Bottom", suffix: "Bottom" },
-        { key: "manual", label: "Manual", suffix: "Manual" },
-        { key: "inplace", label: "In-place", suffix: "Inplace" }
+        { key: "above", label: qsTr("Above"), suffix: "Above" },
+        { key: "below", label: qsTr("Below"), suffix: "Below" },
+        { key: "top", label: qsTr("Top"), suffix: "Top" },
+        { key: "bottom", label: qsTr("Bottom"), suffix: "Bottom" },
+        { key: "manual", label: qsTr("Manual"), suffix: "Manual" },
+        { key: "inplace", label: qsTr("In-place"), suffix: "Inplace" }
     ]
 
     spacing: 10
@@ -26,7 +26,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
-            text: "Font size"
+            text: qsTr("Font size")
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -40,13 +40,13 @@ ColumnLayout {
             implicitWidth: 32
             enabled: App.overlayFontPt > 8
             onClicked: App.adjustOverlayFont(-1)
-            Accessible.name: "Decrease overlay font size"
+            Accessible.name: qsTr("Decrease overlay font size")
         }
         Text {
             objectName: root.objectNamePrefix + "FontValue"
             Layout.preferredWidth: 44
             horizontalAlignment: Text.AlignHCenter
-            text: App.overlayFontPt + " pt"
+            text: App.overlayFontPt + qsTr(" pt")
             color: Colors.colors.textPrimary
             font.family: Colors.monoFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -60,7 +60,7 @@ ColumnLayout {
             implicitWidth: 32
             enabled: App.overlayFontPt < 64
             onClicked: App.adjustOverlayFont(1)
-            Accessible.name: "Increase overlay font size"
+            Accessible.name: qsTr("Increase overlay font size")
         }
     }
 
@@ -69,7 +69,7 @@ ColumnLayout {
         spacing: 4
 
         Text {
-            text: "Position"
+            text: qsTr("Position")
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -88,7 +88,7 @@ ColumnLayout {
                     variant: App.overlayAnchor === modelData.key ? "primary" : "ghost"
                     compact: true
                     onClicked: App.setOverlayAnchor(modelData.key)
-                    Accessible.name: "Position overlay " + modelData.label
+                    Accessible.name: qsTr("Position overlay ") + modelData.label
                 }
             }
         }
@@ -99,7 +99,7 @@ ColumnLayout {
         spacing: 6
 
         Text {
-            text: "Nudge"
+            text: qsTr("Nudge")
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -113,7 +113,7 @@ ColumnLayout {
             compact: true
             implicitWidth: 30
             onClicked: App.nudgeOverlay(0, -16)
-            Accessible.name: "Nudge overlay up"
+            Accessible.name: qsTr("Nudge overlay up")
         }
         AppButton {
             objectName: root.objectNamePrefix + "NudgeDown"
@@ -122,7 +122,7 @@ ColumnLayout {
             compact: true
             implicitWidth: 30
             onClicked: App.nudgeOverlay(0, 16)
-            Accessible.name: "Nudge overlay down"
+            Accessible.name: qsTr("Nudge overlay down")
         }
         AppButton {
             objectName: root.objectNamePrefix + "NudgeLeft"
@@ -131,7 +131,7 @@ ColumnLayout {
             compact: true
             implicitWidth: 30
             onClicked: App.nudgeOverlay(-16, 0)
-            Accessible.name: "Nudge overlay left"
+            Accessible.name: qsTr("Nudge overlay left")
         }
         AppButton {
             objectName: root.objectNamePrefix + "NudgeRight"
@@ -140,23 +140,23 @@ ColumnLayout {
             compact: true
             implicitWidth: 30
             onClicked: App.nudgeOverlay(16, 0)
-            Accessible.name: "Nudge overlay right"
+            Accessible.name: qsTr("Nudge overlay right")
         }
         AppButton {
             objectName: root.objectNamePrefix + "MoveButton"
-            text: "Move…"
+            text: qsTr("Move…")
             iconName: "crosshair"
             variant: "ghost"
             compact: true
             onClicked: App.pickOverlayPosition()
-            Accessible.name: "Move overlay with mouse"
+            Accessible.name: qsTr("Move overlay with mouse")
         }
     }
 
     Text {
         Layout.fillWidth: true
         visible: root.showHint
-        text: "Adjusts the live overlay immediately and saves the change."
+        text: qsTr("Adjusts the live overlay immediately and saves the change.")
         color: Colors.colors.textMuted
         font.family: Colors.fontFamily
         font.pixelSize: Colors.metrics.fontMicro

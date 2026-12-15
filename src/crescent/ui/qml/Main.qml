@@ -13,7 +13,7 @@ ApplicationWindow {
     height: 780
     minimumWidth: 960
     minimumHeight: 640
-    title: "Crescent — " + App.activeProfile
+    title: qsTr("Crescent — ") + App.activeProfile
     color: Colors.colors.windowBg
 
     Component.onCompleted: Colors.setReducedMotion(!!App.settings.values.reduce_motion)

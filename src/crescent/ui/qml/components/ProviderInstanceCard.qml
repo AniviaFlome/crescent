@@ -86,11 +86,11 @@ Rectangle {
             return true
         }
         if (trimmed === "") {
-            root.nameError = "Name cannot be empty"
+            root.nameError = qsTr("Name cannot be empty")
             return false
         }
         if (!App.setProviderField(root.rowIndex, "name", trimmed)) {
-            root.nameError = "Name already in use"
+            root.nameError = qsTr("Name already in use")
             return false
         }
         root.nameError = ""
@@ -214,30 +214,30 @@ Rectangle {
             }
             Badge {
                 visible: !root.instanceEnabled
-                text: "Disabled"
+                text: qsTr("Disabled")
                 tone: "muted"
             }
             AppSwitch {
-                text: "Enabled"
+                text: qsTr("Enabled")
                 checked: root.instanceEnabled
                 onToggled: App.setProviderEnabled(root.rowIndex, checked)
-                Accessible.name: "Enable " + root.instanceName
+                Accessible.name: qsTr("Enable ") + root.instanceName
             }
             IconButton {
                 iconName: "arrow-up"
-                tooltip: "Move up"
+                tooltip: qsTr("Move up")
                 enabled: root.rowIndex > 0
                 onClicked: App.moveProviderUp(root.rowIndex)
             }
             IconButton {
                 iconName: "arrow-down"
-                tooltip: "Move down"
+                tooltip: qsTr("Move down")
                 enabled: root.rowIndex < App.providers.count - 1
                 onClicked: App.moveProviderDown(root.rowIndex)
             }
             IconButton {
                 iconName: "trash-2"
-                tooltip: "Remove provider"
+                tooltip: qsTr("Remove provider")
                 onClicked: App.removeProvider(root.rowIndex)
             }
         }
@@ -246,7 +246,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
             AppButton {
-                text: root.testing ? "Testing…" : "Test"
+                text: root.testing ? qsTr("Testing…") : qsTr("Test")
                 iconName: "zap"
                 compact: true
                 loading: root.testing
@@ -255,7 +255,7 @@ Rectangle {
             }
             AppButton {
                 visible: root.isOllama
-                text: "Refresh models"
+                text: qsTr("Refresh models")
                 iconName: "refresh-cw"
                 variant: "ghost"
                 compact: true
@@ -286,7 +286,7 @@ Rectangle {
             rowSpacing: 8
 
             Text {
-                text: "Name"
+                text: qsTr("Name")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -296,7 +296,7 @@ Rectangle {
                 id: nameField
                 objectName: "providerNameField-" + root.rowIndex
                 Layout.fillWidth: true
-                placeholderText: "Unique instance name"
+                placeholderText: qsTr("Unique instance name")
                 onTextEdited: root.validateNameField()
                 onEditingFinished: root.commitNameField()
             }
@@ -314,7 +314,7 @@ Rectangle {
 
             Text {
                 visible: root.showEndpoint
-                text: root.isOpenAI ? "Endpoint" : "Host"
+                text: root.isOpenAI ? qsTr("Endpoint") : qsTr("Host")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -324,17 +324,17 @@ Rectangle {
                 id: endpointField
                 visible: root.showEndpoint
                 Layout.fillWidth: true
-                placeholderText: root.isPlugin ? "Optional endpoint passed to the plugin"
-                                               : (root.isOllama ? "http://127.0.0.1:11434"
-                                               : (root.isLibre ? "http://127.0.0.1:5000"
-                                                               : (root.isLingva ? "https://lingva.ml"
-                                                                                : "https://api.openai.com/v1")))
+                placeholderText: root.isPlugin ? qsTr("Optional endpoint passed to the plugin")
+                                               : (root.isOllama ? qsTr("http://127.0.0.1:11434")
+                                               : (root.isLibre ? qsTr("http://127.0.0.1:5000")
+                                                               : (root.isLingva ? qsTr("https://lingva.ml")
+                                                                                : qsTr("https://api.openai.com/v1"))))
                 onTextEdited: App.setProviderField(root.rowIndex, "endpoint", text)
             }
 
             Text {
                 visible: root.showModel
-                text: "Model"
+                text: qsTr("Model")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -344,7 +344,7 @@ Rectangle {
                 id: ollamaModelCombo
                 visible: root.isOllama
                 Layout.fillWidth: true
-                placeholderText: "Pick or type a tag"
+                placeholderText: qsTr("Pick or type a tag")
                 model: App.ollamaModels
                 value: root.modelName
                 onValueEdited: function(text) {
@@ -357,13 +357,13 @@ Rectangle {
                 id: modelField
                 visible: root.isOpenAI || root.isPlugin
                 Layout.fillWidth: true
-                placeholderText: root.isPlugin ? "Optional model passed to the plugin" : "Model id"
+                placeholderText: root.isPlugin ? qsTr("Optional model passed to the plugin") : qsTr("Model id")
                 onTextEdited: App.setProviderField(root.rowIndex, "model", text)
             }
 
             Text {
                 visible: root.showOllamaOptions
-                text: "num_predict"
+                text: qsTr("num_predict")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -383,7 +383,7 @@ Rectangle {
 
             Text {
                 visible: root.showOpenAIOptions
-                text: "Temperature"
+                text: qsTr("Temperature")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -402,7 +402,7 @@ Rectangle {
 
             Text {
                 visible: root.showOpenAIOptions
-                text: "Max tokens"
+                text: qsTr("Max tokens")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -422,7 +422,7 @@ Rectangle {
 
             Text {
                 visible: root.showMyMemoryOptions
-                text: "Email"
+                text: qsTr("Email")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -432,13 +432,13 @@ Rectangle {
                 id: myMemoryEmailField
                 visible: root.showMyMemoryOptions
                 Layout.fillWidth: true
-                placeholderText: "Optional MyMemory email"
+                placeholderText: qsTr("Optional MyMemory email")
                 onTextEdited: App.setProviderOption(root.rowIndex, "email", text)
             }
 
             Text {
                 visible: root.isArgos
-                text: "Default source"
+                text: qsTr("Default source")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -448,7 +448,7 @@ Rectangle {
                 id: argosSourceField
                 visible: root.isArgos
                 Layout.fillWidth: true
-                placeholderText: "Optional fallback when Auto (e.g. Japanese)"
+                placeholderText: qsTr("Optional fallback when Auto (e.g. Japanese)")
                 onTextEdited: {
                     if (!App.setProviderOption(root.rowIndex, "source_lang", text))
                         root.syncOptionFields()
@@ -459,7 +459,7 @@ Rectangle {
                 visible: root.isArgos
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: "Offline pairs are downloaded on demand in the Argos Translate card below; language pairs are chosen per source/target at translate time."
+                text: qsTr("Offline pairs are downloaded on demand in the Argos Translate card below; language pairs are chosen per source/target at translate time.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption
@@ -477,25 +477,25 @@ Rectangle {
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
-                    text: root.isOpenAI ? "API keys (rotated in order)"
-                                        : "API key"
+                    text: root.isOpenAI ? qsTr("API keys (rotated in order)")
+                                        : qsTr("API key")
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
                 }
                 Badge {
-                    text: root.localKeys.length + (root.localKeys.length === 1 ? " key" : " keys")
+                    text: root.localKeys.length + (root.localKeys.length === 1 ? qsTr(" key") : qsTr(" keys"))
                     tone: root.localKeys.length > 0 ? "accent" : "muted"
                 }
                 IconButton {
                     objectName: "providerRevealKeysButton-" + root.rowIndex
                     iconName: root.revealKeys ? "eye-off" : "eye"
-                    tooltip: root.revealKeys ? "Hide keys" : "Show keys"
+                    tooltip: root.revealKeys ? qsTr("Hide keys") : qsTr("Show keys")
                     onClicked: root.revealKeys = !root.revealKeys
                 }
                 AppButton {
                     objectName: "providerAddKeyButton-" + root.rowIndex
-                    text: "Add key"
+                    text: qsTr("Add key")
                     iconName: "plus"
                     variant: "ghost"
                     compact: true
@@ -516,7 +516,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: keyRow.modelData.value
                         echoMode: root.revealKeys ? TextInput.Normal : TextInput.Password
-                        placeholderText: "API key"
+                        placeholderText: qsTr("API key")
                         onTextEdited: {
                             root.localKeys[keyRow.keyIndex] = text
                             App.setProviderKeys(root.rowIndex, root.localKeys.slice())
@@ -525,14 +525,14 @@ Rectangle {
                     IconButton {
                         objectName: "providerRemoveKeyButton-" + root.rowIndex + "-" + keyRow.keyIndex
                         iconName: "trash-2"
-                        tooltip: "Remove key"
+                        tooltip: qsTr("Remove key")
                         onClicked: root.removeKeyAt(keyRow.keyIndex)
                     }
                 }
             }
             Text {
                 visible: root.localKeys.length === 0
-                text: "No key configured"
+                text: qsTr("No key configured")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption

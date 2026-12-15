@@ -17,9 +17,9 @@ SpinBox {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     Accessible.role: Accessible.SpinBox
-    Accessible.name: root.suffix !== "" ? "Numeric value (" + root.suffix.trim() + ")"
-                                        : "Numeric value"
-    Accessible.description: "Use up and down arrow keys to adjust the value"
+    Accessible.name: root.suffix !== "" ? qsTr("Numeric value (") + root.suffix.trim() + ")"
+                                        : qsTr("Numeric value")
+    Accessible.description: qsTr("Use up and down arrow keys to adjust the value")
     Accessible.focusable: true
     // The displayed text may carry a unit suffix ("24 pt"), which the default
     // numeric validator would reject while editing.

@@ -34,6 +34,7 @@ from ..config import (
     secrets_available,
 )
 from ..history import History
+from ..i18n import apply_locale, normalize_locale_preference, resolve_locale, tr
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
 from ..textio.transmem import TranslationMemory
@@ -183,6 +184,10 @@ class AppController(QObject):
         super().__init__(parent)
         self.headless = bool(headless)
         self.cfg = AppConfig.load()
+        try:
+            apply_locale(getattr(self.cfg, "locale", "system"))
+        except Exception:
+            pass
         if getattr(self.cfg, "_migrated", False):
             try:
                 self.cfg.save()
@@ -585,6 +590,18 @@ class AppController(QObject):
             pass
         return "detached"
 
+    @Property(str, notify=stateChanged)
+    def localePreference(self) -> str:
+        return normalize_locale_preference(getattr(self.cfg, "locale", "system"))
+
+    @Property(str, notify=stateChanged)
+    def locale(self) -> str:
+        return self.localePreference
+
+    @Property(str, notify=stateChanged)
+    def resolvedLocale(self) -> str:
+        return resolve_locale(self.localePreference)
+
     @Property(int, notify=stateChanged)
     def extraRegionCount(self) -> int:
         try:
@@ -701,11 +718,13 @@ class AppController(QObject):
     def dictJmdictDetail(self) -> str:
         jm = self._dict_status.get("jmdict") or {}
         if not jm.get("available"):
-            return str(jm.get("error") or "Not downloaded")
+            return str(jm.get("error") or tr("Not downloaded", "AppController"))
         entries = jm.get("entries")
+        source = jm.get("source", "jmdict")
         if entries is None:
-            return f"Downloaded · {jm.get('source', 'jmdict')}"
-        return f"{entries} entries · {jm.get('source', 'jmdict')}"
+            return tr("Downloaded · {source}", "AppController").format(source=source)
+        return tr("{entries} entries · {source}", "AppController").format(
+            entries=entries, source=source)
 
     @Property(bool, notify=stateChanged)
     def dictOfflineAvailable(self) -> bool:
@@ -1151,7 +1170,7 @@ class AppController(QObject):
     def activeChainText(self) -> str:
         entries = self._active_chain_entries()
         if not entries:
-            return "No active providers"
+            return tr("No active providers", "AppController")
         parts = []
         for entry in entries:
             label = str(entry.get("name") or "")
@@ -1274,16 +1293,19 @@ class AppController(QObject):
     def ttsStatusSummary(self) -> str:
         parts: list[str] = []
         local = self._tts_engines or []
-        parts.append("Local: " + (", ".join(local) if local else "none detected"))
+        parts.append(tr("Local: ", "AppController") + (
+            ", ".join(local) if local else tr("none detected", "AppController")))
         optional = self._tts_optional or {}
         for key, label in (("piper", "Piper"), ("edge-tts", "edge-tts")):
             info = optional.get(key)
             if isinstance(info, dict):
                 if info.get("available"):
-                    parts.append(f"{label}: available")
+                    parts.append(tr("{label}: available", "AppController").format(
+                        label=label))
                 else:
-                    parts.append(
-                        f"{label}: {info.get('error') or 'not installed'}")
+                    parts.append(tr("{label}: {error}", "AppController").format(
+                        label=label,
+                        error=info.get("error") or tr("not installed", "AppController")))
             else:
                 try:
                     from ..tts import voices as _voices_mod
@@ -1295,8 +1317,9 @@ class AppController(QObject):
                         err = "" if ok else _voices_mod.MISSING_EDGE_TTS_MESSAGE
                 except Exception:
                     ok, err = False, ""
-                parts.append(f"{label}: " + (
-                    "available" if ok else (err or "not installed")))
+                parts.append(tr("{label}: ", "AppController").format(label=label) + (
+                    tr("available", "AppController")
+                    if ok else (err or tr("not installed", "AppController"))))
         return " · ".join(parts)
 
     @Property("QVariantList", notify=piperChanged)
@@ -1360,12 +1383,12 @@ class AppController(QObject):
         from ..context_presets import get_context_preset
         preset = get_context_preset(preset_id)
         if preset is None:
-            self.toastRequested.emit("Unknown context preset")
+            self.toastRequested.emit(tr("Unknown context preset", 'AppController'))
             return
         editor = self._profile_editor if (target or "").strip().lower() == "profile" else self._settings
         editor.setValue("game_context_enabled", True)
         editor.setValue("game_context", preset["context"])
-        self.toastRequested.emit(f"Applied preset: {preset['name']}")
+        self.toastRequested.emit(tr('Applied preset: {arg0}', 'AppController').format(arg0=(preset['name'])))
 
     @Property(bool, constant=True)
     def secretsEncrypted(self) -> bool:
@@ -1739,7 +1762,7 @@ class AppController(QObject):
         if self._quick_job_id is not None:
             self._quick_job_id = None
             self._quick_progress = _empty_quick_progress("cancelled")
-            self._quick_status = "" if self._shutdown_done else "Cancelled"
+            self._quick_status = "" if self._shutdown_done else tr("Cancelled", 'AppController')
             self._quick_error = ""
 
     def _configure_worker(self) -> None:
@@ -2308,7 +2331,9 @@ class AppController(QObject):
             "mymemory": "MyMemory",
         }.get(nl, name)
         self.toastRequested.emit(
-            f"{label}: {detail}" if ok else f"{label} test failed: {detail}"
+            f"{label}: {detail}" if ok
+            else tr("{label} test failed: {detail}", "AppController").format(
+                label=label, detail=detail)
         )
         self.providersChanged.emit()
         self.stateChanged.emit()
@@ -2337,7 +2362,7 @@ class AppController(QObject):
         self._cache_clearing = False
         self._diagnostics_report = self._build_report()
         self.cacheChanged.emit()
-        self.toastRequested.emit(str(message or ("Cache cleared" if ok else "Cache clear failed")))
+        self.toastRequested.emit(str(message or (tr("Cache cleared", 'AppController') if ok else tr("Cache clear failed", 'AppController'))))
 
     # -- Argos offline model manager ---------------------------------------
     def _apply_argos_snapshot(self, snapshot) -> None:
@@ -2370,7 +2395,7 @@ class AppController(QObject):
             return
         if isinstance(snapshot, dict) and snapshot.get("busy"):
             self._argos_error = str(
-                snapshot.get("error") or "Another Argos model operation is already running")
+                snapshot.get("error") or tr("Another Argos model operation is already running", 'AppController'))
         else:
             self._apply_argos_snapshot(snapshot)
         self._diagnostics_report = self._build_report()
@@ -2414,13 +2439,15 @@ class AppController(QObject):
                 self._argos_error = str(message or self._argos_error)
             else:
                 self._argos_error = str(
-                    message or ("Argos model operation failed"))
+                    message or (tr("Argos model operation failed", 'AppController')))
         self._diagnostics_report = self._build_report()
         self.argosChanged.emit()
         if kind == "install":
-            fallback = "Argos install failed" if not ok else "Argos package installed"
+            fallback = (tr("Argos install failed", "AppController") if not ok
+                        else tr("Argos package installed", "AppController"))
         else:
-            fallback = "Argos remove failed" if not ok else "Argos package removed"
+            fallback = (tr("Argos remove failed", "AppController") if not ok
+                        else tr("Argos package removed", "AppController"))
         self.toastRequested.emit(str(message or fallback))
 
     @Slot(int, bool, str, object)
@@ -2482,10 +2509,10 @@ class AppController(QObject):
         if self._shutdown_done or request_id != self._tts_speak_id:
             return
         self._tts_speaking = False
-        self._tts_error = "" if ok else str(error or "Speech failed")
+        self._tts_error = "" if ok else str(error or tr("Speech failed", 'AppController'))
         self.ttsChanged.emit()
         if not ok:
-            self.toastRequested.emit(f"Speech failed: {self._tts_error}")
+            self.toastRequested.emit(tr('Speech failed: {arg0}', 'AppController').format(arg0=(self._tts_error)))
 
     def _apply_piper_snapshot(self, snapshot) -> None:
         if not isinstance(snapshot, dict) or snapshot.get("busy"):
@@ -2524,7 +2551,7 @@ class AppController(QObject):
         if isinstance(snapshot, dict) and snapshot.get("busy"):
             self._piper_error = str(
                 snapshot.get("error")
-                or "Another Piper voice operation is already running")
+                or tr("Another Piper voice operation is already running", 'AppController'))
         else:
             self._apply_piper_snapshot(snapshot)
         self._diagnostics_report = self._build_report()
@@ -2565,7 +2592,7 @@ class AppController(QObject):
             if not isinstance(snapshot, dict) or not snapshot.get("error"):
                 self._piper_error = ""
         else:
-            self._piper_error = str(message or "Piper voice operation failed")
+            self._piper_error = str(message or tr("Piper voice operation failed", 'AppController'))
         if ok and isinstance(snapshot, dict) and isinstance(
                 snapshot.get("voices"), list):
             piper_entries = [
@@ -2580,11 +2607,16 @@ class AppController(QObject):
         if ok:
             self.ttsChanged.emit()
         fallbacks = {
-            "download": ("Piper voice download failed", "Piper voice downloaded"),
-            "import": ("Piper voice import failed", "Piper voice imported"),
-            "remove": ("Piper voice remove failed", "Piper voice removed"),
+            "download": (tr("Piper voice download failed", "AppController"),
+                         tr("Piper voice downloaded", "AppController")),
+            "import": (tr("Piper voice import failed", "AppController"),
+                       tr("Piper voice imported", "AppController")),
+            "remove": (tr("Piper voice remove failed", "AppController"),
+                       tr("Piper voice removed", "AppController")),
         }
-        fail_msg, ok_msg = fallbacks.get(kind, ("Piper operation failed", "Done"))
+        fail_msg, ok_msg = fallbacks.get(
+            kind, (tr("Piper operation failed", "AppController"),
+                   tr("Done", "AppController")))
         self.toastRequested.emit(str(message or (ok_msg if ok else fail_msg)))
 
     @Slot(int, bool, str, object)
@@ -2638,8 +2670,8 @@ class AppController(QObject):
         except Exception:
             self._all_results = []
         self.toastRequested.emit(
-            f"Compared {len(self._all_results)} engines" if self._all_results
-            else "All engines failed — see Diagnostics")
+            tr('Compared {arg0} engines', 'AppController').format(arg0=(len(self._all_results))) if self._all_results
+            else tr("All engines failed — see Diagnostics", 'AppController'))
         self.stateChanged.emit()
         self._maybe_pending()
 
@@ -2814,7 +2846,7 @@ class AppController(QObject):
         hook_only = self._use_hook_only()
         if not hook_only and self._region_stale_now():
             self.toastRequested.emit(
-                "Region does not match the capture source — pick it again")
+                tr("Region does not match the capture source — pick it again", 'AppController'))
             return
         self._running = True
         self._stats.set_running(True)
@@ -2883,7 +2915,7 @@ class AppController(QObject):
             self._trigger_active = False
             self._pending_trigger = False
             self.toastRequested.emit(
-                "Region does not match the capture source — pick it again")
+                tr("Region does not match the capture source — pick it again", 'AppController'))
             return
         if self._busy:
             self._pending_trigger = True
@@ -2927,7 +2959,7 @@ class AppController(QObject):
     def ocrOnce(self) -> None:
         if self._region_stale_now():
             self.toastRequested.emit(
-                "Region does not match the capture source — pick it again")
+                tr("Region does not match the capture source — pick it again", 'AppController'))
             return
         if self._busy:
             self._pending_once = True
@@ -2957,8 +2989,8 @@ class AppController(QObject):
             # Wayland exposes no window position, so window-local rects have
             # no screen-space marker. Say so instead of looking broken.
             self.toastRequested.emit(
-                "Region edges need screen coordinates — they stay hidden "
-                "while a window part is pinned")
+                tr("Region edges need screen coordinates — they stay hidden "
+                "while a window part is pinned", 'AppController'))
         if self._running:
             self.toastRequested.emit(toast_msg)
             self.stateChanged.emit()
@@ -2968,8 +3000,8 @@ class AppController(QObject):
             return
         # Paused means off: store the region silently without translating.
         # The preview updates from the next resume; no overlay may pop up.
-        clean = toast_msg.replace(" — capturing…", "").replace(" — capturing", "")
-        self.toastRequested.emit(clean or "Region updated")
+        clean = toast_msg.split(" — ", 1)[0]
+        self.toastRequested.emit(clean or tr("Region updated", "AppController"))
         self.stateChanged.emit()
 
     @Slot()
@@ -2984,11 +3016,11 @@ class AppController(QObject):
             from .selector import RegionDialog
             rect = RegionDialog().pick()
         except Exception as e:
-            self.toastRequested.emit(f"Region picker failed: {e}")
+            self.toastRequested.emit(tr('Region picker failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not rect:
             return
-        self._store_region(rect, False, "Region updated — capturing…")
+        self._store_region(rect, False, tr("Region updated — capturing…", 'AppController'))
 
     def _live_portal_frame(self, timeout_ms: int = 1200):
         """Portal envelope with a real frame, briefly waking a paused stream.
@@ -3024,27 +3056,27 @@ class AppController(QObject):
     def pickWindowRegion(self) -> None:
         """Draw the OCR box on the pinned window's own frame (window-local)."""
         if not self.portalPinned or self._portal_source() != "window":
-            self.toastRequested.emit("Pin a window first, then pick its part")
+            self.toastRequested.emit(tr("Pin a window first, then pick its part", 'AppController'))
             return
         try:
             svc = CaptureService(self._wayland)
             svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
             full = svc.grab_full(self._live_portal_frame())
         except Exception as e:
-            self.toastRequested.emit(f"Window capture failed: {e}")
+            self.toastRequested.emit(tr('Window capture failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if full is None:
-            self.toastRequested.emit("No window frame yet — wait a second and retry")
+            self.toastRequested.emit(tr("No window frame yet — wait a second and retry", 'AppController'))
             return
         try:
             from .selector import RegionDialog
             rect = RegionDialog().pick_from_image(full.png)
         except Exception as e:
-            self.toastRequested.emit(f"Region picker failed: {e}")
+            self.toastRequested.emit(tr('Region picker failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not rect:
             return
-        self._store_region(rect, True, "Window part set — capturing…")
+        self._store_region(rect, True, tr("Window part set — capturing…", 'AppController'))
 
     @Slot()
     def autoDetectRegion(self) -> None:
@@ -3054,17 +3086,17 @@ class AppController(QObject):
             svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
             box = svc.detect(self.profile, portal_frame)
         except Exception as e:
-            self.toastRequested.emit(f"Auto-detect failed: {e}")
+            self.toastRequested.emit(tr('Auto-detect failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not box:
-            self.toastRequested.emit("Auto-detect found nothing — use Pick region")
+            self.toastRequested.emit(tr("Auto-detect found nothing — use Pick region", 'AppController'))
             return
         # detect() returns window-local coords for a pinned window and
         # global screen coords for a positioned monitor.
         window_local = bool(isinstance(portal_frame, dict)
                             and portal_frame.get("source_type") == "window")
         self._store_region(box, window_local,
-                           f"Textbox set to {tuple(box)} — capturing…")
+                           tr('Textbox set to {arg0} — capturing…', 'AppController').format(arg0=(tuple(box))))
 
     def _portal_restore_prepare(self, profile_name: str) -> None:
         setter = getattr(self.portal, "set_restore_profile", None)
@@ -3105,7 +3137,7 @@ class AppController(QObject):
     @Slot()
     def selectPortalWindow(self) -> None:
         if self.portal is None:
-            self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
+            self.toastRequested.emit(tr("Portal unavailable — using grim/mss fallback", 'AppController'))
             return
         profile_name = self.profile.name
         prev_profile = self._portal_pinned_profile
@@ -3131,13 +3163,13 @@ class AppController(QObject):
                         prev_profile or profile_name, prev_source)
                 self._portal_pinned_profile = ""
                 self.toastRequested.emit(
-                    "That is Crescent's own window — pick the game window")
+                    tr("That is Crescent's own window — pick the game window", 'AppController'))
                 self._after_source_change()
                 return
             self._portal_after_selection(
                 stream, profile_name, prev_profile, prev_source)
             hint = f"Pinned window: {title}" if title else "Portal window pinned — OCR follows it anywhere"
-            self.toastRequested.emit(hint + " — Pick region now draws on the window itself")
+            self.toastRequested.emit(hint + tr(" — Pick region now draws on the window itself", 'AppController'))
         except Exception as e:
             self._portal_pinned_profile = ""
             self._portal_restore_clear(profile_name, "window")
@@ -3158,7 +3190,7 @@ class AppController(QObject):
     @Slot()
     def selectPortalMonitor(self) -> None:
         if self.portal is None:
-            self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
+            self.toastRequested.emit(tr("Portal unavailable — using grim/mss fallback", 'AppController'))
             return
         profile_name = self.profile.name
         prev_profile = self._portal_pinned_profile
@@ -3171,7 +3203,7 @@ class AppController(QObject):
             self._portal_after_selection(
                 stream, profile_name, prev_profile, prev_source)
             title = (getattr(stream, "title", "") or getattr(stream, "name", "") or "").strip()
-            self.toastRequested.emit(f"Pinned monitor: {title}" if title else "Portal monitor pinned")
+            self.toastRequested.emit(tr('Pinned monitor: {arg0}', 'AppController').format(arg0=(title)) if title else tr("Portal monitor pinned", 'AppController'))
         except Exception as e:
             self._portal_pinned_profile = ""
             self._portal_restore_clear(profile_name, "monitor")
@@ -3198,10 +3230,10 @@ class AppController(QObject):
         stale = self._region_stale_now()
         self._after_source_change()
         if not stale:
-            self.toastRequested.emit("Portal source cleared — using desktop capture")
+            self.toastRequested.emit(tr("Portal source cleared — using desktop capture", 'AppController'))
         elif not was_running:
             self.toastRequested.emit(
-                "Portal source cleared — saved region is window-local, pick a screen region")
+                tr("Portal source cleared — saved region is window-local, pick a screen region", 'AppController'))
 
     def _after_source_change(self) -> None:
         """A new source invalidates the frame gate and maybe the region.
@@ -3220,7 +3252,7 @@ class AppController(QObject):
         if self._running and self._region_stale_now():
             self.pause()
             self.toastRequested.emit(
-                "Capture source changed — pick the region again")
+                tr("Capture source changed — pick the region again", 'AppController'))
         self._sync_poll_interval()
         self.stateChanged.emit()
         if self._running:
@@ -3255,7 +3287,7 @@ class AppController(QObject):
         if self._running and not self._use_hook_only() and self._region_stale_now():
             self.pause()
             self.toastRequested.emit(
-                "This profile's region belongs to a pinned window — pick it again")
+                tr("This profile's region belongs to a pinned window — pick it again", 'AppController'))
         self._sync_hook_settings()
         self._sync_poll_interval()
         self.activeProfileChanged.emit()
@@ -3309,7 +3341,7 @@ class AppController(QObject):
         if not name:
             return
         if self._existing_profile(name) or (config_dir() / "profiles" / f"{name}.json").exists():
-            self.toastRequested.emit(f"Profile '{name}' already exists")
+            self.toastRequested.emit(tr("Profile '{arg0}' already exists", 'AppController').format(arg0=(name)))
             return
         # Ensure the current profile (e.g. default on a fresh install) exists on
         # disk first so it keeps its leading slot in profile_order.
@@ -3333,7 +3365,7 @@ class AppController(QObject):
             pass
         self.profiles_model.reload(self.cfg.profile_order)
         self.switchProfile(name)
-        self.toastRequested.emit(f"Created profile '{name}'")
+        self.toastRequested.emit(tr("Created profile '{arg0}'", 'AppController').format(arg0=(name)))
 
     @Slot(int, int)
     def moveProfile(self, from_row: int, to_row: int) -> None:
@@ -3374,20 +3406,20 @@ class AppController(QObject):
         except Exception:
             pass
         self.profiles_model.reload(self.cfg.profile_order)
-        self.toastRequested.emit(f"Duplicated as '{new_name}'")
+        self.toastRequested.emit(tr("Duplicated as '{arg0}'", 'AppController').format(arg0=(new_name)))
 
     @Slot(str, str)
     def renameProfile(self, old: str, new: str) -> None:
         new = _safe_name(new)
         if not new:
-            self.toastRequested.emit("Profile name cannot be empty")
+            self.toastRequested.emit(tr("Profile name cannot be empty", 'AppController'))
             return
         if new == old or not self._existing_profile(old):
             return
         old_path = config_dir() / "profiles" / f"{old}.json"
         new_path = config_dir() / "profiles" / f"{new}.json"
         if new_path.exists():
-            self.toastRequested.emit(f"Profile '{new}' already exists")
+            self.toastRequested.emit(tr("Profile '{arg0}' already exists", 'AppController').format(arg0=(new)))
             return
         p = Profile.load(old)
         p.name = new
@@ -3418,7 +3450,7 @@ class AppController(QObject):
             pass
         self.profiles_model.reload(self.cfg.profile_order)
         self.profiles_model.setActive(self.cfg.active_profile)
-        self.toastRequested.emit(f"Renamed profile to '{new}'")
+        self.toastRequested.emit(tr("Renamed profile to '{arg0}'", 'AppController').format(arg0=(new)))
         self.activeProfileChanged.emit()
         self.stateChanged.emit()
 
@@ -3428,7 +3460,7 @@ class AppController(QObject):
             return
         names = Profile.list_names()
         if len(names) <= 1:
-            self.toastRequested.emit("Cannot delete the last profile")
+            self.toastRequested.emit(tr("Cannot delete the last profile", 'AppController'))
             return
         if self.cfg.active_profile == name:
             # Switch first: switchProfile() saves the outgoing profile to
@@ -3450,13 +3482,13 @@ class AppController(QObject):
             pass
         self.profiles_model.reload(self.cfg.profile_order)
         self.profiles_model.setActive(self.cfg.active_profile)
-        self.toastRequested.emit(f"Deleted profile '{name}'")
+        self.toastRequested.emit(tr("Deleted profile '{arg0}'", 'AppController').format(arg0=(name)))
 
     @Slot()
     def discardProfile(self) -> None:
         self._profile_editor.discard()
         self._sync_profile_dirty_indicator()
-        self.toastRequested.emit("Profile changes discarded")
+        self.toastRequested.emit(tr("Profile changes discarded", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -3466,9 +3498,9 @@ class AppController(QObject):
         self._sync_profile_dirty_indicator()
         if self._profile_editor.dirty:
             self.toastRequested.emit(
-                "Profile overrides reset — Save profile to apply")
+                tr("Profile overrides reset — Save profile to apply", 'AppController'))
         else:
-            self.toastRequested.emit("Profile already uses global defaults")
+            self.toastRequested.emit(tr("Profile already uses global defaults", 'AppController'))
         self.stateChanged.emit()
 
     def _sync_profile_dirty_indicator(self) -> None:
@@ -3508,7 +3540,7 @@ class AppController(QObject):
         self._reset_context()
         self._sync_hook_settings()
         self._sync_poll_interval()
-        self.toastRequested.emit("Profile saved")
+        self.toastRequested.emit(tr("Profile saved", 'AppController'))
         self.stateChanged.emit()
 
     # -- settings ------------------------------------------------------
@@ -3555,10 +3587,14 @@ class AppController(QObject):
         if not self._providers.enabledNames or not self._enabled_draft_providers():
             # TranslatorChain treats an empty chain as a request for Google.
             # Never turn "all disabled" into an unexpected external request.
-            self.toastRequested.emit("Enable at least one translation provider before saving")
+            self.toastRequested.emit(tr("Enable at least one translation provider before saving", 'AppController'))
             return
         self._settings.setValue("translators", self._providers.enabledNames)
         self._settings.save()
+        try:
+            apply_locale(getattr(self.cfg, "locale", "system"))
+        except Exception:
+            pass
         self._reload_provider_model_from_config()
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
@@ -3580,7 +3616,7 @@ class AppController(QObject):
         self.settingsSaved.emit()
         self._unmute_overlap()
         self._update_overlay_overlap()
-        self.toastRequested.emit("Settings saved")
+        self.toastRequested.emit(tr("Settings saved", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -3611,7 +3647,7 @@ class AppController(QObject):
         self.refreshPlugins()
         self._unmute_overlap()
         self._update_overlay_overlap()
-        self.toastRequested.emit("Settings reverted")
+        self.toastRequested.emit(tr("Settings reverted", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -3642,7 +3678,7 @@ class AppController(QObject):
         ]
         self.refreshPlugins()
         self.providersChanged.emit()
-        self.toastRequested.emit("Settings reset to defaults — Save to apply")
+        self.toastRequested.emit(tr("Settings reset to defaults — Save to apply", 'AppController'))
         self.stateChanged.emit()
 
     @Slot(str)
@@ -3907,28 +3943,27 @@ class AppController(QObject):
         to_code = normalize_code(to_lang)
         if not from_code or not to_code:
             message = (
-                f"Unsupported Argos language pair {from_lang!r} → {to_lang!r}; "
-                "choose supported languages from the language list.")
+                tr('Unsupported Argos language pair {arg0!r} → {arg1!r}; choose supported languages from the language list.', 'AppController').format(arg0=(from_lang), arg1=(to_lang)))
             self._argos_error = message
             self._diagnostics_report = self._build_report()
             self.argosChanged.emit()
             self.toastRequested.emit(message)
             return False
         if from_code == to_code:
-            message = "Argos source and target languages must differ"
+            message = tr("Argos source and target languages must differ", 'AppController')
             self._argos_error = message
             self.argosChanged.emit()
             self.toastRequested.emit(message)
             return False
         if self._argos_busy:
             self.toastRequested.emit(
-                "Another Argos model operation is already running")
+                tr("Another Argos model operation is already running", 'AppController'))
             return False
         self._argos_install_id += 1
         self._argos_busy = True
         self._argos_operation = "install"
         self._argos_progress = 0.0
-        self._argos_stage = "Queued"
+        self._argos_stage = tr("Queued", 'AppController')
         self._argos_error = ""
         self.argosChanged.emit()
         self.argosInstallRequested.emit(
@@ -3948,8 +3983,7 @@ class AppController(QObject):
         to_code = normalize_code(raw_to)
         if not from_code or not to_code:
             message = (
-                f"Unsupported Argos language pair {from_lang!r} → {to_lang!r}; "
-                "specify both source and target languages.")
+                tr('Unsupported Argos language pair {arg0!r} → {arg1!r}; specify both source and target languages.', 'AppController').format(arg0=(from_lang), arg1=(to_lang)))
             self._argos_error = message
             self._diagnostics_report = self._build_report()
             self.argosChanged.emit()
@@ -3957,13 +3991,13 @@ class AppController(QObject):
             return False
         if self._argos_busy:
             self.toastRequested.emit(
-                "Another Argos model operation is already running")
+                tr("Another Argos model operation is already running", 'AppController'))
             return False
         self._argos_remove_id += 1
         self._argos_busy = True
         self._argos_operation = "remove"
         self._argos_progress = 0.0
-        self._argos_stage = "Queued"
+        self._argos_stage = tr("Queued", 'AppController')
         self._argos_error = ""
         self.argosChanged.emit()
         self.argosRemoveRequested.emit(
@@ -3974,7 +4008,7 @@ class AppController(QObject):
     def cancelArgosOperation(self) -> None:
         if self._shutdown_done or not self._argos_busy:
             return
-        self._argos_stage = "Cancelling…"
+        self._argos_stage = tr("Cancelling…", 'AppController')
         self.argosChanged.emit()
         self.argosCancelRequested.emit()
 
@@ -4002,7 +4036,7 @@ class AppController(QObject):
                 str(Path.home() / default_name),
                 "CSV (*.csv);;JSON (*.json);;SRT (*.srt);;TXT (*.txt)")
         except Exception as e:
-            self.toastRequested.emit(f"Export failed: {e}")
+            self.toastRequested.emit(tr('Export failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not path:
             return
@@ -4070,16 +4104,16 @@ class AppController(QObject):
                         w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e.t)),
                                     e.src, e.dst, e.provider, e.ocr_engine,
                                     int(getattr(e, "latency_ms", 0) or 0)])
-            self.toastRequested.emit(f"Exported {len(entries)} lines")
+            self.toastRequested.emit(tr('Exported {arg0} lines', 'AppController').format(arg0=(len(entries))))
         except Exception as e:
-            self.toastRequested.emit(f"Export failed: {e}")
+            self.toastRequested.emit(tr('Export failed: {arg0}', 'AppController').format(arg0=(e)))
 
     @Slot()
     def clearHistory(self) -> None:
         self.history_model.clear()
         self.history.save()
         self.historyChanged.emit()
-        self.toastRequested.emit("History cleared")
+        self.toastRequested.emit(tr("History cleared", 'AppController'))
 
     # -- translation memory (editable overrides + exchange) ----------------
     def _override_langs(self, src: str, src_lang: str = "",
@@ -4148,32 +4182,32 @@ class AppController(QObject):
             return False
         entry = self.history_model.entryAt(int(row))
         if entry is None:
-            return self._set_override_error("Select a history line to edit")
+            return self._set_override_error(tr("Select a history line to edit", 'AppController'))
         src_text = entry.src
         clean = str(new_dst or "").strip()
         if not clean:
-            return self._set_override_error("Translation cannot be empty")
+            return self._set_override_error(tr("Translation cannot be empty", 'AppController'))
         sl, dl = self._override_langs(
             src_text, getattr(entry, "src_lang", ""),
             getattr(entry, "dst_lang", ""))
         if not sl or not dl:
             return self._set_override_error(
-                "Select source and target languages before saving an override")
+                tr("Select source and target languages before saving an override", 'AppController'))
         try:
             stored = self.translation_memory.add(
                 sl, dl, src_text, clean, provider="memory",
                 note="history override")
         except Exception as exc:
             return self._set_override_error(
-                f"Override failed: {str(exc)[:160]}")
+                tr('Override failed: {arg0}', 'AppController').format(arg0=(str(exc)[:160])))
         if stored is None:
             return self._set_override_error(
-                "Override failed: invalid source text")
+                tr("Override failed: invalid source text", 'AppController'))
         if not self.history_model.updateEntry(
                 int(row), clean, provider="memory", src_lang=sl,
                 dst_lang=dl, edited=True):
             return self._set_override_error(
-                "Override failed: history line is no longer available")
+                tr("Override failed: history line is no longer available", 'AppController'))
         try:
             self.history.save()
         except Exception:
@@ -4181,7 +4215,7 @@ class AppController(QObject):
         self._override_error = ""
         self._sync_after_override(
             src_text, clean, sl, dl, row_entry=entry)
-        self.toastRequested.emit("Override saved to translation memory")
+        self.toastRequested.emit(tr("Override saved to translation memory", 'AppController'))
         return True
 
     @Slot(int, str, result=bool)
@@ -4208,21 +4242,21 @@ class AppController(QObject):
         dst_text = str(dst or "").strip()
         if not src_text or not dst_text:
             return self._set_override_error(
-                "Source and translation cannot be empty")
+                tr("Source and translation cannot be empty", 'AppController'))
         sl, dl = self._override_langs(src_text, src_lang, dst_lang)
         if not sl or not dl:
             return self._set_override_error(
-                "Select source and target languages before saving an override")
+                tr("Select source and target languages before saving an override", 'AppController'))
         try:
             stored = self.translation_memory.add(
                 sl, dl, src_text, dst_text, provider="memory",
                 note="user override")
         except Exception as exc:
             return self._set_override_error(
-                f"Override failed: {str(exc)[:160]}")
+                tr('Override failed: {arg0}', 'AppController').format(arg0=(str(exc)[:160])))
         if stored is None:
             return self._set_override_error(
-                "Override failed: invalid source text")
+                tr("Override failed: invalid source text", 'AppController'))
         try:
             for row in range(self.history_model.rowCount()):
                 e = self.history_model.entryAt(row)
@@ -4239,7 +4273,7 @@ class AppController(QObject):
             row_entry=self.history.last() if (
                 self.history.last() is not None
                 and self.history.last().src.strip() == src_text) else None)
-        self.toastRequested.emit("Override saved to translation memory")
+        self.toastRequested.emit(tr("Override saved to translation memory", 'AppController'))
         return True
 
     @Slot(str, result=bool)
@@ -4249,7 +4283,7 @@ class AppController(QObject):
             return False
         src_text = self._last_src.strip()
         if not src_text:
-            return self._set_override_error("No translation to edit yet")
+            return self._set_override_error(tr("No translation to edit yet", 'AppController'))
         return self.saveTranslationOverride(
             src_text, new_dst, self._last_src_lang)
 
@@ -4262,11 +4296,11 @@ class AppController(QObject):
         try:
             removed = self.translation_memory.remove(src_lang, dst_lang, src)
         except Exception as exc:
-            self.toastRequested.emit(f"Override removal failed: {str(exc)[:160]}")
+            self.toastRequested.emit(tr('Override removal failed: {arg0}', 'AppController').format(arg0=(str(exc)[:160])))
             return False
         if removed:
             self._refresh_tm_ui()
-            self.toastRequested.emit("Translation memory entry removed")
+            self.toastRequested.emit(tr("Translation memory entry removed", 'AppController'))
         return bool(removed)
 
     @Slot(result=bool)
@@ -4276,10 +4310,10 @@ class AppController(QObject):
         try:
             self.translation_memory.clear()
         except Exception as exc:
-            self.toastRequested.emit(f"Translation memory clear failed: {str(exc)[:160]}")
+            self.toastRequested.emit(tr('Translation memory clear failed: {arg0}', 'AppController').format(arg0=(str(exc)[:160])))
             return False
         self._refresh_tm_ui()
-        self.toastRequested.emit("Translation memory cleared")
+        self.toastRequested.emit(tr("Translation memory cleared", 'AppController'))
         return True
 
     def translationMemoryEntries(self, query: str = "", src_lang: str = "",
@@ -4299,7 +4333,7 @@ class AppController(QObject):
             return
         source = str(path or "").strip()
         if not source:
-            self.toastRequested.emit("No translation memory file selected")
+            self.toastRequested.emit(tr("No translation memory file selected", 'AppController'))
             return
         self._tm_import_id += 1
         req_id = self._tm_import_id
@@ -4313,7 +4347,7 @@ class AppController(QObject):
             return
         dest = str(path or "").strip()
         if not dest:
-            self.toastRequested.emit("No export path selected")
+            self.toastRequested.emit(tr("No export path selected", 'AppController'))
             return
         if kind == "auto" or not kind:
             low = dest.lower()
@@ -4331,7 +4365,7 @@ class AppController(QObject):
             return
         self._refresh_tm_ui()
         self.toastRequested.emit(str(message or (
-            "Translation memory imported" if ok else "Translation memory import failed")))
+            tr("Translation memory imported", 'AppController') if ok else tr("Translation memory import failed", 'AppController'))))
 
     @Slot(int, bool, str, object)
     def _on_tm_export_ready(self, request_id: int, ok: bool,
@@ -4339,7 +4373,7 @@ class AppController(QObject):
         if self._shutdown_done or request_id != self._tm_export_id:
             return
         self.toastRequested.emit(str(message or (
-            "Translation memory exported" if ok else "Translation memory export failed")))
+            tr("Translation memory exported", 'AppController') if ok else tr("Translation memory export failed", 'AppController'))))
 
     @Slot(int, object)
     def _on_tm_stats_ready(self, request_id: int, stats) -> None:
@@ -4356,7 +4390,7 @@ class AppController(QObject):
                 str(Path.home()),
                 "Translation memory (*.csv *.tmx *.xml);;CSV (*.csv);;TMX (*.tmx *.xml);;All (*)")
         except Exception as exc:
-            self.toastRequested.emit(f"Import dialog failed: {exc}")
+            self.toastRequested.emit(tr('Import dialog failed: {arg0}', 'AppController').format(arg0=(exc)))
             return
         if not path:
             return
@@ -4374,7 +4408,7 @@ class AppController(QObject):
                 str(Path.home() / "crescent-memory.csv"),
                 "CSV (*.csv);;TMX (*.tmx *.xml)")
         except Exception as exc:
-            self.toastRequested.emit(f"Export dialog failed: {exc}")
+            self.toastRequested.emit(tr('Export dialog failed: {arg0}', 'AppController').format(arg0=(exc)))
             return
         if not path:
             return
@@ -4401,7 +4435,7 @@ class AppController(QObject):
         self._ignore_clipboard_text(text or "")
         try:
             QGuiApplication.clipboard().setText(text or "")
-            self.toastRequested.emit("Copied")
+            self.toastRequested.emit(tr("Copied", 'AppController'))
         except Exception:
             pass
         # Best-effort Wayland-native copy too (Qt clipboard can miss on wlr).
@@ -4416,21 +4450,21 @@ class AppController(QObject):
         """Luna simultaneous display: run every enabled engine on last src."""
         text = (self._last_src or "").strip()
         if not text:
-            self.toastRequested.emit("Nothing to compare yet — translate something first")
+            self.toastRequested.emit(tr("Nothing to compare yet — translate something first", 'AppController'))
             return
         if self._busy:
-            self.toastRequested.emit("Busy — try again in a moment")
+            self.toastRequested.emit(tr("Busy — try again in a moment", 'AppController'))
             return
         dst = (self.cfg.dst_for(self.profile) or "").strip()
         if not dst:
             self.toastRequested.emit(
-                "No target language set — select a target language in the header or Settings → Translation"
+                tr("No target language set — select a target language in the header or Settings → Translation", 'AppController')
             )
             return
         src, _ = self.cfg.resolve_src_lang(self.profile, text)
         if not src:
             self.toastRequested.emit(
-                "No source language set — select a source language or enable Auto-detect"
+                tr("No source language set — select a source language or enable Auto-detect", 'AppController')
             )
             return
         # All foreground jobs share one id sequence, including the worker's
@@ -4446,7 +4480,7 @@ class AppController(QObject):
     def _set_quick_error(self, message: str, *, toast: bool = False) -> None:
         self._quick_error = str(message or "")
         if self._quick_job_id is None:
-            self._quick_status = "Failed" if self._quick_error else ""
+            self._quick_status = tr("Failed", 'AppController') if self._quick_error else ""
         self.stateChanged.emit()
         if toast and self._quick_error:
             self.toastRequested.emit(self._quick_error)
@@ -4466,13 +4500,13 @@ class AppController(QObject):
     def _quick_initial_status(self, job: dict) -> str:
         kind = str(job.get("kind") or "")
         if kind == "image":
-            return "Recognizing image…"
+            return tr("Recognizing image…", "AppController")
         if "path" in job:
             name = Path(str(job.get("path") or "")).name or "file"
-            return f"Translating {name}…"
+            return tr("Translating {name}…", "AppController").format(name=name)
         if str(job.get("engine") or "") == "clipboard":
-            return "Translating clipboard…"
-        return "Translating text…"
+            return tr("Translating clipboard…", "AppController")
+        return tr("Translating text…", "AppController")
 
     def _cancel_quick_job(self) -> bool:
         job_id = self._quick_job_id
@@ -4487,7 +4521,7 @@ class AppController(QObject):
             self._busy = False
             self._stage = "idle"
             self._quick_progress = _empty_quick_progress("cancelled")
-            self._quick_status = "Cancelled"
+            self._quick_status = tr("Cancelled", 'AppController')
             self._quick_error = ""
             return True
         return False
@@ -4543,7 +4577,8 @@ class AppController(QObject):
         if self._shutdown_done or not self._quick_error:
             return
         self._quick_error = ""
-        if self._quick_job_id is None and self._quick_status == "Failed":
+        if self._quick_job_id is None and self._quick_status in (
+                "Failed", tr("Failed", "AppController")):
             self._quick_status = ""
         self.stateChanged.emit()
 
@@ -4562,10 +4597,10 @@ class AppController(QObject):
         try:
             text = self._clipboard_text()
         except Exception as exc:
-            self._set_quick_error(f"Clipboard read failed: {exc}")
+            self._set_quick_error(tr('Clipboard read failed: {arg0}', 'AppController').format(arg0=(exc)))
             return ""
         if not text:
-            self._set_quick_error("Clipboard is empty")
+            self._set_quick_error(tr("Clipboard is empty", 'AppController'))
             return ""
         if self._quick_error:
             self._quick_error = ""
@@ -4578,7 +4613,7 @@ class AppController(QObject):
             return
         clean = (text or "").strip()
         if not clean:
-            self._set_quick_error("Enter some text to translate")
+            self._set_quick_error(tr("Enter some text to translate", 'AppController'))
             return
         self._queue_input({"text": clean, "engine": "text"}, quick=True)
 
@@ -4589,10 +4624,10 @@ class AppController(QObject):
         try:
             text = self._clipboard_text()
         except Exception as exc:
-            self._set_quick_error(f"Clipboard read failed: {exc}", toast=True)
+            self._set_quick_error(tr('Clipboard read failed: {arg0}', 'AppController').format(arg0=(exc)), toast=True)
             return
         if not text:
-            self._set_quick_error("Clipboard is empty")
+            self._set_quick_error(tr("Clipboard is empty", 'AppController'))
             return
         self._queue_input(
             {"text": text, "engine": "clipboard"}, quick=True)
@@ -4625,7 +4660,7 @@ class AppController(QObject):
                 f"Text or images ({texts} {images});;"
                 f"Images ({images});;Text ({texts});;All (*)")
         except Exception as exc:
-            self._set_quick_error(f"File dialog failed: {exc}", toast=True)
+            self._set_quick_error(tr('File dialog failed: {arg0}', 'AppController').format(arg0=(exc)), toast=True)
             return
         if path:
             self.quickTranslateFile(path)
@@ -4639,7 +4674,7 @@ class AppController(QObject):
                 None, "Translate image", str(Path.home()),
                 f"Images ({images});;All (*)")
         except Exception as exc:
-            self._set_quick_error(f"File dialog failed: {exc}", toast=True)
+            self._set_quick_error(tr('File dialog failed: {arg0}', 'AppController').format(arg0=(exc)), toast=True)
             return
         if path:
             self.quickTranslateImage(path)
@@ -4670,7 +4705,7 @@ class AppController(QObject):
         paths = self._local_file_paths(urls)
         if not paths:
             self._set_quick_error(
-                "Drop an image file or subtitle/text file", toast=True)
+                tr("Drop an image file or subtitle/text file", 'AppController'), toast=True)
             return
         path = paths[0]
         if is_image_path(path):
@@ -4679,7 +4714,7 @@ class AppController(QObject):
             self.quickTranslateFile(path)
         else:
             self._set_quick_error(
-                "Drop an image file or subtitle/text file", toast=True)
+                tr("Drop an image file or subtitle/text file", 'AppController'), toast=True)
 
     @Slot()
     def readClipboard(self) -> None:
@@ -4687,10 +4722,10 @@ class AppController(QObject):
         try:
             text = self._clipboard_text()
         except Exception as e:
-            self.toastRequested.emit(f"Clipboard read failed: {e}")
+            self.toastRequested.emit(tr('Clipboard read failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not text:
-            self.toastRequested.emit("Clipboard is empty")
+            self.toastRequested.emit(tr("Clipboard is empty", 'AppController'))
             return
         self._translate_text(text, engine="clipboard")
 
@@ -4706,7 +4741,7 @@ class AppController(QObject):
                 f"Text or images ({texts} {images});;Images ({images});;"
                 f"Text ({texts});;All (*)")
         except Exception as e:
-            self.toastRequested.emit(f"File dialog failed: {e}")
+            self.toastRequested.emit(tr('File dialog failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not path:
             return
@@ -4722,7 +4757,7 @@ class AppController(QObject):
                 None, "Translate image", str(Path.home()),
                 f"Images ({images});;All (*)")
         except Exception as e:
-            self.toastRequested.emit(f"File dialog failed: {e}")
+            self.toastRequested.emit(tr('File dialog failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if path:
             self.translateImage(path)
@@ -4749,7 +4784,7 @@ class AppController(QObject):
         if self._shutdown_done:
             return
         if self._busy:
-            self.toastRequested.emit("Busy — try again in a moment")
+            self.toastRequested.emit(tr("Busy — try again in a moment", 'AppController'))
             return
         try:
             x, y, w, h = (int(v) for v in rect)
@@ -4777,7 +4812,7 @@ class AppController(QObject):
         if self._shutdown_done:
             return
         if self._busy:
-            self.toastRequested.emit("Busy — try again in a moment")
+            self.toastRequested.emit(tr("Busy — try again in a moment", 'AppController'))
             return
         window_local = bool(self.portalPinned and self._portal_source() == "window")
         portal_frame = None
@@ -4790,7 +4825,7 @@ class AppController(QObject):
                 full = svc.grab_full(portal_frame)
                 if full is None:
                     self.toastRequested.emit(
-                        "No window frame yet — wait a second and retry")
+                        tr("No window frame yet — wait a second and retry", 'AppController'))
                     return
                 rect = RegionDialog().pick_from_image(full.png)
             else:
@@ -4798,7 +4833,7 @@ class AppController(QObject):
                 if rect and self.portalPinned:
                     portal_frame = self._live_portal_frame()
         except Exception as e:
-            self.toastRequested.emit(f"Region picker failed: {e}")
+            self.toastRequested.emit(tr('Region picker failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not rect:
             return
@@ -4822,7 +4857,7 @@ class AppController(QObject):
             return
         paths = self._local_file_paths(urls)
         if not paths:
-            self.toastRequested.emit("Drop an image file or text file")
+            self.toastRequested.emit(tr("Drop an image file or text file", 'AppController'))
             return
         path = paths[0]
         if is_image_path(path):
@@ -4830,7 +4865,7 @@ class AppController(QObject):
         elif path.lower().endswith(FILE_TRANSLATION_EXTENSIONS):
             self.translateFile(path)
         else:
-            self.toastRequested.emit("Drop an image file or text file")
+            self.toastRequested.emit(tr("Drop an image file or text file", 'AppController'))
 
     def _translate_text(self, text: str, engine: str = "text") -> None:
         """Queue arbitrary text without running capture or OCR."""
@@ -4846,7 +4881,7 @@ class AppController(QObject):
         if self._shutdown_done:
             return False
         if self._busy:
-            message = "Busy — try again in a moment"
+            message = tr("Busy — try again in a moment", 'AppController')
             self.toastRequested.emit(message)
             if quick:
                 self._quick_error = message
@@ -4907,11 +4942,13 @@ class AppController(QObject):
         if total > 0:
             name = Path(self._quick_job_path).name if self._quick_job_path else ""
             if stage == "done":
-                self._quick_status = self._quick_message or "Done"
+                self._quick_status = self._quick_message or tr("Done", "AppController")
             elif stage == "writing":
-                self._quick_status = f"Writing output… {total}/{total}"
+                self._quick_status = tr("Writing output… {completed}/{total}", "AppController").format(
+                    completed=total, total=total)
             else:
-                prefix = f"Translating {name}" if name else "Translating"
+                prefix = (tr("Translating {name}", "AppController").format(name=name)
+                          if name else tr("Translating", "AppController"))
                 self._quick_status = f"{prefix}… {completed}/{total}"
         self.stateChanged.emit()
 
@@ -4929,16 +4966,16 @@ class AppController(QObject):
         if is_quick:
             self._quick_job_id = None
         if not isinstance(result, dict):
-            result = {"error": "Invalid translation result"}
+            result = {"error": tr("Invalid translation result", "AppController")}
         if result.get("error"):
-            message = str(result.get("error") or "Translation failed")
-            title = result.get("title", "Translation failed")
+            message = str(result.get("error") or tr("Translation failed", "AppController"))
+            title = result.get("title", tr("Translation failed", "AppController"))
             self._set_error(message)
             self.errorRaised.emit(title, message)
             self.toastRequested.emit(f"{title}: {message}")
             if is_quick:
                 self._quick_error = message
-                self._quick_status = "Failed"
+                self._quick_status = tr("Failed", 'AppController')
                 progress = dict(self._quick_progress)
                 progress["stage"] = "error"
                 progress["indeterminate"] = False
@@ -4966,7 +5003,7 @@ class AppController(QObject):
                 self._quick_provider = provider
                 self._quick_message = str(result.get("message") or "")
                 self._quick_error = ""
-                self._quick_status = self._quick_message or "Translated"
+                self._quick_status = self._quick_message or tr("Translated", 'AppController')
                 progress = dict(self._quick_progress)
                 total = int(progress.get("total", 0) or 0)
                 progress["stage"] = "done"
@@ -5096,7 +5133,7 @@ class AppController(QObject):
             if text:
                 self.speakText(text)
         except Exception as exc:
-            message = f"Auto-read failed: {str(exc).strip() or type(exc).__name__}"
+            message = tr('Auto-read failed: {arg0}', 'AppController').format(arg0=(str(exc).strip() or type(exc).__name__))
             self._tts_error = message
             self.ttsChanged.emit()
             self.toastRequested.emit(message)
@@ -5107,7 +5144,7 @@ class AppController(QObject):
         window_local = self.portalPinned and self._portal_source() == "window"
         if self.profile.region.valid() and bool(self.profile.region_window_local) != bool(window_local):
             self.toastRequested.emit(
-                "Extra regions must match the main region's coordinate space — pick the main region again first")
+                tr("Extra regions must match the main region's coordinate space — pick the main region again first", 'AppController'))
             return
         try:
             from .selector import RegionDialog
@@ -5116,13 +5153,13 @@ class AppController(QObject):
                 svc.backend = (self.cfg.capture_backend or "auto").strip().lower()
                 full = svc.grab_full(self._live_portal_frame())
                 if full is None:
-                    self.toastRequested.emit("No window frame yet — wait a second and retry")
+                    self.toastRequested.emit(tr("No window frame yet — wait a second and retry", 'AppController'))
                     return
                 rect = RegionDialog().pick_from_image(full.png)
             else:
                 rect = RegionDialog().pick()
         except Exception as e:
-            self.toastRequested.emit(f"Region picker failed: {e}")
+            self.toastRequested.emit(tr('Region picker failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not rect:
             return
@@ -5137,7 +5174,7 @@ class AppController(QObject):
         self.profile.save()
         self._configure_worker()
         self._apply_overlay()
-        self.toastRequested.emit(f"Added region {len(regs)} — polling {1 + len(regs)} regions")
+        self.toastRequested.emit(tr('Added region {arg0} — polling {arg1} regions', 'AppController').format(arg0=(len(regs)), arg1=(1 + len(regs))))
         self.stateChanged.emit()
 
     @Slot()
@@ -5146,7 +5183,7 @@ class AppController(QObject):
         self.profile.save()
         self._configure_worker()
         self._apply_overlay()
-        self.toastRequested.emit("Extra regions cleared")
+        self.toastRequested.emit(tr("Extra regions cleared", 'AppController'))
         self.stateChanged.emit()
 
     @Slot(str)
@@ -5164,9 +5201,9 @@ class AppController(QObject):
             else:
                 self._stop_clipboard_watch()
         labels = {
-            "ocr": "Input mode: OCR",
-            "hook": "Input mode: Text Hook",
-            "clipboard": "Input mode: Clipboard Watch",
+            "ocr": tr("Input mode: OCR", "AppController"),
+            "hook": tr("Input mode: Text Hook", "AppController"),
+            "clipboard": tr("Input mode: Clipboard Watch", "AppController"),
         }
         self.toastRequested.emit(labels[val])
         self.stateChanged.emit()
@@ -5195,7 +5232,7 @@ class AppController(QObject):
             watcher.attach("clipboard", _on_clip)
             self._clipboard_watcher = watcher
         except Exception as e:
-            self.toastRequested.emit(f"Clipboard watch failed: {e}")
+            self.toastRequested.emit(tr('Clipboard watch failed: {arg0}', 'AppController').format(arg0=(e)))
 
     def _stop_clipboard_watch(self) -> None:
         w, self._clipboard_watcher = self._clipboard_watcher, None
@@ -5244,7 +5281,7 @@ class AppController(QObject):
         codes = [h.strip() for h in (hooks or "").splitlines() if h.strip()][:32]
         self.profile.hook_codes = codes
         self.profile.save()
-        self.toastRequested.emit("Game info saved")
+        self.toastRequested.emit(tr("Game info saved", 'AppController'))
         self.stateChanged.emit()
 
     # -- hooks (native + Wine/Proton) -------------------------------------
@@ -5334,10 +5371,10 @@ class AppController(QObject):
                 rows.append(d)
             self._hook_processes = rows
             if not rows:
-                self.toastRequested.emit("No attachable processes found")
+                self.toastRequested.emit(tr("No attachable processes found", 'AppController'))
         except Exception as e:
             self._hook_processes = []
-            self.toastRequested.emit(f"Process list failed: {e}")
+            self.toastRequested.emit(tr('Process list failed: {arg0}', 'AppController').format(arg0=(e)))
         self.stateChanged.emit()
 
     @Slot()
@@ -5358,11 +5395,11 @@ class AppController(QObject):
             copied = install_bundled_bridge(dest)
             if copied:
                 self.toastRequested.emit(
-                    f"Installed bundled bridge ({len(copied)} file(s)) in {dest}")
+                    tr('Installed bundled bridge ({arg0} file(s)) in {arg1}', 'AppController').format(arg0=(len(copied)), arg1=(dest)))
             else:
-                self.toastRequested.emit("No bundled bridge files found to install")
+                self.toastRequested.emit(tr("No bundled bridge files found to install", 'AppController'))
         except Exception as e:
-            self.toastRequested.emit(f"Bridge install failed: {e}")
+            self.toastRequested.emit(tr('Bridge install failed: {arg0}', 'AppController').format(arg0=(e)))
         self._refresh_capabilities()
         self.stateChanged.emit()
 
@@ -5391,8 +5428,8 @@ class AppController(QObject):
         self._profile_autoswitch_last_sig = None
         self._apply_profile_watch_timer()
         self.toastRequested.emit(
-            "Profile auto-switch enabled" if val
-            else "Profile auto-switch disabled")
+            tr("Profile auto-switch enabled", 'AppController') if val
+            else tr("Profile auto-switch disabled", 'AppController'))
         self.stateChanged.emit()
 
     def _ordered_profiles_for_autoswitch(self) -> list[tuple[str, str]]:
@@ -5452,7 +5489,7 @@ class AppController(QObject):
                 self._profile_autoswitch_internal = False
             names = ", ".join(target.process_names) or "running process"
             self.toastRequested.emit(
-                f"Auto-switched profile: {target.profile} ({names})")
+                tr('Auto-switched profile: {arg0} ({arg1})', 'AppController').format(arg0=(target.profile), arg1=(names)))
             return target.profile
         except Exception:
             return None
@@ -5504,9 +5541,9 @@ class AppController(QObject):
             mgr = self._ensure_hook_manager(backend=be)
             mgr.start("LD_PRELOAD")
             self._sync_hook_threads()
-            self.toastRequested.emit("Hook listener ready for --launch-hook games")
+            self.toastRequested.emit(tr("Hook listener ready for --launch-hook games", 'AppController'))
         except Exception as e:
-            self.toastRequested.emit(f"Preload listener failed: {e}")
+            self.toastRequested.emit(tr('Preload listener failed: {arg0}', 'AppController').format(arg0=(e)))
         self.stateChanged.emit()
 
     @Slot(str)
@@ -5536,9 +5573,9 @@ class AppController(QObject):
             self._sync_hook_threads()
             if self._running and self._use_hook_only() and getattr(backend, "name", "") == "procmem":
                 self._timer.start(self.cfg.fast_tick_for(self.profile))
-            self.toastRequested.emit(f"Hook attached: {st.process or st.pid or target}")
+            self.toastRequested.emit(tr('Hook attached: {arg0}', 'AppController').format(arg0=(st.process or st.pid or target)))
         except Exception as e:
-            self.toastRequested.emit(f"Hook attach failed: {e}")
+            self.toastRequested.emit(tr('Hook attach failed: {arg0}', 'AppController').format(arg0=(e)))
         self.stateChanged.emit()
 
     @Slot()
@@ -5550,9 +5587,9 @@ class AppController(QObject):
             self._hook_search_results = []
             self._pending_hook_text = None
             self._hook_last_translated = ""
-            self.toastRequested.emit("Hook detached")
+            self.toastRequested.emit(tr("Hook detached", 'AppController'))
         except Exception as e:
-            self.toastRequested.emit(f"Hook detach failed: {e}")
+            self.toastRequested.emit(tr('Hook detach failed: {arg0}', 'AppController').format(arg0=(e)))
         self.stateChanged.emit()
 
     @Slot(str, bool)
@@ -5566,13 +5603,13 @@ class AppController(QObject):
     @Slot()
     def saveSelectedHookThreads(self) -> None:
         if self._hook is None:
-            self.toastRequested.emit("Attach a hook first")
+            self.toastRequested.emit(tr("Attach a hook first", 'AppController'))
             return
         sigs = self._hook.selected_signatures()
         self.profile.hook_selected_threads = sigs
         self.profile.save()
         self.toastRequested.emit(
-            f"Saved {len(sigs)} thread signature{'s' if len(sigs) != 1 else ''} to profile")
+            tr('Saved {arg0} thread signature{arg1} to profile', 'AppController').format(arg0=(len(sigs)), arg1=('s' if len(sigs) != 1 else '')))
         self.stateChanged.emit()
 
     @Slot(str)
@@ -5581,7 +5618,7 @@ class AppController(QObject):
         clean = (code or "").strip()
         ok, err = validate_hook_code(clean)
         if not ok:
-            self.toastRequested.emit(f"Invalid hook code: {err}")
+            self.toastRequested.emit(tr('Invalid hook code: {arg0}', 'AppController').format(arg0=(err)))
             return
         codes = list(self.profile.hook_codes or [])
         if clean not in codes:
@@ -5592,22 +5629,22 @@ class AppController(QObject):
             try:
                 inserted = self._hook.insert_hook_code(clean)
                 self.toastRequested.emit(
-                    f"Hook code applied: {clean}" if inserted
-                    else f"Saved hook code (live insert unsupported on {self.hookBackendActive})")
+                    tr('Hook code applied: {arg0}', 'AppController').format(arg0=(clean)) if inserted
+                    else tr('Saved hook code (live insert unsupported on {arg0})', 'AppController').format(arg0=(self.hookBackendActive)))
             except Exception as e:
-                self.toastRequested.emit(f"Hook code failed: {e}")
+                self.toastRequested.emit(tr('Hook code failed: {arg0}', 'AppController').format(arg0=(e)))
         else:
-            self.toastRequested.emit(f"Saved hook code: {clean}")
+            self.toastRequested.emit(tr('Saved hook code: {arg0}', 'AppController').format(arg0=(clean)))
         self.stateChanged.emit()
 
     @Slot(str)
     def searchHookText(self, query: str) -> None:
         q = (query or "").strip()
         if not q:
-            self.toastRequested.emit("Enter text visible on screen to search")
+            self.toastRequested.emit(tr("Enter text visible on screen to search", 'AppController'))
             return
         if self._hook is None or not self.hookAttached:
-            self.toastRequested.emit("Attach to a process before searching hooks")
+            self.toastRequested.emit(tr("Attach to a process before searching hooks", 'AppController'))
             return
         mgr = self._hook
         ctrl = self
@@ -5627,7 +5664,7 @@ class AppController(QObject):
         if self._shutdown_done:
             return
         self._hook_search_results = list(hits or [])
-        self.toastRequested.emit(f"Found {len(self._hook_search_results)} hook candidate(s)")
+        self.toastRequested.emit(tr('Found {arg0} hook candidate(s)', 'AppController').format(arg0=(len(self._hook_search_results))))
         self.stateChanged.emit()
 
     def _poll_hook(self) -> None:
@@ -5681,7 +5718,7 @@ class AppController(QObject):
             try:
                 raw = voices_mod.voice_id_from_url(raw)
             except Exception as exc:
-                message = str(exc) or "Invalid Piper voice URL"
+                message = str(exc) or tr("Invalid Piper voice URL", 'AppController')
                 self._piper_error = message
                 self.piperChanged.emit()
                 self.toastRequested.emit(message)
@@ -5689,20 +5726,20 @@ class AppController(QObject):
         try:
             vid = voices_mod.normalize_piper_voice_id(raw)
         except Exception as exc:
-            message = str(exc) or "Invalid Piper voice id"
+            message = str(exc) or tr("Invalid Piper voice id", 'AppController')
             self._piper_error = message
             self.piperChanged.emit()
             self.toastRequested.emit(message)
             return False
         if self._piper_busy:
             self.toastRequested.emit(
-                "Another Piper voice operation is already running")
+                tr("Another Piper voice operation is already running", 'AppController'))
             return False
         self._piper_download_id += 1
         self._piper_busy = True
         self._piper_operation = "download"
         self._piper_progress = 0.0
-        self._piper_stage = "Queued"
+        self._piper_stage = tr("Queued", 'AppController')
         self._piper_error = ""
         self.piperChanged.emit()
         self.piperDownloadRequested.emit(
@@ -5715,20 +5752,20 @@ class AppController(QObject):
             return False
         raw_path = str(path or "").strip()
         if not raw_path:
-            message = "Choose a Piper .onnx model file to import"
+            message = tr("Choose a Piper .onnx model file to import", 'AppController')
             self._piper_error = message
             self.piperChanged.emit()
             self.toastRequested.emit(message)
             return False
         if self._piper_busy:
             self.toastRequested.emit(
-                "Another Piper voice operation is already running")
+                tr("Another Piper voice operation is already running", 'AppController'))
             return False
         self._piper_import_id += 1
         self._piper_busy = True
         self._piper_operation = "import"
         self._piper_progress = 0.0
-        self._piper_stage = "Queued"
+        self._piper_stage = tr("Queued", 'AppController')
         self._piper_error = ""
         self.piperChanged.emit()
         self.piperImportRequested.emit(
@@ -5741,20 +5778,20 @@ class AppController(QObject):
             return False
         raw = str(voice_id or "").strip()
         if not raw:
-            message = "Piper voice id is required"
+            message = tr("Piper voice id is required", 'AppController')
             self._piper_error = message
             self.piperChanged.emit()
             self.toastRequested.emit(message)
             return False
         if self._piper_busy:
             self.toastRequested.emit(
-                "Another Piper voice operation is already running")
+                tr("Another Piper voice operation is already running", 'AppController'))
             return False
         self._piper_remove_id += 1
         self._piper_busy = True
         self._piper_operation = "remove"
         self._piper_progress = 0.0
-        self._piper_stage = "Queued"
+        self._piper_stage = tr("Queued", 'AppController')
         self._piper_error = ""
         self.piperChanged.emit()
         self.piperRemoveRequested.emit(self._piper_remove_id, raw)
@@ -5764,7 +5801,7 @@ class AppController(QObject):
     def cancelPiperOperation(self) -> None:
         if self._shutdown_done or not self._piper_busy:
             return
-        self._piper_stage = "Cancelling…"
+        self._piper_stage = tr("Cancelling…", 'AppController')
         self.piperChanged.emit()
         self.piperCancelRequested.emit()
 
@@ -5774,7 +5811,7 @@ class AppController(QObject):
             return
         t = (text or "").strip() or self._last_dst.strip()
         if not t:
-            self.toastRequested.emit("Nothing to speak yet")
+            self.toastRequested.emit(tr("Nothing to speak yet", 'AppController'))
             return
         options = {
             "engine": str(getattr(self.cfg, "tts_engine", "auto") or "auto"),
@@ -5811,7 +5848,7 @@ class AppController(QObject):
             stop()
         except Exception as exc:
             if not self._shutdown_done:
-                self._tts_error = f"Could not stop speech: {exc}"
+                self._tts_error = tr('Could not stop speech: {arg0}', 'AppController').format(arg0=(exc))
                 self.ttsChanged.emit()
                 self.toastRequested.emit(self._tts_error)
 
@@ -5820,7 +5857,7 @@ class AppController(QObject):
         """Re-translate a specific line (from Live or History)."""
         clean = (text or "").strip() or (self._last_src or "").strip()
         if not clean:
-            self.toastRequested.emit("Nothing to re-translate yet")
+            self.toastRequested.emit(tr("Nothing to re-translate yet", 'AppController'))
             return
         self._translate_text(clean, engine="retranslate")
 
@@ -5960,7 +5997,7 @@ class AppController(QObject):
         if self._shutdown_done:
             return
         if self._dict_busy:
-            self.toastRequested.emit("A dictionary operation is already running")
+            self.toastRequested.emit(tr("A dictionary operation is already running", 'AppController'))
             return
         self._dict_download_id += 1
         self._dict_busy = True
@@ -5994,7 +6031,7 @@ class AppController(QObject):
                 "Yomitan dictionary (*.zip);;All files (*)",
             )
         except Exception as exc:
-            self.toastRequested.emit(f"Import dialog failed: {exc}")
+            self.toastRequested.emit(tr('Import dialog failed: {arg0}', 'AppController').format(arg0=(exc)))
             return
         if path:
             self.importYomitan(path)
@@ -6005,10 +6042,10 @@ class AppController(QObject):
             return
         clean = str(path or "").strip()
         if not clean:
-            self.toastRequested.emit("No Yomitan ZIP selected")
+            self.toastRequested.emit(tr("No Yomitan ZIP selected", 'AppController'))
             return
         if self._dict_busy:
-            self.toastRequested.emit("A dictionary operation is already running")
+            self.toastRequested.emit(tr("A dictionary operation is already running", 'AppController'))
             return
         self._dict_import_id += 1
         self._dict_busy = True
@@ -6023,10 +6060,10 @@ class AppController(QObject):
             return
         clean = str(identifier or "").strip()
         if not clean:
-            self.toastRequested.emit("No dictionary selected")
+            self.toastRequested.emit(tr("No dictionary selected", 'AppController'))
             return
         if self._dict_busy:
-            self.toastRequested.emit("A dictionary operation is already running")
+            self.toastRequested.emit(tr("A dictionary operation is already running", 'AppController'))
             return
         self._dict_remove_id += 1
         self._dict_busy = True
@@ -6042,10 +6079,10 @@ class AppController(QObject):
         self._dict_busy = False
         self._dict_operation = ""
         self._dict_error = "" if ok else str(
-            message or "Dictionary operation failed")
+            message or tr("Dictionary operation failed", 'AppController'))
         self._apply_dict_status(status)
         self.toastRequested.emit(str(
-            message or ("Dictionary ready" if ok else "Dictionary operation failed")))
+            message or (tr("Dictionary ready", 'AppController') if ok else tr("Dictionary operation failed", 'AppController'))))
         self.stateChanged.emit()
 
     @Slot(int, bool, str, object)
@@ -6072,10 +6109,10 @@ class AppController(QObject):
             return
         w = (word or "").strip() or (self._last_src.strip().split(" ")[0] if self._last_src else "")
         if not w:
-            self.toastRequested.emit("Nothing to look up")
+            self.toastRequested.emit(tr("Nothing to look up", 'AppController'))
             return
         if self._dict_lookup_busy and w == self._dict_query:
-            self.toastRequested.emit("Dictionary lookup already in progress")
+            self.toastRequested.emit(tr("Dictionary lookup already in progress", 'AppController'))
             return
         self._dict_query = w
         self._dict_lookup_busy = True
@@ -6092,13 +6129,13 @@ class AppController(QObject):
         self._dict_lookup_busy = False
         if err:
             self._dict_results = []
-            message = f"Dictionary failed: {err}"
+            message = tr('Dictionary failed: {arg0}', 'AppController').format(arg0=(err))
             self._dict_lookup_error = message
             self.toastRequested.emit(message)
         else:
             self._dict_results = list(rows or [])
             if not self._dict_results:
-                message = f"No dictionary entry for '{word[:20]}'"
+                message = tr("No dictionary entry for '{arg0}'", 'AppController').format(arg0=(word[:20]))
                 self._dict_lookup_error = message
                 self.toastRequested.emit(message)
             else:
@@ -6199,8 +6236,8 @@ class AppController(QObject):
         if not front or not back:
             self._anki_send_busy = False
             self._anki_send_ok = False
-            self._anki_send_status = "Nothing to send yet"
-            self.toastRequested.emit("Nothing to send yet")
+            self._anki_send_status = tr("Nothing to send yet", 'AppController')
+            self.toastRequested.emit(tr("Nothing to send yet", 'AppController'))
             self.stateChanged.emit()
             return
         common = self._anki_common_payload()
@@ -6213,7 +6250,7 @@ class AppController(QObject):
         self._anki_req_id += 1
         self._anki_send_busy = True
         self._anki_send_ok = False
-        self._anki_send_status = "Sending to Anki…"
+        self._anki_send_status = tr("Sending to Anki…", 'AppController')
         self.stateChanged.emit()
         self.ankiSendRequested.emit(self._anki_req_id, {
             "deck": common["deck"],
@@ -6236,7 +6273,7 @@ class AppController(QObject):
         self._anki_send_busy = False
         self._anki_send_ok = bool(ok)
         self._anki_send_status = str(message or (
-            "Sent to Anki" if ok else "Anki request failed"))
+            tr("Sent to Anki", 'AppController') if ok else tr("Anki request failed", 'AppController')))
         self.toastRequested.emit(self._anki_send_status)
         self.stateChanged.emit()
 
@@ -6260,7 +6297,7 @@ class AppController(QObject):
         self._anki_test_req_id += 1
         self._anki_test_busy = True
         self._anki_test_ok = False
-        self._anki_test_status = "Testing AnkiConnect and note type…"
+        self._anki_test_status = tr("Testing AnkiConnect and note type…", 'AppController')
         self.stateChanged.emit()
         self.ankiTestRequested.emit(
             self._anki_test_req_id, self._anki_test_payload())
@@ -6276,7 +6313,7 @@ class AppController(QObject):
         self._anki_test_busy = False
         self._anki_test_ok = bool(ok)
         self._anki_test_status = str(message or (
-            "Anki connection OK" if ok else "Anki connection test failed"))
+            tr("Anki connection OK", 'AppController') if ok else tr("Anki connection test failed", 'AppController')))
         self.toastRequested.emit(self._anki_test_status)
         self.stateChanged.emit()
 
@@ -6303,12 +6340,12 @@ class AppController(QObject):
                         self.cfg, self.profile, use_cache=True)
                 self._api = ApiServer(port=port, chain_factory=_factory)
                 if self._api.start():
-                    self.toastRequested.emit(f"API listening on 127.0.0.1:{self._api.port}")
+                    self.toastRequested.emit(tr('API listening on 127.0.0.1:{arg0}', 'AppController').format(arg0=(self._api.port)))
                 else:
-                    self.toastRequested.emit("API failed to start")
+                    self.toastRequested.emit(tr("API failed to start", 'AppController'))
                     self._api = None
             except Exception as e:
-                self.toastRequested.emit(f"API failed: {e}")
+                self.toastRequested.emit(tr('API failed: {arg0}', 'AppController').format(arg0=(e)))
                 self._api = None
 
     # -- global trigger shortcut (portal GlobalShortcuts) ------------------
@@ -6350,7 +6387,7 @@ class AppController(QObject):
             )
         except Exception as e:
             self._close_x11_hotkeys()
-            self._global_hotkey_status = f"Global shortcuts unavailable: {e}"
+            self._global_hotkey_status = tr('Global shortcuts unavailable: {arg0}', 'AppController').format(arg0=(e))
             self.toastRequested.emit(self._global_hotkey_status)
             return
 
@@ -6374,7 +6411,7 @@ class AppController(QObject):
             if not want or not shortcuts:
                 self._close_x11_hotkeys()
                 self._global_hotkey_status = (
-                    "No trigger key set — enter a shortcut to bind"
+                    tr("No trigger key set — enter a shortcut to bind", 'AppController')
                     if (want and not shortcuts) else ""
                 )
                 self.stateChanged.emit()
@@ -6388,7 +6425,7 @@ class AppController(QObject):
                 backend = X11GlobalHotkeys()
                 backend.bind_many(shortcuts, self._on_global_shortcut)
             except Exception as e:
-                self._global_hotkey_status = f"X11 hotkeys failed: {e}"
+                self._global_hotkey_status = tr('X11 hotkeys failed: {arg0}', 'AppController').format(arg0=(e))
                 self.toastRequested.emit(self._global_hotkey_status)
                 self.stateChanged.emit()
                 return
@@ -6396,8 +6433,8 @@ class AppController(QObject):
                 self._x11_hotkeys = backend
                 self._x11_trigger_key = bind_key
             combos = ", ".join(s.preferred_trigger for s in shortcuts)
-            self._global_hotkey_status = f"Bound ({combos})"
-            self.toastRequested.emit(f"X11 global hotkeys bound ({combos})")
+            self._global_hotkey_status = tr('Bound ({arg0})', 'AppController').format(arg0=(combos))
+            self.toastRequested.emit(tr('X11 global hotkeys bound ({arg0})', 'AppController').format(arg0=(combos)))
             self.stateChanged.emit()
             return
 
@@ -6411,7 +6448,7 @@ class AppController(QObject):
                 Thread(target=_safe_portal_close, args=(portal,),
                        name="crescent-globalhotkey-close", daemon=True).start()
             self._global_hotkey_status = (
-                "No trigger key set — enter a shortcut to bind" if (want and not seq) else ""
+                tr("No trigger key set — enter a shortcut to bind", 'AppController') if (want and not seq) else ""
             )
             return
         with self._global_portal_lock:
@@ -6423,14 +6460,14 @@ class AppController(QObject):
             Thread(target=_safe_portal_close, args=(portal,),
                    name="crescent-globalhotkey-close", daemon=True).start()
         if not portal_available():
-            self._global_hotkey_status = "Global shortcuts unavailable (needs PyGObject)"
+            self._global_hotkey_status = tr("Global shortcuts unavailable (needs PyGObject)", 'AppController')
             self.toastRequested.emit(
-                "Global shortcuts need PyGObject — the in-app trigger still works")
+                tr("Global shortcuts need PyGObject — the in-app trigger still works", 'AppController'))
             return
         self._global_bind_seq += 1
         bind_seq = self._global_bind_seq
         self._global_binding = True
-        self._global_hotkey_status = f"Waiting for portal confirmation ({seq})…"
+        self._global_hotkey_status = tr('Waiting for portal confirmation ({arg0})…', 'AppController').format(arg0=(seq))
         ctrl = self
 
         def _post_ui(status: str, toast: str) -> None:
@@ -6534,7 +6571,7 @@ class AppController(QObject):
         self.stateChanged.emit()
         portal_frame = self._live_portal_frame() if self.portalPinned else None
         self.selfTestRequested.emit(portal_frame)
-        self.toastRequested.emit("Running self-test…")
+        self.toastRequested.emit(tr("Running self-test…", 'AppController'))
 
     @Slot()
     def refreshDiagnostics(self) -> None:
@@ -6571,9 +6608,9 @@ class AppController(QObject):
                 zip_path=Path(path),
                 diagnostics_text=self._diagnostics_report,
             )
-            self.toastRequested.emit(f"Diagnostics exported → {zip_path.name}")
+            self.toastRequested.emit(tr('Diagnostics exported → {arg0}', 'AppController').format(arg0=(zip_path.name)))
         except Exception as exc:
-            self.toastRequested.emit(f"Diagnostics export failed: {exc}")
+            self.toastRequested.emit(tr('Diagnostics export failed: {arg0}', 'AppController').format(arg0=(exc)))
 
     # -- onboarding wizard -------------------------------------------------
     def _save_onboarding_state(self) -> None:
@@ -6677,7 +6714,7 @@ class AppController(QObject):
         except Exception:
             dups = []
         if dups:
-            self._onboarding_hotkey_error = "Duplicate binding: " + ", ".join(dups)
+            self._onboarding_hotkey_error = tr("Duplicate binding: ", 'AppController') + ", ".join(dups)
         try:
             self.cfg.save()
         except Exception:
@@ -6739,7 +6776,7 @@ class AppController(QObject):
         self._onboarding_done = True
         self._onboarding_hotkey_error = ""
         self._save_onboarding_state()
-        self.toastRequested.emit("Setup skipped — reopen it from Settings → Advanced")
+        self.toastRequested.emit(tr("Setup skipped — reopen it from Settings → Advanced", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -6762,7 +6799,7 @@ class AppController(QObject):
         if self._onboarding_hotkey_error:
             self.toastRequested.emit(self._onboarding_hotkey_error)
         else:
-            self.toastRequested.emit("Setup complete — ready to translate")
+            self.toastRequested.emit(tr("Setup complete — ready to translate", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -6778,7 +6815,7 @@ class AppController(QObject):
         self._onboarding_step = 0
         self._onboarding_hotkey_error = ""
         self._save_onboarding_state()
-        self.toastRequested.emit("Setup wizard opened")
+        self.toastRequested.emit(tr("Setup wizard opened", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -6799,7 +6836,7 @@ class AppController(QObject):
             canonical = next(
                 (lang for lang in LANGUAGES if lang.lower() == v.lower()), None)
             if canonical is None:
-                self.toastRequested.emit(f"Unsupported language: {value}")
+                self.toastRequested.emit(tr('Unsupported language: {arg0}', 'AppController').format(arg0=(value)))
                 return
             v = canonical
         setattr(self.profile, field, v)
@@ -6852,11 +6889,11 @@ class AppController(QObject):
         sample = str(text or "").strip()
         if not sample:
             self._cancel_onboarding_test(clear=True)
-            self._onboarding_test_error = "Enter some text to translate"
+            self._onboarding_test_error = tr("Enter some text to translate", 'AppController')
             self.stateChanged.emit()
             return
         if self._onboarding_test_running:
-            self.toastRequested.emit("Test translation already running")
+            self.toastRequested.emit(tr("Test translation already running", 'AppController'))
             return
         self._sync_onboarding_languages_from_settings()
         self._onboarding_test_id -= 1
@@ -6893,7 +6930,7 @@ class AppController(QObject):
         self._onboarding_test_running = False
         self._onboarding_test_cancel = None
         if not isinstance(result, dict):
-            result = {"error": "Invalid translation result"}
+            result = {"error": tr("Invalid translation result", "AppController")}
         if result.get("error"):
             self._onboarding_test_error = str(result.get("error"))
             self._onboarding_test_dst = ""
@@ -6906,7 +6943,7 @@ class AppController(QObject):
             self._onboarding_test_dst = str(result.get("dst") or "")
             self._onboarding_test_provider = str(result.get("provider") or "")
             if not self._onboarding_test_dst:
-                self._onboarding_test_error = "No translation returned"
+                self._onboarding_test_error = tr("No translation returned", 'AppController')
         self.stateChanged.emit()
 
     @Slot(result=str)
@@ -6928,8 +6965,8 @@ class AppController(QObject):
         self.historyChanged.emit()
         self.resetStateRequested.emit()
         self.toastRequested.emit(
-            f"Context cleared ({n} line{'s' if n != 1 else ''})" if n
-            else "Context already empty")
+            tr('Context cleared ({arg0} line{arg1})', 'AppController').format(arg0=(n), arg1=('s' if n != 1 else '')) if n
+            else tr("Context already empty", 'AppController'))
 
     @Slot()
     def clearError(self) -> None:
@@ -7041,7 +7078,7 @@ class AppController(QObject):
         except Exception as e:
             self.overlay = None
             self._overlay_backend = "none"
-            self._set_error(f"Overlay unavailable: {e}")
+            self._set_error(tr('Overlay unavailable: {arg0}', 'AppController').format(arg0=(e)))
 
     def _wire_hide_on_blur(self) -> None:
         try:
@@ -7082,7 +7119,7 @@ class AppController(QObject):
                 self._overlay_visible = False
                 self._apply_overlay()
                 self.toastRequested.emit(
-                    "Layer-shell overlay exited — switched to Qt fallback overlay")
+                    tr("Layer-shell overlay exited — switched to Qt fallback overlay", 'AppController'))
                 self.stateChanged.emit()
                 return True
             except Exception:
@@ -7346,7 +7383,7 @@ class AppController(QObject):
                         continue
                     break
         else:
-            self.toastRequested.emit("Overlay hidden — translate something first to show it")
+            self.toastRequested.emit(tr("Overlay hidden — translate something first to show it", 'AppController'))
         self.stateChanged.emit()
 
     def _has_profile_position_override(self) -> bool:
@@ -7380,7 +7417,7 @@ class AppController(QObject):
             from .selector import pick_overlay_position
             pos = pick_overlay_position(rect)
         except Exception as e:
-            self.toastRequested.emit(f"Overlay move failed: {e}")
+            self.toastRequested.emit(tr('Overlay move failed: {arg0}', 'AppController').format(arg0=(e)))
             return
         if not pos:
             return
@@ -7409,7 +7446,7 @@ class AppController(QObject):
         self._apply_overlay()
         self._unmute_overlap()
         self._update_overlay_overlap()
-        self.toastRequested.emit("Overlay position saved")
+        self.toastRequested.emit(tr("Overlay position saved", 'AppController'))
         self.stateChanged.emit()
 
     @Slot()
@@ -7505,7 +7542,7 @@ class AppController(QObject):
         except (TypeError, ValueError):
             return self.overlayFontPt
         self._write_overlay_placement(font_pt=value)
-        self.toastRequested.emit(f"Overlay font size: {value} pt")
+        self.toastRequested.emit(tr('Overlay font size: {arg0} pt', 'AppController').format(arg0=(value)))
         return value
 
     @Slot(int, result=int)
@@ -7523,11 +7560,11 @@ class AppController(QObject):
         value = str(anchor or "").strip().lower()
         if value not in ("above", "below", "top", "bottom", "manual",
                          "inplace"):
-            self.toastRequested.emit("Unknown overlay position")
+            self.toastRequested.emit(tr("Unknown overlay position", 'AppController'))
             return False
         self._write_overlay_placement(
             position={"overlay_anchor": value})
-        self.toastRequested.emit(f"Overlay position: {value}")
+        self.toastRequested.emit(tr('Overlay position: {arg0}', 'AppController').format(arg0=(value)))
         return True
 
     @Slot(str, result=bool)

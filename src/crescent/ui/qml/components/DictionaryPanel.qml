@@ -76,7 +76,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
-            text: "Dictionary" + (App.dictQuery ? " · " + App.dictQuery : "")
+            text: qsTr("Dictionary") + (App.dictQuery ? " · " + App.dictQuery : "")
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -85,13 +85,13 @@ ColumnLayout {
         }
         Badge {
             visible: App.dictLookupBusy
-            text: "Looking up…"
+            text: qsTr("Looking up…")
             tone: "accent"
         }
         IconButton {
             visible: root.closeable
             iconName: "x"
-            tooltip: "Close dictionary"
+            tooltip: qsTr("Close dictionary")
             implicitWidth: 22
             implicitHeight: 22
             iconSize: 12
@@ -109,8 +109,8 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 100
             implicitHeight: 30
-            placeholderText: "Look up a word…"
-            Accessible.name: "Dictionary lookup word"
+            placeholderText: qsTr("Look up a word…")
+            Accessible.name: qsTr("Dictionary lookup word")
             onAccepted: {
                 if (text.trim() !== "" && !App.dictLookupBusy)
                     App.lookupWord(text)
@@ -118,7 +118,7 @@ ColumnLayout {
         }
         AppButton {
             objectName: "dictLookupButton"
-            text: App.dictLookupBusy ? "Looking up…" : "Look up"
+            text: App.dictLookupBusy ? qsTr("Looking up…") : qsTr("Look up")
             iconName: "search"
             variant: "secondary"
             compact: true
@@ -133,7 +133,7 @@ ColumnLayout {
         spacing: 8
 
         Text {
-            text: "Source"
+            text: qsTr("Source")
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontMicro
@@ -146,26 +146,26 @@ ColumnLayout {
             implicitHeight: 30
             model: App.dictSourceChoices
             displayFor: function(name) {
-                if (name === "offline") return "Offline only"
-                if (name === "jmdict") return "JMdict/EDICT"
-                if (name === "yomitan") return "Yomitan"
-                if (name === "jisho") return "Jisho (online)"
-                return "Auto"
+                if (name === "offline") return qsTr("Offline only")
+                if (name === "jmdict") return qsTr("JMdict/EDICT")
+                if (name === "yomitan") return qsTr("Yomitan")
+                if (name === "jisho") return qsTr("Jisho (online)")
+                return qsTr("Auto")
             }
-            Accessible.name: "Dictionary source"
+            Accessible.name: qsTr("Dictionary source")
             onActivated: App.setDictSource(model[currentIndex])
         }
         AppSwitch {
             id: tokenizerSwitch
             objectName: "dictTokenizerSwitch"
-            text: "Tokens"
+            text: qsTr("Tokens")
             checked: !!App.dictTokenizerEnabled
             onToggled: App.setDictTokenizerEnabled(checked)
-            Accessible.name: "Japanese tokens and furigana"
+            Accessible.name: qsTr("Japanese tokens and furigana")
         }
         Item { Layout.fillWidth: true }
         Badge {
-            text: App.dictTokenizerAvailable ? "Tokenizer ready" : "Tokenizer unavailable"
+            text: App.dictTokenizerAvailable ? qsTr("Tokenizer ready") : qsTr("Tokenizer unavailable")
             tone: App.dictTokenizerAvailable ? "success" : "muted"
         }
     }
@@ -175,7 +175,7 @@ ColumnLayout {
         spacing: 8
 
         Badge {
-            text: App.dictJmdictAvailable ? "JMdict ready" : "JMdict missing"
+            text: App.dictJmdictAvailable ? qsTr("JMdict ready") : qsTr("JMdict missing")
             tone: App.dictJmdictAvailable ? "success" : "muted"
         }
         Text {
@@ -190,7 +190,7 @@ ColumnLayout {
         }
         AppButton {
             objectName: "dictRefreshButton"
-            text: "Refresh"
+            text: qsTr("Refresh")
             iconName: "refresh-cw"
             variant: "ghost"
             compact: true
@@ -199,8 +199,8 @@ ColumnLayout {
         }
         AppButton {
             objectName: "dictDownloadButton"
-            text: App.dictBusy && App.dictOperation === "download" ? "Downloading…"
-                  : (App.dictJmdictAvailable ? "Update" : "Download")
+            text: App.dictBusy && App.dictOperation === "download" ? qsTr("Downloading…")
+                  : (App.dictJmdictAvailable ? qsTr("Update") : qsTr("Download"))
             iconName: "download"
             variant: "secondary"
             compact: true
@@ -219,8 +219,8 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             text: App.yomitanDictionaries.length === 0
-                  ? "No Yomitan dictionaries imported yet."
-                  : App.yomitanDictionaries.length + " Yomitan dictionary file(s)"
+                  ? qsTr("No Yomitan dictionaries imported yet.")
+                  : App.yomitanDictionaries.length + qsTr(" Yomitan dictionary file(s)")
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -229,7 +229,7 @@ ColumnLayout {
         AppButton {
             objectName: "dictImportButton"
             text: App.dictBusy && App.dictOperation === "import"
-                  ? "Importing…" : "Import ZIP…"
+                  ? qsTr("Importing…") : qsTr("Import ZIP…")
             iconName: "upload"
             variant: "secondary"
             compact: true
@@ -254,14 +254,14 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: (modelData.title || modelData.name || modelData.id || "")
-                          + (modelData.entries ? " · " + modelData.entries + " entries" : "")
+                          + (modelData.entries ? " · " + modelData.entries + qsTr(" entries") : "")
                     color: Colors.colors.textPrimary
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontSmall
                     elide: Text.ElideRight
                 }
                 AppButton {
-                    text: "Remove"
+                    text: qsTr("Remove")
                     variant: "ghostDanger"
                     compact: true
                     enabled: !App.dictBusy
@@ -279,11 +279,11 @@ ColumnLayout {
         Text {
             objectName: "dictBusyText"
             Layout.fillWidth: true
-            text: App.dictOperation === "import" ? "Importing Yomitan dictionary…"
-                  : (App.dictOperation === "remove" ? "Removing Yomitan dictionary…"
-                     : (App.dictOperation === "update" ? "Updating offline dictionary…"
-                        : (App.dictOperation === "download" ? "Downloading offline dictionary…"
-                           : "Dictionary operation in progress…")))
+            text: App.dictOperation === "import" ? qsTr("Importing Yomitan dictionary…")
+                  : (App.dictOperation === "remove" ? qsTr("Removing Yomitan dictionary…")
+                     : (App.dictOperation === "update" ? qsTr("Updating offline dictionary…")
+                        : (App.dictOperation === "download" ? qsTr("Downloading offline dictionary…")
+                           : qsTr("Dictionary operation in progress…"))))
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption
@@ -337,7 +337,7 @@ ColumnLayout {
         Text {
             objectName: "dictLookupProgressText"
             Layout.fillWidth: true
-            text: "Looking up…"
+            text: qsTr("Looking up…")
             color: Colors.colors.textSecondary
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption

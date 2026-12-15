@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .atomicio import atomic_write_bytes, atomic_write_json
+from .i18n import normalize_locale_preference
 
 # API keys are encrypted at rest in config.json. The Fernet key lives in a
 # separate 0600 file in the same directory; config.json can be copied,
@@ -1393,6 +1394,7 @@ class AppConfig:
     onboarding_wizard_version: int = 1
     theme: str = "graphite"  # graphite | mocha | macchiato | frappe | latte | system
     accent: str = "amber"
+    locale: str = "system"  # system | en | tr
     reduce_motion: bool = False  # disable UI transitions/animations
     active_profile: str = "default"
     profile_order: list[str] = field(default_factory=list)  # manual order; empty = creation order
@@ -1413,6 +1415,7 @@ class AppConfig:
 
     def __post_init__(self) -> None:
         _normalize_anki_config(self)
+        self.locale = normalize_locale_preference(getattr(self, "locale", "system"))
         self._provider_diagnostics = list(
             getattr(self, "_provider_diagnostics", []) or [])
         self.enabled_plugins = _normalize_enabled_plugin_ids(
@@ -1571,6 +1574,7 @@ class AppConfig:
             cfg.onboarding_step = max(0, min(4, int(cfg.onboarding_step)))
         except (TypeError, ValueError):
             cfg.onboarding_step = 0
+        cfg.locale = normalize_locale_preference(getattr(cfg, "locale", "system"))
         # Legacy hotkey_trigger -> unified hotkey_capture when customized.
         raw_trigger = str(data.get("hotkey_trigger", "") or "").strip()
         raw_capture = data.get("hotkey_capture")
@@ -1890,6 +1894,7 @@ class AppConfig:
                 raw_translators, cfg, warnings=warnings)
             cfg.providers = providers
             cfg.translators = [p.name for p in providers if p.enabled]
+        cfg.locale = normalize_locale_preference(getattr(cfg, "locale", "system"))
         cfg._provider_diagnostics = warnings
         cfg._legacy_snapshot = _flat_provider_snapshot(cfg)
         return cfg

@@ -28,7 +28,7 @@ RowLayout {
     IconButton {
         iconName: root.revealed ? "eye-off" : "eye"
         tooltip: (root.label !== "" ? root.label + ": " : "")
-                 + (root.revealed ? "hide API key" : "show API key")
+                 + (root.revealed ? qsTr("hide API key") : qsTr("show API key"))
         onClicked: root.revealed = !root.revealed
     }
 
@@ -37,7 +37,7 @@ RowLayout {
         configKey: root.configKey
         secret: !root.revealed
         trimmed: true
-        Accessible.name: root.label !== "" ? root.label : "API key"
-        Accessible.description: root.revealed ? "API key, visible" : "API key, masked"
+        Accessible.name: root.label !== "" ? root.label : qsTr("API key")
+        Accessible.description: root.revealed ? qsTr("API key, visible") : qsTr("API key, masked")
     }
 }

@@ -9,8 +9,8 @@ Card {
     objectName: "profileHookCard"
 
     Layout.fillWidth: true
-    title: "Game & hooks"
-    subtitle: "Textractor / LunaHook for Proton and native Linux games. Use only with offline single-player games."
+    title: qsTr("Game & hooks")
+    subtitle: qsTr("Textractor / LunaHook for Proton and native Linux games. Use only with offline single-player games.")
 
                         Connections {
                             target: App
@@ -30,12 +30,12 @@ Card {
                         SettingRow {
                             resetKey: "input_mode"
                             resetTarget: "profile"
-                            label: "Input mode"
-                            description: "OCR reads the screen region; Text Hook reads dialogue directly from game memory"
+                            label: qsTr("Input mode")
+                            description: qsTr("OCR reads the screen region; Text Hook reads dialogue directly from game memory")
                             AppComboBox {
                                 id: profileInputModeCombo
                                 Layout.preferredWidth: 200
-                                Accessible.name: "Input mode"
+                                Accessible.name: qsTr("Input mode")
                                 model: ["ocr", "hook", "clipboard"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 function syncIndex() {
@@ -52,12 +52,12 @@ Card {
                         SettingRow {
                             resetKey: "hook_backend"
                             resetTarget: "profile"
-                            label: "Hook backend"
-                            description: "Auto picks LunaHook/Textractor for Proton and CDP/Frida for native games"
+                            label: qsTr("Hook backend")
+                            description: qsTr("Auto picks LunaHook/Textractor for Proton and CDP/Frida for native games")
                             AppComboBox {
                                 id: profileHookBackendCombo
                                 Layout.preferredWidth: 200
-                                Accessible.name: "Hook backend"
+                                Accessible.name: qsTr("Hook backend")
                                 model: ["auto", "lunahook", "textractor", "frida", "ldpreload", "cdp", "websocket", "procmem"]
                                 displayFor: function(name) { return Labels.option(name) }
                                 function syncIndex() {
@@ -72,7 +72,7 @@ Card {
                             }
                         }
                         NumericOverride {
-                            label: "Text flush delay"
+                            label: qsTr("Text flush delay")
                             fieldKey: "hook_flush_ms"
                             minimum: 0
                             maximum: 2000
@@ -82,21 +82,21 @@ Card {
                         SettingRow {
                             resetKey: "wine_prefix"
                             resetTarget: "profile"
-                            label: "Proton prefix"
-                            description: "Auto-detected from running Proton process"
+                            label: qsTr("Proton prefix")
+                            description: qsTr("Auto-detected from running Proton process")
                             ProfileSettingField {
                                 Layout.preferredWidth: 220
                                 fieldKey: "wine_prefix"
                                 trimmed: true
-                                placeholderText: "Auto-detect"
+                                placeholderText: qsTr("Auto-detect")
                             }
                         }
                         SettingRow {
-                            label: "Game exe / PID"
+                            label: qsTr("Game exe / PID")
                             AppTextField {
                                 id: gameExeField
                                 Layout.preferredWidth: 220
-                                placeholderText: "game.exe, binary name, or PID"
+                                placeholderText: qsTr("game.exe, binary name, or PID")
                                 Component.onCompleted: text = App.gameExe
                             }
                         }
@@ -104,13 +104,13 @@ Card {
                             Layout.fillWidth: true
                             spacing: 8
                             AppButton {
-                                text: "Save game info"
+                                text: qsTr("Save game info")
                                 variant: "secondary"
                                 onClicked: App.saveGameInfo(gameExeField.text, gameNotesField.text, hookCodesField.text)
                             }
                             AppButton {
                                 id: processesButton
-                                text: "Processes"
+                                text: qsTr("Processes")
                                 variant: "ghost"
                                 onClicked: {
                                     App.refreshHookProcesses()
@@ -118,18 +118,18 @@ Card {
                                 }
                             }
                             AppButton {
-                                text: "Attach"
+                                text: qsTr("Attach")
                                 variant: "primary"
                                 enabled: gameExeField.text.trim().length > 0
                                 onClicked: App.hookAttach(gameExeField.text)
                             }
                             AppButton {
-                                text: "Listen (LD_PRELOAD)"
+                                text: qsTr("Listen (LD_PRELOAD)")
                                 variant: "ghost"
                                 onClicked: App.hookListenPreload()
                             }
                             AppButton {
-                                text: "Detach"
+                                text: qsTr("Detach")
                                 variant: "ghost"
                                 enabled: App.hookAttached
                                 onClicked: App.hookDetach()
@@ -156,8 +156,8 @@ Card {
                                 spacing: 6
                                 Text {
                                     text: App.hookProcesses.length > 0
-                                          ? ("Running processes (" + App.hookProcesses.length + ") — click to fill Game exe")
-                                          : "No running processes found"
+                                          ? (qsTr("Running processes (") + App.hookProcesses.length + qsTr(") — click to fill Game exe"))
+                                          : qsTr("No running processes found")
                                     color: Colors.colors.textSecondary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -216,9 +216,9 @@ Card {
                             }
                         }
                         Text {
-                            text: "Hook: " + (App.hookStatusText === "detached" ? "Detached" : App.hookStatusText)
+                            text: qsTr("Hook: ") + (App.hookStatusText === "detached" ? qsTr("Detached") : App.hookStatusText)
                                   + (App.hookBackendActive ? " · " + App.hookBackendActive : "")
-                                  + (App.hookThreadCount > 0 ? " · " + App.hookThreadCount + " threads" : "")
+                                  + (App.hookThreadCount > 0 ? " · " + App.hookThreadCount + qsTr(" threads") : "")
                             color: Colors.colors.textMuted
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -236,7 +236,7 @@ Card {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Text {
-                                    text: "Hook threads (" + App.hookThreads.count + ")"
+                                    text: qsTr("Hook threads (") + App.hookThreads.count + ")"
                                     color: Colors.colors.textPrimary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontSmall
@@ -246,11 +246,11 @@ Card {
                                 AppTextField {
                                     Layout.preferredWidth: 160
                                     implicitHeight: 28
-                                    placeholderText: "Filter threads…"
+                                    placeholderText: qsTr("Filter threads…")
                                     onTextChanged: App.hookThreads.setFilterText(text)
                                 }
                                 AppButton {
-                                    text: "Save selection"
+                                    text: qsTr("Save selection")
                                     variant: "secondary"
                                     compact: true
                                     enabled: App.hookThreadCount > 0
@@ -268,7 +268,7 @@ Card {
                                 Text {
                                     anchors.centerIn: parent
                                     visible: App.hookThreads.count === 0
-                                    text: "Waiting for dialogue text from game…"
+                                    text: qsTr("Waiting for dialogue text from game…")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -304,7 +304,7 @@ Card {
                                                     implicitHeight: 18
                                                     onClicked: App.selectHookThread(model.threadId, true)
                                                     ToolTip.visible: hovered
-                                                    ToolTip.text: "Toggle multi-thread selection"
+                                                    ToolTip.text: qsTr("Toggle multi-thread selection")
                                                     contentItem: Text {
                                                         text: model.selected ? "●" : "○"
                                                         color: model.selected ? Colors.colors.accent : Colors.colors.textMuted
@@ -339,7 +339,7 @@ Card {
                                                 }
                                             }
                                             Text {
-                                                text: model.preview || "(no text yet)"
+                                                text: model.preview || qsTr("(no text yet)")
                                                 color: Colors.colors.textSecondary
                                                 font.family: Colors.fontFamily
                                                 font.pixelSize: Colors.metrics.fontCaption
@@ -359,7 +359,7 @@ Card {
                             AppTextField {
                                 id: quickHookCodeField
                                 Layout.fillWidth: true
-                                placeholderText: "Add H/R/E code live (e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text)"
+                                placeholderText: qsTr("Add H/R/E code live (e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text)")
                                 font.family: Colors.monoFamily
                                 onAccepted: {
                                     if (text.trim().length > 0) {
@@ -369,7 +369,7 @@ Card {
                                 }
                             }
                             AppButton {
-                                text: "Add code"
+                                text: qsTr("Add code")
                                 variant: "secondary"
                                 enabled: quickHookCodeField.text.trim().length > 0
                                 onClicked: {
@@ -385,11 +385,11 @@ Card {
                             AppTextField {
                                 id: hookSearchField
                                 Layout.fillWidth: true
-                                placeholderText: "Search text visible on screen to find hooks…"
+                                placeholderText: qsTr("Search text visible on screen to find hooks…")
                                 onAccepted: App.searchHookText(text)
                             }
                             AppButton {
-                                text: "Find hooks"
+                                text: qsTr("Find hooks")
                                 variant: "ghost"
                                 enabled: hookSearchField.text.trim().length > 0
                                 onClicked: App.searchHookText(hookSearchField.text)
@@ -415,7 +415,7 @@ Card {
                                     Layout.fillWidth: true
                                 }
                                 AppButton {
-                                    text: "Use"
+                                    text: qsTr("Use")
                                     variant: "ghost"
                                     compact: true
                                     onClicked: App.addHookCode(String(modelData.hook_code || ""))
@@ -424,7 +424,7 @@ Card {
                         }
 
                         Text {
-                            text: "Saved hook codes · one H/R/E code per line"
+                            text: qsTr("Saved hook codes · one H/R/E code per line")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption
@@ -435,13 +435,13 @@ Card {
                             id: hookCodesField
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(64, contentHeight + topPadding + bottomPadding)
-                            placeholderText: "HS4@401000"
+                            placeholderText: qsTr("HS4@401000")
                             font.family: Colors.monoFamily
                             font.pixelSize: Colors.metrics.fontSmall
                             Component.onCompleted: syncText(App.hookCodesText, true)
                         }
                         Text {
-                            text: "Notes"
+                            text: qsTr("Notes")
                             color: Colors.colors.textPrimary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontBody
@@ -450,7 +450,7 @@ Card {
                             id: gameNotesField
                             Layout.fillWidth: true
                             Layout.preferredHeight: Math.max(64, contentHeight + topPadding + bottomPadding)
-                            placeholderText: "Memo for this profile"
+                            placeholderText: qsTr("Memo for this profile")
                             Component.onCompleted: syncText(App.gameNotes, true)
                         }
 
@@ -463,7 +463,7 @@ Card {
                             Layout.fillWidth: true
                             spacing: 8
                             Text {
-                                text: "Hook engine setup"
+                                text: qsTr("Hook engine setup")
                                 color: Colors.colors.textPrimary
                                 font.family: Colors.fontFamily
                                 font.pixelSize: Colors.metrics.fontBody
@@ -472,14 +472,14 @@ Card {
                             }
                             AppButton {
                                 objectName: "hookSetupRefreshButton"
-                                text: "Revalidate"
+                                text: qsTr("Revalidate")
                                 variant: "ghost"
                                 compact: true
                                 onClicked: App.refreshHookSetup()
                             }
                             AppButton {
                                 objectName: "hookSetupInstallBridgeButton"
-                                text: "Install bundled bridge"
+                                text: qsTr("Install bundled bridge")
                                 variant: "secondary"
                                 compact: true
                                 visible: !!(App.hookSetupReport.bundled_bridge
@@ -489,7 +489,7 @@ Card {
                             }
                         }
                         Text {
-                            text: App.hookSetupReport.summary || "Checking hook engines…"
+                            text: App.hookSetupReport.summary || qsTr("Checking hook engines…")
                             color: Colors.colors.textSecondary
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontSmall
@@ -504,7 +504,7 @@ Card {
                                   ? ((App.hookSetupReport.flatpak_guidance
                                       && App.hookSetupReport.flatpak_guidance.summary)
                                      ? App.hookSetupReport.flatpak_guidance.summary
-                                     : "Flatpak sandbox limitation")
+                                     : qsTr("Flatpak sandbox limitation"))
                                   : ""
                         }
                         Text {
@@ -523,7 +523,7 @@ Card {
                                         && App.hookSetupReport.lunahook.missing
                                         && App.hookSetupReport.lunahook.missing.length > 0)
                             text: App.hookSetupReport.lunahook
-                                  ? ("LunaHook missing:\n" + (App.hookSetupReport.lunahook.missing_text || ""))
+                                  ? (qsTr("LunaHook missing:\n") + (App.hookSetupReport.lunahook.missing_text || ""))
                                   : ""
                             color: Colors.colors.textSecondary
                             font.family: Colors.monoFamily
@@ -566,7 +566,7 @@ Card {
                                         && App.hookSetupReport.textractor.missing
                                         && App.hookSetupReport.textractor.missing.length > 0)
                             text: App.hookSetupReport.textractor
-                                  ? ("TextractorCLI missing:\n" + (App.hookSetupReport.textractor.missing_text || ""))
+                                  ? (qsTr("TextractorCLI missing:\n") + (App.hookSetupReport.textractor.missing_text || ""))
                                   : ""
                             color: Colors.colors.textSecondary
                             font.family: Colors.monoFamily
@@ -610,7 +610,7 @@ Card {
                                 Layout.fillWidth: true
                                 spacing: 2
                                 Text {
-                                    text: "Auto-switch profile for running games"
+                                    text: qsTr("Auto-switch profile for running games")
                                     color: Colors.colors.textPrimary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontSmall
@@ -618,7 +618,7 @@ Card {
                                     Layout.fillWidth: true
                                 }
                                 Text {
-                                    text: "Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits)."
+                                    text: qsTr("Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits).")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -629,7 +629,7 @@ Card {
                             AppSwitch {
                                 id: profileAutoSwitchToggle
                                 objectName: "profileAutoSwitchToggle"
-                                Accessible.name: "Auto-switch profile for running games"
+                                Accessible.name: qsTr("Auto-switch profile for running games")
                                 function sync() {
                                     if (checked !== App.profileAutoSwitch)
                                         checked = App.profileAutoSwitch

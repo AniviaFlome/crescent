@@ -14,7 +14,7 @@ AbstractButton {
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.role: Accessible.RadioButton
-    Accessible.name: root.label !== "" ? ("Accent color " + root.label) : "Accent color"
+    Accessible.name: root.label !== "" ? (qsTr("Accent color ") + root.label) : qsTr("Accent color")
     Accessible.checkable: true
     Accessible.checked: root.selected
     Accessible.focusable: true
