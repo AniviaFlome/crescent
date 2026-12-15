@@ -136,10 +136,25 @@ AppScrollView {
                 AppComboBox {
                     id: addProviderCombo
                     width: Math.min(220, parent.width)
-                    model: [
-                        "google", "bing", "mymemory", "lingva", "libre",
-                        "deepl", "ollama", "openai-compat", "argos"
-                    ]
+                    model: {
+                        var base = [
+                            "google", "bing", "mymemory", "lingva", "libre",
+                            "deepl", "ollama", "openai-compat", "argos"
+                        ]
+                        var pluginTypes = []
+                        var plugins = App.plugins || []
+                        for (var i = 0; i < plugins.length; i++) {
+                            var plugin = plugins[i]
+                            if (!plugin || !plugin.enabled)
+                                continue
+                            var providers = plugin.providers || []
+                            for (var j = 0; j < providers.length; j++) {
+                                if (providers[j] && providers[j].providerType)
+                                    pluginTypes.push(providers[j].providerType)
+                            }
+                        }
+                        return base.concat(pluginTypes)
+                    }
                     displayFor: function(name) { return Labels.option(name) }
                 }
                 AppTextField {
@@ -156,6 +171,206 @@ AppScrollView {
                     variant: "secondary"
                     enabled: addProviderCombo.currentIndex >= 0
                     onClicked: root.submitAddProvider()
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            objectName: "pluginManagerCard"
+            title: "Translator plugins"
+            subtitle: "Opt-in Python plugins in the Crescent config folder. Disabled by default; enabling runs plugin code with your user permissions."
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Badge {
+                    objectName: "pluginCountBadge"
+                    text: App.pluginsBusy
+                          ? "Scanning…"
+                          : App.plugins.length + " installed"
+                    tone: App.pluginsBusy ? "accent" : "muted"
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: App.pluginsDirectory
+                    textFormat: Text.PlainText
+                    color: Colors.colors.textMuted
+                    font.family: Colors.monoFamily
+                    font.pixelSize: Colors.metrics.fontMicro
+                    elide: Text.ElideMiddle
+                }
+                AppButton {
+                    objectName: "refreshPluginsButton"
+                    text: "Refresh"
+                    iconName: "refresh-cw"
+                    variant: "ghost"
+                    compact: true
+                    onClicked: App.refreshPlugins()
+                }
+            }
+
+            Text {
+                visible: App.plugins.length === 0 && !App.pluginsBusy
+                Layout.fillWidth: true
+                text: "No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            Repeater {
+                model: App.plugins
+                ColumnLayout {
+                    id: pluginRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Colors.colors.divider
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        StatusDot {
+                            state: pluginRow.modelData.status === "ready" ? "ok"
+                                 : (pluginRow.modelData.status === "error" ? "down" : "idle")
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 1
+                            Text {
+                                Layout.fillWidth: true
+                                text: pluginRow.modelData.name || pluginRow.modelData.id || ""
+                                color: pluginRow.modelData.enabled ? Colors.colors.textPrimary
+                                                                    : Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontSmall
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: (pluginRow.modelData.id || "")
+                                      + (pluginRow.modelData.version
+                                         ? " · " + pluginRow.modelData.version : "")
+                                color: Colors.colors.textMuted
+                                font.family: Colors.monoFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Badge {
+                            text: pluginRow.modelData.status === "ready" ? "Loaded"
+                                  : (pluginRow.modelData.status === "error" ? "Error"
+                                  : (pluginRow.modelData.status === "disabled" ? "Disabled"
+                                  : pluginRow.modelData.status))
+                            tone: pluginRow.modelData.status === "ready" ? "success"
+                                  : (pluginRow.modelData.status === "error" ? "danger" : "muted")
+                        }
+                        AppSwitch {
+                            objectName: "pluginEnableSwitch-" + (pluginRow.modelData.id || "")
+                            checked: !!pluginRow.modelData.enabled
+                            onToggled: App.setPluginEnabled(pluginRow.modelData.id, checked)
+                            Accessible.name: "Enable plugin " + (pluginRow.modelData.id || "")
+                        }
+                    }
+
+                    Text {
+                        visible: (pluginRow.modelData.description || "") !== ""
+                        Layout.fillWidth: true
+                        text: pluginRow.modelData.description || ""
+                        textFormat: Text.PlainText
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+
+                    Text {
+                        objectName: "pluginErrorText-" + (pluginRow.modelData.id || "")
+                        visible: (pluginRow.modelData.error || "") !== ""
+                        Layout.fillWidth: true
+                        text: pluginRow.modelData.error || ""
+                        textFormat: Text.PlainText
+                        color: Colors.colors.warning
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        visible: (pluginRow.modelData.providers || []).length > 0
+
+                        Repeater {
+                            model: pluginRow.modelData.providers || []
+                            RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 0
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.name || modelData.id || ""
+                                        color: Colors.colors.textPrimary
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontCaption
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        visible: (modelData.description || "") !== ""
+                                        Layout.fillWidth: true
+                                        text: modelData.description || ""
+                                        textFormat: Text.PlainText
+                                        color: Colors.colors.textMuted
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontMicro
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                                Badge {
+                                    text: modelData.id || ""
+                                    tone: "muted"
+                                }
+                                AppButton {
+                                    objectName: "pluginAddProviderButton-"
+                                                + (pluginRow.modelData.id || "") + "-"
+                                                + (modelData.id || "")
+                                    text: "Add provider"
+                                    variant: "secondary"
+                                    compact: true
+                                    enabled: !!(pluginRow.modelData.enabled && pluginRow.modelData.loaded)
+                                    onClicked: App.addProviderInstance(
+                                                   modelData.providerType,
+                                                   modelData.id || pluginRow.modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: pluginRow.modelData.enabled
+                                 && pluginRow.modelData.loaded
+                                 && (pluginRow.modelData.providers || []).length === 0
+                        Layout.fillWidth: true
+                        text: "This plugin loaded but did not register any translator providers."
+                        color: Colors.colors.warning
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
         }

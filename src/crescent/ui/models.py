@@ -633,6 +633,8 @@ class ProviderModel(QAbstractListModel):
             return "google"
         if nl == "argos":
             return "argos"
+        if nl.startswith("plugin:"):
+            return "plugin"
         return "custom"
 
     @staticmethod
@@ -673,6 +675,13 @@ class ProviderModel(QAbstractListModel):
         if low.startswith(("llm:", "openai-compat:")):
             suffix = ptype.split(":", 1)[1]
             return "LLM · " + suffix
+        if low.startswith("plugin:"):
+            parts = ptype.split(":")
+            if len(parts) >= 3:
+                return "Plugin · " + ":".join(parts[2:])
+            if len(parts) == 2:
+                return "Plugin · " + (parts[1] or "unknown")
+            return "Plugin"
         return {
             "google": "Google",
             "deepl": "DeepL",
@@ -700,6 +709,13 @@ class ProviderModel(QAbstractListModel):
         low_type = raw_type.lower()
         if low_name.startswith(("ollama:", "llm:", "openai-compat:")):
             return cls._display(raw_name)
+        if low_type.startswith("plugin:"):
+            base = cls._type_label(raw_type)
+            if raw_name and low_name != low_type:
+                base = f"{raw_name} · {base}"
+            if model_s and model_s.lower() not in base.lower():
+                base = f"{base} · {model_s}"
+            return base
         if not low_type or low_name == low_type:
             base = cls._display(raw_name or raw_type)
             if (low_type in _PROVIDER_OLLAMA_TYPES and model_s

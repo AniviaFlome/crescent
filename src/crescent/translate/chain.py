@@ -619,6 +619,7 @@ class TranslatorChain:
         llm_system_prompt: str = "",
         game_context: str = "",
         glossary: list[dict] | None = None,
+        enabled_plugins: list[str] | None = None,
     ) -> Translator | None:
         from .argos import ArgosTranslator
         from .bing import BingFreeTranslator
@@ -761,6 +762,10 @@ class TranslatorChain:
                 or instance.model
                 or "").strip()
             t = ArgosTranslator(source_lang=source_fallback)
+        elif low.startswith("plugin:"):
+            from ..plugins import build_plugin_translator
+            t = build_plugin_translator(
+                instance, enabled_plugins=enabled_plugins)
         else:
             t = UnsupportedProviderTranslator(
                 instance.name, instance.type or "(missing type)")
@@ -797,6 +802,7 @@ class TranslatorChain:
         llm_system_prompt: str = "",
         game_context: str = "",
         glossary: list[dict] | None = None,
+        enabled_plugins: list[str] | None = None,
         use_cache: bool = True,
         request_interval: float = 0.0,
         cache_dir: Path | None = None,
@@ -808,7 +814,9 @@ class TranslatorChain:
         contract. A non-empty list whose instances are all disabled yields an
         explicit empty chain (never a surprise external request). Unknown
         instance types become per-instance error placeholders so other
-        providers keep working.
+        providers keep working. Plugin provider types resolve only ids in the
+        explicit ``enabled_plugins`` opt-in list; disabled/unknown plugins are
+        never imported and become non-retryable error placeholders.
         """
         normalized = normalize_provider_instances(providers, warnings=[])
         if not normalized:
@@ -830,6 +838,7 @@ class TranslatorChain:
                 llm_system_prompt=llm_system_prompt,
                 game_context=game_context,
                 glossary=glossary,
+                enabled_plugins=enabled_plugins,
             )
             if translator is not None:
                 items.append(translator)
@@ -847,6 +856,7 @@ class TranslatorChain:
                    llm_system_prompt: str = "",
                    game_context: str = "",
                    glossary: list[dict] | None = None,
+                   enabled_plugins: list[str] | None = None,
                    use_cache: bool = True,
                    request_interval: float = 0.0,
                    cache_dir: Path | None = None,
@@ -871,7 +881,9 @@ class TranslatorChain:
                 continue
             instance = _legacy_provider_instance_for_name(
                 n, [n], flat, warnings=None)
-            if str(instance.type or "").strip().lower() not in _PROVIDER_KNOWN_TYPES:
+            itype_low = str(instance.type or "").strip().lower()
+            if (itype_low not in _PROVIDER_KNOWN_TYPES
+                    and not itype_low.startswith("plugin:")):
                 continue
             translator = cls._build_translator_for_instance(
                 instance,
@@ -887,6 +899,7 @@ class TranslatorChain:
                 llm_system_prompt=llm_system_prompt,
                 game_context=game_context,
                 glossary=glossary,
+                enabled_plugins=enabled_plugins,
             )
             if translator is not None:
                 items.append(translator)
@@ -906,6 +919,7 @@ class TranslatorChain:
                 llm_system_prompt=llm_system_prompt,
                 game_context=game_context,
                 glossary=glossary,
+                enabled_plugins=enabled_plugins,
             )
             if translator is not None:
                 items = [translator]

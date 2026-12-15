@@ -50,9 +50,10 @@ Rectangle {
     readonly property bool isLingva: typeKey === "lingva"
     readonly property bool isMyMemory: typeKey === "mymemory"
     readonly property bool isArgos: typeKey === "argos"
-    readonly property bool showEndpoint: isOllama || isOpenAI || isLibre || isLingva
-    readonly property bool showModel: isOllama || isOpenAI
-    readonly property bool showKeys: isDeepL || isOpenAI || isLibre
+    readonly property bool isPlugin: typeKey.indexOf("plugin:") === 0
+    readonly property bool showEndpoint: isOllama || isOpenAI || isLibre || isLingva || isPlugin
+    readonly property bool showModel: isOllama || isOpenAI || isPlugin
+    readonly property bool showKeys: isDeepL || isOpenAI || isLibre || isPlugin
     readonly property bool showOllamaOptions: isOllama
     readonly property bool showOpenAIOptions: isOpenAI
     readonly property bool showMyMemoryOptions: isMyMemory
@@ -323,10 +324,11 @@ Rectangle {
                 id: endpointField
                 visible: root.showEndpoint
                 Layout.fillWidth: true
-                placeholderText: root.isOllama ? "http://127.0.0.1:11434"
+                placeholderText: root.isPlugin ? "Optional endpoint passed to the plugin"
+                                               : (root.isOllama ? "http://127.0.0.1:11434"
                                                : (root.isLibre ? "http://127.0.0.1:5000"
                                                                : (root.isLingva ? "https://lingva.ml"
-                                                                                : "https://api.openai.com/v1"))
+                                                                                : "https://api.openai.com/v1")))
                 onTextEdited: App.setProviderField(root.rowIndex, "endpoint", text)
             }
 
@@ -353,9 +355,9 @@ Rectangle {
             }
             AppTextField {
                 id: modelField
-                visible: root.isOpenAI
+                visible: root.isOpenAI || root.isPlugin
                 Layout.fillWidth: true
-                placeholderText: "Model id"
+                placeholderText: root.isPlugin ? "Optional model passed to the plugin" : "Model id"
                 onTextEdited: App.setProviderField(root.rowIndex, "model", text)
             }
 

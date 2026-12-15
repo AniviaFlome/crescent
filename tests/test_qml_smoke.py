@@ -447,6 +447,8 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         assert item("addProviderButton") is not None
         assert item("clearCacheButton") is not None
         assert item("providerInstanceCard") is not None
+        assert item("pluginManagerCard") is not None
+        assert item("refreshPluginsButton") is not None
         assert controller.addProviderInstance("openai-compat", "smoke-llm") == "smoke-llm"
         smoke_idx = controller.providerNames.index("smoke-llm")
         controller.setProviderField(smoke_idx, "endpoint", "https://smoke.example/v1")

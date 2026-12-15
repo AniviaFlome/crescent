@@ -27,6 +27,7 @@ from ..config import (
     Profile,
     ProviderConfig,
     _is_provider_secret_key,
+    _normalize_enabled_plugin_ids,
     _parse_legacy_provider_name,
     config_dir,
     secrets_available,
@@ -94,6 +95,7 @@ class AppController(QObject):
     profilesChanged = Signal()
     historyChanged = Signal()
     providersChanged = Signal()
+    pluginsChanged = Signal()
     cacheChanged = Signal()
     argosChanged = Signal()
     ollamaModelsChanged = Signal()
@@ -113,6 +115,8 @@ class AppController(QObject):
     processRequested = Signal(int, object, object, bool)
     providerCheckRequested = Signal(str, str, str, str)
     providerDraftProviders = Signal(object)
+    pluginDraftEnabled = Signal(object)
+    pluginsListRequested = Signal(int, object)
     ollamaModelsRequested = Signal(str)
     cacheStatsRequested = Signal(int)
     cacheClearRequested = Signal(int)
@@ -240,6 +244,11 @@ class AppController(QObject):
             "available": False,
             "status": "ready" if self.cfg.use_trans_cache else "disabled",
         }
+        self._plugins_request_id = 0
+        self._plugins_entries: list[dict] = []
+        self._plugins_diagnostics: list[str] = []
+        self._plugins_directory = ""
+        self._plugins_busy = False
         self._argos_list_id = 0
         self._argos_install_id = 0
         self._argos_remove_id = 0
@@ -303,6 +312,8 @@ class AppController(QObject):
         self.processRequested.connect(self._worker.process)
         self.providerCheckRequested.connect(self._worker.checkProvider)
         self.providerDraftProviders.connect(self._worker.setProviderDraft)
+        self.pluginDraftEnabled.connect(self._worker.setPluginDraft)
+        self.pluginsListRequested.connect(self._worker.listPlugins)
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
         self.cacheStatsRequested.connect(self._worker.cacheStats)
         self.cacheClearRequested.connect(self._worker.clearCache)
@@ -329,6 +340,7 @@ class AppController(QObject):
         self._worker.argosInstallReady.connect(self._on_argos_install_ready)
         self._worker.argosRemoveReady.connect(self._on_argos_remove_ready)
         self._worker.argosProgress.connect(self._on_argos_progress)
+        self._worker.pluginsListReady.connect(self._on_plugins_list)
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
         self._worker.inputReady.connect(self._on_input_result)
@@ -344,6 +356,7 @@ class AppController(QObject):
 
         self._refresh_capabilities()
         self._configure_worker()
+        self.refreshPlugins()
         if self._argos_available:
             self.refreshArgosModels()
 
@@ -742,6 +755,33 @@ class AppController(QObject):
     def providerWarnings(self):
         return self.providerDiagnostics
 
+    @Property("QVariantList", notify=pluginsChanged)
+    def plugins(self) -> list[dict]:
+        """Secret-free plugin listing (disabled metadata + enabled providers)."""
+        out: list[dict] = []
+        for entry in self._plugins_entries:
+            item = dict(entry)
+            item["providers"] = [dict(p) for p in (entry.get("providers") or [])
+                                 if isinstance(p, dict)]
+            out.append(item)
+        return out
+
+    @Property("QStringList", notify=pluginsChanged)
+    def pluginDiagnostics(self) -> list[str]:
+        return list(self._plugins_diagnostics)
+
+    @Property(bool, notify=pluginsChanged)
+    def pluginsBusy(self) -> bool:
+        return bool(self._plugins_busy)
+
+    @Property(str, notify=pluginsChanged)
+    def pluginsDirectory(self) -> str:
+        return self._plugins_directory or str(config_dir() / "plugins")
+
+    @Property("QStringList", notify=pluginsChanged)
+    def enabledPlugins(self) -> list[str]:
+        return self._draft_enabled_plugins()
+
     @Property("QVariantMap", notify=cacheChanged)
     def cacheStats(self) -> dict:
         return dict(self._cache_stats)
@@ -928,6 +968,8 @@ class AppController(QObject):
         self._cache_stats_id += 1
         self._cache_clear_id += 1
         self._cache_clearing = False
+        self._plugins_request_id += 1
+        self._plugins_busy = False
         self._argos_list_id += 1
         self._argos_install_id += 1
         self._argos_remove_id += 1
@@ -1400,6 +1442,163 @@ class AppController(QObject):
             if secret and secret in result:
                 result = result.replace(secret, "***")
         return result
+
+    # -- Opt-in translator plugins -----------------------------------------
+    def _draft_enabled_plugins(self) -> list[str]:
+        try:
+            raw = self._settings.values.get("enabled_plugins", [])
+        except Exception:
+            raw = getattr(self.cfg, "enabled_plugins", [])
+        return _normalize_enabled_plugin_ids(raw)
+
+    def _sanitize_plugin_entry(self, item: dict) -> dict:
+        def clean(value, limit: int = 300) -> str:
+            return self._redact_provider_secrets(str(value or ""))[:limit]
+
+        providers: list[dict] = []
+        raw_providers = item.get("providers")
+        if isinstance(raw_providers, list):
+            for provider in raw_providers[:50]:
+                if not isinstance(provider, dict):
+                    continue
+                providers.append({
+                    "id": clean(provider.get("id", ""), 80),
+                    "providerType": clean(provider.get("providerType", ""), 160),
+                    "name": clean(provider.get("name", ""), 120),
+                    "description": clean(provider.get("description", ""), 300),
+                })
+        try:
+            translator_count = int(item.get("translatorCount") or len(providers))
+        except (TypeError, ValueError):
+            translator_count = len(providers)
+        status = clean(item.get("status", "error"), 20)
+        return {
+            "id": clean(item.get("id", ""), 80),
+            "name": clean(item.get("name") or item.get("id") or "", 120),
+            "version": clean(item.get("version", ""), 40),
+            "description": clean(item.get("description", ""), 300),
+            "path": clean(item.get("path", ""), 300),
+            "enabled": bool(item.get("enabled")),
+            "status": status,
+            "loaded": bool(item.get("loaded")),
+            "error": clean(item.get("error", ""), 400),
+            "providers": providers,
+            "translatorCount": max(0, translator_count),
+        }
+
+    @Slot()
+    def refreshPlugins(self) -> None:
+        """Ask the worker thread to rescan/validate plugins in the draft."""
+        if self._shutdown_done:
+            return
+        self._plugins_request_id += 1
+        self._plugins_busy = True
+        self.pluginsChanged.emit()
+        try:
+            self.pluginsListRequested.emit(
+                self._plugins_request_id, self._draft_enabled_plugins())
+        except Exception:
+            self._plugins_busy = False
+            self.pluginsChanged.emit()
+
+    @Slot(str, bool)
+    def setPluginEnabled(self, plugin_id: str, enabled: bool) -> None:
+        """Toggle an opt-in plugin in the settings draft and refresh listing."""
+        if self._shutdown_done:
+            return
+        pid = str(plugin_id or "").strip()
+        if not pid:
+            return
+        current = self._draft_enabled_plugins()
+        if enabled:
+            if pid not in current:
+                current.append(pid)
+        else:
+            current = [item for item in current if item != pid]
+        self._settings.setValue("enabled_plugins", current)
+        updated: list[dict] = []
+        for entry in self._plugins_entries:
+            item = dict(entry)
+            item["providers"] = [dict(p) for p in (entry.get("providers") or [])]
+            if item.get("id") == pid and not enabled:
+                item["enabled"] = False
+                item["loaded"] = False
+                item["status"] = "disabled"
+                item["error"] = ""
+                item["providers"] = []
+                item["translatorCount"] = 0
+            elif item.get("id") == pid:
+                item["enabled"] = True
+            updated.append(item)
+        self._plugins_entries = updated
+        self._diagnostics_report = self._build_report()
+        self.pluginsChanged.emit()
+        self.stateChanged.emit()
+        self.refreshPlugins()
+
+    @Slot(int, object)
+    def _on_plugins_list(self, request_id: int, snapshot) -> None:
+        if self._shutdown_done or request_id != self._plugins_request_id:
+            return
+        self._plugins_busy = False
+        if isinstance(snapshot, dict):
+            directory = str(snapshot.get("directory") or "")
+            if directory:
+                self._plugins_directory = directory
+            raw_entries = snapshot.get("plugins")
+            entries = []
+            if isinstance(raw_entries, list):
+                for item in raw_entries[:100]:
+                    if isinstance(item, dict):
+                        entries.append(self._sanitize_plugin_entry(item))
+            self._plugins_entries = entries
+            raw_diag = snapshot.get("diagnostics")
+            if isinstance(raw_diag, list):
+                self._plugins_diagnostics = [
+                    self._redact_provider_secrets(str(item))[:400]
+                    for item in raw_diag[:30]
+                ]
+            else:
+                self._plugins_diagnostics = []
+        self._update_plugin_capability()
+        self._diagnostics_report = self._build_report()
+        self.pluginsChanged.emit()
+        self.stateChanged.emit()
+
+    def _plugin_capability_entry(self) -> dict:
+        entries = self._plugins_entries
+        loaded = [e for e in entries
+                  if e.get("loaded") and e.get("status") == "ready"]
+        errors = [e for e in entries
+                  if e.get("status") == "error" and e.get("error")]
+        enabled_count = len(self._draft_enabled_plugins())
+        if entries:
+            detail = (f"{len(loaded)} loaded · {enabled_count} enabled · "
+                      f"{len(entries)} installed")
+        else:
+            detail = "No plugins installed"
+        if errors:
+            hint = (f"{len(errors)} plugin error(s) — see Translator plugins "
+                    "in Settings → Translation")
+        elif not entries:
+            hint = "Opt-in Python translator plugins live in the config plugins folder"
+        else:
+            hint = ""
+        return {
+            "name": "Translator plugins",
+            "ok": not errors,
+            "tier": "optional",
+            "detail": detail,
+            "hint": hint,
+        }
+
+    def _update_plugin_capability(self) -> None:
+        entry = self._plugin_capability_entry()
+        for index, cap in enumerate(self._capabilities):
+            if isinstance(cap, dict) and cap.get("name") == "Translator plugins":
+                self._capabilities[index] = entry
+                return
+        self._capabilities.append(entry)
 
     def _provider_name_exists(self, name: str) -> bool:
         nl = str(name or "").strip().lower()
@@ -2434,6 +2633,7 @@ class AppController(QObject):
         self._apply_network()
         self._apply_global_hotkeys()
         self._refresh_capabilities()
+        self.refreshPlugins()
         self.providersChanged.emit()
         self.settingsSaved.emit()
         self._unmute_overlap()
@@ -2459,6 +2659,7 @@ class AppController(QObject):
         self._apply_network()
         self._apply_global_hotkeys()
         self._refresh_capabilities()
+        self.refreshPlugins()
         self._unmute_overlap()
         self._update_overlay_overlap()
         self.toastRequested.emit("Settings reverted")
@@ -2484,6 +2685,13 @@ class AppController(QObject):
         except Exception:
             pass
         self._profile_editor.refreshGlobals()
+        self._plugins_entries = [
+            {**entry, "enabled": False, "loaded": False, "status": "disabled",
+             "error": "", "providers": [], "translatorCount": 0}
+            if isinstance(entry, dict) else entry
+            for entry in self._plugins_entries
+        ]
+        self.refreshPlugins()
         self.providersChanged.emit()
         self.toastRequested.emit("Settings reset to defaults — Save to apply")
         self.stateChanged.emit()
@@ -2637,6 +2845,10 @@ class AppController(QObject):
         })
         self._providers.setStatus(name, "checking", "Testing…")
         self._provider_test_results[nl] = {"status": "checking", "detail": "Testing…"}
+        try:
+            self.pluginDraftEnabled.emit(self._draft_enabled_plugins())
+        except Exception:
+            pass
         try:
             draft_providers = self._settings.effectiveProviders()
         except Exception:
@@ -4710,6 +4922,10 @@ class AppController(QObject):
         except Exception:
             pass
         try:
+            self._update_plugin_capability()
+        except Exception:
+            pass
+        try:
             from ..hook.frida_backend import FridaBackend, read_ptrace_scope
             from ..hook.preload_backend import find_preload_library
             from ..hook.wine_env import discover_wine_engines
@@ -4838,6 +5054,21 @@ class AppController(QObject):
         if self._argos_error:
             argos_line += f", error={self._redact_provider_secrets(self._argos_error)}"
         lines.append(argos_line)
+        saved_plugins = _normalize_enabled_plugin_ids(
+            getattr(self.cfg, "enabled_plugins", []) or [])
+        lines.append(
+            "Translator plugins: "
+            f"enabled={','.join(saved_plugins) if saved_plugins else 'none'}, "
+            f"installed={len(self._plugins_entries)}")
+        for entry in self._plugins_entries[:20]:
+            status = str(entry.get("status") or "unknown")
+            line = (f"  - {self._redact_provider_secrets(str(entry.get('id', '')))}"
+                    f" [{status}] loaded={bool(entry.get('loaded'))} "
+                    f"translators={int(entry.get('translatorCount') or 0)}")
+            error = str(entry.get("error") or "")
+            if error:
+                line += f" — {self._redact_provider_secrets(error)}"
+            lines.append(line)
         if self._self_test:
             lines.append("")
             lines.append("Last self-test:")

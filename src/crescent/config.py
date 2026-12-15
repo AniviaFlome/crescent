@@ -54,6 +54,7 @@ _PROVIDER_OLLAMA_TYPES = {
     "ollama-translategemma", "translategemma",
 }
 _PROVIDER_OPENAI_TYPES = {"openai-compat"}
+_PLUGIN_PROVIDER_PREFIX = "plugin:"
 _PROVIDER_SECRET_OPTION_NAMES = {
     "key", "keys", "api_key", "api-key", "apikey", "api_keys",
     "token", "access_token", "secret", "password", "authorization",
@@ -64,6 +65,34 @@ _PROVIDER_FLAT_FIELDS = (
     "deepl_api_key", "openai_endpoint", "openai_api_key", "openai_model",
     "libre_host", "lingva_host", "llm_system_prompt",
 )
+
+
+def _is_plugin_provider_type(provider_type) -> bool:
+    """True for opt-in plugin provider types (``plugin:<plugin>[:<translator>]``)."""
+    return str(provider_type or "").strip().lower().startswith(_PLUGIN_PROVIDER_PREFIX)
+
+
+def _is_known_provider_type(provider_type) -> bool:
+    low = str(provider_type or "").strip().lower()
+    return low in _PROVIDER_KNOWN_TYPES or low.startswith(_PLUGIN_PROVIDER_PREFIX)
+
+
+def _normalize_enabled_plugin_ids(raw) -> list[str]:
+    """Return a clean, ordered, deduplicated opt-in plugin id list."""
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = [s.strip() for s in raw.split(",") if s.strip()]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if item is None:
+            continue
+        text = str(item).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def _normalize_secret_key_name(name) -> str:
@@ -588,6 +617,10 @@ def normalize_provider_instances(raw, *, warnings: list[str] | None = None) -> l
             ptype = "openai-compat"
         elif low in _PROVIDER_KNOWN_TYPES:
             ptype = low
+        elif low.startswith(_PLUGIN_PROVIDER_PREFIX):
+            # Plugin types are resolved lazily by plugins.py; preserve the
+            # plugin/translator ids exactly for case-sensitive filenames.
+            ptype = type_raw.strip()
         elif not type_raw:
             ptype = ""
         else:
@@ -612,7 +645,7 @@ def normalize_provider_instances(raw, *, warnings: list[str] | None = None) -> l
                 f"provider instance: duplicate name {base!r}; renamed to {name!r} without dropping data")
         used.add(name)
 
-        if ptype and ptype.lower() not in _PROVIDER_KNOWN_TYPES:
+        if ptype and not _is_known_provider_type(ptype):
             # "ollama:*" / "llm:*" were canonicalized above, so only truly
             # unknown types land here.
             warnings.append(
@@ -714,7 +747,7 @@ def _legacy_provider_instance_for_name(
     elif low_type == "lingva":
         endpoint = str(_flat_get(flat, "lingva_host", "") or "")
 
-    if low_type and low_type not in _PROVIDER_KNOWN_TYPES and warnings is not None:
+    if low_type and not _is_known_provider_type(ptype) and warnings is not None:
         warnings.append(
             f"provider instance {name!r}: unknown provider type {ptype!r}; "
             "preserved as a legacy fallback that reports an actionable error when used")
@@ -1021,6 +1054,9 @@ class AppConfig:
     # Named, ordered provider instances (task 3.1). Empty in direct
     # construction triggers migration from the legacy flat fields above.
     providers: list[ProviderConfig] = field(default_factory=list)
+    # Task 3.4: opt-in plugin ids. Empty means no plugin module is ever
+    # imported/executed; plugins are disabled by default.
+    enabled_plugins: list[str] = field(default_factory=list)
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = ""
     ollama_num_predict: int = 512
@@ -1159,6 +1195,8 @@ class AppConfig:
     def __post_init__(self) -> None:
         self._provider_diagnostics = list(
             getattr(self, "_provider_diagnostics", []) or [])
+        self.enabled_plugins = _normalize_enabled_plugin_ids(
+            getattr(self, "enabled_plugins", []))
         raw_providers = getattr(self, "providers", None)
         warnings: list[str] = []
         if raw_providers is None:
@@ -1291,6 +1329,8 @@ class AppConfig:
                 setattr(cfg, k, v)
             except (TypeError, ValueError):
                 continue
+        cfg.enabled_plugins = _normalize_enabled_plugin_ids(
+            getattr(cfg, "enabled_plugins", []))
         # Legacy overlay opacity -> plate opacity.
         if "overlay_plate_opacity" not in data and "overlay_opacity" in data:
             try:
@@ -1542,6 +1582,8 @@ class AppConfig:
         elif not isinstance(cfg.translators, (list, tuple)):
             cfg.translators = ["google"]
         cfg.translators = [str(x) for x in cfg.translators]
+        cfg.enabled_plugins = _normalize_enabled_plugin_ids(
+            getattr(cfg, "enabled_plugins", []))
         cfg.ocr_auto_mode = _canon_mode(cfg.ocr_auto_mode)
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))

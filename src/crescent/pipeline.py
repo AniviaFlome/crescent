@@ -473,6 +473,7 @@ def build_chain_from_config(cfg, profile: Profile | None = None, *,
                               or str(Path.home() / ".cache")) / "crescent")
         except Exception:
             cache_dir = None
+    enabled_plugins = list(getattr(cfg, "enabled_plugins", []) or [])
     if providers:
         # Instance fields are authoritative. Global prompt/context defaults
         # remain fallbacks for options the instance does not override.
@@ -482,6 +483,7 @@ def build_chain_from_config(cfg, profile: Profile | None = None, *,
             llm_system_prompt=str(getattr(cfg, "llm_system_prompt", "") or ""),
             game_context=game_ctx,
             glossary=glossary,
+            enabled_plugins=enabled_plugins,
             use_cache=bool(use_cache),
             request_interval=float(request_interval or 0.0),
             cache_dir=cache_dir,
@@ -501,6 +503,7 @@ def build_chain_from_config(cfg, profile: Profile | None = None, *,
         llm_system_prompt=str(getattr(cfg, "llm_system_prompt", "") or ""),
         game_context=game_ctx,
         glossary=glossary,
+        enabled_plugins=enabled_plugins,
         use_cache=bool(use_cache),
         request_interval=float(request_interval or 0.0),
         cache_dir=cache_dir,
@@ -563,6 +566,7 @@ class TranslationPipeline:
             tuple((g.get("src", ""), g.get("dst", ""), g.get("note", "")) for g in glossary),
             bool(getattr(cfg, "use_trans_cache", True)),
             float(getattr(cfg, "request_interval", 0.0) or 0.0),
+            tuple(getattr(cfg, "enabled_plugins", []) or []),
         )
 
     def configure(self, cfg: AppConfig, profile: Profile) -> None:

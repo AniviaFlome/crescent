@@ -81,6 +81,7 @@ class PipelineWorker(QObject):
     argosInstallReady = Signal(int, bool, str, object)
     argosRemoveReady = Signal(int, bool, str, object)
     argosProgress = Signal(int, float, str)
+    pluginsListReady = Signal(int, object)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -97,6 +98,7 @@ class PipelineWorker(QObject):
         self.profile: Profile | None = None
         self.pipeline: TranslationPipeline | None = None
         self._draft_providers = None
+        self._draft_enabled_plugins: list[str] | None = None
         self._argos_lock = Lock()
         self._argos_active: dict | None = None
 
@@ -104,6 +106,7 @@ class PipelineWorker(QObject):
     def configure(self, cfg_dict, profile_dict) -> None:
         self.cfg = AppConfig.from_dict(dict(cfg_dict or {}))
         self.profile = Profile.from_dict(dict(profile_dict or {}))
+        self._draft_enabled_plugins = None
         self.capture.backend = (self.cfg.capture_backend or "auto").strip().lower()
         if self.pipeline is not None and callable(getattr(self.pipeline, "reconfigure", None)):
             need_warmup = self.pipeline.reconfigure(self.cfg, self.profile)
@@ -489,6 +492,48 @@ class PipelineWorker(QObject):
         except Exception:
             self._draft_providers = []
 
+    @Slot(object)
+    def setPluginDraft(self, enabled_plugins) -> None:
+        """Remember unsaved settings-draft plugin opt-ins for provider checks."""
+        try:
+            from ..config import _normalize_enabled_plugin_ids
+            self._draft_enabled_plugins = _normalize_enabled_plugin_ids(
+                enabled_plugins)
+        except Exception:
+            self._draft_enabled_plugins = None
+
+    def _effective_enabled_plugins(self) -> list[str]:
+        if self._draft_enabled_plugins is not None:
+            return list(self._draft_enabled_plugins)
+        try:
+            return list(getattr(self.cfg, "enabled_plugins", None) or [])
+        except Exception:
+            return []
+
+    @Slot(int, object)
+    def listPlugins(self, request_id: int, enabled_plugins) -> None:
+        """Worker-thread plugin discovery/validation (never on the GUI thread)."""
+        try:
+            from ..plugins import plugin_snapshot
+            snapshot = plugin_snapshot(enabled_plugins)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            try:
+                from ..plugins import _safe_error, plugins_dir
+                directory = str(plugins_dir())
+                detail = _safe_error(exc)
+            except Exception:
+                directory = ""
+                detail = type(exc).__name__
+            snapshot = {
+                "plugins": [],
+                "diagnostics": [f"plugin discovery failed: {detail}"],
+                "directory": directory,
+                "enabled": [],
+            }
+        self.pluginsListReady.emit(int(request_id), snapshot)
+
     def _provider_instance_for_check(self, name: str):
         wanted = str(name or "").strip()
         if not wanted:
@@ -537,6 +582,7 @@ class PipelineWorker(QObject):
             [inst],
             ollama_num_predict=int(getattr(self.cfg, "ollama_num_predict", 512) or 512),
             llm_system_prompt=str(getattr(self.cfg, "llm_system_prompt", "") or ""),
+            enabled_plugins=self._effective_enabled_plugins(),
             use_cache=False)
         if not chain.translators:
             self.providerStatus.emit(name, False, "Provider disabled")
@@ -619,6 +665,7 @@ class PipelineWorker(QObject):
                                 else getattr(self.cfg, "libre_host", "")),
                     lingva_host=(ollama_host if is_lingva and ollama_host
                                  else getattr(self.cfg, "lingva_host", "")),
+                    enabled_plugins=self._effective_enabled_plugins(),
                     use_cache=False)
                 if not chain.translators:
                     self.providerStatus.emit(name, False, "Unknown provider")

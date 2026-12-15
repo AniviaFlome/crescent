@@ -64,6 +64,7 @@ _SAFE_CONFIG_KEYS = (
     "translators",
     "providers",
     "provider_diagnostics",
+    "enabled_plugins",
 )
 
 _SECRET_PATTERNS = (
@@ -384,7 +385,7 @@ def _safe_config_summary(cfg, secrets=None) -> dict:
             summary[key] = _redact_text(val, secret_values)[:300]
         elif isinstance(val, (list, tuple)):
             safe = [str(x)[:80] for x in val[:30] if isinstance(x, str)]
-            if safe and key == "translators":
+            if safe and key in ("translators", "enabled_plugins"):
                 summary[key] = [
                     _redact_text(x, secret_values) for x in safe
                 ]

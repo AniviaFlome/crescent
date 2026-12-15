@@ -85,5 +85,13 @@ function option(value) {
     var key = String(value === undefined || value === null ? "" : value)
     if (OPTIONS.hasOwnProperty(key))
         return OPTIONS[key]
+    if (key.toLowerCase().indexOf("plugin:") === 0) {
+        var parts = key.split(":")
+        if (parts.length >= 3)
+            return "Plugin · " + parts.slice(2).join(":")
+        if (parts.length === 2)
+            return "Plugin · " + parts[1]
+        return "Plugin"
+    }
     return title(key)
 }
