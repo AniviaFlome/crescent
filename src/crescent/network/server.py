@@ -4,7 +4,7 @@ Routes:
 - GET /health -> {"ok": true}
 - GET /api/list/translator -> {"translators": [...]}
 - GET /api/translate?text=&src=&dst= -> {"src","dst","provider"} (first success)
-- GET /api/dictionary?word= -> {"results": [...]}
+- GET /api/dictionary?word=&source=&lang= -> {"word","results": [...]}
 """
 from __future__ import annotations
 
@@ -12,6 +12,11 @@ import json
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def sys_default_lang() -> str:
+    """Default source language for the legacy dictionary endpoint."""
+    return "Japanese"
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -24,6 +29,15 @@ class _Handler(BaseHTTPRequestHandler):
         # on handler instances (so calling it raises TypeError and the
         # routes degrade), and a second ApiServer would clobber it.
         return getattr(self.server, "chain_factory", None)
+
+    def _dict_lookup(self):
+        # Optional per-instance override (tests/custom deployments) falling
+        # back to the thread-safe unified dictionary service.
+        override = getattr(self.server, "dict_lookup", None)
+        if callable(override):
+            return override
+        from ..dict import service as dict_service
+        return dict_service.lookup
 
     def _send(self, obj: dict, code: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -103,8 +117,21 @@ class _Handler(BaseHTTPRequestHandler):
                                     "provider": out.result.provider})
             if parsed.path == "/api/dictionary":
                 word = (qs.get("word") or [""])[0]
-                from ..dict.jisho import lookup
-                return self._send({"word": word, "results": lookup(word)})
+                source = (qs.get("source") or [""])[0]
+                lang = (qs.get("lang") or qs.get("language")
+                        or [sys_default_lang()])[0]
+                kwargs = {"language": lang}
+                if source:
+                    kwargs["source"] = source
+                lookup = self._dict_lookup()
+                try:
+                    results = lookup(word, **kwargs)
+                except TypeError:
+                    # Legacy injectable callables accepting only word/timeout.
+                    results = lookup(word)
+                if not isinstance(results, list):
+                    results = []
+                return self._send({"word": word, "results": results})
             return self._send({"error": "not found"}, 404)
         except Exception as e:  # pragma: no cover - defensive
             try:
@@ -114,15 +141,18 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class _ApiHTTPServer(ThreadingHTTPServer):
-    """HTTP server carrying the per-instance chain factory for _Handler."""
+    """HTTP server carrying per-instance hooks for _Handler."""
     chain_factory = None
+    dict_lookup = None
 
 
 class ApiServer:
-    def __init__(self, host: str = "127.0.0.1", port: int = 45727, chain_factory=None):
+    def __init__(self, host: str = "127.0.0.1", port: int = 45727,
+                 chain_factory=None, dict_lookup=None):
         self.host = host
         self.port = int(port)
         self.chain_factory = chain_factory
+        self.dict_lookup = dict_lookup
         self._srv: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -132,6 +162,7 @@ class ApiServer:
         try:
             self._srv = _ApiHTTPServer((self.host, self.port), _Handler)
             self._srv.chain_factory = self.chain_factory
+            self._srv.dict_lookup = self.dict_lookup
             # OS may reassign port when port=0.
             self.port = self._srv.server_address[1]
             self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)

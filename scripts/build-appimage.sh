@@ -26,6 +26,11 @@ if [ "${SKIP_PIP:-0}" != 1 ]; then
     python -m pip install 'argostranslate>=1.9' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
   fi
+  # Optional Japanese tokenizer/furigana (fugashi + unidic-lite; opt-in via WITH_DICT=1).
+  if [ "${WITH_DICT:-0}" = 1 ]; then
+    python -m pip install 'fugashi>=1.3' 'unidic-lite>=1.0' \
+      --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  fi
   # rapidocr pulls in the GUI opencv-python wheel while the project asks for
   # opencv-python-headless; both install a `cv2` module and the last one wins.
   # Force the headless build so the AppImage does not depend on Qt5/FFmpeg
@@ -172,16 +177,21 @@ rm -rf \
 rm -rf "$SL"/opencv_python.libs "$SL"/opencv_python-*.dist-info "$SL"/cv2/qt 2>/dev/null || true
 # PDF image plugin depends on the pruned QtPdf module.
 rm -f "$SL"/PySide6/Qt/plugins/imageformats/libqpdf.so 2>/dev/null || true
-# MangaOCR (torch + transformers) and Argos Translate (torch/stanza) are
-# optional in the AppImage: RapidOCR is the primary engine. Build with
-# WITH_MANGA=1 or WITH_ARGOS=1 to keep those runtime stacks.
+# MangaOCR (torch + transformers), Argos Translate (torch/stanza) and the
+# optional Japanese tokenizer (fugashi + unidic-lite) are optional in the
+# AppImage: RapidOCR is the primary engine. Build with WITH_MANGA=1,
+# WITH_ARGOS=1 or WITH_DICT=1 to keep those runtime stacks.
 if [ "${WITH_MANGA:-0}" != 1 ] && [ "${WITH_ARGOS:-0}" != 1 ]; then
   rm -rf "$SL"/torch "$SL"/torchgen "$SL"/functorch "$SL"/transformers \
     "$SL"/manga_ocr "$SL"/tokenizers "$SL"/safetensors "$SL"/huggingface_hub \
-    "$SL"/fugashi "$SL"/unidic_lite "$SL"/jaconv "$SL"/sentencepiece \
     "$SL"/torch-*.dist-info "$SL"/transformers-*.dist-info "$SL"/manga_ocr-*.dist-info \
     "$SL"/tokenizers-*.dist-info "$SL"/safetensors-*.dist-info \
-    "$SL"/huggingface_hub-*.dist-info "$SL"/fugashi-*.dist-info 2>/dev/null || true
+    "$SL"/huggingface_hub-*.dist-info 2>/dev/null || true
+fi
+if [ "${WITH_MANGA:-0}" != 1 ] && [ "${WITH_ARGOS:-0}" != 1 ] && [ "${WITH_DICT:-0}" != 1 ]; then
+  rm -rf "$SL"/fugashi "$SL"/unidic_lite "$SL"/jaconv "$SL"/sentencepiece \
+    "$SL"/fugashi-*.dist-info "$SL"/unidic_lite-*.dist-info \
+    "$SL"/jaconv-*.dist-info "$SL"/sentencepiece-*.dist-info 2>/dev/null || true
 fi
 
 # Bundle CPython so the AppImage is self-contained (no host python needed).

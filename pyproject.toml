@@ -63,6 +63,10 @@ hook = [
 argos = [
   "argostranslate>=1.9",
 ]
+dict = [
+  "fugashi>=1.3",
+  "unidic-lite>=1.0",
+]
 
 [project.scripts]
 crescent = "crescent.__main__:main"

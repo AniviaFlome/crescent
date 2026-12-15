@@ -207,6 +207,184 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
+            objectName: "dictionaryCard"
+            title: "Dictionary"
+            subtitle: "Offline Japanese dictionary, imported Yomitan dictionaries, and online fallback"
+
+            SettingRow {
+                resetKey: "dict_source"
+                label: "Lookup source"
+                description: "Auto uses offline JMdict/Yomitan first, then Jisho online for Japanese/English"
+                SettingComboBox {
+                    Layout.preferredWidth: 180
+                    configKey: "dict_source"
+                    fallbackValue: "auto"
+                    model: ["auto", "offline", "jmdict", "yomitan", "jisho"]
+                    displayFor: function(name) {
+                        if (name === "offline") return "Offline only"
+                        if (name === "jmdict") return "JMdict/EDICT"
+                        if (name === "yomitan") return "Yomitan imported"
+                        if (name === "jisho") return "Jisho (online)"
+                        return "Auto"
+                    }
+                    Accessible.name: "Dictionary lookup source"
+                }
+            }
+            SettingRow {
+                resetKey: "dict_online_fallback"
+                label: "Online Jisho fallback"
+                description: "Query jisho.org when offline dictionaries have no entry"
+                SettingSwitch {
+                    configKey: "dict_online_fallback"
+                    Accessible.name: "Online dictionary fallback"
+                }
+            }
+            SettingRow {
+                resetKey: "dict_tokenizer"
+                label: "Japanese tokens & furigana"
+                description: App.dictTokenizerAvailable
+                             ? "Fugashi tokenizer available; adds reading metadata to rows"
+                             : "Optional fugashi tokenizer not installed; tokens are disabled"
+                SettingSwitch {
+                    configKey: "dict_tokenizer"
+                    Accessible.name: "Japanese tokenizer and furigana"
+                }
+            }
+            SettingRow {
+                resetKey: "dict_jmdict_path"
+                label: "Local dictionary path"
+                description: "Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)"
+                SettingTextField {
+                    Layout.preferredWidth: 240
+                    configKey: "dict_jmdict_path"
+                    placeholderText: "Empty = default XDG dictionary folder"
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Colors.colors.divider
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Badge {
+                    text: App.dictJmdictAvailable ? "JMdict ready" : "JMdict missing"
+                    tone: App.dictJmdictAvailable ? "success" : "muted"
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: App.dictJmdictDetail
+                    textFormat: Text.PlainText
+                    color: Colors.colors.textSecondary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                    elide: Text.ElideMiddle
+                }
+                AppButton {
+                    text: "Refresh"
+                    iconName: "refresh-cw"
+                    variant: "ghost"
+                    compact: true
+                    enabled: !App.dictBusy
+                    onClicked: App.refreshDictStatus()
+                }
+                AppButton {
+                    objectName: "dictDownloadButton"
+                    text: App.dictBusy && App.dictOperation === "download" ? "Downloading…"
+                          : (App.dictJmdictAvailable ? "Update" : "Download")
+                    iconName: "download"
+                    variant: "secondary"
+                    compact: true
+                    loading: App.dictBusy && (App.dictOperation === "download"
+                                              || App.dictOperation === "update")
+                    enabled: !App.dictBusy
+                    onClicked: App.dictJmdictAvailable ? App.updateJmdict()
+                                                       : App.downloadJmdict()
+                }
+            }
+
+            Text {
+                objectName: "dictErrorText"
+                visible: App.dictError !== ""
+                Layout.fillWidth: true
+                text: App.dictError
+                textFormat: Text.PlainText
+                color: Colors.colors.warning
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                visible: App.yomitanDictionaries.length > 0
+                Text {
+                    text: "Imported Yomitan dictionaries"
+                    color: Colors.colors.textSecondary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                }
+                Repeater {
+                    model: App.yomitanDictionaries
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: (modelData.title || modelData.name || modelData.id || "")
+                                  + " · " + (modelData.entries || 0) + " entries"
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            elide: Text.ElideRight
+                        }
+                        AppButton {
+                            text: "Remove"
+                            variant: "ghostDanger"
+                            compact: true
+                            enabled: !App.dictBusy
+                            onClicked: App.removeYomitan(modelData.id || modelData.title || "")
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: App.yomitanDictionaries.length === 0
+                          ? "No Yomitan dictionaries imported yet."
+                          : App.yomitanDictionaries.length + " imported dictionary file(s)"
+                    color: Colors.colors.textMuted
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                    wrapMode: Text.Wrap
+                }
+                AppButton {
+                    objectName: "dictImportButton"
+                    text: App.dictBusy && App.dictOperation === "import"
+                          ? "Importing…" : "Import Yomitan ZIP…"
+                    iconName: "upload"
+                    variant: "secondary"
+                    compact: true
+                    loading: App.dictBusy && App.dictOperation === "import"
+                    enabled: !App.dictBusy
+                    onClicked: App.importYomitanDialog()
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Speech (TTS)"
             subtitle: "Linux espeak-ng / spd-say / piper"
 

@@ -308,6 +308,94 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
+                        visible: App.dictResults.length > 0
+                        title: "Dictionary" + (App.dictQuery ? " · " + App.dictQuery : "")
+                        subtitle: "Lookup results for the selected or queried text"
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                Layout.fillWidth: true
+                                text: (App.dictResults.length > 0
+                                       && (App.dictResults[0].source || "") !== "")
+                                      ? "Source: " + App.dictResults[0].source : ""
+                                color: Colors.colors.textMuted
+                                font.family: Colors.monoFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                                wrapMode: Text.Wrap
+                            }
+                            AppButton {
+                                text: "Hide"
+                                iconName: "x"
+                                variant: "ghost"
+                                compact: true
+                                onClicked: App.clearDictResults()
+                            }
+                        }
+                        Repeater {
+                            model: App.dictResults
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (modelData.word || "")
+                                          + (modelData.reading && modelData.reading !== modelData.word
+                                             ? "  (" + modelData.reading + ")" : "")
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    visible: !!(modelData.furigana || "")
+                                    Layout.fillWidth: true
+                                    text: modelData.furigana || ""
+                                    color: Colors.colors.accent
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    visible: (modelData.tokens || []).length > 0
+                                    Layout.fillWidth: true
+                                    text: (modelData.tokens || []).map(function(t) {
+                                        return (t.surface || "") + (t.reading && t.reading !== t.surface
+                                            ? "(" + t.reading + ")" : "")
+                                    }).join(" · ")
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (modelData.meanings || []).join(" · ")
+                                    color: Colors.colors.textSecondary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    visible: (modelData.parts || []).length > 0
+                                           || (modelData.source || "") !== ""
+                                    Layout.fillWidth: true
+                                    text: ((modelData.parts || []).join(", ")
+                                           + ((modelData.parts || []).length > 0
+                                              && (modelData.source || "") !== "" ? " · " : "")
+                                           + (modelData.source || ""))
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        Layout.fillWidth: true
                         title: "Line"
                         subtitle: page.hasSelection
                             ? page.selected.time + " · " + page.selected.provider + " · " + (page.selected.engine || "ocr")
@@ -419,7 +507,6 @@ Item {
                                 onClicked: {
                                     var sel = (historySourceArea.selectedText || "").trim()
                                     App.lookupWord(sel || page.selected.src)
-                                    App.setCurrentPage(0)
                                 }
                             }
                             AppButton {

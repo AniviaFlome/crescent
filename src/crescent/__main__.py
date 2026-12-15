@@ -276,6 +276,18 @@ def _engines() -> int:
         print(argos_line)
     except Exception as exc:
         print(f"argos translate: available=False error={exc}")
+    try:
+        from .dict import service as dict_service
+        snap = dict_service.diagnostics()
+        jm = snap.get("jmdict") or {}
+        ym = snap.get("yomitan") or {}
+        tk = snap.get("tokenizer") or {}
+        print(
+            f"dictionary: jmdict available={bool(jm.get('available'))} "
+            f"entries={jm.get('entries')} yomitan={int(ym.get('count') or 0)} "
+            f"tokenizer available={bool(tk.get('available'))}")
+    except Exception as exc:
+        print(f"dictionary: unavailable error={exc}")
     info = portal_diagnose()
     print(f"portal screencast: gi={info['gi']} gst={info['gst_namespace']} "
           f"init={info['gst_init']} pipewiresrc={info['pipewiresrc']}")

@@ -510,11 +510,45 @@ Item {
                                     wrapMode: Text.Wrap
                                 }
                                 Text {
+                                    visible: !!(modelData.furigana || "")
+                                    Layout.fillWidth: true
+                                    text: modelData.furigana || ""
+                                    color: Colors.colors.accent
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    visible: (modelData.tokens || []).length > 0
+                                    Layout.fillWidth: true
+                                    text: (modelData.tokens || []).map(function(t) {
+                                        return (t.surface || "") + (t.reading && t.reading !== t.surface
+                                            ? "(" + t.reading + ")" : "")
+                                    }).join(" · ")
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
                                     Layout.fillWidth: true
                                     text: (modelData.meanings || []).join(" · ")
                                     color: Colors.colors.textSecondary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    visible: (modelData.parts || []).length > 0
+                                           || (modelData.source || "") !== ""
+                                    Layout.fillWidth: true
+                                    text: ((modelData.parts || []).join(", ")
+                                           + ((modelData.parts || []).length > 0
+                                              && (modelData.source || "") !== "" ? " · " : "")
+                                           + (modelData.source || ""))
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
                                     wrapMode: Text.Wrap
                                 }
                             }

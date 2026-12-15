@@ -27,6 +27,7 @@
   withTesseract ? false,
   withHook ? false,
   withArgos ? false,
+  withDict ? false,
   cudaPythonPackages ? null,
   cudaPackages ? null,
   onnxruntimeGpu ? null,
@@ -151,6 +152,10 @@ py.buildPythonApplication (finalAttrs: {
     ]
     ++ lib.optionals withArgos [
       py.argostranslate
+    ]
+    ++ lib.optionals withDict [
+      py.fugashi
+      py.unidic-lite
     ];
 
   postBuild = ''

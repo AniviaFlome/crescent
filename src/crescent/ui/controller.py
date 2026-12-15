@@ -136,6 +136,10 @@ class AppController(QObject):
     translationMemoryExportRequested = Signal(int, str, str, str)
     translationMemoryStatsRequested = Signal(int, str)
     dictLookupRequested = Signal(int, str)
+    dictStatusRequested = Signal(int)
+    dictDownloadRequested = Signal(int, bool)
+    dictImportRequested = Signal(int, str)
+    dictRemoveRequested = Signal(int, str)
     ankiSendRequested = Signal(int, object)
     _hookSearchReady = Signal(object)
     _profileWatchReady = Signal(int, object)
@@ -314,6 +318,14 @@ class AppController(QObject):
         self._dict_results: list[dict] = []
         self._dict_query = ""
         self._dict_req_id = 0
+        self._dict_status: dict = {}
+        self._dict_busy = False
+        self._dict_operation = ""
+        self._dict_error = ""
+        self._dict_status_id = 0
+        self._dict_download_id = 0
+        self._dict_import_id = 0
+        self._dict_remove_id = 0
         self._anki_req_id = 0
         self._api = None
         self._blur_hooked = False
@@ -351,6 +363,10 @@ class AppController(QObject):
         self.translationMemoryStatsRequested.connect(
             self._worker.translationMemoryStats)
         self.dictLookupRequested.connect(self._worker.lookupWord)
+        self.dictStatusRequested.connect(self._worker.dictStatus)
+        self.dictDownloadRequested.connect(self._worker.downloadJmdict)
+        self.dictImportRequested.connect(self._worker.importYomitan)
+        self.dictRemoveRequested.connect(self._worker.removeYomitan)
         self.ankiSendRequested.connect(self._worker.sendAnki)
         self._worker.stageChanged.connect(self._on_stage)
         self._worker.resultReady.connect(self._on_result)
@@ -375,6 +391,10 @@ class AppController(QObject):
         self._worker.translationMemoryStatsReady.connect(
             self._on_tm_stats_ready)
         self._worker.dictReady.connect(self._on_dict_result)
+        self._worker.dictStatusReady.connect(self._on_dict_status)
+        self._worker.dictDownloadReady.connect(self._on_dict_download_ready)
+        self._worker.dictImportReady.connect(self._on_dict_import_ready)
+        self._worker.dictRemoveReady.connect(self._on_dict_remove_ready)
         self._worker.ankiReady.connect(self._on_anki_result)
         self._thread.start()
 
@@ -500,6 +520,66 @@ class AppController(QObject):
     @Property(str, notify=stateChanged)
     def dictQuery(self) -> str:
         return self._dict_query
+
+    @Property(str, notify=stateChanged)
+    def dictSource(self) -> str:
+        try:
+            from ..dict.service import normalize_source
+            return normalize_source(getattr(self.cfg, "dict_source", "auto"))
+        except Exception:
+            return "auto"
+
+    @Property("QVariantList", notify=stateChanged)
+    def dictSourceChoices(self) -> list[str]:
+        return ["auto", "offline", "jmdict", "yomitan", "jisho"]
+
+    @Property("QVariantMap", notify=stateChanged)
+    def dictStatus(self) -> dict:
+        return dict(self._dict_status or {})
+
+    @Property(bool, notify=stateChanged)
+    def dictBusy(self) -> bool:
+        return bool(self._dict_busy)
+
+    @Property(str, notify=stateChanged)
+    def dictOperation(self) -> str:
+        return str(self._dict_operation or "")
+
+    @Property(str, notify=stateChanged)
+    def dictError(self) -> str:
+        return str(self._dict_error or "")
+
+    @Property(bool, notify=stateChanged)
+    def dictJmdictAvailable(self) -> bool:
+        return bool((self._dict_status.get("jmdict") or {}).get("available"))
+
+    @Property(str, notify=stateChanged)
+    def dictJmdictDetail(self) -> str:
+        jm = self._dict_status.get("jmdict") or {}
+        if not jm.get("available"):
+            return str(jm.get("error") or "Not downloaded")
+        entries = jm.get("entries")
+        if entries is None:
+            return f"Downloaded · {jm.get('source', 'jmdict')}"
+        return f"{entries} entries · {jm.get('source', 'jmdict')}"
+
+    @Property(bool, notify=stateChanged)
+    def dictOfflineAvailable(self) -> bool:
+        jm = bool((self._dict_status.get("jmdict") or {}).get("available"))
+        ym = int((self._dict_status.get("yomitan") or {}).get("count") or 0)
+        return jm or ym > 0
+
+    @Property("QVariantList", notify=stateChanged)
+    def yomitanDictionaries(self) -> list[dict]:
+        try:
+            return list((self._dict_status.get("yomitan") or {}).get(
+                "dictionaries") or [])
+        except Exception:
+            return []
+
+    @Property(bool, notify=stateChanged)
+    def dictTokenizerAvailable(self) -> bool:
+        return bool((self._dict_status.get("tokenizer") or {}).get("available"))
 
     @Property(bool, notify=stateChanged)
     def networkRunning(self) -> bool:
@@ -1021,6 +1101,12 @@ class AppController(QObject):
         self._argos_remove_id += 1
         self._argos_busy = False
         self._argos_operation = ""
+        self._dict_status_id += 1
+        self._dict_download_id += 1
+        self._dict_import_id += 1
+        self._dict_remove_id += 1
+        self._dict_busy = False
+        self._dict_operation = ""
         try:
             self._worker.cancelAllArgos()
         except Exception:
@@ -1701,6 +1787,31 @@ class AppController(QObject):
                 self._capabilities[index] = entry
                 return
         self._capabilities.append(entry)
+
+    def _refresh_dict_status_sync(self) -> None:
+        try:
+            from ..dict import service as dict_service
+            path = str(getattr(self.cfg, "dict_jmdict_path", "") or "") or None
+            snap = dict_service.diagnostics(jmdict_path=path)
+            if isinstance(snap, dict):
+                self._dict_status = snap
+        except Exception as exc:
+            self._dict_status = {
+                "source": self.dictSource,
+                "jmdict": {"available": False, "entries": None,
+                           "error": str(exc)},
+                "yomitan": {"count": 0, "dictionaries": []},
+                "tokenizer": {"available": False, "error": str(exc),
+                              "hint": ""},
+            }
+
+    def _dict_capability_entries(self) -> list[dict]:
+        try:
+            from ..dict import service as dict_service
+            return list(dict_service.capabilities_from_status(
+                self._dict_status or {}))
+        except Exception:
+            return []
 
     def _provider_name_exists(self, name: str) -> bool:
         nl = str(name or "").strip().lower()
@@ -4559,6 +4670,179 @@ class AppController(QObject):
 
     # -- dictionary / Anki ---------------------------------------------
     @Slot(str)
+    def setDictSource(self, source: str) -> None:
+        try:
+            from ..dict.service import normalize_source
+            value = normalize_source(source)
+        except Exception:
+            value = str(source or "auto").strip().lower() or "auto"
+        try:
+            self._settings.setValue("dict_source", value)
+        except Exception:
+            pass
+        self.cfg.dict_source = value
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            self._settings.refresh()
+        except Exception:
+            pass
+        self._configure_worker()
+        self._refresh_capabilities()
+        self.stateChanged.emit()
+
+    def _replace_dict_capabilities(self) -> None:
+        entries = self._dict_capability_entries()
+        names = {str(entry.get("name")) for entry in entries
+                 if isinstance(entry, dict)}
+        caps = [cap for cap in self._capabilities
+                if not (isinstance(cap, dict)
+                        and str(cap.get("name")) in names)]
+        caps.extend(entries)
+        self._capabilities = caps
+
+    def _apply_dict_status(self, status) -> None:
+        if isinstance(status, dict) and status:
+            self._dict_status = dict(status)
+        else:
+            self._refresh_dict_status_sync()
+        self._replace_dict_capabilities()
+        try:
+            self._diagnostics_report = self._build_report()
+        except Exception:
+            pass
+
+    @Slot()
+    def refreshDictStatus(self) -> None:
+        if self._shutdown_done:
+            return
+        self._dict_status_id += 1
+        self.dictStatusRequested.emit(self._dict_status_id)
+
+    @Slot(int, object, str)
+    def _on_dict_status(self, req_id: int, status, err: str) -> None:
+        if self._shutdown_done or req_id != self._dict_status_id:
+            return
+        if err:
+            self._dict_error = str(err)
+        else:
+            self._dict_error = ""
+            self._apply_dict_status(status)
+        self.stateChanged.emit()
+
+    def _start_dict_download(self, force: bool) -> None:
+        if self._shutdown_done:
+            return
+        if self._dict_busy:
+            self.toastRequested.emit("A dictionary operation is already running")
+            return
+        self._dict_download_id += 1
+        self._dict_busy = True
+        self._dict_operation = "update" if force else "download"
+        self._dict_error = ""
+        self.dictDownloadRequested.emit(self._dict_download_id, bool(force))
+        self.stateChanged.emit()
+
+    @Slot()
+    def downloadJmdict(self) -> None:
+        self._start_dict_download(False)
+
+    @Slot()
+    def updateJmdict(self) -> None:
+        self._start_dict_download(True)
+
+    @Slot()
+    def refreshJmdict(self) -> None:
+        self._start_dict_download(True)
+
+    @Slot()
+    def importYomitanDialog(self) -> None:
+        if self._shutdown_done:
+            return
+        try:
+            from PySide6.QtWidgets import QFileDialog
+            path, _selected = QFileDialog.getOpenFileName(
+                None,
+                "Import Yomitan dictionary",
+                str(Path.home()),
+                "Yomitan dictionary (*.zip);;All files (*)",
+            )
+        except Exception as exc:
+            self.toastRequested.emit(f"Import dialog failed: {exc}")
+            return
+        if path:
+            self.importYomitan(path)
+
+    @Slot(str)
+    def importYomitan(self, path: str) -> None:
+        if self._shutdown_done:
+            return
+        clean = str(path or "").strip()
+        if not clean:
+            self.toastRequested.emit("No Yomitan ZIP selected")
+            return
+        if self._dict_busy:
+            self.toastRequested.emit("A dictionary operation is already running")
+            return
+        self._dict_import_id += 1
+        self._dict_busy = True
+        self._dict_operation = "import"
+        self._dict_error = ""
+        self.dictImportRequested.emit(self._dict_import_id, clean)
+        self.stateChanged.emit()
+
+    @Slot(str)
+    def removeYomitan(self, identifier: str) -> None:
+        if self._shutdown_done:
+            return
+        clean = str(identifier or "").strip()
+        if not clean:
+            self.toastRequested.emit("No dictionary selected")
+            return
+        if self._dict_busy:
+            self.toastRequested.emit("A dictionary operation is already running")
+            return
+        self._dict_remove_id += 1
+        self._dict_busy = True
+        self._dict_operation = "remove"
+        self._dict_error = ""
+        self.dictRemoveRequested.emit(self._dict_remove_id, clean)
+        self.stateChanged.emit()
+
+    def _finish_dict_operation(self, req_id: int, expected_id: int,
+                               ok: bool, message: str, status) -> None:
+        if self._shutdown_done or req_id != expected_id:
+            return
+        self._dict_busy = False
+        self._dict_operation = ""
+        self._dict_error = "" if ok else str(
+            message or "Dictionary operation failed")
+        self._apply_dict_status(status)
+        self.toastRequested.emit(str(
+            message or ("Dictionary ready" if ok else "Dictionary operation failed")))
+        self.stateChanged.emit()
+
+    @Slot(int, bool, str, object)
+    def _on_dict_download_ready(self, req_id: int, ok: bool,
+                                message: str, status) -> None:
+        self._finish_dict_operation(
+            req_id, self._dict_download_id, ok, message, status)
+
+    @Slot(int, bool, str, object)
+    def _on_dict_import_ready(self, req_id: int, ok: bool,
+                              message: str, status) -> None:
+        self._finish_dict_operation(
+            req_id, self._dict_import_id, ok, message, status)
+
+    @Slot(int, bool, str, object)
+    def _on_dict_remove_ready(self, req_id: int, ok: bool,
+                              message: str, status) -> None:
+        self._finish_dict_operation(
+            req_id, self._dict_remove_id, ok, message, status)
+
+    @Slot(str)
     def lookupWord(self, word: str) -> None:
         w = (word or "").strip() or (self._last_src.strip().split(" ")[0] if self._last_src else "")
         if not w:
@@ -5737,6 +6021,11 @@ class AppController(QObject):
         except Exception:
             pass
         try:
+            self._refresh_dict_status_sync()
+            self._capabilities.extend(self._dict_capability_entries())
+        except Exception:
+            pass
+        try:
             from ..hook.frida_backend import FridaBackend, read_ptrace_scope
             from ..hook.preload_backend import find_preload_library
 
@@ -5873,6 +6162,26 @@ class AppController(QObject):
             if tm_stats.get("load_error"):
                 tm_line += f" · load error: {tm_stats.get('load_error')}"
             lines.append(tm_line)
+        except Exception:
+            pass
+        try:
+            dict_snap = self._dict_status or {}
+            jm = dict_snap.get("jmdict") or {}
+            ym = dict_snap.get("yomitan") or {}
+            tk = dict_snap.get("tokenizer") or {}
+            if not dict_snap:
+                self._refresh_dict_status_sync()
+                dict_snap = self._dict_status or {}
+                jm = dict_snap.get("jmdict") or {}
+                ym = dict_snap.get("yomitan") or {}
+                tk = dict_snap.get("tokenizer") or {}
+            jm_state = ("ready" if jm.get("available") else "not installed")
+            if jm.get("entries") is not None:
+                jm_state += f" ({jm.get('entries')} entries)"
+            lines.append(
+                f"Dictionary: source={self.dictSource}, JMdict={jm_state}, "
+                f"Yomitan={int(ym.get('count') or 0)}, "
+                f"tokenizer={'ready' if tk.get('available') else 'unavailable'}")
         except Exception:
             pass
         lines.append("Translators: " + ", ".join(self._providers.enabledNames))

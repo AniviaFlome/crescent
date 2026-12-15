@@ -1225,6 +1225,11 @@ class AppConfig:
     # AnkiConnect
     anki_host: str = "http://127.0.0.1:8765"
     anki_deck: str = "Default"
+    # Dictionary (unified offline JMdict/Yomitan + online Jisho fallback)
+    dict_source: str = "auto"  # auto | offline | jmdict | yomitan | jisho
+    dict_jmdict_path: str = ""  # optional local EDICT/JMdict file or data dir
+    dict_online_fallback: bool = True
+    dict_tokenizer: bool = True
     # Network API
     network_enabled: bool = False
     network_port: int = 45727

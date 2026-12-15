@@ -79,6 +79,10 @@ class PipelineWorker(QObject):
     compareReady = Signal(int, object)
     inputReady = Signal(int, object)
     dictReady = Signal(int, str, object, str)
+    dictStatusReady = Signal(int, object, str)
+    dictDownloadReady = Signal(int, bool, str, object)
+    dictImportReady = Signal(int, bool, str, object)
+    dictRemoveReady = Signal(int, bool, str, object)
     ankiReady = Signal(int, bool, str)
     cacheStatsReady = Signal(int, object)
     cacheClearReady = Signal(int, bool, str, object)
@@ -1310,15 +1314,105 @@ class PipelineWorker(QObject):
         from the current pixels (Luna re-waits for stability each trigger)."""
         self._trigger_last = None
 
+    def _dict_config(self) -> tuple[str, str, str, bool, bool]:
+        cfg = self.cfg
+        source = str(getattr(cfg, "dict_source", "auto") or "auto")
+        path = str(getattr(cfg, "dict_jmdict_path", "") or "")
+        online = bool(getattr(cfg, "dict_online_fallback", True))
+        use_tokenizer = bool(getattr(cfg, "dict_tokenizer", True))
+        language = ""
+        if self.profile is not None:
+            language = str(getattr(self.profile, "src_lang", "") or "")
+        if not language and cfg is not None:
+            language = str(getattr(cfg, "src_lang", "") or "")
+        return source, language or "auto", path, online, use_tokenizer
+
+    def _dict_status_snapshot(self) -> dict:
+        from ..dict import service as dict_service
+        path = str(getattr(self.cfg, "dict_jmdict_path", "") or "") or None
+        return dict_service.diagnostics(jmdict_path=path)
+
     @Slot(int, str)
     def lookupWord(self, req_id: int, word: str) -> None:
-        """Run dictionary lookup off the GUI thread."""
+        """Run unified dictionary lookup off the GUI thread."""
         try:
-            from ..dict.jisho import lookup
-            rows = lookup(word)[:5]
+            from ..dict import service as dict_service
+            source, language, path, online, use_tokenizer = self._dict_config()
+            rows = dict_service.lookup(
+                word,
+                language=language,
+                source=source,
+                timeout=10.0,
+                limit=5,
+                online=online,
+                use_tokenizer=use_tokenizer,
+                jmdict_path=path or None,
+            )[:5]
             self.dictReady.emit(req_id, word, rows, "")
         except Exception as e:
             self.dictReady.emit(req_id, word, [], str(e))
+
+    @Slot(int)
+    def dictStatus(self, req_id: int) -> None:
+        try:
+            self.dictStatusReady.emit(req_id, self._dict_status_snapshot(), "")
+        except Exception as e:
+            self.dictStatusReady.emit(req_id, {}, str(e))
+
+    @Slot(int, bool)
+    def downloadJmdict(self, req_id: int, force: bool) -> None:
+        try:
+            from ..dict import service as dict_service
+            path = str(getattr(self.cfg, "dict_jmdict_path", "") or "") or None
+            result = dict_service.download_jmdict(
+                source="jmdict", force=bool(force), jmdict_path=path)
+            ok = bool(result.get("ok"))
+            if ok:
+                entries = result.get("entries")
+                detail = f" ({entries} entries)" if entries else ""
+                message = ("Offline dictionary updated" if force
+                           else "Offline dictionary ready") + detail
+            else:
+                message = str(result.get("error") or "Dictionary download failed")
+            self.dictDownloadReady.emit(
+                req_id, ok, message, self._dict_status_snapshot())
+        except Exception as e:
+            self.dictDownloadReady.emit(req_id, False, str(e), {})
+
+    @Slot(int, str)
+    def importYomitan(self, req_id: int, path: str) -> None:
+        try:
+            from ..dict import service as dict_service
+            result = dict_service.import_yomitan(path)
+            ok = bool(result.get("ok"))
+            if ok:
+                title = str(result.get("title") or "dictionary")
+                entries = result.get("entries")
+                detail = f" ({entries} entries)" if entries else ""
+                message = f"Imported Yomitan dictionary: {title}{detail}"
+            else:
+                message = str(result.get("error") or "Yomitan import failed")
+            self.dictImportReady.emit(
+                req_id, ok, message, self._dict_status_snapshot())
+        except Exception as e:
+            self.dictImportReady.emit(req_id, False, str(e), {})
+
+    @Slot(int, str)
+    def removeYomitan(self, req_id: int, identifier: str) -> None:
+        try:
+            from ..dict import service as dict_service
+            result = dict_service.remove_yomitan(identifier)
+            ok = bool(result.get("ok"))
+            if ok:
+                title = str(result.get("title") or result.get("id")
+                            or identifier)
+                message = f"Removed Yomitan dictionary: {title}"
+            else:
+                message = str(result.get("error") or "Yomitan remove failed")
+            self.dictRemoveReady.emit(
+                req_id, ok, message, self._dict_status_snapshot())
+        except Exception as e:
+            self.dictRemoveReady.emit(req_id, False, str(e), {})
 
     @Slot(int, object)
     def sendAnki(self, req_id: int, payload) -> None:

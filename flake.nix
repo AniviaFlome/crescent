@@ -58,12 +58,14 @@
           with-tesseract = crescent.override { withTesseract = true; };
           with-hook = crescent.override { withHook = true; };
           with-argos = crescent.override { withArgos = true; };
+          with-dict = crescent.override { withDict = true; };
           full = crescent.override {
             cudaSupport = true;
             withManga = true;
             withTesseract = true;
             withHook = true;
             withArgos = true;
+            withDict = true;
           };
           inherit lunabridge;
         };
