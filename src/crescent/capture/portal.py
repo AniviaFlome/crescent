@@ -129,13 +129,39 @@ def _pipeline_description(fd: int, node_id: int) -> str:
             "appsink name=sink max-buffers=1 drop=true emit-signals=false sync=false")
 
 
+def _normalize_restore_token(value) -> str:
+    if isinstance(value, bytes):
+        try:
+            value = value.decode("utf-8")
+        except Exception:
+            return ""
+    if not isinstance(value, str):
+        return ""
+    token = value.strip()
+    return token if token else ""
+
+
+def _source_identity(stream: PortalStream) -> str:
+    parts = [str(stream.source_type or "")]
+    if stream.position is not None:
+        try:
+            parts.append("position={},{}".format(*stream.position))
+        except Exception:
+            pass
+    if stream.name:
+        parts.append(f"name={stream.name}")
+    if stream.title:
+        parts.append(f"title={stream.title}")
+    return "|".join(parts)
+
+
 class PortalCapture:
     """Picker-backed pinned session with nonblocking frame reads.
 
     Delivery while minimized/occluded depends on the compositor.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, restore_store=None) -> None:
         self._pipe = None
         self._sink = None
         self.stream: PortalStream | None = None
@@ -143,8 +169,32 @@ class PortalCapture:
         self._session_path = None
         self._latest = None
         self._stream_error = None
+        self._restore_store = restore_store
+        self._restore_profile = "default"
 
-    def select(self, want_window: bool = True, timeout_s: int = 120) -> PortalStream:
+    def set_restore_profile(self, profile: str, store=None) -> None:
+        """Scope restore-token persistence to one profile."""
+        self._restore_profile = str(profile or "default").strip() or "default"
+        if store is not None:
+            self._restore_store = store
+
+    def _get_restore_store(self):
+        if self._restore_store is None:
+            from ..config import PortalRestoreTokenStore
+            self._restore_store = PortalRestoreTokenStore()
+        return self._restore_store
+
+    def clear_restore_token(self, profile: str | None = None,
+                            source: str | None = None) -> None:
+        try:
+            self._get_restore_store().clear(
+                self._restore_profile if profile is None else profile, source)
+        except Exception:
+            pass
+
+    def select(self, want_window: bool = True, timeout_s: int = 120, *,
+               profile: str | None = None, restore_store=None,
+               persist: bool = True) -> PortalStream:
         self.close()
         try:
             import gi
@@ -153,59 +203,138 @@ class PortalCapture:
             gi.require_version("Gio", "2.0")
         except Exception as e:
             raise PortalError(f"portal backend needs PyGObject+GStreamer: {e}") from e
-        from gi.repository import Gio, GLib, Gst  # type: ignore
+        from gi.repository import Gio, Gst  # type: ignore
 
+        if restore_store is not None:
+            self._restore_store = restore_store
+        if profile is not None:
+            self._restore_profile = str(profile or "default").strip() or "default"
+        store = self._get_restore_store()
+        source_kind = "window" if want_window else "monitor"
+        saved_token = None
+        if persist:
+            try:
+                saved_token = _normalize_restore_token(store.get(
+                    self._restore_profile, source_kind))
+            except Exception:
+                saved_token = None
         try:
             Gst.init(None)
-            bus = self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             from ..portal_registry import register_portal_app
             register_portal_app(bus)
-            base = "crescent" + uuid.uuid4().hex[:8]
-            # The token gives us a cleanup path even if CreateSession times out.
-            sender = bus.get_unique_name().lstrip(":").replace(".", "_")
-            self._session_path = f"/org/freedesktop/portal/desktop/session/{sender}/{base}s"
-            session = self._request(bus, "CreateSession",
-                                    GLib.Variant("(a{sv})", ({
-                                        "handle_token": GLib.Variant("s", base + "h"),
-                                        "session_handle_token": GLib.Variant("s", base + "s")},)),
-                                    timeout_s=timeout_s)
-            session_path = session.get("session_handle")
-            if not session_path:
-                raise PortalError("portal CreateSession returned no session_handle")
-            self._session_path = session_path
-            self._request(bus, "SelectSources",
-                          GLib.Variant("(oa{sv})", (session_path, {
-                              "handle_token": GLib.Variant("s", base + "2"),
-                              "types": GLib.Variant("u", 2 if want_window else 1),
-                              "multiple": GLib.Variant("b", False),
-                              # 1 = Hidden: never bake the mouse cursor into OCR/MSSIM frames.
-                              "cursor_mode": GLib.Variant("u", 1)})),
-                          timeout_s=timeout_s)
-            res = self._request(bus, "Start",
-                                GLib.Variant("(osa{sv})", (session_path, "", {
-                                    "handle_token": GLib.Variant("s", base + "3")})),
-                                timeout_s=timeout_s)
-            streams = res.get("streams", [])
-            if not streams:
-                raise PortalError("portal picker cancelled or returned no streams")
-            node_id, props = streams[0]
-            source = {1: "monitor", 2: "window"}.get(
-                props.get("source_type"), "window" if want_window else "monitor")
-            size = props.get("size", (0, 0))
-            position = props.get("position") if source == "monitor" else None
-            self.stream = PortalStream(
-                fd=-1, node_id=int(node_id), width=int(size[0]), height=int(size[1]),
-                source_type=source,
-                position=tuple(map(int, position)) if position is not None else None,
-                title=str(props.get("title", "")), name=str(props.get("name", "")))
-            self.stream.fd = self._open_pipewire_remote(bus, session_path)
-            self._start_pipeline(self.stream.fd, self.stream.node_id)
-            return self.stream
+            attempts = ([(saved_token, True), (None, False)]
+                        if saved_token else [(None, False)])
+            last_error: Exception | None = None
+            for token, is_restore in attempts:
+                try:
+                    stream, returned = self._select_once(
+                        bus, want_window, timeout_s,
+                        restore_token=token, persist=persist)
+                    if persist:
+                        self._save_restore_token(
+                            store, source_kind, returned, stream,
+                            restored=is_restore)
+                    return stream
+                except Exception as e:
+                    # A failed restore attempt leaves no half-open session;
+                    # clean up and retry once with a fresh picker flow.
+                    self.close()
+                    if is_restore:
+                        try:
+                            store.clear(self._restore_profile, source_kind)
+                        except Exception:
+                            pass
+                        last_error = e
+                        continue
+                    raise
+            raise last_error or PortalError("portal selection failed")
         except Exception as e:
             self.close()
             if isinstance(e, PortalError):
                 raise
             raise PortalError(f"portal selection failed: {e}") from e
+
+    def _select_once(self, bus, want_window: bool, timeout_s: int, *,
+                     restore_token: str | None,
+                     persist: bool) -> tuple[PortalStream, str]:
+        from gi.repository import GLib  # type: ignore
+        base = "crescent" + uuid.uuid4().hex[:8]
+        # The token gives us a cleanup path even if CreateSession times out.
+        sender = bus.get_unique_name().lstrip(":").replace(".", "_")
+        self._bus = bus
+        self._session_path = f"/org/freedesktop/portal/desktop/session/{sender}/{base}s"
+        session = self._request(bus, "CreateSession",
+                                GLib.Variant("(a{sv})", ({
+                                    "handle_token": GLib.Variant("s", base + "h"),
+                                    "session_handle_token": GLib.Variant("s", base + "s")},)),
+                                timeout_s=timeout_s)
+        session_path = session.get("session_handle")
+        if not session_path:
+            raise PortalError("portal CreateSession returned no session_handle")
+        self._session_path = session_path
+        options = {
+            "handle_token": GLib.Variant("s", base + "2"),
+            "types": GLib.Variant("u", 2 if want_window else 1),
+            "multiple": GLib.Variant("b", False),
+            # 1 = Hidden: never bake the mouse cursor into OCR/MSSIM frames.
+            "cursor_mode": GLib.Variant("u", 1),
+        }
+        if persist:
+            # 2 = persistent: portal may return a restore_token on Start.
+            options["persist_mode"] = GLib.Variant("u", 2)
+            if restore_token:
+                options["restore_token"] = GLib.Variant("s", restore_token)
+        self._request(bus, "SelectSources",
+                      GLib.Variant("(oa{sv})", (session_path, options)),
+                      timeout_s=timeout_s)
+        res = self._request(bus, "Start",
+                            GLib.Variant("(osa{sv})", (session_path, "", {
+                                "handle_token": GLib.Variant("s", base + "3")})),
+                            timeout_s=timeout_s)
+        streams = res.get("streams", [])
+        if not streams:
+            raise PortalError("portal picker cancelled or returned no streams")
+        node_id, props = streams[0]
+        source = {1: "monitor", 2: "window"}.get(
+            props.get("source_type"), "window" if want_window else "monitor")
+        size = props.get("size", (0, 0))
+        position = props.get("position") if source == "monitor" else None
+        stream = PortalStream(
+            fd=-1, node_id=int(node_id), width=int(size[0]), height=int(size[1]),
+            source_type=source,
+            position=tuple(map(int, position)) if position is not None else None,
+            title=str(props.get("title", "")), name=str(props.get("name", "")))
+        self.stream = stream
+        self.stream.fd = self._open_pipewire_remote(bus, session_path)
+        self._start_pipeline(self.stream.fd, self.stream.node_id)
+        return stream, _normalize_restore_token(res.get("restore_token"))
+
+    def _save_restore_token(self, store, source_kind: str, returned: str,
+                            stream: PortalStream, *, restored: bool) -> None:
+        source = stream.source_type or source_kind
+        identity = _source_identity(stream)
+        try:
+            if source != source_kind:
+                store.clear(self._restore_profile, source_kind)
+            if returned:
+                store.set(
+                    self._restore_profile, source, returned,
+                    source_type=source, identity=identity,
+                    title=stream.title, name=stream.name,
+                    position=list(stream.position) if stream.position is not None else None)
+                return
+            if source != source_kind:
+                return
+            if restored:
+                entry = store.entry(self._restore_profile, source_kind) or {}
+                old_identity = str(entry.get("identity", "") or "")
+                if old_identity and old_identity != identity:
+                    # The picker returned a different source despite the
+                    # stored token: do not keep a token for the old source.
+                    store.clear(self._restore_profile, source_kind)
+        except Exception:
+            pass
 
     def _request(self, bus, method: str, params, timeout_s: int = 60) -> dict:
         from gi.repository import Gio, GLib  # type: ignore

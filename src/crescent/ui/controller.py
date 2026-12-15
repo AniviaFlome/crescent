@@ -175,6 +175,7 @@ class AppController(QObject):
         self._colors.setAccent(self.cfg.accent)
 
         self.portal = None if self.headless else (PortalCapture() if portal_available() else None)
+        self._portal_pinned_profile = ""
         self.overlay = None
 
         self._wayland = is_wayland_session()
@@ -2294,6 +2295,38 @@ class AppController(QObject):
         self._store_region(box, window_local,
                            f"Textbox set to {tuple(box)} — capturing…")
 
+    def _portal_restore_prepare(self, profile_name: str) -> None:
+        setter = getattr(self.portal, "set_restore_profile", None)
+        if callable(setter):
+            try:
+                setter(profile_name)
+            except Exception:
+                pass
+
+    def _portal_restore_clear(self, profile: str | None = None,
+                              source: str | None = None) -> None:
+        try:
+            from ..config import PortalRestoreTokenStore
+            PortalRestoreTokenStore().clear(profile, source)
+        except Exception:
+            pass
+        clearer = getattr(self.portal, "clear_restore_token", None)
+        if callable(clearer):
+            try:
+                clearer(profile, source)
+            except Exception:
+                pass
+
+    def _portal_after_selection(self, stream, profile_name: str,
+                                prev_profile: str, prev_source: str) -> None:
+        new_source = str(getattr(stream, "source_type", "") or "").strip()
+        if new_source and prev_source and new_source != prev_source:
+            # The user changed capture source: do not leave a restore token
+            # for the old source behind for the next pin.
+            owner = prev_profile or profile_name
+            self._portal_restore_clear(owner, prev_source)
+        self._portal_pinned_profile = profile_name
+
     @Slot()
     def selectPortal(self) -> None:
         self.selectPortalWindow()
@@ -2303,6 +2336,10 @@ class AppController(QObject):
         if self.portal is None:
             self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
             return
+        profile_name = self.profile.name
+        prev_profile = self._portal_pinned_profile
+        prev_source = self._portal_source()
+        self._portal_restore_prepare(profile_name)
         try:
             stream = self.portal.select(want_window=True)
             if not self._running:
@@ -2315,13 +2352,24 @@ class AppController(QObject):
                     self.portal.close()
                 except Exception:
                     pass
+                new_source = str(getattr(stream, "source_type", "") or "window")
+                self._portal_restore_clear(profile_name, new_source)
+                if prev_source and (prev_profile != profile_name
+                                    or prev_source != new_source):
+                    self._portal_restore_clear(
+                        prev_profile or profile_name, prev_source)
+                self._portal_pinned_profile = ""
                 self.toastRequested.emit(
                     "That is Crescent's own window — pick the game window")
                 self._after_source_change()
                 return
+            self._portal_after_selection(
+                stream, profile_name, prev_profile, prev_source)
             hint = f"Pinned window: {title}" if title else "Portal window pinned — OCR follows it anywhere"
             self.toastRequested.emit(hint + " — Pick region now draws on the window itself")
         except Exception as e:
+            self._portal_pinned_profile = ""
+            self._portal_restore_clear(profile_name, "window")
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
             # select() closes the previous stream first, so a cancelled
@@ -2341,13 +2389,21 @@ class AppController(QObject):
         if self.portal is None:
             self.toastRequested.emit("Portal unavailable — using grim/mss fallback")
             return
+        profile_name = self.profile.name
+        prev_profile = self._portal_pinned_profile
+        prev_source = self._portal_source()
+        self._portal_restore_prepare(profile_name)
         try:
             stream = self.portal.select(want_window=False)
             if not self._running:
                 self._pause_portal()
+            self._portal_after_selection(
+                stream, profile_name, prev_profile, prev_source)
             title = (getattr(stream, "title", "") or getattr(stream, "name", "") or "").strip()
             self.toastRequested.emit(f"Pinned monitor: {title}" if title else "Portal monitor pinned")
         except Exception as e:
+            self._portal_pinned_profile = ""
+            self._portal_restore_clear(profile_name, "monitor")
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
             self._after_source_change()
@@ -2356,11 +2412,17 @@ class AppController(QObject):
 
     @Slot()
     def clearPortalSource(self) -> None:
+        profile_name = self.profile.name
+        pinned_profile = self._portal_pinned_profile
         try:
             if self.portal is not None:
                 self.portal.close()
         except Exception:
             pass
+        self._portal_restore_clear(profile_name, None)
+        if pinned_profile and pinned_profile != profile_name:
+            self._portal_restore_clear(pinned_profile, None)
+        self._portal_pinned_profile = ""
         was_running = self._running
         stale = self._region_stale_now()
         self._after_source_change()

@@ -378,6 +378,134 @@ def profiles_dir() -> Path:
     return config_dir() / "profiles"
 
 
+_PORTAL_RESTORE_FILE = "portal_restore_tokens.json"
+
+
+def portal_restore_path() -> Path:
+    return config_dir() / _PORTAL_RESTORE_FILE
+
+
+class PortalRestoreTokenStore:
+    """Per-profile/source xdg-desktop-portal ScreenCast restore tokens.
+
+    Tokens are client-side secrets: the store is written atomically with
+    0600 permissions, ignores corrupt/malformed files, and never exposes
+    tokens through repr/logging/diagnostics.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = Path(path) if path is not None else None
+
+    @property
+    def path(self) -> Path:
+        return self._path if self._path is not None else portal_restore_path()
+
+    def _read(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+        profiles = data.get("profiles") if isinstance(data, dict) else None
+        if not isinstance(profiles, dict):
+            return {}
+        out: dict = {}
+        for profile, sources in profiles.items():
+            if not isinstance(profile, str) or not isinstance(sources, dict):
+                continue
+            clean_sources: dict = {}
+            for source, entry in sources.items():
+                if not isinstance(source, str) or not isinstance(entry, dict):
+                    continue
+                token = entry.get("token")
+                if not isinstance(token, str) or not token:
+                    continue
+                clean_sources[source] = dict(entry)
+            if clean_sources:
+                out[profile] = clean_sources
+        return out
+
+    def _write(self, profiles: dict) -> None:
+        atomic_write_json(
+            self.path, {"version": 1, "profiles": profiles}, mode=0o600)
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _profile_key(profile) -> str:
+        return str(profile or "default").strip() or "default"
+
+    @staticmethod
+    def _source_key(source) -> str:
+        return str(source or "window").strip() or "window"
+
+    def get(self, profile: str, source: str = "window") -> str | None:
+        entry = self.entry(profile, source)
+        token = entry.get("token") if entry else None
+        return token if isinstance(token, str) and token else None
+
+    def entry(self, profile: str, source: str = "window") -> dict | None:
+        profiles = self._read()
+        sources = profiles.get(self._profile_key(profile))
+        if not isinstance(sources, dict):
+            return None
+        item = sources.get(self._source_key(source))
+        return dict(item) if isinstance(item, dict) else None
+
+    def set(self, profile: str, source: str, token: str,
+            metadata: dict | None = None, **meta) -> None:
+        token = str(token or "").strip()
+        if not token:
+            return
+        profile_key = self._profile_key(profile)
+        source_key = self._source_key(source)
+        profiles = self._read()
+        entry = {"token": token, "updated_at": time.time()}
+        details = dict(metadata or {})
+        details.update(meta)
+        for key in ("source_type", "identity", "title", "name", "position"):
+            if key in details and details[key] is not None:
+                entry[key] = details[key]
+        profiles.setdefault(profile_key, {})[source_key] = entry
+        self._write(profiles)
+
+    def clear(self, profile: str | None = None,
+              source: str | None = None) -> None:
+        path = self.path
+        if not path.exists():
+            return
+        profiles = self._read()
+        if profile is None and source is None:
+            profiles = {}
+        elif profile is None:
+            source_key = self._source_key(source)
+            for sources in profiles.values():
+                if isinstance(sources, dict):
+                    sources.pop(source_key, None)
+            profiles = {p: s for p, s in profiles.items() if s}
+        else:
+            profile_key = self._profile_key(profile)
+            if source is None:
+                profiles.pop(profile_key, None)
+            else:
+                sources = profiles.get(profile_key)
+                if isinstance(sources, dict):
+                    sources.pop(self._source_key(source), None)
+                    if not sources:
+                        profiles.pop(profile_key, None)
+        self._write(profiles)
+
+    def clear_profile(self, profile: str) -> None:
+        self.clear(profile, None)
+
+    def clear_source(self, profile: str, source: str) -> None:
+        self.clear(profile, source)
+
+    def __repr__(self) -> str:
+        return f"PortalRestoreTokenStore(path={str(self.path)!r})"
+
+
 def _safe_profile_name(name: str) -> str:
     """Sanitize a profile name so its JSON path cannot escape profiles_dir()."""
     raw = str(name or "").strip()
