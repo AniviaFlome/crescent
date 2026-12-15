@@ -7,10 +7,11 @@ signals.
 from __future__ import annotations
 
 import json
+import queue
 import time
 import urllib.request
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, Lock, Thread
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -332,8 +333,10 @@ class PipelineWorker(QObject):
                 self.inputReady.emit(request_id, {"error": str(e), "title": title})
 
     def _translate_file(self, path: str, cfg: AppConfig, profile: Profile, chain, cancel):
-        from ..textio.filetrans import iter_file_texts, write_translated
+        from ..textio.filetrans import entry_locators, iter_file_texts, write_translated
 
+        if cancel.is_set():
+            return {}
         p = Path(path)
         if not p.is_file():
             raise FileNotFoundError(f"File not found: {path}")
@@ -350,32 +353,121 @@ class PipelineWorker(QObject):
             raise ValueError(
                 "No source language set — select a source language or enable Auto-detect"
             )
-        translated: list[tuple[str, str]] = []
-        first_provider = "file"
-        for key, line in pairs:
+        locators = entry_locators(p)
+
+        def _one(index: int, key: str, line: str):
             if cancel.is_set():
-                return {}
-            src, _ = cfg.resolve_src_lang(profile, line)
-            if not src:
-                raise ValueError(
-                    "No source language set — select a source language or enable Auto-detect"
-                )
+                return None
             try:
+                src, _ = cfg.resolve_src_lang(profile, line)
+                if cancel.is_set():
+                    return None
+                if not src:
+                    raise ValueError(
+                        "No source language set — select a source language or enable Auto-detect"
+                    )
+                # TranslatorChain.translate has no cancellation token, so an
+                # in-flight provider request (and its cache store inside the
+                # chain) cannot be interrupted. Check before each line and
+                # after it returns so cancelled work is discarded and no new
+                # line starts once cancellation is set.
                 out = chain.translate(line, src, dst, None)
-                text = out.result.text if out.result else line
-                if not translated and out.result:
-                    first_provider = out.result.provider
-            except Exception:
-                text = line
-            translated.append((key, text))
+                if cancel.is_set():
+                    return None
+                if out.result is not None and str(out.result.text or "").strip():
+                    return index, key, str(out.result.text), True, "", out.result.provider
+                errs = getattr(out, "errors", None) or []
+                return index, key, line, False, "; ".join(str(e) for e in errs) or "empty result", ""
+            except Exception as exc:
+                if cancel.is_set():
+                    return None
+                return index, key, line, False, str(exc), ""
+
+        total = len(pairs)
+        if cancel.is_set():
+            return {}
+        results: list[tuple | None] = [None] * total
+        max_workers = min(4, total) if total > 1 else 1
+        task_q: queue.Queue = queue.Queue()
+        for i, (key, line) in enumerate(pairs):
+            task_q.put((i, key, line))
+        done_q: queue.Queue = queue.Queue()
+
+        def _worker() -> None:
+            # Daemon threads keep a cancelled batch from blocking process
+            # shutdown while an in-flight provider call waits on a timeout.
+            # Queued lines are never started after cancel is set.
+            while not cancel.is_set():
+                try:
+                    index, key, line = task_q.get_nowait()
+                except queue.Empty:
+                    return
+                if cancel.is_set():
+                    return
+                res = _one(index, key, line)
+                if res is not None and not cancel.is_set():
+                    done_q.put((index, res))
+
+        threads = [
+            Thread(target=_worker, name=f"crescent-filetrans-{n}", daemon=True)
+            for n in range(max_workers)
+        ]
+        for thread in threads:
+            thread.start()
+
+        completed = 0
+        while completed < total:
+            if cancel.is_set():
+                break
+            try:
+                index, res = done_q.get(timeout=0.05)
+            except queue.Empty:
+                if not any(thread.is_alive() for thread in threads):
+                    break
+                continue
+            results[index] = res
+            completed += 1
+        if cancel.is_set() or completed < total:
+            return {}
+        for thread in threads:
+            thread.join()
+
+        translated: list[tuple[str, str]] = []
+        failures: list[tuple[str, str]] = []
+        first_provider = "file"
+        for i, (key, line) in enumerate(pairs):
+            res = results[i]
+            if res is None:
+                translated.append((key, line))
+                failures.append((locators.get(key, key), "missing result"))
+                continue
+            _idx, _key, text, ok, err, provider = res
+            if ok:
+                translated.append((key, text))
+                if first_provider == "file" and provider:
+                    first_provider = provider
+            else:
+                translated.append((key, line))
+                failures.append((locators.get(key, key), err))
+        if len(failures) == total:
+            details = "; ".join(f"{loc}: {err}" for loc, err in failures[:8])
+            raise RuntimeError(f"All {total} lines failed: {details}")
         if cancel.is_set():
             return {}
         dest = write_translated(p, translated, commit=cancel.commit_file)
         if dest is None:
             return {}
+        if not failures:
+            message = f"Translated {total} lines → {dest.name}"
+        else:
+            ids = ", ".join(loc for loc, _err in failures[:8])
+            if len(failures) > 8:
+                ids += f", +{len(failures) - 8} more"
+            message = (f"Translated {total - len(failures)}/{total} lines → {dest.name} — "
+                       f"{len(failures)} failed: {ids}")
         return {"src": pairs[0][1], "dst": translated[0][1],
                 "provider": first_provider, "engine": "file", "src_lang": detected,
-                "message": f"Translated {len(translated)} lines → {dest.name}"}
+                "failed": len(failures), "message": message}
 
     @Slot(str, str, str, str)
     def checkProvider(self, name: str, ollama_host: str = "",

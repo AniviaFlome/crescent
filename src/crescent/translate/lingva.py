@@ -6,6 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ..languages import LINGVA_LANG as _LANG
 from .base import TranslateError, TranslateResult, Translator, validate_http_url
 
 DEFAULT_HOST = "https://lingva.ml"
@@ -20,21 +21,6 @@ _UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-_LANG = {
-    "Japanese": "ja",
-    "English": "en",
-    "Korean": "ko",
-    "Chinese (Simplified)": "zh",
-    "Chinese (Traditional)": "zh",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Portuguese": "pt",
-    "Russian": "ru",
-    "Turkish": "tr",
-}
-
-
 class LingvaTranslator(Translator):
     name = "lingva"
 
@@ -47,7 +33,15 @@ class LingvaTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
-        sl, tl = _LANG.get(src, "auto"), _LANG.get(dst, "en")
+        if (src or "").strip().lower() in ("", "auto"):
+            sl = "auto"
+        else:
+            sl = _LANG.get(src)
+            if not sl:
+                raise TranslateError(f"lingva: unsupported source language {src!r}")
+        tl = _LANG.get(dst)
+        if not tl:
+            raise TranslateError(f"lingva: unsupported target language {dst!r}")
         encoded = urllib.parse.quote(text, safe="")
         hosts = (self.host,) if self._custom_host else FALLBACK_HOSTS
         errs: list[str] = []

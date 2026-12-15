@@ -34,6 +34,19 @@ def test_resolve_global_autodetect_still_guesses():
     assert detected == "English"
 
 
+def test_resolve_ambiguous_latin_tie_falls_back_to_configured():
+    cfg = AppConfig(src_lang="Japanese", auto_detect_lang=True)
+    assert cfg.resolve_src_lang(_profile(), "a a") == ("Japanese", "")
+
+
+def test_resolve_empty_source_depends_on_autodetect():
+    cfg_off = AppConfig(src_lang="", auto_detect_lang=False)
+    assert cfg_off.resolve_src_lang(_profile(), "Hello world") == ("", "")
+    cfg_on = AppConfig(src_lang="", auto_detect_lang=True)
+    assert cfg_on.resolve_src_lang(_profile(), "Hello world") == (
+        "English", "English")
+
+
 def test_pipeline_sets_detected_lang():
     from crescent.ocr.pipeline import OcrResult
     from crescent.pipeline import TranslationPipeline

@@ -164,6 +164,8 @@ class AppController(QObject):
         self._global_binding = False
         self._global_bind_seq = 0
         self._global_trigger_seq = ""
+        self._x11_hotkeys = None
+        self._x11_trigger_key: tuple | None = None
         self._global_hotkey_status = ""
         self._hotkey_capture_active = False
         self._input_cancel: InputCancellation | None = None
@@ -473,7 +475,7 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def globalHotkeyBound(self) -> bool:
         with self._global_portal_lock:
-            return self._global_portal is not None
+            return self._global_portal is not None or self._x11_hotkeys is not None
 
     @Property(bool, notify=stateChanged)
     def selfTestRunning(self) -> bool:
@@ -636,9 +638,8 @@ class AppController(QObject):
     def languages(self) -> list[str]:
         # Selectable translation languages (Auto is source-only and is added
         # by the source pickers themselves).
-        return ["Japanese", "English", "Chinese (Simplified)",
-                "Chinese (Traditional)", "Korean", "French", "German",
-                "Spanish", "Portuguese", "Russian", "Turkish"]
+        from ..languages import LANGUAGES
+        return list(LANGUAGES)
 
     @Property("QVariantList", constant=True)
     def contextPresets(self) -> list[dict]:
@@ -792,10 +793,17 @@ class AppController(QObject):
         with self._global_portal_lock:
             self._global_bind_seq += 1
             portal, self._global_portal = self._global_portal, None
+            x11_backend, self._x11_hotkeys = self._x11_hotkeys, None
+            self._x11_trigger_key = None
             self._global_trigger_seq = ""
         if portal is not None:
             Thread(target=_safe_portal_close, args=(portal,),
                    name="crescent-globalhotkey-close", daemon=True).start()
+        if x11_backend is not None:
+            try:
+                x11_backend.close()
+            except Exception:
+                pass
         self._thread.quit()
         if not self._thread.wait(self._WORKER_SHUTDOWN_WAIT_MS):
             # The network call cannot be forcibly interrupted. Transfer
@@ -2951,15 +2959,87 @@ class AppController(QObject):
             self.toastRequested.emit(toast)
         self.stateChanged.emit()
 
-    def _apply_global_hotkeys(self) -> None:
-        """Bind the capture shortcut system-wide when global_hotkey is on.
+    def _close_x11_hotkeys(self) -> None:
+        with self._global_portal_lock:
+            backend, self._x11_hotkeys = self._x11_hotkeys, None
+            self._x11_trigger_key = None
+        if backend is not None:
+            try:
+                backend.close()
+            except Exception:
+                pass
 
-        Wayland has no GetAsyncKeyState equivalent; the portal is the
-        sanctioned global trigger. Binding blocks on a permission dialog,
-        so it runs on a background thread and reports back via a toast.
+    def _apply_global_hotkeys(self) -> None:
+        """Bind system-wide shortcuts when global_hotkey is on.
+
+        X11 uses server-side XGrabKey grabs for capture/pause/overlay/region
+        (active while the game has focus). Wayland uses the GlobalShortcuts
+        portal for the capture trigger; portal binding blocks on a permission
+        dialog, so it runs on a background thread and reports via toast.
         """
         want = bool(getattr(self.cfg, "global_hotkey", False))
         seq = str(getattr(self.cfg, "hotkey_capture", "") or "").strip()
+        try:
+            from ..hotkeys import (
+                GlobalShortcutsPortal,
+                Shortcut,
+                X11GlobalHotkeys,
+                portal_available,
+            )
+        except Exception as e:
+            self._close_x11_hotkeys()
+            self._global_hotkey_status = f"Global shortcuts unavailable: {e}"
+            self.toastRequested.emit(self._global_hotkey_status)
+            return
+
+        x11_ok = (
+            not self._wayland
+            and not getattr(self, "headless", False)
+            and X11GlobalHotkeys.available()
+        )
+        if x11_ok:
+            items = [
+                ("capture", "Crescent capture / trigger",
+                 str(getattr(self.cfg, "hotkey_capture", "") or "").strip()),
+                ("pause", "Crescent pause / resume",
+                 str(getattr(self.cfg, "hotkey_pause", "") or "").strip()),
+                ("overlay", "Crescent show / hide overlay",
+                 str(getattr(self.cfg, "hotkey_overlay", "") or "").strip()),
+                ("region", "Crescent pick region",
+                 str(getattr(self.cfg, "hotkey_region", "") or "").strip()),
+            ]
+            shortcuts = [Shortcut(sid, desc, s) for sid, desc, s in items if s]
+            if not want or not shortcuts:
+                self._close_x11_hotkeys()
+                self._global_hotkey_status = (
+                    "No trigger key set — enter a shortcut to bind"
+                    if (want and not shortcuts) else ""
+                )
+                self.stateChanged.emit()
+                return
+            bind_key = tuple((s.id, s.preferred_trigger) for s in shortcuts)
+            with self._global_portal_lock:
+                if self._x11_hotkeys is not None and self._x11_trigger_key == bind_key:
+                    return
+            self._close_x11_hotkeys()
+            try:
+                backend = X11GlobalHotkeys()
+                backend.bind_many(shortcuts, self._on_global_shortcut)
+            except Exception as e:
+                self._global_hotkey_status = f"X11 hotkeys failed: {e}"
+                self.toastRequested.emit(self._global_hotkey_status)
+                self.stateChanged.emit()
+                return
+            with self._global_portal_lock:
+                self._x11_hotkeys = backend
+                self._x11_trigger_key = bind_key
+            combos = ", ".join(s.preferred_trigger for s in shortcuts)
+            self._global_hotkey_status = f"Bound ({combos})"
+            self.toastRequested.emit(f"X11 global hotkeys bound ({combos})")
+            self.stateChanged.emit()
+            return
+
+        self._close_x11_hotkeys()
         if not want or not seq:
             with self._global_portal_lock:
                 self._global_bind_seq += 1
@@ -2980,12 +3060,6 @@ class AppController(QObject):
         if portal is not None:
             Thread(target=_safe_portal_close, args=(portal,),
                    name="crescent-globalhotkey-close", daemon=True).start()
-        try:
-            from ..hotkeys import GlobalShortcutsPortal, Shortcut, portal_available
-        except Exception as e:
-            self._global_hotkey_status = f"Global shortcuts unavailable: {e}"
-            self.toastRequested.emit(self._global_hotkey_status)
-            return
         if not portal_available():
             self._global_hotkey_status = "Global shortcuts unavailable (needs PyGObject)"
             self.toastRequested.emit(
@@ -3044,14 +3118,20 @@ class AppController(QObject):
 
     @Slot(str)
     def _on_global_shortcut(self, shortcut_id: str) -> None:
-        """Portal Activated signal arrives on the GLib pump thread: marshal
-        the trigger onto the GUI thread."""
+        """Global shortcut callbacks arrive off the GUI thread (portal GLib
+        pump or X11 event thread): marshal the action onto the GUI thread."""
         try:
-            if str(shortcut_id) != "capture":
+            slots = {
+                "capture": "triggerCapture",
+                "pause": "togglePause",
+                "overlay": "toggleOverlay",
+                "region": "pickRegion",
+            }
+            slot = slots.get(str(shortcut_id))
+            if not slot:
                 return
             from PySide6.QtCore import QMetaObject, Qt
-            QMetaObject.invokeMethod(self, "triggerCapture",
-                                     Qt.ConnectionType.QueuedConnection)
+            QMetaObject.invokeMethod(self, slot, Qt.ConnectionType.QueuedConnection)
         except Exception:
             pass
 

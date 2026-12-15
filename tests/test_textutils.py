@@ -51,6 +51,13 @@ def test_guess_lang_turkish():
     assert guess_source_lang("Şimdi oyunu başlat") == "Turkish"
 
 
+def test_guess_latin_ties_do_not_bias_english():
+    # "a" scores for English, Czech, Portuguese...; equal scores must be
+    # reported as uncertain rather than defaulting to English.
+    assert guess_source_lang("a a") == ""
+    assert guess_source_lang("is is") == ""
+
+
 def test_levenshtein_distance_luna_gate_cases():
     from crescent.textutils import levenshtein_distance as d
     assert d("", "") == 0

@@ -2,24 +2,18 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator, validate_http_url
-
-_LANG = {
-    "Japanese": "ja",
-    "English": "en",
-    "Korean": "ko",
-    "Chinese (Simplified)": "zh",
-    "Chinese (Traditional)": "zh",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Portuguese": "pt",
-    "Russian": "ru",
-    "Turkish": "tr",
-}
+from ..languages import LIBRE_LANG as _LANG
+from .base import (
+    TranslateError,
+    TranslateResult,
+    Translator,
+    error_from_http,
+    validate_http_url,
+)
 
 
 class LibreTranslator(Translator):
@@ -35,7 +29,15 @@ class LibreTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
-        sl, tl = _LANG.get(src, "auto"), _LANG.get(dst, "en")
+        if (src or "").strip().lower() in ("", "auto"):
+            sl = "auto"
+        else:
+            sl = _LANG.get(src)
+            if not sl:
+                raise TranslateError(f"libre: unsupported source language {src!r}")
+        tl = _LANG.get(dst)
+        if not tl:
+            raise TranslateError(f"libre: unsupported target language {dst!r}")
         payload = {"q": text, "source": sl, "target": tl, "format": "text"}
         if self.api_key:
             payload["api_key"] = self.api_key
@@ -53,5 +55,7 @@ class LibreTranslator(Translator):
             return TranslateResult(out, self.name)
         except TranslateError:
             raise
+        except urllib.error.HTTPError as e:
+            raise error_from_http(e, "libre", f"libre failed: {e}") from e
         except Exception as e:
             raise TranslateError(f"libre failed: {e}") from e

@@ -17,19 +17,7 @@ import json
 import urllib.parse
 import urllib.request
 
-_LANG = {
-    "Japanese": "jpn",
-    "English": "eng",
-    "Korean": "kor",
-    "Chinese (Simplified)": "chs",
-    "Chinese (Traditional)": "cht",
-    "French": "fre",
-    "German": "ger",
-    "Spanish": "spa",
-    "Portuguese": "por",
-    "Russian": "rus",
-    "Turkish": "tur",
-}
+from ..languages import OCRSPACE_LANG as _LANG
 
 
 def _multipart(fields: dict[str, str], boundary: str) -> bytes:

@@ -421,16 +421,25 @@ class AppConfig:
         return profile.src_lang or self.src_lang
 
     def resolve_src_lang(self, profile: Profile, text: str) -> tuple[str, str]:
-        """Return (src_lang, detected_label). Guesses when the setting is
-        Auto/empty or global auto-detect is on; detected_label is the guess
-        ("" when a fixed language is used). Never raises."""
+        """Return (src_lang, detected_label).
+
+        Explicit Auto (or global auto-detect) runs script/Latin detection.  If
+        detection is uncertain and a concrete source language is configured,
+        fall back to that language instead of guessing English.  When the
+        user chose Auto and detection is uncertain, return "Auto" so
+        providers with native language detection can handle the line.  An
+        empty source setting only auto-detects when global auto-detect is on;
+        with auto-detect off, empty means no source language is configured.
+        """
         from .textutils import guess_source_lang
-        setting = self.src_for(profile)
-        if (setting or "").strip().lower() in ("", "auto") or self.auto_detect_lang:
+        setting = (self.src_for(profile) or "").strip()
+        explicit_auto = setting.lower() == "auto"
+        configured = "" if (explicit_auto or not setting) else setting
+        auto = bool(self.auto_detect_lang) or explicit_auto
+        if auto:
             # Kanji-only phrases (e.g. "証言") stay Japanese when Japanese is the
             # configured source language; otherwise CJK without kana is Chinese.
-            default_cjk = ("Japanese"
-                           if (setting or "").strip().lower() == "japanese"
+            default_cjk = ("Japanese" if configured.lower() == "japanese"
                            else "Chinese (Simplified)")
             try:
                 g = guess_source_lang(text or "", default_cjk=default_cjk)
@@ -438,10 +447,10 @@ class AppConfig:
                 g = ""
             if g:
                 return g, g
-        cleaned = (setting or "").strip()
-        if cleaned.lower() == "auto":
-            return "", ""
-        return cleaned, ""
+            if configured:
+                return configured, ""
+            return "Auto", ""
+        return configured, ""
 
     def ocr_color_mode_for(self, profile: Profile) -> str:
         mode = (getattr(profile, "ocr_color_mode", "") or self.ocr_color_mode or "gray").strip().lower()

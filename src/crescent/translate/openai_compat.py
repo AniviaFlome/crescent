@@ -8,9 +8,16 @@ from __future__ import annotations
 
 import itertools
 import json
+import urllib.error
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator, validate_http_url
+from .base import (
+    TranslateError,
+    TranslateResult,
+    Translator,
+    error_from_http,
+    validate_http_url,
+)
 from .ollama import format_glossary_hint
 
 PRESETS = {
@@ -68,17 +75,33 @@ class OpenAICompatTranslator(Translator):
         if context:
             ctx = "\nPrevious lines:\n" + "\n".join(context[-5:])
         hint = format_glossary_hint(self.glossary, self.game_context)
+        is_auto = (src or "").strip().lower() in ("", "auto")
         if self.prompt_template:
-            user = self.prompt_template.format(
-                sentence=text, src=src, dst=dst,
-                srclang=src, tgtlang=dst, context=ctx, glossary=hint)
+            try:
+                user = self.prompt_template.format(
+                    sentence=text, src=src, dst=dst,
+                    srclang=src, tgtlang=dst, context=ctx, glossary=hint)
+            except (KeyError, IndexError, ValueError) as e:
+                raise TranslateError(
+                    f"openai-compat: invalid prompt_template: {e}", retryable=False) from e
+        elif is_auto:
+            prefix = f"{hint}" if hint else ""
+            user = (f"{prefix}Detect the source language and translate this game line "
+                    f"to {dst}. Return translation only.{ctx}\nText: {text}\n{dst}:")
         else:
             prefix = f"{hint}" if hint else ""
             user = (f"{prefix}Translate this {src} game line to {dst}. "
                     f"Return translation only.{ctx}\n{src}: {text}\n{dst}:")
-        system = self.system_prompt or (
-            f"You are a game translator. Translate {src} to {dst}. "
-            "Return the translation only, no explanations.")
+        if self.system_prompt:
+            system = self.system_prompt
+        elif is_auto:
+            system = (
+                f"You are a game translator. Detect the source language and translate "
+                f"the line to {dst}. Return the translation only, no explanations.")
+        else:
+            system = (
+                f"You are a game translator. Translate {src} to {dst}. "
+                "Return the translation only, no explanations.")
         payload = {
             "model": self.model,
             "messages": [
@@ -111,5 +134,11 @@ class OpenAICompatTranslator(Translator):
                 raise
             except Exception as e:
                 last_err = e
+                if isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 403, 404):
+                    raise error_from_http(
+                        e, "openai-compat", f"openai-compat failed: {e}") from e
                 continue
+        if isinstance(last_err, urllib.error.HTTPError):
+            raise error_from_http(
+                last_err, "openai-compat", f"openai-compat failed: {last_err}") from last_err
         raise TranslateError(f"openai-compat failed: {last_err}")

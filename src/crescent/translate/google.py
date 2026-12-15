@@ -2,24 +2,12 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
-
-_LANG = {
-    "Japanese": "ja",
-    "English": "en",
-    "Korean": "ko",
-    "Chinese (Simplified)": "zh-CN",
-    "Chinese (Traditional)": "zh-TW",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Portuguese": "pt",
-    "Russian": "ru",
-    "Turkish": "tr",
-}
+from ..languages import GOOGLE_LANG as _LANG
+from .base import TranslateError, TranslateResult, Translator, error_from_http
 
 
 class GoogleFreeTranslator(Translator):
@@ -32,7 +20,15 @@ class GoogleFreeTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
-        sl, tl = _LANG.get(src, "auto"), _LANG.get(dst, "en")
+        if (src or "").strip().lower() in ("", "auto"):
+            sl = "auto"
+        else:
+            sl = _LANG.get(src)
+            if not sl:
+                raise TranslateError(f"google: unsupported source language {src!r}")
+        tl = _LANG.get(dst)
+        if not tl:
+            raise TranslateError(f"google: unsupported target language {dst!r}")
         q = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": text})
         url = f"https://translate.googleapis.com/translate_a/single?{q}"
         try:
@@ -45,5 +41,7 @@ class GoogleFreeTranslator(Translator):
             return TranslateResult(out, self.name)
         except TranslateError:
             raise
+        except urllib.error.HTTPError as e:
+            raise error_from_http(e, "google", f"google failed: {e}") from e
         except Exception as e:
             raise TranslateError(f"google failed: {e}") from e

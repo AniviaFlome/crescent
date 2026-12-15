@@ -2,24 +2,12 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
-
-_LANG = {
-    "Japanese": "ja",
-    "English": "en",
-    "Korean": "ko",
-    "Chinese (Simplified)": "zh-CN",
-    "Chinese (Traditional)": "zh-TW",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Portuguese": "pt",
-    "Russian": "ru",
-    "Turkish": "tr",
-}
+from ..languages import MYMEMORY_LANG as _LANG
+from .base import TranslateError, TranslateResult, Translator, error_from_http
 
 
 class MyMemoryTranslator(Translator):
@@ -33,8 +21,15 @@ class MyMemoryTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
-        sl = _LANG.get(src, "Autodetect")
-        tl = _LANG.get(dst, "en")
+        if (src or "").strip().lower() in ("", "auto"):
+            sl = "Autodetect"
+        else:
+            sl = _LANG.get(src)
+            if not sl:
+                raise TranslateError(f"mymemory: unsupported source language {src!r}")
+        tl = _LANG.get(dst)
+        if not tl:
+            raise TranslateError(f"mymemory: unsupported target language {dst!r}")
         q = {"q": text, "langpair": f"{sl}|{tl}"}
         if self.email:
             q["de"] = self.email
@@ -60,5 +55,7 @@ class MyMemoryTranslator(Translator):
             return TranslateResult(out, self.name)
         except TranslateError:
             raise
+        except urllib.error.HTTPError as e:
+            raise error_from_http(e, "mymemory", f"mymemory failed: {e}") from e
         except Exception as e:
             raise TranslateError(f"mymemory failed: {e}") from e

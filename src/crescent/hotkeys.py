@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
+from typing import ClassVar
 
 from . import APP_ID
 from .portal_registry import register_portal_app
@@ -295,3 +296,324 @@ class GlobalShortcutsPortal:
         self._bus = None
         self._ctx = None
         self._callback = None
+
+
+# ---------------------------------------------------------------------------
+# X11 global hotkeys (XGrabKey via libX11 ctypes)
+# ---------------------------------------------------------------------------
+
+class X11GlobalHotkeys:
+    """Grab system-wide hotkeys on X11 via ``XGrabKey``.
+
+    Uses libX11 through ctypes (no extra Python package).  Bindings are
+    server-side grabs on the root window and stay active while the game has
+    focus.  Conflicts (BadAccess) are reported as GlobalShortcutError.
+    """
+
+    _MODS: ClassVar[dict[str, int]] = {
+        "ctrl": 4, "control": 4, "shift": 1, "alt": 8, "mod1": 8,
+        "meta": 64, "super": 64, "logo": 64, "mod4": 64,
+    }
+    _KEYSYM_ALIASES: ClassVar[dict[str, str]] = {
+        "esc": "Escape", "escape": "Escape", "enter": "Return", "return": "Return",
+        "tab": "Tab", "space": "space", "spacebar": "space",
+        "backspace": "BackSpace", "backtab": "ISO_Left_Tab",
+        "del": "Delete", "delete": "Delete", "ins": "Insert", "insert": "Insert",
+        "home": "Home", "end": "End",
+        "pgup": "Prior", "pageup": "Prior", "prior": "Prior",
+        "pgdown": "Next", "pagedown": "Next", "next": "Next",
+        "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+        "print": "Print", "printscreen": "Print", "prtsc": "Print",
+        "pause": "Pause", "menu": "Menu", "capslock": "Caps_Lock",
+    }
+    _LOCK_MASKS = (0, 2, 16, 18)  # none, CapsLock, NumLock, both
+    _GRAB_MODE_ASYNC = 1
+    _KEY_PRESS = 2
+
+    def __init__(self, xlib=None, *, pump: bool = True):
+        self._xlib = xlib
+        self._pump_enabled = pump
+        self._display = None
+        self._root = None
+        self._callback = None
+        self._grabs: list[tuple[int, int]] = []
+        self._keymap: dict[tuple[int, int], str] = {}
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._error_handler = None
+        self._prev_error_handler = None
+        self._errors: list[int] = []
+        self._lock = threading.Lock()
+
+    # -- library / display -------------------------------------------------
+    @staticmethod
+    def _load_xlib():
+        import ctypes
+        lib = ctypes.CDLL("libX11.so.6")
+        lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        lib.XOpenDisplay.restype = ctypes.c_void_p
+        lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        lib.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        lib.XDefaultRootWindow.restype = ctypes.c_ulong
+        lib.XStringToKeysym.argtypes = [ctypes.c_char_p]
+        lib.XStringToKeysym.restype = ctypes.c_ulong
+        lib.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        lib.XKeysymToKeycode.restype = ctypes.c_uint
+        lib.XGrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint,
+                                 ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        lib.XGrabKey.restype = ctypes.c_int
+        lib.XUngrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint,
+                                   ctypes.c_ulong]
+        lib.XSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long]
+        lib.XSelectInput.restype = ctypes.c_int
+        lib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.XSync.restype = ctypes.c_int
+        lib.XConnectionNumber.argtypes = [ctypes.c_void_p]
+        lib.XConnectionNumber.restype = ctypes.c_int
+        lib.XPending.argtypes = [ctypes.c_void_p]
+        lib.XPending.restype = ctypes.c_int
+        lib.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.XNextEvent.restype = ctypes.c_int
+        try:
+            lib.XInitThreads.argtypes = []
+            lib.XInitThreads.restype = ctypes.c_int
+            lib.XInitThreads()
+        except Exception:
+            pass
+        try:
+            lib.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+            lib.XSetErrorHandler.restype = ctypes.c_void_p
+        except Exception:
+            pass
+        return lib
+
+    @classmethod
+    def available(cls) -> bool:
+        import os
+        if not (os.environ.get("DISPLAY") or "").strip():
+            return False
+        try:
+            return cls._load_xlib() is not None
+        except Exception:
+            return False
+
+    def _open(self):
+        if self._xlib is None:
+            self._xlib = self._load_xlib()
+        display = self._xlib.XOpenDisplay(None)
+        if not display:
+            raise GlobalShortcutError("cannot open X11 display (check DISPLAY)")
+        return display
+
+    def _install_error_handler(self):
+        import ctypes
+        if not hasattr(self._xlib, "XSetErrorHandler"):
+            return
+        errors = self._errors
+
+        class _XErrorEvent(ctypes.Structure):
+            _fields_ = [
+                ("type", ctypes.c_int),
+                ("display", ctypes.c_void_p),
+                ("resourceid", ctypes.c_ulong),
+                ("serial", ctypes.c_ulong),
+                ("error_code", ctypes.c_ubyte),
+                ("request_code", ctypes.c_ubyte),
+                ("minor_code", ctypes.c_ubyte),
+            ]
+
+        handler_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+        def _handler(_display, event_ptr):
+            try:
+                if event_ptr:
+                    ev = ctypes.cast(event_ptr, ctypes.POINTER(_XErrorEvent)).contents
+                    errors.append(int(ev.error_code))
+            except Exception:
+                errors.append(1)
+            return 0
+
+        cb = handler_type(_handler)
+        self._error_handler = (handler_type, cb)
+        try:
+            self._prev_error_handler = self._xlib.XSetErrorHandler(cb)
+        except Exception:
+            self._prev_error_handler = None
+
+    def _restore_error_handler(self):
+        if self._error_handler is None or not hasattr(self._xlib, "XSetErrorHandler"):
+            return
+        try:
+            self._xlib.XSetErrorHandler(self._prev_error_handler)
+        except Exception:
+            pass
+        self._error_handler = None
+
+    # -- shortcut parsing --------------------------------------------------
+    def _parse_shortcut(self, sequence: str) -> tuple[int, int, str]:
+        raw = (sequence or "").strip()
+        if not raw:
+            raise GlobalShortcutError("empty shortcut")
+        parts = [p.strip() for p in raw.split("+") if p.strip()]
+        if not parts:
+            raise GlobalShortcutError(f"invalid shortcut {sequence!r}")
+        key_part = parts[-1]
+        mods = 0
+        for part in parts[:-1]:
+            low = part.lower()
+            if low not in self._MODS:
+                raise GlobalShortcutError(f"unsupported X11 modifier {part!r} in {sequence!r}")
+            mods |= self._MODS[low]
+        low_key = key_part.lower()
+        name = self._KEYSYM_ALIASES.get(low_key, key_part)
+        keysym = 0
+        for candidate in (name, name.lower(), name.upper()):
+            keysym = int(self._xlib.XStringToKeysym(str(candidate).encode("utf-8")) or 0)
+            if keysym:
+                break
+        if not keysym:
+            raise GlobalShortcutError(f"unsupported X11 key {key_part!r} in {sequence!r}")
+        keycode = int(self._xlib.XKeysymToKeycode(self._display, keysym) or 0)
+        if not keycode:
+            raise GlobalShortcutError(f"X11 key {key_part!r} has no keycode on this layout")
+        return keycode, mods, raw
+
+    # -- binding -----------------------------------------------------------
+    def bind_many(self, shortcuts: list[Shortcut], on_activated) -> list[str]:
+        if not shortcuts:
+            return []
+        self.close()
+        self._display = self._open()
+        self._callback = on_activated
+        # Keep the same list object: the ctypes error handler captures it.
+        self._errors.clear()
+        self._install_error_handler()
+        try:
+            self._root = self._xlib.XDefaultRootWindow(self._display)
+            self._xlib.XSelectInput(self._display, self._root, 1)  # KeyPressMask
+            self._xlib.XSync(self._display, 0)
+            parsed = [(s.id, *self._parse_shortcut(s.preferred_trigger), s.preferred_trigger)
+                      for s in shortcuts]
+            for sid, keycode, mods, raw, _seq in parsed:
+                self._errors.clear()
+                combos = []
+                for extra in self._LOCK_MASKS:
+                    mask = mods | extra
+                    self._xlib.XGrabKey(self._display, keycode, mask, self._root,
+                                        1, self._GRAB_MODE_ASYNC, self._GRAB_MODE_ASYNC)
+                    combos.append((keycode, mask))
+                    self._keymap[(keycode, mask)] = sid
+                self._grabs.extend(combos)
+                self._xlib.XSync(self._display, 0)
+                if self._errors:
+                    code = self._errors[0]
+                    self.close()
+                    if code == 10:  # BadAccess
+                        raise GlobalShortcutError(
+                            f"X11 hotkey conflict for {raw}: already grabbed by another application")
+                    raise GlobalShortcutError(
+                        f"X11 failed to grab {raw} (X error {code})")
+        except Exception:
+            self._restore_error_handler()
+            if self._display is not None and self._thread is None:
+                self.close()
+            raise
+        if self._pump_enabled:
+            self._start_pump()
+        self._restore_error_handler()
+        return [s.id for s in shortcuts]
+
+    def _start_pump(self) -> None:
+        self._stop.clear()
+
+        def run():
+            import select
+            fd = None
+            try:
+                fd = int(self._xlib.XConnectionNumber(self._display))
+            except Exception:
+                fd = None
+            while not self._stop.is_set():
+                try:
+                    if fd is not None and fd >= 0:
+                        try:
+                            ready, _, _ = select.select([fd], [], [], 0.1)
+                        except (OSError, ValueError):
+                            ready = []
+                            time.sleep(0.05)
+                    else:
+                        time.sleep(0.05)
+                        ready = [1]
+                    if not ready:
+                        continue
+                    with self._lock:
+                        while self._xlib.XPending(self._display):
+                            self._pump_one_event()
+                except Exception:
+                    if self._stop.is_set():
+                        break
+                    time.sleep(0.05)
+
+        self._thread = threading.Thread(target=run, name="crescent-x11-hotkeys", daemon=True)
+        self._thread.start()
+
+    def _pump_one_event(self) -> None:
+        import ctypes
+
+        class _XKeyEvent(ctypes.Structure):
+            _fields_ = [
+                ("type", ctypes.c_int), ("serial", ctypes.c_ulong),
+                ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+                ("window", ctypes.c_ulong), ("root", ctypes.c_ulong),
+                ("subwindow", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                ("x", ctypes.c_int), ("y", ctypes.c_int),
+                ("x_root", ctypes.c_int), ("y_root", ctypes.c_int),
+                ("state", ctypes.c_uint), ("keycode", ctypes.c_uint),
+                ("same_screen", ctypes.c_int),
+            ]
+
+        class _XEvent(ctypes.Union):
+            _fields_ = [("type", ctypes.c_int), ("xkey", _XKeyEvent),
+                        ("pad", ctypes.c_long * 24)]
+
+        ev = _XEvent()
+        self._xlib.XNextEvent(self._display, ctypes.byref(ev))
+        if int(ev.type) == self._KEY_PRESS:
+            self._handle_key_event(int(ev.xkey.keycode), int(ev.xkey.state))
+
+    def _handle_key_event(self, keycode: int, state: int) -> None:
+        state = int(state) & ~(2 | 16)
+        sid = self._keymap.get((int(keycode), state))
+        if sid is not None and self._callback is not None:
+            try:
+                self._callback(sid)
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=0.5)
+        self._thread = None
+        display = self._display
+        if display is not None and self._xlib is not None:
+            for keycode, mask in self._grabs:
+                try:
+                    self._xlib.XUngrabKey(display, keycode, mask, self._root)
+                except Exception:
+                    pass
+            try:
+                self._xlib.XSync(display, 0)
+            except Exception:
+                pass
+            try:
+                self._xlib.XCloseDisplay(display)
+            except Exception:
+                pass
+        self._display = None
+        self._root = None
+        self._grabs = []
+        self._keymap = {}
+        self._callback = None
+        self._restore_error_handler()

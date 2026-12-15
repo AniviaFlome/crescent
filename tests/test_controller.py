@@ -989,9 +989,13 @@ def test_global_hotkey_binding_routes_the_capture_trigger(
             break
         _time.sleep(0.02)
     assert controller._global_portal is fake
-    assert controller.globalHotkeyBound is True
     from PySide6.QtWidgets import QApplication
-    QApplication.processEvents()
+    for _ in range(100):
+        QApplication.processEvents()
+        if any("Global trigger bound" in t for t in toasts):
+            break
+        _time.sleep(0.02)
+    assert controller.globalHotkeyBound is True
     assert fake.bound == ["capture"]
     assert any("Global trigger bound" in t for t in toasts), toasts
 
@@ -1012,7 +1016,7 @@ def test_global_hotkey_binding_routes_the_capture_trigger(
 
     # Unknown shortcut ids are ignored.
     before = len(dispatched)
-    controller._on_global_shortcut("pause")
+    controller._on_global_shortcut("bogus-action")
     from PySide6.QtWidgets import QApplication
     QApplication.processEvents()
     assert len(dispatched) == before

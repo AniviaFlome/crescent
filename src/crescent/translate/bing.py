@@ -10,26 +10,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
+from ..languages import BING_LANG as _LANG
+from .base import TranslateError, TranslateResult, Translator, error_from_http
 
 _UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-
-_LANG = {
-    "Japanese": "ja",
-    "English": "en",
-    "Korean": "ko",
-    "Chinese (Simplified)": "zh-Hans",
-    "Chinese (Traditional)": "zh-Hant",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Portuguese": "pt",
-    "Russian": "ru",
-    "Turkish": "tr",
-}
 
 
 def _lang(name: str, default: str) -> str:
@@ -122,8 +109,15 @@ class BingFreeTranslator(Translator):
                   context: list[str] | None = None) -> TranslateResult:
         if not text.strip():
             return TranslateResult("", self.name)
-        sl = _lang(src, "auto-detect")
-        tl = _lang(dst, "en")
+        if (src or "").strip().lower() in ("", "auto"):
+            sl = "auto-detect"
+        else:
+            sl = _LANG.get(src)
+            if not sl:
+                raise TranslateError(f"bing: unsupported source language {src!r}")
+        tl = _LANG.get(dst)
+        if not tl:
+            raise TranslateError(f"bing: unsupported target language {dst!r}")
         for attempt in (0, 1):
             try:
                 opener, host, referer, ig, iid, key, token, count = self._ensure_session(
@@ -161,7 +155,9 @@ class BingFreeTranslator(Translator):
                     if code in (205, 401, 403) and attempt == 0:
                         continue
                     raise TranslateError(
-                        f"bing error {code}: {data.get('errorMessage') or data}"
+                        f"bing error {code}: {data.get('errorMessage') or data}",
+                        status=int(code) if isinstance(code, int) else None,
+                        retryable=(isinstance(code, int) and code >= 500),
                     )
                 break
             except TranslateError:
@@ -170,7 +166,7 @@ class BingFreeTranslator(Translator):
                 self._clear_session()
                 if e.code in (401, 403) and attempt == 0:
                     continue
-                raise TranslateError(f"bing failed: {e}") from e
+                raise error_from_http(e, "bing", f"bing failed: {e}") from e
             except Exception as e:
                 self._clear_session()
                 raise TranslateError(f"bing failed: {e}") from e

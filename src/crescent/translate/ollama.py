@@ -9,7 +9,14 @@ import json
 import urllib.error
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator, validate_http_url
+from ..languages import TRANSLATEGEMMA_LANG as _TG_LANG
+from .base import (
+    TranslateError,
+    TranslateResult,
+    Translator,
+    error_from_http,
+    validate_http_url,
+)
 
 
 def format_glossary_hint(glossary: list[dict] | None = None,
@@ -36,27 +43,15 @@ def format_glossary_hint(glossary: list[dict] | None = None,
 def build_milmmt_prompt(text: str, src: str = "Japanese", dst: str = "English",
                         context: list[str] | None = None) -> str:
     """MiLMMT prompt. Previous lines are prepended as context only when given."""
+    if (src or "").strip().lower() in ("", "auto"):
+        body = f"Detect the source language and translate this to {dst}:\n"
+        if context:
+            body += "Previous lines:\n" + "\n".join(context[-5:]) + "\n"
+        return body + f"Text: {text}\n{dst}:"
     body = f"Translate this from {src} to {dst}:\n"
     if context:
         body += "Previous lines:\n" + "\n".join(context[-5:]) + "\n"
     return body + f"{src}: {text}\n{dst}:"
-
-
-# TranslateGemma's documented codes matching the app language palette
-# (zh-Hans/zh-Hant per its prompt guide). Unmapped languages raise cleanly.
-_TG_LANG = {
-    "Japanese": "ja",
-    "English": "en",
-    "Korean": "ko",
-    "Chinese (Simplified)": "zh-Hans",
-    "Chinese (Traditional)": "zh-Hant",
-    "French": "fr",
-    "German": "de",
-    "Spanish": "es",
-    "Portuguese": "pt",
-    "Russian": "ru",
-    "Turkish": "tr",
-}
 
 
 def build_translategemma_prompt(text: str, src: str = "Japanese",
@@ -67,13 +62,19 @@ def build_translategemma_prompt(text: str, src: str = "Japanese",
     before the text are part of the spec (wrong formats fall back into
     chat behavior: multiple candidates, commentary). No context slot
     exists in the official template, so previous lines are not supported
-    here — unlike the milmmt/generic prompts.
+    here — unlike the milmmt/generic prompts. Auto source detection is not
+    supported by the official template; callers fall back to another engine.
     """
+    if (src or "").strip().lower() in ("", "auto"):
+        raise TranslateError(
+            "translategemma needs an explicit source language — Auto detection "
+            "is not supported by its official prompt template; pick a source "
+            "language or use the ollama-generic/other provider")
     if src not in _TG_LANG or dst not in _TG_LANG:
         missing = src if src not in _TG_LANG else dst
         raise TranslateError(
-            f"no TranslateGemma code for {missing!r} — extend _TG_LANG "
-            f"in translate/ollama.py or use the ollama-generic provider")
+            f"no TranslateGemma code for {missing!r} — extend languages.py "
+            f"or use the ollama-generic provider")
     s, d = _TG_LANG[src], _TG_LANG[dst]
     return (f"You are a professional {src} ({s}) to {dst} ({d}) translator. "
             f"Your goal is to accurately convey the meaning and nuances of "
@@ -113,11 +114,14 @@ def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout
             pass
         if e.code == 404 or "not found" in (str(e) + detail).lower():
             raise TranslateError(
-                f"ollama model not found '{model}'. Install it yourself, e.g. `ollama pull {model}`, then `curl {host}/api/tags`") from e
-        raise TranslateError(f"ollama request failed (HTTP {e.code}): {detail or e}") from e
+                f"ollama model not found '{model}'. Install it yourself, e.g. `ollama pull {model}`, then `curl {host}/api/tags`",
+                retryable=False, status=404) from e
+        raise error_from_http(
+            e, "ollama", f"ollama request failed (HTTP {e.code}): {detail or e}") from e
     except OSError as e:
         raise TranslateError(
-            f"ollama daemon down at {host} ({e}). Start it yourself: `ollama serve`") from e
+            f"ollama daemon down at {host} ({e}). Start it yourself: `ollama serve`",
+            retryable=True) from e
     except Exception as e:
         msg = str(e)
         if "404" in msg or "not found" in msg.lower():
@@ -181,9 +185,18 @@ class OllamaGenericTranslator(Translator):
         if context:
             ctx = "Previous lines for context:\n" + "\n".join(context[-5:]) + "\n"
         hint = format_glossary_hint(self.glossary, self.game_context)
-        lead = self.system_prompt or (
-            f"You are a game translator. Translate {src} to {dst}. Return translation only.")
-        prompt = f"{lead}\n{hint}{ctx}{src}: {text}\n{dst}:"
+        is_auto = (src or "").strip().lower() in ("", "auto")
+        if self.system_prompt:
+            lead = self.system_prompt
+        elif is_auto:
+            lead = (
+                f"You are a game translator. Detect the source language and translate "
+                f"the line to {dst}. Return translation only."
+            )
+        else:
+            lead = f"You are a game translator. Translate {src} to {dst}. Return translation only."
+        source_prefix = "Text" if is_auto else src
+        prompt = f"{lead}\n{hint}{ctx}{source_prefix}: {text}\n{dst}:"
         out = _post_generate(self.host, self.model, prompt, self.num_predict, self.timeout, dst)
         if not out:
             raise TranslateError("ollama-generic: empty response")

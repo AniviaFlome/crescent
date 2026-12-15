@@ -24,7 +24,9 @@ class FakeChain:
         self.mode = "ok"
 
     def translate(self, text, src, dst, context):
-        self.calls.append((text, src, dst, context, QThread.currentThread()))
+        import threading as _threading
+        self.calls.append((text, src, dst, context, QThread.currentThread(),
+                           _threading.current_thread().name))
         self.started.set()
         if not self.release.wait(3):
             raise RuntimeError("Test did not release blocked translator")
@@ -215,8 +217,10 @@ def test_file_translation_runs_read_network_and_write_on_worker(controller, tmp_
     chain.release.set()
     wait_until(lambda: not ctrl.busy)
     assert read_threads == write_threads == [ctrl._thread]
-    assert all(call[4] == ctrl._thread for call in chain.calls)
-    assert (tmp_path / "luna_dialogue.txt").read_text() == "English:hello\nEnglish:world"
+    # File lines are translated on bounded worker-pool threads, never the GUI thread.
+    assert all(call[5].startswith("crescent-filetrans") for call in chain.calls)
+    assert sorted(call[0] for call in chain.calls) == ["hello", "world"]
+    assert (tmp_path / "luna_dialogue.txt").read_text() == "English:hello\nEnglish:world\n"
     assert ctrl.lastSrc == "hello"
     assert ctrl.lastDst == "English:hello"
     assert ctrl.lastProvider == "fallback"  # Actual winner, not first chain entry.
@@ -283,7 +287,10 @@ def test_canceled_file_stops_before_next_line_and_output(controller, tmp_path, a
     if action != "shutdown":
         ctrl._translate_text("barrier")
         wait_until(lambda: not ctrl.busy)
-        assert len(chain.calls) == 2  # First file line plus the new text request.
+        # Bounded file concurrency may have started 1-2 file lines before
+        # cancellation; the barrier request must be the last call.
+        assert len(chain.calls) >= 2
+        assert chain.calls[-1][0] == "barrier"
         assert ctrl.lastSrc == "barrier"
         assert ctrl.historyModel.count == 1
     else:

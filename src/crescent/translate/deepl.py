@@ -2,24 +2,12 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import TranslateError, TranslateResult, Translator
-
-_LANG = {
-    "Japanese": "JA",
-    "English": "EN",
-    "Korean": "KO",
-    "Chinese (Simplified)": "ZH",
-    "Chinese (Traditional)": "ZH-HANT",
-    "French": "FR",
-    "German": "DE",
-    "Spanish": "ES",
-    "Portuguese": "PT",
-    "Russian": "RU",
-    "Turkish": "TR",
-}
+from ..languages import DEEPL_LANG as _LANG
+from .base import TranslateError, TranslateResult, Translator, error_from_http
 
 
 class DeepLTranslator(Translator):
@@ -38,12 +26,14 @@ class DeepLTranslator(Translator):
         if not text.strip():
             return TranslateResult("", self.name)
         host = "api-free.deepl.com" if self.free else "api.deepl.com"
-        params = {
-            "text": text,
-            "target_lang": _LANG.get(dst, "EN"),
-        }
-        src_code = _LANG.get(src)
-        if src_code:
+        target = _LANG.get(dst)
+        if not target:
+            raise TranslateError(f"deepl: unsupported target language {dst!r}")
+        params = {"text": text, "target_lang": target}
+        if (src or "").strip().lower() not in ("", "auto"):
+            src_code = _LANG.get(src)
+            if not src_code:
+                raise TranslateError(f"deepl: unsupported source language {src!r}")
             # DeepL auto-detects source language when source_lang is omitted.
             params["source_lang"] = "ZH" if src_code == "ZH-HANT" else src_code
         body = urllib.parse.urlencode(params).encode()
@@ -58,5 +48,7 @@ class DeepLTranslator(Translator):
             return TranslateResult(out, self.name)
         except TranslateError:
             raise
+        except urllib.error.HTTPError as e:
+            raise error_from_http(e, "deepl", f"deepl failed: {e}") from e
         except Exception as e:
             raise TranslateError(f"deepl failed: {e}") from e

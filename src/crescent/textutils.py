@@ -97,24 +97,113 @@ def looks_japanese(text: str) -> bool:
     return any(0x3040 <= ord(c) <= 0x30FF for c in text)
 
 
-# Dotless i and the Turkish g/s cedillas are the low-false-positive signal;
-# ç/ö/ü alone are shared with French and German.
 _TURKISH = re.compile(r"[ıİşŞğĞ]")
 _CYRILLIC = re.compile(r"[\u0400-\u04ff]")
+_UKRAINIAN = re.compile(r"[іїєґІЇЄҐ]")
+_BULGARIAN_WORDS = ("здравей", "благодаря", "как си", "добър ден", "моля", "свят")
+_GREEK = re.compile(r"[\u0370-\u03ff]")
+_ARABIC = re.compile(r"[\u0600-\u06ff]")
+_HEBREW = re.compile(r"[\u0590-\u05ff]")
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+_THAI = re.compile(r"[\u0e00-\u0e7f]")
+
+# Common function words for Latin-script languages.  Scores are intentionally
+# conservative: ambiguous short strings return "" so callers can fall back to
+# the configured source language or let providers auto-detect instead of
+# mislabeling French/Spanish/German as English.
+_LATIN_HINTS: dict[str, set[str]] = {
+    "English": {"the", "is", "are", "was", "were", "you", "i", "it", "this", "that", "and", "to", "of", "in", "for", "not", "with", "have", "has", "do", "does", "what", "hello", "world", "love", "please", "thank", "there", "here", "my", "your", "we", "they", "he", "she", "on", "at", "be", "can", "will", "would", "should", "hold", "dont", "im", "its", "a", "an"},
+    "French": {"le", "la", "les", "des", "est", "et", "un", "une", "vous", "tu", "je", "il", "elle", "nous", "bonjour", "merci", "comment", "allez", "suis", "pas", "que", "qui", "dans", "pour", "avec", "sur", "ce", "cette", "sont", "très", "oui", "non", "monde", "salut", "bonsoir", "au", "revoir", "plaît", "beaucoup"},
+    "German": {"der", "die", "das", "und", "ist", "nicht", "ich", "du", "er", "sie", "es", "wir", "ihr", "ein", "eine", "einen", "dem", "den", "mit", "für", "auf", "von", "zu", "guten", "morgen", "danke", "wie", "geht", "dir", "bitte", "hallo", "welt", "sind", "haben", "sein", "werden", "auch", "oder", "aber", "gut", "tag"},
+    "Spanish": {"el", "la", "los", "las", "de", "del", "que", "y", "en", "un", "una", "es", "son", "por", "para", "con", "no", "se", "lo", "como", "más", "pero", "está", "están", "hola", "gracias", "dónde", "donde", "cuál", "cómo", "muy", "bien", "buenos", "días", "mundo", "tengo", "quiero", "eres", "soy", "estás", "estas", "buenas", "noches"},
+    "Portuguese": {"o", "a", "os", "as", "de", "do", "da", "que", "e", "em", "um", "uma", "é", "são", "para", "com", "não", "se", "por", "mais", "mas", "como", "está", "olá", "obrigado", "obrigada", "você", "voce", "bom", "dia", "tudo", "bem", "mundo", "eu", "meu", "minha", "muito", "estou", "estás"},
+    "Italian": {"il", "lo", "la", "i", "gli", "le", "di", "del", "della", "che", "e", "è", "un", "una", "per", "con", "non", "sono", "come", "ciao", "grazie", "buongiorno", "stai", "bene", "mondo", "questo", "questa", "molto", "anche", "ma", "dove", "buonasera"},
+    "Dutch": {"de", "het", "een", "en", "is", "zijn", "ik", "je", "jij", "hij", "zij", "wij", "niet", "van", "voor", "met", "op", "te", "dat", "dit", "hoe", "gaat", "hallo", "goedemorgen", "dank", "bedankt", "wereld", "als", "maar", "ook", "goed"},
+    "Polish": {"i", "w", "na", "nie", "jest", "to", "że", "się", "z", "do", "jak", "co", "dzień", "dobry", "dziękuję", "proszę", "jestem", "masz", "bardzo", "świat", "tak", "cześć"},
+    "Czech": {"a", "v", "na", "je", "to", "že", "se", "z", "do", "jak", "co", "dobrý", "den", "děkuji", "prosím", "jsem", "máš", "velmi", "svět", "ano", "ne", "ahoj"},
+    "Swedish": {"och", "är", "det", "att", "i", "en", "ett", "jag", "du", "han", "hon", "vi", "inte", "på", "med", "för", "av", "som", "hej", "god", "morgon", "tack", "hur", "mår", "världen", "mycket"},
+    "Danish": {"og", "er", "det", "at", "i", "en", "et", "jeg", "du", "han", "hun", "vi", "ikke", "på", "med", "for", "af", "som", "hej", "godmorgen", "tak", "hvordan", "går", "verden", "meget"},
+    "Norwegian": {"og", "er", "det", "at", "i", "en", "et", "jeg", "du", "han", "hun", "vi", "ikke", "på", "med", "for", "av", "som", "hei", "god", "morgen", "takk", "hvordan", "går", "verden", "veldig"},
+    "Finnish": {"ja", "on", "ei", "se", "että", "minä", "sinä", "hän", "me", "te", "he", "yksi", "kanssa", "varten", "mutta", "niin", "kuin", "hyvää", "huomenta", "kiitos", "mitä", "kuuluu", "maailma", "olen", "olet"},
+    "Turkish": {"ve", "bir", "bu", "şu", "için", "ile", "değil", "ne", "nasıl", "merhaba", "teşekkür", "evet", "hayır", "ben", "sen", "o", "biz", "siz", "onlar", "var", "yok", "çok", "iyi", "günaydın", "dünya"},
+    "Romanian": {"și", "este", "sunt", "un", "o", "de", "la", "în", "cu", "nu", "pe", "pentru", "că", "ce", "cum", "bună", "mulțumesc", "ziua", "lume", "foarte", "bine", "da", "eu", "tu"},
+    "Hungarian": {"és", "van", "nem", "egy", "az", "a", "hogy", "én", "te", "ő", "mi", "ti", "ők", "ez", "meg", "de", "mint", "jó", "reggelt", "köszönöm", "vagy", "világ", "nagyon", "igen"},
+    "Indonesian": {"dan", "yang", "di", "ke", "dari", "ini", "itu", "tidak", "ada", "saya", "kamu", "anda", "dia", "kami", "kita", "untuk", "dengan", "apa", "bagaimana", "selamat", "pagi", "terima", "kasih", "dunia", "sangat", "baik", "ya"},
+    "Vietnamese": {"xin", "chào", "bạn", "khỏe", "không", "là", "của", "và", "có", "một", "những", "được", "tôi", "anh", "em", "này", "đó", "rất", "cảm", "ơn"},
+}
+
+# Low-false-positive diacritics used as an extra signal (2 points each).
+_STRONG_MARKS: dict[str, str] = {
+    "Turkish": "ıİşŞğĞ",
+    "Vietnamese": "ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ",
+    "Polish": "ąćęłńśźż",
+    "Czech": "řěů",
+    "Romanian": "ăâîșț",
+    "Hungarian": "őű",
+    "German": "ß",
+    "Spanish": "ñ¿¡",
+    "Portuguese": "ãõ",
+    "French": "œ",
+}
+_LATIN_ORDER = list(_LATIN_HINTS)
+_TOKEN_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def _guess_latin(text: str) -> str:
+    tokens = [t.lower() for t in _TOKEN_RE.findall(text or "")]
+    if not tokens:
+        return ""
+    chars = set(text or "")
+    scores: dict[str, float] = {}
+    for lang, hints in _LATIN_HINTS.items():
+        score = float(sum(1 for tok in tokens if tok in hints))
+        marks = set(_STRONG_MARKS.get(lang, "")) & chars
+        score += 2.0 * len(marks)
+        scores[lang] = score
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], _LATIN_ORDER.index(kv[0])))
+    best_lang, best_score = ranked[0]
+    second_score = ranked[1][1] if len(ranked) > 1 else 0.0
+    if best_score < 2.0:
+        return ""
+    if second_score == best_score:
+        # Ambiguous between two Latin languages (including a tie with
+        # English): let the caller/provider decide instead of biasing English.
+        return ""
+    return best_lang
 
 
 def guess_source_lang(text: str, *, default_cjk: str = "Chinese (Simplified)") -> str:
-    if looks_japanese(text):
+    """Best-effort script/language guess; returns "" when genuinely uncertain.
+
+    Non-Latin scripts are detected deterministically; Latin-script languages
+    use function words plus distinctive diacritics and never default to
+    English on weak evidence.
+    """
+    t = text or ""
+    if looks_japanese(t):
         return "Japanese"
-    if re.search(r"[\uac00-\ud7af]", text):
+    if re.search(r"[\uac00-\ud7af]", t):
         return "Korean"
-    if re.search(r"[\u4e00-\u9fff\u3400-\u4dbf]", text):
+    if re.search(r"[\u4e00-\u9fff\u3400-\u4dbf]", t):
         return default_cjk or "Chinese (Simplified)"
-    if _CYRILLIC.search(text):
+    if _GREEK.search(t):
+        return "Greek"
+    if _ARABIC.search(t):
+        return "Arabic"
+    if _HEBREW.search(t):
+        return "Hebrew"
+    if _DEVANAGARI.search(t):
+        return "Hindi"
+    if _THAI.search(t):
+        return "Thai"
+    if _CYRILLIC.search(t):
+        if _UKRAINIAN.search(t):
+            return "Ukrainian"
+        low = t.lower()
+        if any(w in low for w in _BULGARIAN_WORDS):
+            return "Bulgarian"
         return "Russian"
-    if _TURKISH.search(text):
-        return "Turkish"
-    return "English"
+    return _guess_latin(t)
 
 
 # A camelCase boundary inside a letter run ("loveHyprland",
