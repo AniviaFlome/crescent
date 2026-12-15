@@ -58,6 +58,7 @@ var OPTIONS = {
     "espeak": "eSpeak",
     "spd-say": "spd-say",
     "piper": "Piper",
+    "edge-tts": "edge-tts (online)",
     "gray": "Grayscale",
     "color": "Preserve color",
     "bright": "Bright text only",

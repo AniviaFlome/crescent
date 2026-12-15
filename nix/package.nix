@@ -19,6 +19,9 @@
   wl-clipboard,
   libnotify,
   tesseract,
+  espeak-ng,
+  speechd,
+  piper-tts,
   xorg,
   noto-fonts-cjk-sans,
   lunabridge,
@@ -28,6 +31,7 @@
   withHook ? false,
   withArgos ? false,
   withDict ? false,
+  withTts ? false,
   cudaPythonPackages ? null,
   cudaPackages ? null,
   onnxruntimeGpu ? null,
@@ -87,6 +91,9 @@ let
       slurp
       wl-clipboard
       libnotify
+      espeak-ng
+      speechd
+      piper-tts
     ]
     ++ lib.optionals withTesseract [ tesseract ];
 in
@@ -156,6 +163,9 @@ py.buildPythonApplication (finalAttrs: {
     ++ lib.optionals withDict [
       py.fugashi
       py.unidic-lite
+    ]
+    ++ lib.optionals withTts [
+      py.edge-tts
     ];
 
   postBuild = ''

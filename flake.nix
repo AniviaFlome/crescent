@@ -59,6 +59,7 @@
           with-hook = crescent.override { withHook = true; };
           with-argos = crescent.override { withArgos = true; };
           with-dict = crescent.override { withDict = true; };
+          with-tts = crescent.override { withTts = true; };
           full = crescent.override {
             cudaSupport = true;
             withManga = true;
@@ -66,6 +67,7 @@
             withHook = true;
             withArgos = true;
             withDict = true;
+            withTts = true;
           };
           inherit lunabridge;
         };

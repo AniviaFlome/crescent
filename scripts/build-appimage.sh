@@ -31,6 +31,11 @@ if [ "${SKIP_PIP:-0}" != 1 ]; then
     python -m pip install 'fugashi>=1.3' 'unidic-lite>=1.0' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
   fi
+  # Optional online TTS engine (edge-tts; opt-in via WITH_TTS=1; never default).
+  if [ "${WITH_TTS:-0}" = 1 ]; then
+    python -m pip install 'edge-tts>=6.1' \
+      --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  fi
   # rapidocr pulls in the GUI opencv-python wheel while the project asks for
   # opencv-python-headless; both install a `cv2` module and the last one wins.
   # Force the headless build so the AppImage does not depend on Qt5/FFmpeg

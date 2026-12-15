@@ -67,6 +67,12 @@ dict = [
   "fugashi>=1.3",
   "unidic-lite>=1.0",
 ]
+tts = [
+  "edge-tts>=6.1",
+]
+edge-tts = [
+  "edge-tts>=6.1",
+]
 
 [project.scripts]
 crescent = "crescent.__main__:main"

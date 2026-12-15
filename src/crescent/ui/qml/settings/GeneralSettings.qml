@@ -13,6 +13,38 @@ AppScrollView {
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
+    function ttsVoiceModel() {
+        var eng = String(App.settings.values.tts_engine || "auto")
+        var out = [""]
+        var voices = App.ttsVoices || []
+        for (var i = 0; i < voices.length; i++) {
+            var v = voices[i]
+            if (!v || !v.id)
+                continue
+            if (eng !== "auto" && v.engine !== eng)
+                continue
+            if (out.indexOf(String(v.id)) < 0)
+                out.push(String(v.id))
+        }
+        var current = String(App.settings.values.tts_voice || "")
+        if (current !== "" && out.indexOf(current) < 0)
+            out.push(current)
+        return out
+    }
+
+    function ttsVoiceLabel(id) {
+        if (!id)
+            return "Default"
+        var voices = App.ttsVoices || []
+        for (var i = 0; i < voices.length; i++) {
+            if (String(voices[i].id) === String(id))
+                return String(voices[i].name || id)
+        }
+        return String(id)
+    }
+
+    Component.onCompleted: App.refreshTtsVoices()
+
     ColumnLayout {
         width: root.availableWidth
         spacing: Colors.metrics.spacing16
@@ -385,8 +417,9 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
+            objectName: "ttsSpeechCard"
             title: "Speech (TTS)"
-            subtitle: "Linux espeak-ng / spd-say / piper"
+            subtitle: "Offline espeak-ng / spd-say / Piper · optional online edge-tts"
 
             SettingRow {
                 resetKey: "tts_auto_read"
@@ -413,22 +446,88 @@ AppScrollView {
             SettingRow {
                 resetKey: "tts_engine"
                 label: "Engine"
+                description: "Piper and edge-tts are optional; edge-tts needs network"
                 SettingComboBox {
-                    Layout.preferredWidth: 160
+                    Layout.preferredWidth: 180
                     configKey: "tts_engine"
-                    model: ["auto", "espeak-ng", "espeak", "spd-say", "piper"]
+                    model: ["auto", "espeak-ng", "espeak", "spd-say", "piper", "edge-tts"]
                     displayFor: function(name) { return Labels.option(name) }
                     Accessible.name: "TTS engine"
                 }
             }
             SettingRow {
+                resetKey: "tts_rate"
+                label: "Speech rate"
+                description: "Words per minute (eSpeak / Piper · edge-tts percent)"
+                SettingSpinBox {
+                    objectName: "ttsRateSpin"
+                    configKey: "tts_rate"
+                    from: 80; to: 300
+                    suffix: " wpm"
+                    Accessible.name: "Speech rate"
+                }
+            }
+            SettingRow {
                 resetKey: "tts_voice"
                 label: "Voice"
-                description: "espeak voice or piper .onnx path"
-                SettingTextField {
-                    Layout.preferredWidth: 220
-                    configKey: "tts_voice"
+                description: "eSpeak voice, spd-say voice, Piper .onnx path, or edge-tts voice"
+                RowLayout {
+                    spacing: 8
+                    SettingTextField {
+                        Layout.preferredWidth: 220
+                        configKey: "tts_voice"
+                    }
+                    AppButton {
+                        objectName: "ttsRefreshVoicesButton"
+                        text: "Refresh"
+                        iconName: "refresh-cw"
+                        variant: "ghost"
+                        compact: true
+                        onClicked: App.refreshTtsVoices()
+                    }
                 }
+            }
+            SettingRow {
+                label: "Detected voices"
+                description: "Discovered for the selected engine"
+                RowLayout {
+                    spacing: 8
+                    SettingComboBox {
+                        objectName: "ttsVoiceCombo"
+                        Layout.preferredWidth: 260
+                        configKey: "tts_voice"
+                        firstItemIsEmpty: true
+                        model: root.ttsVoiceModel()
+                        displayFor: function(id) { return root.ttsVoiceLabel(id) }
+                        Accessible.name: "Detected voice"
+                    }
+                    Badge {
+                        text: (App.ttsVoices || []).length + " found"
+                        tone: (App.ttsVoices || []).length > 0 ? "success" : "muted"
+                    }
+                }
+            }
+            Text {
+                objectName: "ttsEngineStatusText"
+                visible: App.ttsStatusSummary !== ""
+                Layout.fillWidth: true
+                text: App.ttsStatusSummary
+                textFormat: Text.PlainText
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+            Text {
+                objectName: "ttsErrorText"
+                visible: App.ttsError !== ""
+                Layout.fillWidth: true
+                text: App.ttsError
+                textFormat: Text.PlainText
+                color: Colors.colors.warning
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
             }
             SettingRow {
                 resetKey: "tts_duck_audio"
@@ -459,16 +558,197 @@ AppScrollView {
                 Layout.fillWidth: true
                 spacing: 8
                 AppButton {
-                    text: "Speak test"
+                    objectName: "ttsSpeakTestButton"
+                    text: App.ttsSpeaking ? "Speaking…" : "Speak test"
                     iconName: "play"
+                    loading: App.ttsSpeaking
                     onClicked: App.speakText("test")
                 }
                 AppButton {
+                    objectName: "ttsStopButton"
                     text: "Stop"
                     variant: "ghost"
                     onClicked: App.stopSpeaking()
                 }
                 Item { Layout.fillWidth: true }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            objectName: "piperManagerCard"
+            title: "Piper voice models"
+            subtitle: "Download, import, or remove local Piper .onnx voices (XDG data folder)"
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Badge {
+                    text: App.piperVoices.length + " installed"
+                    tone: App.piperVoices.length > 0 ? "success" : "muted"
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: App.piperManagedDir
+                    textFormat: Text.PlainText
+                    color: Colors.colors.textMuted
+                    font.family: Colors.monoFamily
+                    font.pixelSize: Colors.metrics.fontMicro
+                    elide: Text.ElideMiddle
+                }
+                AppButton {
+                    objectName: "piperRefreshButton"
+                    text: "Refresh"
+                    iconName: "refresh-cw"
+                    variant: "ghost"
+                    compact: true
+                    enabled: !App.piperBusy
+                    onClicked: App.refreshPiperVoices()
+                }
+            }
+
+            Text {
+                visible: App.piperVoices.length === 0
+                Layout.fillWidth: true
+                text: "No Piper voices found. Download a voice id or import a local .onnx model."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            Repeater {
+                model: App.piperVoices
+                RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 8
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 1
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.name || modelData.id || ""
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: (modelData.language || "")
+                                  + (modelData.metadata && modelData.metadata.managed
+                                     ? " · managed" : " · custom")
+                            color: Colors.colors.textMuted
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            elide: Text.ElideRight
+                        }
+                    }
+                    AppButton {
+                        objectName: "piperRemoveButton-"
+                                   + (modelData.metadata && modelData.metadata.voice_id
+                                      ? modelData.metadata.voice_id
+                                      : (modelData.name || modelData.id || ""))
+                        text: "Remove"
+                        variant: "ghostDanger"
+                        compact: true
+                        enabled: !App.piperBusy && modelData.metadata
+                                 && modelData.metadata.managed
+                        onClicked: App.removePiperVoice(modelData.id)
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: App.piperBusy
+                Layout.fillWidth: true
+                implicitHeight: 4
+                radius: 2
+                color: Colors.colors.surface0
+                Rectangle {
+                    width: parent.width * Math.max(0, Math.min(1, App.piperProgress))
+                    height: parent.height
+                    radius: parent.radius
+                    color: Colors.colors.accent
+                }
+            }
+
+            Text {
+                visible: App.piperBusy && App.piperStage !== ""
+                Layout.fillWidth: true
+                text: App.piperStage
+                textFormat: Text.PlainText
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                objectName: "piperErrorText"
+                visible: App.piperError !== ""
+                Layout.fillWidth: true
+                text: App.piperError
+                textFormat: Text.PlainText
+                color: Colors.colors.warning
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppTextField {
+                    id: piperDownloadField
+                    Layout.fillWidth: true
+                    placeholderText: "Voice id or .onnx URL (e.g. en_US-lessac-medium)"
+                    Accessible.name: "Piper voice id or URL"
+                }
+                AppButton {
+                    objectName: "piperDownloadButton"
+                    text: App.piperBusy && App.piperOperation === "download"
+                          ? "Downloading…" : "Download"
+                    iconName: "download"
+                    variant: "secondary"
+                    compact: true
+                    loading: App.piperBusy && App.piperOperation === "download"
+                    enabled: !App.piperBusy && piperDownloadField.text.trim() !== ""
+                    onClicked: App.downloadPiperVoice(piperDownloadField.text.trim())
+                }
+                AppButton {
+                    objectName: "piperCancelButton"
+                    visible: App.piperBusy
+                    text: "Cancel"
+                    variant: "ghost"
+                    compact: true
+                    onClicked: App.cancelPiperOperation()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppTextField {
+                    id: piperImportField
+                    Layout.fillWidth: true
+                    placeholderText: "Local .onnx path to import"
+                    Accessible.name: "Piper import path"
+                }
+                AppButton {
+                    objectName: "piperImportButton"
+                    text: App.piperBusy && App.piperOperation === "import"
+                          ? "Importing…" : "Import"
+                    iconName: "upload"
+                    variant: "secondary"
+                    compact: true
+                    loading: App.piperBusy && App.piperOperation === "import"
+                    enabled: !App.piperBusy && piperImportField.text.trim() !== ""
+                    onClicked: App.importPiperVoice(piperImportField.text.trim())
+                }
             }
         }
 

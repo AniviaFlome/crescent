@@ -85,6 +85,13 @@ class PipelineWorker(QObject):
     dictRemoveReady = Signal(int, bool, str, object)
     ankiReady = Signal(int, bool, str)
     ankiTestReady = Signal(int, bool, str)
+    ttsVoicesReady = Signal(int, object)
+    ttsSpeakReady = Signal(int, bool, str, str)
+    piperListReady = Signal(int, object)
+    piperProgress = Signal(int, float, str)
+    piperDownloadReady = Signal(int, bool, str, object)
+    piperImportReady = Signal(int, bool, str, object)
+    piperRemoveReady = Signal(int, bool, str, object)
     cacheStatsReady = Signal(int, object)
     cacheClearReady = Signal(int, bool, str, object)
     argosListReady = Signal(int, object)
@@ -114,6 +121,10 @@ class PipelineWorker(QObject):
         self._draft_enabled_plugins: list[str] | None = None
         self._argos_lock = Lock()
         self._argos_active: dict | None = None
+        self._tts_lock = Lock()
+        self._tts_speak_active: dict | None = None
+        self._piper_lock = Lock()
+        self._piper_active: dict | None = None
 
     @Slot(object, object)
     def configure(self, cfg_dict, profile_dict) -> None:
@@ -1482,3 +1493,343 @@ class PipelineWorker(QObject):
             if "anki" not in message.lower():
                 message = f"Anki test failed: {message}"
             self.ankiTestReady.emit(req_id, False, message)
+
+    # -- TTS / Piper voice manager ----------------------------------------
+    def _run_on_dedicated_thread(self, fn, name: str) -> None:
+        """Run TTS work off the pipeline QThread; inline without a Qt app."""
+        from PySide6.QtCore import QCoreApplication
+        if QCoreApplication.instance() is None:
+            fn()
+            return
+        Thread(target=fn, name=name, daemon=True).start()
+
+    @Slot(int, str)
+    def listTtsVoices(self, request_id: int, engine: str = "") -> None:
+        """Return discovered TTS voices and engine availability."""
+        def run():
+            try:
+                from ..tts import voices as voices_mod
+                snapshot = dict(voices_mod.voice_snapshot(str(engine or "")))
+            except Exception as exc:
+                snapshot = {
+                    "voices": [],
+                    "engines": [],
+                    "available_engines": [],
+                    "optional": {},
+                    "errors": {},
+                    "error": str(exc)[:300],
+                }
+            try:
+                self.ttsVoicesReady.emit(int(request_id), snapshot)
+            except Exception:
+                pass
+
+        self._run_on_dedicated_thread(
+            run, f"crescent-tts-voices-{request_id}")
+
+    @Slot(int, str, object)
+    def speakTts(self, request_id: int, text: str, options) -> None:
+        """Speak on a dedicated daemon thread so capture/OCR stay responsive."""
+        opts = dict(options or {}) if isinstance(options, dict) else {}
+        cancel = Event()
+        with self._tts_lock:
+            previous = self._tts_speak_active
+            self._tts_speak_active = {
+                "id": int(request_id),
+                "cancel": cancel,
+            }
+        if previous is not None:
+            try:
+                previous["cancel"].set()
+            except Exception:
+                pass
+            try:
+                from ..tts.speak import stop as stop_speech
+                stop_speech()
+            except Exception:
+                pass
+
+        engine = str(opts.get("engine", "auto") or "auto")
+        voice = str(opts.get("voice", "") or "")
+        try:
+            rate = int(opts.get("rate", 175) or 175)
+        except (TypeError, ValueError):
+            rate = 175
+        duck = bool(opts.get("duck", False))
+        try:
+            duck_volume = int(opts.get("duck_volume", 30) or 30)
+        except (TypeError, ValueError):
+            duck_volume = 30
+
+        def run():
+            ok = False
+            used_engine = ""
+            error = ""
+            try:
+                from ..tts.speak import speak_with_result
+                result = speak_with_result(
+                    str(text or ""),
+                    engine=engine,
+                    voice=voice,
+                    rate=rate,
+                    duck=duck,
+                    duck_volume=duck_volume,
+                    cancel=cancel,
+                )
+                ok = bool(result.ok)
+                used_engine = str(result.engine or "")
+                error = str(result.error or "")
+            except Exception as exc:
+                error = (
+                    f"Speech failed: {str(exc).strip() or type(exc).__name__}")
+            with self._tts_lock:
+                active = self._tts_speak_active
+                if active is not None and active.get("id") == int(request_id):
+                    self._tts_speak_active = None
+            try:
+                self.ttsSpeakReady.emit(
+                    int(request_id), bool(ok), str(used_engine), str(error))
+            except Exception:
+                pass
+
+        self._run_on_dedicated_thread(
+            run, f"crescent-tts-speak-{request_id}")
+
+    @Slot()
+    def cancelTtsSpeech(self) -> None:
+        """Cancel the active speech request and terminate its subprocess."""
+        with self._tts_lock:
+            active = self._tts_speak_active
+        if active is not None:
+            try:
+                active["cancel"].set()
+            except Exception:
+                pass
+        try:
+            from ..tts.speak import stop as stop_speech
+            stop_speech()
+        except Exception:
+            pass
+
+    stopTts = cancelTtsSpeech
+
+    @staticmethod
+    def _piper_snapshot() -> dict:
+        try:
+            from ..tts import voices as voices_mod
+            return dict(voices_mod.piper_manager_snapshot())
+        except Exception as exc:
+            return {
+                "available": False,
+                "installed": False,
+                "status": "error",
+                "error": str(exc)[:300] or "Piper voice manager failed",
+                "voices": [],
+                "installed_voices": [],
+                "managed_dir": "",
+                "cache_dir": "",
+                "base_url": "",
+            }
+
+    @staticmethod
+    def _piper_busy_snapshot(message: str) -> dict:
+        return {
+            "available": True,
+            "installed": True,
+            "status": "busy",
+            "busy": True,
+            "error": message,
+            "voices": [],
+            "installed_voices": [],
+            "managed_dir": "",
+            "cache_dir": "",
+            "base_url": "",
+        }
+
+    @Slot(int)
+    def listPiperVoices(self, request_id: int) -> None:
+        """List installed/managed Piper voice models off the UI thread."""
+        with self._piper_lock:
+            busy = self._piper_active is not None
+        if busy:
+            self.piperListReady.emit(
+                request_id,
+                self._piper_busy_snapshot(
+                    "Another Piper voice operation is already running"),
+            )
+            return
+
+        def run():
+            try:
+                self.piperListReady.emit(int(request_id), self._piper_snapshot())
+            except Exception:
+                pass
+
+        self._run_on_dedicated_thread(
+            run, f"crescent-piper-list-{request_id}")
+
+    def _start_piper_operation(self, kind: str, request_id: int, runner) -> None:
+        signals = {
+            "download": self.piperDownloadReady,
+            "import": self.piperImportReady,
+            "remove": self.piperRemoveReady,
+        }
+        ready_signal = signals.get(kind, self.piperDownloadReady)
+        with self._piper_lock:
+            if self._piper_active is not None:
+                busy = True
+                cancel = None
+            else:
+                busy = False
+                cancel = Event()
+                self._piper_active = {
+                    "id": int(request_id),
+                    "kind": kind,
+                    "cancel": cancel,
+                }
+        if busy:
+            message = "Another Piper voice operation is already running"
+            ready_signal.emit(
+                int(request_id), False, message,
+                self._piper_busy_snapshot(message))
+            return
+
+        def progress(fraction, message) -> None:
+            if cancel.is_set():
+                return
+            with self._piper_lock:
+                active = self._piper_active
+                if active is None or active.get("id") != int(request_id):
+                    return
+            try:
+                self.piperProgress.emit(
+                    int(request_id),
+                    max(0.0, min(1.0, float(fraction))),
+                    str(message),
+                )
+            except Exception:
+                pass
+
+        def run() -> None:
+            try:
+                ok, message = runner(cancel, progress)
+            except Exception as exc:
+                try:
+                    from ..tts import voices as voices_mod
+                    cancelled_cls = (
+                        getattr(voices_mod, "PiperCancelled", None)
+                        or getattr(voices_mod, "PiperVoiceCancelled", None)
+                    )
+                except Exception:
+                    cancelled_cls = None
+                if isinstance(cancelled_cls, type) and isinstance(exc, cancelled_cls):
+                    ok = False
+                    message = str(exc) or "Piper voice operation cancelled"
+                else:
+                    ok = False
+                    message = (
+                        str(exc).strip()[:300]
+                        or "Piper voice operation failed")
+            snapshot = self._piper_snapshot()
+            with self._piper_lock:
+                active = self._piper_active
+                if active is not None and active.get("id") == int(request_id):
+                    self._piper_active = None
+            try:
+                ready_signal.emit(
+                    int(request_id), bool(ok), str(message), snapshot)
+            except Exception:
+                pass
+
+        # Downloads/imports must never block the pipeline QThread.
+        self._run_on_dedicated_thread(
+            run, f"crescent-piper-{kind}-{request_id}")
+
+    @Slot(int, str, str)
+    def downloadPiperVoice(self, request_id: int, voice_id: str,
+                           source: str = "") -> None:
+        """Download a Piper voice on demand (off the UI/pipeline threads)."""
+        raw_source = str(source or "").strip()
+
+        def runner(cancel, progress):
+            from ..tts import voices as voices_mod
+            if cancel.is_set():
+                raise voices_mod.PiperCancelled(
+                    "Piper voice download cancelled")
+            url = ""
+            base_url = ""
+            local_source = ""
+            if raw_source.startswith(("http://", "https://")):
+                if raw_source.endswith((".onnx", ".onnx.json")):
+                    url = raw_source
+                else:
+                    base_url = raw_source
+            elif raw_source:
+                local_source = raw_source
+            info = voices_mod.download_piper_voice(
+                voice_id,
+                url=url,
+                source=local_source,
+                base_url=base_url,
+                progress=progress,
+                cancel=cancel,
+            )
+            info = info if isinstance(info, dict) else {}
+            label = str(info.get("name") or info.get("id") or voice_id)
+            return True, f"Downloaded Piper voice {label}"
+
+        self._start_piper_operation("download", request_id, runner)
+
+    @Slot(int, str, str)
+    def importPiperVoice(self, request_id: int, path: str,
+                         voice_id: str = "") -> None:
+        """Import a local Piper .onnx model into the managed folder."""
+        def runner(cancel, progress):
+            from ..tts import voices as voices_mod
+            if cancel.is_set():
+                raise voices_mod.PiperCancelled(
+                    "Piper voice import cancelled")
+            info = voices_mod.import_piper_voice(
+                path,
+                voice_id=str(voice_id or ""),
+                progress=progress,
+                cancel=cancel,
+            )
+            info = info if isinstance(info, dict) else {}
+            label = str(info.get("name") or info.get("id") or voice_id
+                        or "voice")
+            return True, f"Imported Piper voice {label}"
+
+        self._start_piper_operation("import", request_id, runner)
+
+    @Slot(int, str)
+    def removePiperVoice(self, request_id: int, voice_id: str) -> None:
+        """Delete a managed Piper voice model and its config."""
+        def runner(cancel, progress):
+            from ..tts import voices as voices_mod
+            if cancel.is_set():
+                raise voices_mod.PiperCancelled(
+                    "Piper voice operation cancelled")
+            info = voices_mod.remove_piper_voice(voice_id)
+            info = info if isinstance(info, dict) else {}
+            label = str(info.get("id") or voice_id or "voice")
+            return True, f"Removed Piper voice {label}"
+
+        self._start_piper_operation("remove", request_id, runner)
+
+    @Slot()
+    def cancelPiperOperation(self) -> None:
+        with self._piper_lock:
+            active = self._piper_active
+        if active is not None:
+            try:
+                active["cancel"].set()
+            except Exception:
+                pass
+
+    cancelAllPiper = cancelPiperOperation
+
+    def cancelAllTts(self) -> None:
+        """Thread-safe shutdown hook: stop speech and cancel Piper operations."""
+        self.cancelTtsSpeech()
+        self.cancelPiperOperation()

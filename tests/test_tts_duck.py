@@ -43,6 +43,16 @@ def test_duck_audio_lowers_and_restores_non_tts_streams(monkeypatch):
     assert calls[-1] == ["pactl", "set-sink-input-volume", "42", "80%"]
 
 
+def test_tts_stream_matching_includes_edge_and_playback_tools():
+    assert duck._is_tts_stream({"application.name": "edge-tts"})
+    assert duck._is_tts_stream({"application.process.binary": "pw-play"})
+    assert duck._is_tts_stream({"application.process.binary": "ffplay"})
+    assert not duck._is_tts_stream({
+        "application.name": "Music Player",
+        "application.process.binary": "mpv",
+    })
+
+
 def test_duck_audio_restores_on_exception(monkeypatch):
     calls: list[list[str]] = []
     fake_streams = [

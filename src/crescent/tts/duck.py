@@ -10,13 +10,19 @@ from contextlib import contextmanager
 
 _TTS_STREAM_NAMES = frozenset({
     "pw-cat",
+    "pw-play",
     "paplay",
     "aplay",
     "espeak",
     "espeak-ng",
     "speech-dispatcher",
     "speech-dispatcher-dummy",
+    "spd-say",
     "piper",
+    "edge-tts",
+    "edge_tts",
+    "ffplay",
+    "mpg123",
 })
 
 _DUCK_LOCK = threading.Lock()
