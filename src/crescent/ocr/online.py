@@ -20,6 +20,14 @@ import urllib.request
 from ..languages import OCRSPACE_LANG as _LANG
 
 
+def _png_payload(image) -> bytes | None:
+    """PNG bytes for the service; raw frames encode lazily only here."""
+    if isinstance(image, (bytes, bytearray)):
+        return bytes(image)
+    from ..capture.region import image_to_png
+    return image_to_png(image)
+
+
 def _multipart(fields: dict[str, str], boundary: str) -> bytes:
     parts: list[bytes] = []
     for key, value in fields.items():
@@ -48,10 +56,13 @@ class OcrSpaceEngine:
     def available(self) -> bool:
         return bool(self.api_key)
 
-    def recognize(self, png: bytes) -> tuple[list[str], list, float]:
+    def recognize(self, image) -> tuple[list[str], list, float]:
         if not self.available():
             return [], [], 0.0
         try:
+            png = _png_payload(image)
+            if not png:
+                return [], [], 0.0
             body = _multipart({
                 "apikey": self.api_key,
                 "language": self.lang_code,
@@ -86,10 +97,13 @@ class GoogleVisionEngine:
     def available(self) -> bool:
         return bool(self.api_key)
 
-    def recognize(self, png: bytes) -> tuple[list[str], list, float]:
+    def recognize(self, image) -> tuple[list[str], list, float]:
         if not self.available():
             return [], [], 0.0
         try:
+            png = _png_payload(image)
+            if not png:
+                return [], [], 0.0
             payload = json.dumps({
                 "requests": [{
                     "image": {"content":

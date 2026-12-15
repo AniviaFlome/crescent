@@ -24,13 +24,16 @@ def _luminance(rgb) -> float:
     return 0.2126 * float(rgb[0]) + 0.7152 * float(rgb[1]) + 0.0722 * float(rgb[2])
 
 
-def _decode_rgb(png_bytes: bytes):
+def _decode_rgb(image):
     try:
         import numpy as np
         from PIL import Image
 
-        with Image.open(io.BytesIO(png_bytes)) as img:
-            return np.asarray(img.convert("RGB"), dtype=np.uint8)
+        if isinstance(image, (bytes, bytearray)):
+            with Image.open(io.BytesIO(bytes(image))) as img:
+                return np.asarray(img.convert("RGB"), dtype=np.uint8)
+        from .capture.region import image_to_rgb_array
+        return image_to_rgb_array(image)
     except Exception:
         return None
 

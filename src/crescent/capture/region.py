@@ -1,7 +1,8 @@
-"""Region helpers: hashing, equality, auto textbox detect (stdlib+numpy-optional)."""
+"""Region helpers: hashing, equality, raw frames, auto textbox detect."""
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass, field
 
 
 def hash_frame(data: bytes) -> str:
@@ -10,6 +11,429 @@ def hash_frame(data: bytes) -> str:
 
 def frames_equal(a: bytes | None, b: bytes | None) -> bool:
     return a is not None and b is not None and hash_frame(a) == hash_frame(b)
+
+
+_FORMAT_CHANNELS = {
+    "bgrx": 4, "bgra": 4, "bgr": 3, "rgb": 3, "rgba": 4,
+    "l": 1, "gray": 1, "grey": 1, "g": 1,
+}
+
+
+def _channels_for_format(fmt: str) -> int:
+    return _FORMAT_CHANNELS.get(str(fmt or "").strip().lower(), 0)
+
+
+@dataclass
+class RawFrame:
+    """Raw pixel frame with dimensions and pixel format.
+
+    ``data`` is tightly-packed BGRx/BGRA/BGR/RGB/RGBA/gray bytes (the portal's
+    native layout is BGRx) or a numpy ``(h, w[, c])`` array. Conversion to PIL
+    and grayscale signatures is cached on the frame so capture, frame gating,
+    preprocessing and OCR can share one decode without a PNG roundtrip.
+    """
+
+    data: object
+    width: int
+    height: int
+    pixel_format: str = "BGRx"
+    _cache: dict = field(default_factory=dict, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self.width = int(self.width)
+        self.height = int(self.height)
+        self.pixel_format = str(self.pixel_format or "BGRx")
+        if isinstance(self.data, memoryview):
+            self.data = self.data.tobytes()
+        elif isinstance(self.data, bytearray):
+            self.data = bytes(self.data)
+        elif not isinstance(self.data, bytes):
+            try:
+                import numpy as np
+                arr = np.asarray(self.data)
+                self.data = np.array(arr, copy=True, order="C")
+            except Exception:
+                pass
+        self.validate()
+
+    def validate(self) -> RawFrame:
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("raw frame has invalid dimensions")
+        fmt = self.pixel_format.strip().lower()
+        if isinstance(self.data, (bytes, bytearray, memoryview)):
+            channels = _channels_for_format(fmt)
+            if channels <= 0:
+                raise ValueError(f"unsupported raw pixel format: {self.pixel_format}")
+            expected = self.width * self.height * channels
+            if len(self.data) < expected:
+                raise ValueError(
+                    f"raw frame too short: {len(self.data)} < {expected} bytes")
+            return self
+        shape = getattr(self.data, "shape", None)
+        if shape is None or len(shape) < 2:
+            raise ValueError("raw frame data must be bytes or an ndarray")
+        if int(shape[0]) != self.height or int(shape[1]) != self.width:
+            raise ValueError(
+                f"raw frame array shape {tuple(shape)} does not match "
+                f"{self.width}x{self.height}")
+        if len(shape) == 3:
+            channels = _channels_for_format(fmt)
+            if channels and int(shape[2]) != channels:
+                # Bare 3-channel ndarrays are RGB by convention; 4-channel
+                # ndarrays are portal BGRx unless a format was specified.
+                raise ValueError(
+                    f"raw frame array channels {int(shape[2])} do not match "
+                    f"{self.pixel_format}")
+        elif len(shape) != 2:
+            raise ValueError("raw frame array must be 2D or 3D")
+        return self
+
+    def to_pil(self):
+        """Return (and cache) an RGB PIL image without any PNG roundtrip."""
+        cached = self._cache.get("pil_rgb")
+        if cached is not None:
+            return cached
+        from PIL import Image
+
+        fmt = self.pixel_format.strip().lower()
+        data = self.data
+        is_array = not isinstance(data, (bytes, bytearray, memoryview))
+        w, h = self.width, self.height
+        if is_array:
+            import numpy as np
+
+            arr = np.asarray(data)
+            if arr.dtype != np.uint8:
+                arr = arr.astype(np.uint8)
+            if arr.ndim == 2:
+                arr = arr[:, :, None]
+            if fmt in ("bgrx", "bgra"):
+                rgb = np.ascontiguousarray(arr[:, :, 2::-1])
+                img = Image.fromarray(rgb, "RGB")
+            elif fmt == "bgr":
+                rgb = np.ascontiguousarray(arr[:, :, ::-1])
+                img = Image.fromarray(rgb, "RGB")
+            elif fmt == "rgba":
+                img = Image.fromarray(np.ascontiguousarray(arr[:, :, :3]), "RGB")
+            elif fmt in ("l", "gray", "grey", "g"):
+                gray = arr[:, :, 0] if arr.ndim == 3 else arr
+                img = Image.fromarray(np.ascontiguousarray(gray), "L").convert("RGB")
+            else:
+                img = Image.fromarray(np.ascontiguousarray(arr[:, :, :3]), "RGB")
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+        else:
+            raw = bytes(data)
+            pixels = w * h
+            if fmt in ("bgrx", "bgra"):
+                img = Image.frombytes(
+                    "RGB", (w, h), raw[:pixels * 4], "raw", "BGRX")
+            elif fmt == "bgr":
+                img = Image.frombytes(
+                    "RGB", (w, h), raw[:pixels * 3], "raw", "BGR")
+            elif fmt == "rgb":
+                img = Image.frombytes(
+                    "RGB", (w, h), raw[:pixels * 3], "raw", "RGB")
+            elif fmt == "rgba":
+                img = Image.frombytes("RGBA", (w, h), raw[:pixels * 4]).convert("RGB")
+            elif fmt in ("l", "gray", "grey", "g"):
+                img = Image.frombytes("L", (w, h), raw[:pixels]).convert("RGB")
+            else:
+                raise ValueError(f"unsupported raw pixel format: {self.pixel_format}")
+        self._cache["pil_rgb"] = img
+        return img
+
+    def rgb_array(self):
+        cached = self._cache.get("rgb_array")
+        if cached is not None:
+            return cached
+        try:
+            import numpy as np
+            arr = np.asarray(self.to_pil(), dtype=np.uint8)
+        except Exception:
+            return None
+        self._cache["rgb_array"] = arr
+        return arr
+
+    def gray_array(self, side: int = 48):
+        side = int(side)
+        key = ("gray", side)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            import numpy as np
+            small = self.to_pil().convert("L").resize((side, side))
+            arr = np.asarray(small, dtype=np.float64)
+        except Exception:
+            return None
+        self._cache[key] = arr
+        return arr
+
+    def signature_bytes(self, side: int = 32) -> bytes | None:
+        side = int(side)
+        key = ("sig_bytes", side)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            small = self.to_pil().convert("L").resize((side, side))
+            out = small.tobytes()
+        except Exception:
+            return None
+        self._cache[key] = out
+        return out
+
+    def to_png(self, compress_level: int = 0) -> bytes:
+        key = ("png", int(compress_level))
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        import io
+
+        from PIL import Image
+
+        fmt = self.pixel_format.strip().lower()
+        data = self.data
+        if (fmt in ("bgrx", "bgra")
+                and isinstance(data, (bytes, bytearray, memoryview))):
+            img = Image.frombytes(
+                "RGB", (self.width, self.height),
+                bytes(data)[:self.width * self.height * 4], "raw", "BGRX")
+        else:
+            img = self.to_pil()
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", compress_level=int(compress_level))
+        out = buf.getvalue()
+        self._cache[key] = out
+        return out
+
+    def digest(self) -> str:
+        key = "digest"
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        data = self.data
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            try:
+                import numpy as np
+                data = np.ascontiguousarray(data).tobytes()
+            except Exception:
+                data = bytes(data)
+        h = hashlib.sha256()
+        h.update(f"{self.pixel_format}:{self.width}x{self.height}:".encode())
+        h.update(bytes(data))
+        out = h.hexdigest()
+        self._cache[key] = out
+        return out
+
+
+def _default_format_for_data(data) -> str:
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        return "BGRx"
+    shape = getattr(data, "shape", None)
+    if shape is not None:
+        if len(shape) == 2 or (len(shape) == 3 and int(shape[2]) == 1):
+            return "L"
+        if len(shape) == 3:
+            return "BGRx" if int(shape[2]) == 4 else "RGB"
+    return "BGRx"
+
+
+def coerce_raw_frame(image) -> RawFrame:
+    """Normalize a tuple/dict/ndarray/structured raw frame to ``RawFrame``."""
+    if isinstance(image, RawFrame):
+        return image
+    if image is None:
+        raise ValueError("no frame")
+    if isinstance(image, dict):
+        data = image.get("data")
+        if data is None:
+            data = image.get("bytes", image.get("raw"))
+        width = image.get("width", image.get("w"))
+        height = image.get("height", image.get("h"))
+        fmt = image.get("pixel_format", image.get("format"))
+        if data is None or width is None or height is None:
+            raise ValueError("raw frame mapping is missing fields")
+        return RawFrame(data, width, height, fmt or _default_format_for_data(data))
+    if isinstance(image, tuple):
+        if len(image) == 3:
+            data, width, height = image
+            fmt = _default_format_for_data(data)
+        elif len(image) == 4:
+            data, width, height, fmt = image
+        else:
+            raise ValueError("raw frame tuple must be (data, width, height)")
+        return RawFrame(data, width, height, fmt)
+    shape = getattr(image, "shape", None)
+    if shape is not None and len(shape) >= 2:
+        if len(shape) == 2:
+            height, width = int(shape[0]), int(shape[1])
+            fmt = getattr(image, "pixel_format", "L")
+        elif len(shape) == 3:
+            height, width, channels = (int(v) for v in shape[:3])
+            default_fmt = "BGRx" if channels == 4 else "L" if channels == 1 else "RGB"
+            fmt = getattr(image, "pixel_format", default_fmt)
+        else:
+            raise ValueError("raw frame array must be 2D or 3D")
+        return RawFrame(image, width, height, fmt)
+    raise ValueError(f"unsupported raw frame type: {type(image).__name__}")
+
+
+def crop_raw_frame(frame, x: int, y: int, w: int, h: int) -> RawFrame | None:
+    """Clamp and slice a raw frame, copying the crop away from its source."""
+    try:
+        raw = coerce_raw_frame(frame)
+    except Exception:
+        return None
+    fw, fh = raw.width, raw.height
+    left, top = max(0, int(x)), max(0, int(y))
+    right, bottom = min(fw, int(x) + int(w)), min(fh, int(y) + int(h))
+    if right <= left or bottom <= top:
+        return None
+    if left == 0 and top == 0 and right == fw and bottom == fh:
+        return raw
+    fmt = raw.pixel_format
+    data = raw.data
+    fmt_key = fmt.strip().lower()
+    channels = _channels_for_format(fmt_key)
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        stride = fw * channels
+        source = memoryview(data)
+        if left == 0 and right == fw:
+            start = top * stride
+            out = source[start:bottom * stride].tobytes()
+        else:
+            rows = []
+            for row in range(top, bottom):
+                start = row * stride + left * channels
+                rows.append(source[start:start + (right - left) * channels].tobytes())
+            out = b"".join(rows)
+        return RawFrame(out, right - left, bottom - top, fmt)
+    try:
+        import numpy as np
+        arr = np.asarray(data)
+        crop = arr[top:bottom, left:right]
+        return RawFrame(crop, right - left, bottom - top, fmt)
+    except Exception:
+        return None
+
+
+def image_to_pil(image):
+    """Open PNG/image bytes, PIL image, ndarray or RawFrame as a PIL image."""
+    if isinstance(image, RawFrame):
+        return image.to_pil()
+    if isinstance(image, (bytes, bytearray, memoryview)):
+        import io
+
+        from PIL import Image
+        with Image.open(io.BytesIO(bytes(image))) as img:
+            img.load()
+            return img.copy()
+    if isinstance(image, (tuple, dict)) or hasattr(image, "shape"):
+        return coerce_raw_frame(image).to_pil()
+    # PIL.Image.Image
+    if hasattr(image, "convert") and hasattr(image, "size") and hasattr(image, "mode"):
+        return image
+    raise ValueError(f"unsupported image type: {type(image).__name__}")
+
+
+def image_to_rgb_array(image):
+    """Decode any supported image form to a uint8 RGB ndarray."""
+    try:
+        import numpy as np
+    except Exception:
+        return None
+    try:
+        if isinstance(image, RawFrame):
+            return image.rgb_array()
+        if isinstance(image, (bytes, bytearray, memoryview)):
+            import io
+
+            from PIL import Image
+            with Image.open(io.BytesIO(bytes(image))) as img:
+                return np.asarray(img.convert("RGB"), dtype=np.uint8)
+        if isinstance(image, (tuple, dict)) or hasattr(image, "shape"):
+            return coerce_raw_frame(image).rgb_array()
+        if hasattr(image, "convert") and hasattr(image, "size"):
+            return np.asarray(image.convert("RGB"), dtype=np.uint8)
+    except Exception:
+        return None
+    return None
+
+
+def image_to_png(image, compress_level: int = 0) -> bytes | None:
+    """Return PNG bytes, encoding lazily from raw/ndarray when needed."""
+    try:
+        if isinstance(image, RawFrame):
+            return image.to_png(compress_level=compress_level)
+        if isinstance(image, (bytes, bytearray)):
+            return bytes(image)
+        if isinstance(image, (tuple, dict)) or hasattr(image, "shape"):
+            return coerce_raw_frame(image).to_png(compress_level=compress_level)
+        if hasattr(image, "save"):
+            import io
+
+            buf = io.BytesIO()
+            if getattr(image, "mode", "") not in ("RGB", "L"):
+                image = image.convert("RGB")
+            image.save(buf, format="PNG", compress_level=int(compress_level))
+            return buf.getvalue()
+    except Exception:
+        return None
+    return None
+
+
+def image_size(image) -> tuple[int, int]:
+    """Width/height for any supported image form without decoding pixels."""
+    try:
+        if isinstance(image, RawFrame):
+            return int(image.width), int(image.height)
+        if isinstance(image, tuple) and len(image) in (3, 4):
+            return int(image[1]), int(image[2])
+        if isinstance(image, dict):
+            return int(image.get("width", image.get("w", 0))), \
+                int(image.get("height", image.get("h", 0)))
+        shape = getattr(image, "shape", None)
+        if shape is not None and len(shape) >= 2:
+            return int(shape[1]), int(shape[0])
+        if hasattr(image, "size") and not isinstance(image, (bytes, bytearray)):
+            w, h = image.size
+            return int(w), int(h)
+        if isinstance(image, (bytes, bytearray)):
+            import io
+
+            from PIL import Image
+            with Image.open(io.BytesIO(bytes(image))) as img:
+                return int(img.width), int(img.height)
+    except Exception:
+        return 0, 0
+    return 0, 0
+
+
+def raw_frame_gray(image, side: int = 48):
+    """MSSIM grayscale signature straight from a raw frame (no PNG)."""
+    try:
+        frame = image if isinstance(image, RawFrame) else coerce_raw_frame(image)
+        return frame.gray_array(side)
+    except Exception:
+        return None
+
+
+def raw_frame_signature(image, side: int = 32) -> bytes | None:
+    try:
+        frame = image if isinstance(image, RawFrame) else coerce_raw_frame(image)
+        return frame.signature_bytes(side)
+    except Exception:
+        return None
+
+
+def raw_frame_digest(image) -> str | None:
+    try:
+        frame = image if isinstance(image, RawFrame) else coerce_raw_frame(image)
+        return frame.digest()
+    except Exception:
+        return None
 
 
 class RegionSelector:
@@ -215,22 +639,30 @@ def _candidate_boxes(np, a):
     return boxes
 
 
-def detect_textbox_candidates(png_bytes: bytes) -> list[dict]:
+def detect_textbox_candidates(image) -> list[dict]:
     """Diagnostic view of region candidates: scored boxes + source metadata.
 
+    Accepts PNG bytes, a raw ``RawFrame``/tuple/ndarray, or a PIL image.
     Returns an empty list when Pillow/numpy are unavailable or no text-like
     region exists. Kept public for diagnostics/tests; ``detect_textbox`` is
     the stable production entry point.
     """
     try:
-        import io
-
         import numpy as np
-        from PIL import Image
     except Exception:
         return []
     try:
-        with Image.open(io.BytesIO(png_bytes)) as img:
+        if isinstance(image, RawFrame):
+            img = image.to_pil()
+            a = np.asarray(img.convert("L"), dtype=np.float32)
+        elif isinstance(image, (bytes, bytearray, memoryview)):
+            import io
+
+            from PIL import Image
+            with Image.open(io.BytesIO(bytes(image))) as img:
+                a = np.asarray(img.convert("L"), dtype=np.float32)
+        else:
+            img = image_to_pil(image)
             a = np.asarray(img.convert("L"), dtype=np.float32)
     except Exception:
         return []

@@ -98,7 +98,8 @@ def _checker_bgrx(w: int, h: int, val: int) -> bytes:
     return bytes(out)
 
 
-def test_pipeline_worker_portal_fast_gate_skips_png_encode_on_skipped_ticks(qapp, monkeypatch):
+def test_pipeline_worker_portal_fast_gate_uses_raw_frames_without_png(qapp, monkeypatch):
+    from crescent.capture.region import RawFrame
     from crescent.config import Profile, Region
     from crescent.frame_gate import FrameGate
     from crescent.pipeline import CaptureService, PipelineResult
@@ -118,7 +119,7 @@ def test_pipeline_worker_portal_fast_gate_skips_png_encode_on_skipped_ticks(qapp
     w._auto_mode = "analysis"
     w.gate = FrameGate(stable_ticks=1, stability_threshold=0.5, consistency_threshold=0.95)
     runs = []
-    w.pipeline = NS(run=lambda png, ctx, **kw: runs.append(png) or PipelineResult(
+    w.pipeline = NS(run=lambda image, ctx, **kw: runs.append(image) or PipelineResult(
         src="hi", dst="merhaba", provider="google"))
     results, skipped = [], []
     w.resultReady.connect(lambda rid, res: results.append(res))
@@ -129,12 +130,13 @@ def test_pipeline_worker_portal_fast_gate_skips_png_encode_on_skipped_ticks(qapp
     # Tick 1 (first sighting): skipped without any PNG encode!
     w.process(1, env1, [], False)
     assert skipped == [1] and crop_calls == []
-    # Tick 2 (settled): encodes PNG once and OCRs once.
+    # Tick 2 (settled): OCRs the raw frame directly, still no PNG encode.
     w.process(2, env1, [], False)
-    assert len(results) == 1 and len(crop_calls) == 1
+    assert len(results) == 1 and crop_calls == []
+    assert isinstance(runs[-1], RawFrame)
     # Tick 3 (same frame): skipped without any PNG encode!
     w.process(3, env1, [], False)
-    assert skipped == [1, 3] and len(crop_calls) == 1
+    assert skipped == [1, 3] and crop_calls == []
 
 
 def _solid_png(w: int, h: int, val: int) -> bytes:

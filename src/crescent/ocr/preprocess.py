@@ -3,9 +3,10 @@
 Detection re-normalizes small images internally (RapidOCR upscales inputs
 whose short side is below its limit), so blindly upscaling every capture
 only multiplies the detector's work. This module therefore never upscales:
-it decodes the capture PNG once, downscales oversized inputs with BILINEAR,
-applies the same grayscale+autocontrast normalization as before, and hands
-a numpy array straight to the engine — no PNG re-encode/decode roundtrips.
+it accepts PNG (or other encoded image) bytes as well as raw BGRx/ndarray
+frames, decodes/opens once without a PNG roundtrip, downscales oversized
+inputs with BILINEAR, applies the same grayscale+autocontrast normalization
+as before, and hands a numpy array straight to the engine.
 """
 from __future__ import annotations
 
@@ -17,10 +18,12 @@ import io
 DEFAULT_MAX_SIDE = 1280
 
 
-def preprocess_array(png_bytes: bytes, max_side: int = DEFAULT_MAX_SIDE,
+def preprocess_array(image, max_side: int = DEFAULT_MAX_SIDE,
                      color_mode: str = "gray"):
-    """Decode PNG -> normalized 3-channel numpy array.
+    """Decode PNG/raw frame -> normalized 3-channel numpy array.
 
+    ``image`` may be encoded PNG/image bytes, a ``RawFrame``, a portal
+    ``(raw, width, height)`` tuple, a numpy array, or a PIL image.
     ``color_mode``:
     - ``"gray"`` (default): grayscale + autocontrast stacked to 3 channels.
     - ``"color"``: keep RGB channels (helps colored VN dialogue on busy
@@ -29,7 +32,7 @@ def preprocess_array(png_bytes: bytes, max_side: int = DEFAULT_MAX_SIDE,
       translucent dark textboxes), suppressing dark background clutter.
 
     Returns ``(array, (orig_w, orig_h))``. ``array`` is ``None`` when Pillow
-    or numpy is unavailable or the bytes do not decode.
+    or numpy is unavailable or the input does not decode.
     """
     try:
         import numpy as np
@@ -37,7 +40,14 @@ def preprocess_array(png_bytes: bytes, max_side: int = DEFAULT_MAX_SIDE,
     except Exception:
         return None, (0, 0)
     try:
-        img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+        if isinstance(image, (bytes, bytearray, memoryview)):
+            with Image.open(io.BytesIO(bytes(image))) as opened:
+                img = opened.convert("RGB")
+        else:
+            from ..capture.region import image_to_pil
+            img = image_to_pil(image)
+            if img.mode != "RGB":
+                img = img.convert("RGB")
         orig_w, orig_h = img.size
         limit = max(64, int(max_side or DEFAULT_MAX_SIDE))
         if max(orig_w, orig_h) > limit:
@@ -69,11 +79,14 @@ def preprocess_for_ocr(png_bytes: bytes, scale: float = 2.0) -> bytes:
     """
     arr, _ = preprocess_array(png_bytes)
     if arr is None:
-        return png_bytes
+        if isinstance(png_bytes, (bytes, bytearray)):
+            return bytes(png_bytes)
+        from ..capture.region import image_to_png
+        return image_to_png(png_bytes) or b""
     try:
         from PIL import Image
         buf = io.BytesIO()
         Image.fromarray(arr[:, :, 0]).save(buf, format="PNG")
         return buf.getvalue()
     except Exception:
-        return png_bytes
+        return png_bytes if isinstance(png_bytes, (bytes, bytearray)) else b""

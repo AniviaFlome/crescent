@@ -37,19 +37,17 @@ class MangaOcrEngine:
         self._engine = MangaOcr(pretrained_model_name_or_path=self.model, force_cpu=self.force_cpu)
         return self._engine
 
-    def recognize(self, png_bytes: bytes) -> list[str]:
-        lines, _boxes, _conf = self.recognize_with_boxes(png_bytes)
+    def recognize(self, image) -> list[str]:
+        lines, _boxes, _conf = self.recognize_with_boxes(image)
         return lines
 
-    def recognize_with_boxes(self, png_bytes: bytes) -> tuple[list[str], list[tuple], float]:
+    def recognize_with_boxes(self, image) -> tuple[list[str], list[tuple], float]:
         if not self.available():
             return [], [], 0.0
         try:
-            import io
-
-            from PIL import Image
+            from ..capture.region import image_to_pil
             engine = self._ensure()
-            img = Image.open(io.BytesIO(png_bytes))
+            img = image_to_pil(image)
             text = engine(img)
             text = (text or "").strip()
             return ([text] if text else []), [], 0.0

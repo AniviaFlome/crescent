@@ -14,10 +14,18 @@ import os
 import re
 import subprocess
 import time
-from dataclasses import dataclass, field
 
 from .capture.fallback import grab_region_grim, grab_region_mss, list_mss_monitors
-from .capture.region import RegionSelector, detect_textbox
+from .capture.region import (
+    RawFrame,
+    RegionSelector,
+    coerce_raw_frame,
+    crop_raw_frame,
+    detect_textbox,
+    image_size,
+    image_to_png,
+    raw_frame_gray,
+)
 from .capture.screenshot import grab_screenshot
 from .config import (
     AppConfig,
@@ -37,34 +45,122 @@ def _ms(t0: float) -> int:
     return max(0, int((time.perf_counter() - t0) * 1000))
 
 
-@dataclass
 class CaptureResult:
-    png: bytes
-    backend: str
-    width: int = 0
-    height: int = 0
-    ms: int = 0
+    """Captured image plus metadata.
+
+    ``raw_frame`` carries a PNG-free frame for portal ticks; ``png`` remains
+    available for callers (preview/history/legacy paths) and is encoded lazily
+    from the raw frame only when actually accessed.
+    """
+
+    def __init__(self, png: bytes = b"", backend: str = "", width: int = 0,
+                 height: int = 0, ms: int = 0, *, raw_frame=None,
+                 raw=None, frame=None):
+        raw_value = raw_frame
+        if raw_value is None:
+            raw_value = raw if raw is not None else frame
+        if raw_value is not None and not isinstance(raw_value, RawFrame):
+            try:
+                raw_value = coerce_raw_frame(raw_value)
+            except Exception:
+                raw_value = None
+        self.raw_frame = raw_value
+        self.backend = str(backend or "")
+        self.ms = int(ms or 0)
+        if (not width or not height) and raw_value is not None:
+            width, height = raw_value.width, raw_value.height
+        self.width = int(width or 0)
+        self.height = int(height or 0)
+        self._png_cache = bytes(png) if png else None
+
+    @property
+    def png(self) -> bytes:
+        if self._png_cache is None:
+            raw_value = self.raw_frame
+            if raw_value is None:
+                return b""
+            try:
+                self._png_cache = image_to_png(raw_value) or b""
+            except Exception:
+                self._png_cache = b""
+        return self._png_cache
+
+    @png.setter
+    def png(self, value) -> None:
+        self._png_cache = bytes(value) if value else None
+
+    @property
+    def raw(self):
+        return self.raw_frame
+
+    @property
+    def frame(self):
+        return self.raw_frame
 
 
-@dataclass
 class PipelineResult:
-    src: str = ""
-    dst: str = ""
-    provider: str = ""
-    detected_lang: str = ""
-    ocr_engine: str = ""
-    confidence: float = 0.0
-    boxes: list = field(default_factory=list)
-    blocks: list[dict] = field(default_factory=list)
-    capture_backend: str = ""
-    capture_width: int = 0
-    capture_height: int = 0
-    timings: dict = field(default_factory=dict)
-    attempts: list[TranslationAttempt] = field(default_factory=list)
-    error: str = ""
-    png: bytes = b""
-    skipped: bool = False
-    reused: bool = False  # dst carried over by the similarity gate, no translate call
+    """Pipeline result; ``png`` is encoded lazily for raw-frame captures."""
+
+    def __init__(
+        self, src: str = "", dst: str = "", provider: str = "",
+        detected_lang: str = "", ocr_engine: str = "",
+        confidence: float = 0.0, boxes: list | None = None,
+        blocks: list[dict] | None = None, capture_backend: str = "",
+        capture_width: int = 0, capture_height: int = 0,
+        timings: dict | None = None, attempts: list[TranslationAttempt] | None = None,
+        error: str = "", png: bytes = b"", skipped: bool = False,
+        reused: bool = False, *, raw_frame=None, raw=None, frame=None,
+    ):
+        raw_value = raw_frame
+        if raw_value is None:
+            raw_value = raw if raw is not None else frame
+        if raw_value is not None and not isinstance(raw_value, RawFrame):
+            try:
+                raw_value = coerce_raw_frame(raw_value)
+            except Exception:
+                pass
+        self.src = src
+        self.dst = dst
+        self.provider = provider
+        self.detected_lang = detected_lang
+        self.ocr_engine = ocr_engine
+        self.confidence = confidence
+        self.boxes = list(boxes) if boxes is not None else []
+        self.blocks = list(blocks) if blocks is not None else []
+        self.capture_backend = capture_backend
+        self.capture_width = capture_width
+        self.capture_height = capture_height
+        self.timings = dict(timings) if timings is not None else {}
+        self.attempts = list(attempts) if attempts is not None else []
+        self.error = error
+        self.skipped = skipped
+        self.reused = reused
+        self.raw_frame = raw_value
+        self._png_cache = bytes(png) if png else None
+
+    @property
+    def png(self) -> bytes:
+        if self._png_cache is None:
+            raw_value = self.raw_frame
+            if raw_value is None:
+                return b""
+            try:
+                self._png_cache = image_to_png(raw_value) or b""
+            except Exception:
+                self._png_cache = b""
+        return self._png_cache
+
+    @png.setter
+    def png(self, value) -> None:
+        self._png_cache = bytes(value) if value else None
+
+    @property
+    def raw(self):
+        return self.raw_frame
+
+    @property
+    def frame(self):
+        return self.raw_frame
 
 
 def _png_from_bgrx(raw: bytes, w: int, h: int) -> bytes:
@@ -77,13 +173,8 @@ def _png_from_bgrx(raw: bytes, w: int, h: int) -> bytes:
     return buf.getvalue()
 
 
-def _image_size(png: bytes) -> tuple[int, int]:
-    try:
-        from PIL import Image
-        with Image.open(io.BytesIO(png)) as img:
-            return int(img.width), int(img.height)
-    except Exception:
-        return 0, 0
+def _image_size(image) -> tuple[int, int]:
+    return image_size(image)
 
 
 class CaptureService:
@@ -92,6 +183,13 @@ class CaptureService:
     def __init__(self, wayland: bool | None = None, backend: str = "auto"):
         self.wayland = wayland
         self.backend = (backend or "auto").strip().lower()
+        # Per-frame crop/signature memo for portal ticks. Cleared on close or
+        # whenever the frame object changes (a new PipeWire buffer).
+        self._portal_cache_frame = None
+        self._portal_cache_frame_set = False
+        self._portal_crops: dict = {}
+        self._portal_full_frame: RawFrame | None = None
+        self._portal_full_frame_error: Exception | None = None
 
     def _is_wayland(self) -> bool:
         if self.wayland is not None:
@@ -134,6 +232,16 @@ class CaptureService:
             isinstance(portal_frame, dict) and portal_frame.get("required", False)
         )
         if allow_portal and portal_frame is not None:
+            try:
+                raw = self._portal_raw(portal_frame, profile)
+                if raw is not None:
+                    return CaptureResult(b"", "portal", raw.width, raw.height,
+                                         _ms(t0), raw_frame=raw)
+            except Exception:
+                pass
+            # Raw-frame conversion/crop failed: automatically fall back to the
+            # legacy PNG path (PIL crop + PNG encode), keeping fail-closed
+            # behavior for required envelopes.
             try:
                 png = self._portal_png(portal_frame, profile)
                 if png is not None:
@@ -184,6 +292,13 @@ class CaptureService:
         )
         if allow_portal and portal_frame is not None:
             try:
+                raw = self._portal_raw(portal_frame, None)
+                if raw is not None:
+                    return CaptureResult(b"", "portal", raw.width, raw.height,
+                                         _ms(t0), raw_frame=raw)
+            except Exception:
+                pass
+            try:
                 png = self._portal_png(portal_frame)
                 if png is not None:
                     fw, fh = _image_size(png)
@@ -209,7 +324,8 @@ class CaptureService:
         full = self.grab_full(portal_frame)
         if full is None:
             return None
-        region = detect_textbox(full.png)
+        image = full.raw_frame if full.raw_frame is not None else full.png
+        region = detect_textbox(image)
         if (region is not None and full.backend == "portal"
                 and isinstance(portal_frame, dict)
                 and portal_frame.get("source_type") == "monitor"):
@@ -219,6 +335,91 @@ class CaptureService:
         return region
 
     # -- helpers -----------------------------------------------------------
+    def _portal_cache_info(self, portal_frame):
+        metadata = portal_frame if isinstance(portal_frame, dict) else None
+        frame = metadata.get("frame") if metadata is not None else portal_frame
+        if frame is None:
+            return None, metadata, None
+        same_frame = frame is self._portal_cache_frame
+        if not same_frame and isinstance(frame, tuple) and isinstance(
+                self._portal_cache_frame, tuple):
+            old = self._portal_cache_frame
+            # The controller may wrap the same immutable raw bytes in a fresh
+            # 3-tuple; treat it as the same frame so crop/signature caches hit.
+            try:
+                same_frame = (len(frame) == len(old) >= 3
+                              and frame[0] is old[0]
+                              and tuple(frame[1:]) == tuple(old[1:]))
+            except Exception:
+                same_frame = False
+        if not self._portal_cache_frame_set or not same_frame:
+            self._portal_cache_frame = frame
+            self._portal_cache_frame_set = True
+            self._portal_crops = {}
+            self._portal_full_frame = None
+            self._portal_full_frame_error = None
+        return frame, metadata, self._portal_crops
+
+    def _portal_full_raw(self, portal_frame) -> RawFrame | None:
+        frame, _metadata, _cache = self._portal_cache_info(portal_frame)
+        if frame is None:
+            return None
+        if self._portal_full_frame is not None:
+            return self._portal_full_frame
+        if self._portal_full_frame_error is not None:
+            raise self._portal_full_frame_error
+        try:
+            full = coerce_raw_frame(frame)
+        except Exception as exc:
+            self._portal_full_frame_error = exc
+            raise
+        self._portal_full_frame = full
+        return full
+
+    def _portal_raw_rect(self, portal_frame, x: int, y: int, w: int, h: int,
+                         *, fallback_full: bool = False) -> RawFrame | None:
+        _frame, _metadata, cache = self._portal_cache_info(portal_frame)
+        if cache is None:
+            return None
+        full = self._portal_full_raw(portal_frame)
+        if full is None:
+            return None
+        if (int(x), int(y), int(w), int(h)) == (0, 0, full.width, full.height):
+            return full
+        key = ("crop", int(x), int(y), int(w), int(h), bool(fallback_full))
+        if key in cache:
+            return cache[key]
+        crop = crop_raw_frame(full, x, y, w, h)
+        if crop is None and fallback_full:
+            crop = full
+        cache[key] = crop
+        return crop
+
+    def _portal_raw(self, portal_frame, profile: Profile | None = None) -> RawFrame | None:
+        frame, metadata, cache = self._portal_cache_info(portal_frame)
+        if frame is None or cache is None:
+            return None
+        source = metadata.get("source_type") if metadata is not None else None
+        if metadata is not None and source not in ("window", "monitor"):
+            return None
+        if profile is None:
+            return self._portal_full_raw(portal_frame)
+        if (metadata is not None and source == "window"
+                and not profile.region.valid()):
+            return self._portal_full_raw(portal_frame)
+        x, y, w, h = profile.region.as_tuple()
+        fallback_full = False
+        if metadata is not None and source == "monitor":
+            position = metadata.get("position")
+            if position is None:
+                return None
+            px, py = position
+            x, y = x - int(px), y - int(py)
+        elif metadata is not None and source == "window":
+            fallback_full = True
+        return self._portal_raw_rect(
+            portal_frame, x, y, w, h, fallback_full=fallback_full)
+
     @staticmethod
     def _crop_bgrx_rows(raw: bytes, fw: int, fh: int,
                         x: int, y: int, w: int, h: int) -> tuple[bytes, int, int] | None:
@@ -282,10 +483,12 @@ class CaptureService:
             return None
 
     def portal_gray_signatures(self, profile: Profile, portal_frame):
-        """Compute combined 48x48 grayscale MSSIM array directly from BGRx portal frames.
+        """Compute combined 48x48 grayscale MSSIM array directly from raw frames.
 
-        Returns None when portal_frame cannot be used directly so callers fall
-        back to grab_all().
+        Reuses the same cropped ``RawFrame``s (and their cached PIL decode)
+        that ``grab_all`` will hand to OCR, so a portal tick decodes and crops
+        each region once. Returns None when portal_frame cannot be used
+        directly so callers fall back to grab_all()/the legacy PNG path.
         """
         if not isinstance(portal_frame, dict):
             return None
@@ -303,10 +506,12 @@ class CaptureService:
         if source == "monitor" and position is None:
             return None
         try:
-            raw, fw, fh = frame
-            fw, fh = int(fw), int(fh)
+            full = self._portal_full_raw(portal_frame)
         except Exception:
             return None
+        if full is None:
+            return None
+        fw, fh = int(full.width), int(full.height)
         if fw <= 0 or fh <= 0:
             return None
 
@@ -324,15 +529,18 @@ class CaptureService:
         sigs = []
         for reg in regions:
             x, y, w, h = reg.as_tuple()
+            fallback_full = source == "window"
             if source == "window":
                 if not reg.valid():
                     x, y, w, h = 0, 0, fw, fh
             else:
                 px, py = position
-                x, y = x - px, y - py
-            gray = self._crop_bgrx_gray(raw, fw, fh, x, y, w, h)
-            if gray is None and source == "window":
-                gray = self._crop_bgrx_gray(raw, fw, fh, 0, 0, fw, fh)
+                x, y = x - int(px), y - int(py)
+            raw_crop = self._portal_raw_rect(
+                portal_frame, x, y, w, h, fallback_full=fallback_full)
+            gray = raw_frame_gray(raw_crop, 48) if raw_crop is not None else None
+            if gray is None and source == "window" and raw_crop is not full:
+                gray = raw_frame_gray(full, 48)
             if gray is not None:
                 sigs.append(gray)
         if not sigs:
@@ -352,6 +560,16 @@ class CaptureService:
         frame = metadata.get("frame") if metadata is not None else portal_frame
         if frame is None:
             return None
+        if not isinstance(frame, tuple):
+            try:
+                obj = frame if isinstance(frame, RawFrame) else coerce_raw_frame(frame)
+                if (isinstance(obj.data, (bytes, bytearray, memoryview))
+                        and obj.pixel_format.strip().lower() in ("bgrx", "bgra")):
+                    frame = (bytes(obj.data), obj.width, obj.height)
+                else:
+                    return None
+            except Exception:
+                return None
         raw, fw, fh = frame
         if profile is None:
             return _png_from_bgrx(raw, fw, fh)
@@ -733,7 +951,7 @@ class TranslationPipeline:
         except Exception:
             return None
 
-    def _maybe_retry_english(self, png: bytes, res):
+    def _maybe_retry_english(self, image, res):
         """Re-OCR spaceless Latin with the English model (never raises)."""
         try:
             from .textutils import looks_spaceless_english
@@ -743,7 +961,7 @@ class TranslationPipeline:
             if eng is None:
                 return res
             t1 = time.perf_counter()
-            retry = eng.run(png)
+            retry = eng.run(image)
             try:
                 res.stage_ms = {**(getattr(res, "stage_ms", None) or {}),
                                 "ocr_retry": (time.perf_counter() - t1) * 1000.0}
@@ -786,10 +1004,10 @@ class TranslationPipeline:
         except Exception:
             return text
 
-    def _ocr_single(self, png: bytes):
-        res = self.ocr.run(png)
+    def _ocr_single(self, image):
+        res = self.ocr.run(image)
         if getattr(res, "text", ""):
-            res = self._maybe_retry_english(png, res)
+            res = self._maybe_retry_english(image, res)
         if getattr(res, "text", ""):
             res.text = self._clean_text(res.text)
         return res
@@ -847,7 +1065,7 @@ class TranslationPipeline:
 
     def _run_inplace_blocks(
         self,
-        png: bytes,
+        image,
         raw_lines: list[str],
         boxes: list,
         base: PipelineResult,
@@ -858,7 +1076,7 @@ class TranslationPipeline:
         from .inplace import cluster_ocr_boxes, is_translatable_block, preserve_casing
         from .overlay_style import extract_block_styles, extract_line_fg_colors
 
-        line_colors = extract_line_fg_colors(png, boxes)
+        line_colors = extract_line_fg_colors(image, boxes)
         blocks = cluster_ocr_boxes(raw_lines, boxes, line_colors=line_colors or None)
         if bool(getattr(self.cfg, "ocr_filter_hud_noise", True)):
             blocks = [b for b in blocks if is_translatable_block(b.src)]
@@ -890,7 +1108,7 @@ class TranslationPipeline:
 
         bg_mode = str(getattr(self.cfg, "overlay_inplace_bg", "auto") or "auto")
         match_font = bool(getattr(self.cfg, "overlay_inplace_match_font", True))
-        extract_block_styles(png, blocks, bg_mode=bg_mode, match_font=match_font)
+        extract_block_styles(image, blocks, bg_mode=bg_mode, match_font=match_font)
 
         if on_stage:
             on_stage("translate")
@@ -929,23 +1147,29 @@ class TranslationPipeline:
         self._last = (joined_src, base.dst, prov)
         return base
 
-    def run(self, png: bytes, context: list[str] | None = None, *,
+    def run(self, image, context: list[str] | None = None, *,
             capture_backend: str = "", capture_ms: int = 0,
             on_stage=None) -> PipelineResult:
         t0 = time.perf_counter()
+        if not isinstance(image, (bytes, bytearray)) and not isinstance(image, RawFrame):
+            try:
+                image = coerce_raw_frame(image)
+            except Exception:
+                pass
         timings = {"capture": int(capture_ms)}
         if on_stage:
             on_stage("ocr")
-        res = self._ocr_single(png)
+        res = self._ocr_single(image)
         timings["ocr"] = _ms(t0)
         for stage, ms in (res.stage_ms or {}).items():
             timings[f"ocr_{stage}"] = round(ms)
         base = PipelineResult(
             src=res.text, ocr_engine=res.engine, confidence=res.confidence,
             boxes=list(res.boxes), capture_backend=capture_backend,
-            timings=timings, png=png,
+            timings=timings, png=b"" if not isinstance(image, (bytes, bytearray)) else image,
+            raw_frame=None if isinstance(image, (bytes, bytearray)) else image,
         )
-        base.capture_width, base.capture_height = _image_size(png)
+        base.capture_width, base.capture_height = _image_size(image)
         if not res.text:
             base.skipped = True
             base.timings["total"] = _ms(t0)
@@ -953,11 +1177,11 @@ class TranslationPipeline:
         if (self._inplace_enabled() and getattr(res, "raw_lines", None)
                 and res.boxes and len(res.raw_lines) == len(res.boxes)):
             return self._run_inplace_blocks(
-                png, list(res.raw_lines), list(res.boxes), base, context, t0, on_stage=on_stage
+                image, list(res.raw_lines), list(res.boxes), base, context, t0, on_stage=on_stage
             )
         return self._translate_cleaned(res.text, base, context, t0, on_stage=on_stage)
 
-    def run_oneshot(self, png: bytes, context: list[str] | None = None, *,
+    def run_oneshot(self, image, context: list[str] | None = None, *,
                     capture_backend: str = "image", capture_ms: int = 0,
                     on_stage=None) -> PipelineResult:
         """Run the shared OCR+translation path without polluting dedup state.
@@ -970,19 +1194,28 @@ class TranslationPipeline:
         self._last = None
         try:
             return self.run(
-                png, context, capture_backend=capture_backend,
+                image, context, capture_backend=capture_backend,
                 capture_ms=capture_ms, on_stage=on_stage)
         finally:
             self._last = saved
 
-    def run_all(self, pngs: list[bytes], context: list[str] | None = None, *,
+    def run_all(self, images: list, context: list[str] | None = None, *,
                 capture_backend: str = "", capture_ms: int = 0,
                 on_stage=None) -> PipelineResult:
         """Multi-region: OCR every region, join source lines, dedup & translate once."""
-        if not pngs:
+        if not images:
             return PipelineResult(skipped=True, timings={"total": 0})
-        if len(pngs) == 1:
-            return self.run(pngs[0], context, capture_backend=capture_backend,
+        normalized: list = []
+        for image in images:
+            if not isinstance(image, (bytes, bytearray)) and not isinstance(image, RawFrame):
+                try:
+                    image = coerce_raw_frame(image)
+                except Exception:
+                    pass
+            normalized.append(image)
+        images = normalized
+        if len(images) == 1:
+            return self.run(images[0], context, capture_backend=capture_backend,
                             capture_ms=capture_ms, on_stage=on_stage)
         t0 = time.perf_counter()
         timings: dict = {"capture": int(capture_ms)}
@@ -992,9 +1225,9 @@ class TranslationPipeline:
         boxes: list = []
         eng = ""
         conf = 0.0
-        first_png = pngs[0]
-        for idx, png in enumerate(pngs):
-            res = self._ocr_single(png)
+        first_image = images[0]
+        for idx, image in enumerate(images):
+            res = self._ocr_single(image)
             for stage, ms in (res.stage_ms or {}).items():
                 key = f"ocr_{stage}"
                 timings[key] = int(timings.get(key, 0)) + round(ms)
@@ -1008,12 +1241,14 @@ class TranslationPipeline:
                 boxes.extend(list(res.boxes or []))
         timings["ocr"] = _ms(t0)
         joined_src = "\n".join(srcs)
-        cw, ch = _image_size(first_png)
+        cw, ch = _image_size(first_image)
         base = PipelineResult(
             src=joined_src, ocr_engine=eng, confidence=conf,
             boxes=boxes, capture_backend=capture_backend,
             capture_width=cw, capture_height=ch,
-            timings=timings, png=first_png,
+            timings=timings,
+            png=b"" if not isinstance(first_image, (bytes, bytearray)) else first_image,
+            raw_frame=None if isinstance(first_image, (bytes, bytearray)) else first_image,
         )
         if not joined_src:
             base.skipped = True

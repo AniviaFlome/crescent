@@ -440,12 +440,14 @@ class PortalCapture:
     def frame(self):
         """Return tightly packed BGRx, reusing the latest frame while idle.
 
-        Never wait for a sample on the GUI thread. Fatal stream end (bus
-        ERROR/EOS, sink EOS) invalidates the cache permanently; a new
-        selection is required to recover. Buffer-level glitches (map
-        failure, short data after a renegotiation) raise without
-        poisoning: the caller skips that tick and the next good frame
-        recovers, instead of the session dying after one bad buffer.
+        Never wait for a sample on the GUI thread. The mapped GStreamer
+        buffer is copied out before unmapping (``bytes``), so the cached
+        frame stays valid when the compositor reuses its backing storage.
+        Fatal stream end (bus ERROR/EOS, sink EOS) invalidates the cache
+        permanently; a new selection is required to recover. Buffer-level
+        glitches (map failure, short data after a renegotiation) raise
+        without poisoning: the caller skips that tick and the next good
+        frame recovers, instead of the session dying after one bad buffer.
         """
         if self._sink is None:
             raise PortalError("call select() first")
@@ -504,6 +506,15 @@ class PortalCapture:
             # Transient: keep the cached frame and the session alive so the
             # next delivered buffer recovers without a re-pin.
             raise PortalError(f"portal frame unavailable: {e}") from e
+
+    def frame_raw(self):
+        """Return the latest frame as a structured raw ``RawFrame`` (no PNG)."""
+        frame = self.frame()
+        if frame is None:
+            return None
+        from .region import RawFrame
+        raw, width, height = frame
+        return RawFrame(raw, width, height, "BGRx")
 
     def close(self) -> None:
         try:

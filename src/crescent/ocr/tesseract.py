@@ -39,11 +39,24 @@ class TesseractEngine:
         self.psm = int(psm)
         self.timeout = timeout
 
-    def recognize(self, png: bytes) -> tuple[list[str], list, float]:
-        """Return (lines, boxes[x,y,w,h], confidence)."""
-        if not png:
+    def recognize(self, image) -> tuple[list[str], list, float]:
+        """Return (lines, boxes[x,y,w,h], confidence).
+
+        Accepts PNG bytes or a raw/ndarray/PIL frame; raw inputs are encoded
+        to PNG lazily only when the tesseract subprocess is actually run.
+        """
+        if image is None:
             return [], [], 0.0
         if not available():
+            return [], [], 0.0
+        if isinstance(image, (bytes, bytearray)):
+            png = bytes(image)
+        else:
+            from ..capture.region import image_to_png
+            png = image_to_png(image)
+            if not png:
+                return [], [], 0.0
+        if not png:
             return [], [], 0.0
         tmp = None
         tsv = None

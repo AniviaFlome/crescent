@@ -154,17 +154,18 @@ class RapidOcrEngine:
             self._error = str(e)
             return False
 
-    def recognize(self, png_bytes: bytes) -> list[str]:
+    def recognize(self, image) -> list[str]:
         """Return list of text lines. Empty list on failure/no-text."""
-        lines, _boxes, _conf, _stages = self.recognize_with_boxes(png_bytes)
+        lines, _boxes, _conf, _stages = self.recognize_with_boxes(image)
         return lines
 
-    def recognize_with_boxes(self, png_bytes) -> tuple[list[str], list[tuple], float, dict]:
-        """Accept PNG bytes or a numpy array. Returns (lines, boxes, conf, stage_ms).
+    def recognize_with_boxes(self, image) -> tuple[list[str], list[tuple], float, dict]:
+        """Accept PNG bytes, raw frame, PIL image or a numpy array.
 
-        ``stage_ms`` maps detector/classifier/recognizer seconds->ms as
-        reported by the engine (``{"ocr": ms}`` fallback when the engine
-        does not break them out). Boxes are in input-image coordinates.
+        Returns (lines, boxes, conf, stage_ms). ``stage_ms`` maps
+        detector/classifier/recognizer seconds->ms as reported by the engine
+        (``{"ocr": ms}`` fallback when the engine does not break them out).
+        Boxes are in input-image coordinates.
         """
         try:
             import time
@@ -172,12 +173,12 @@ class RapidOcrEngine:
             import numpy as np
         except Exception:
             return [], [], 0.0, {}
-        if isinstance(png_bytes, np.ndarray):
-            arr = png_bytes
+        if isinstance(image, np.ndarray):
+            arr = image
         else:
             from .preprocess import preprocess_array
             t0 = time.perf_counter()
-            arr, _ = preprocess_array(png_bytes)
+            arr, _ = preprocess_array(image)
             pre_ms = (time.perf_counter() - t0) * 1000.0
             if arr is None:
                 return [], [], 0.0, {}

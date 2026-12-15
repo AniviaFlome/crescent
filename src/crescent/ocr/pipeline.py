@@ -21,13 +21,38 @@ class OcrResult:
     stage_ms: dict = field(default_factory=dict)
 
 
-def _image_size(png: bytes) -> tuple[int, int]:
+def _image_size(image) -> tuple[int, int]:
+    from ..capture.region import image_size
+    return image_size(image)
+
+
+def _legacy_png(image) -> bytes | None:
+    """Best-effort PNG bytes for the legacy fallback path (raw never raises)."""
+    if isinstance(image, (bytes, bytearray)):
+        return bytes(image)
     try:
-        from PIL import Image
-        with Image.open(io.BytesIO(png)) as img:
-            return int(img.width), int(img.height)
+        from ..capture.region import RawFrame, coerce_raw_frame, image_to_png
+        if isinstance(image, RawFrame):
+            data = image.data
+            fmt = image.pixel_format.strip().lower()
+            if (fmt in ("bgrx", "bgra")
+                    and isinstance(data, (bytes, bytearray, memoryview))):
+                # Direct encode rules out recursion through the raw PIL cache
+                # when only that conversion failed.
+                from PIL import Image
+                img = Image.frombytes(
+                    "RGB", (image.width, image.height),
+                    bytes(data)[:image.width * image.height * 4],
+                    "raw", "BGRX")
+                buf = io.BytesIO()
+                img.save(buf, format="PNG", compress_level=0)
+                return buf.getvalue()
+        elif isinstance(image, (tuple, dict)) or hasattr(image, "shape"):
+            image = coerce_raw_frame(image)
+            return _legacy_png(image)
+        return image_to_png(image)
     except Exception:
-        return 0, 0
+        return None
 
 
 def _png_from_array(arr) -> bytes | None:
@@ -118,49 +143,70 @@ class OcrPipeline:
         except Exception:
             return False
 
-    def run(self, png_bytes: bytes) -> OcrResult:
+    def run(self, image) -> OcrResult:
+        """OCR encoded PNG/image bytes, a raw frame, ndarray, or PIL image."""
         t0 = time.perf_counter()
-        arr, (orig_w, orig_h) = preprocess_array(png_bytes, self.max_side,
-                                                 color_mode=self.color_mode)
-        pre_ms = (time.perf_counter() - t0) * 1000.0
-        if arr is None:
-            # Pillow/numpy missing or undecodable: keep old behavior and let
-            # the engines try the raw bytes.
-            return self._run_legacy(png_bytes, pre_ms)
-        arr_h, arr_w = arr.shape[0], arr.shape[1]
-        if self.mode in ("ocrspace", "gvision"):
-            # Online engines take the original PNG (the service does its
-            # own preprocessing) and fail soft to an empty read.
+        online_mode = self.mode in ("ocrspace", "gvision")
+        if online_mode:
+            # Online engines take the original PNG (the service does its own
+            # preprocessing) and fail soft. Raw/ndarray frames are encoded to
+            # PNG lazily only when an available engine is actually called.
             eng = self.ocrspace if self.mode == "ocrspace" else self.gvision
             t1 = time.perf_counter()
             if eng is None:
                 lines, boxes, conf = [], [], 0.0
             else:
-                lines, boxes, conf = eng.recognize(png_bytes)
+                available = getattr(eng, "available", None)
+                if callable(available):
+                    try:
+                        usable = bool(available())
+                    except Exception:
+                        usable = False
+                else:
+                    usable = True
+                if not usable:
+                    lines, boxes, conf = [], [], 0.0
+                else:
+                    if isinstance(image, (bytes, bytearray)):
+                        payload = bytes(image)
+                    else:
+                        from ..capture.region import image_to_png
+                        payload = image_to_png(image) or b""
+                    lines, boxes, conf = eng.recognize(payload)
             stages = {"online": (time.perf_counter() - t1) * 1000.0}
             engine = self.mode
-        elif self.mode == "tesseract":
-            proc = _png_from_array(arr) or png_bytes
-            lines, boxes, conf = self._run_tesseract(proc)
-            engine = "tesseract"
-            stages: dict = {}
-        elif self.mode == "manga":
-            proc = _png_from_array(arr) or png_bytes
-            lines, boxes, conf = self.manga.recognize_with_boxes(proc)
-            engine = "manga"
-            stages: dict = {}
+            pre_ms = 0.0
+            arr_w = arr_h = orig_w = orig_h = 0
         else:
-            lines, boxes, conf, stages = self.rapid.recognize_array(arr)
-            engine = self.engine_name
-            if (not lines and self.mode == "auto"
-                    and self.allow_manga_fallback and _has_visual_detail(arr)):
-                proc = _png_from_array(arr) or png_bytes
-                lines, boxes, conf = self.manga.recognize_with_boxes(proc)
-                engine = "manga-fallback" if lines else self.engine_name
-        # Local engines run on the preprocessed (possibly downscaled)
-        # array, so their boxes map back to original coordinates; online
-        # engines already answer in original coordinates.
-        if self.mode not in ("ocrspace", "gvision"):
+            arr, (orig_w, orig_h) = preprocess_array(image, self.max_side,
+                                                     color_mode=self.color_mode)
+            pre_ms = (time.perf_counter() - t0) * 1000.0
+            if arr is None:
+                # Raw conversion failed: fall back to the legacy PNG path
+                # automatically (image files/one-shot keep using PNG too).
+                legacy = _legacy_png(image)
+                if legacy is not None and not isinstance(image, (bytes, bytearray)):
+                    return self._run_legacy(legacy, pre_ms)
+                return self._run_legacy(
+                    legacy if legacy is not None else image, pre_ms)
+            arr_h, arr_w = arr.shape[0], arr.shape[1]
+            if self.mode == "tesseract":
+                lines, boxes, conf = self._run_tesseract(arr)
+                engine = "tesseract"
+                stages: dict = {}
+            elif self.mode == "manga":
+                lines, boxes, conf = self.manga.recognize_with_boxes(arr)
+                engine = "manga"
+                stages: dict = {}
+            else:
+                lines, boxes, conf, stages = self.rapid.recognize_array(arr)
+                engine = self.engine_name
+                if (not lines and self.mode == "auto"
+                        and self.allow_manga_fallback and _has_visual_detail(arr)):
+                    lines, boxes, conf = self.manga.recognize_with_boxes(arr)
+                    engine = "manga-fallback" if lines else self.engine_name
+            # Local engines run on the preprocessed (possibly downscaled)
+            # array, so their boxes map back to original coordinates.
             boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
         if self.vertical_text and lines and boxes:
             lines, boxes = _sort_vertical_rtl(lines, boxes)
@@ -199,9 +245,17 @@ class OcrPipeline:
             lines, boxes, conf = self.manga.recognize_with_boxes(proc)[:3]
             engine = "manga"
         else:
-            out = self.rapid.recognize_with_boxes(proc)
-            lines, boxes, conf, rapid_stages = out[0], out[1], out[2], out[3]
-            stages.update(rapid_stages)
+            if callable(getattr(self.rapid, "recognize_with_boxes", None)):
+                out = self.rapid.recognize_with_boxes(proc)
+                lines, boxes, conf, rapid_stages = out[0], out[1], out[2], out[3]
+            else:
+                legacy_arr, _ = preprocess_array(proc)
+                if legacy_arr is None:
+                    lines, boxes, conf, rapid_stages = [], [], 0.0, {}
+                else:
+                    lines, boxes, conf, rapid_stages = self.rapid.recognize_array(
+                        legacy_arr)
+            stages.update(rapid_stages or {})
             engine = self.engine_name
             if not lines and self.mode == "auto" and self.allow_manga_fallback:
                 lines, boxes, conf = self.manga.recognize_with_boxes(proc)

@@ -17,6 +17,11 @@ from threading import Event, Lock, Thread
 from PySide6.QtCore import QObject, Signal, Slot
 
 from ..capture.imagefile import is_image_path, load_image_file
+from ..capture.region import (
+    raw_frame_digest,
+    raw_frame_gray,
+    raw_frame_signature,
+)
 from ..config import AppConfig, Profile, Region
 from ..frame_gate import FrameGate, frame_gray, frame_signature, frame_similarity
 from ..pipeline import CaptureService, TranslationPipeline
@@ -167,8 +172,40 @@ class PipelineWorker(QObject):
             except Exception:
                 pass
 
-    def _signature(self, png: bytes):
+    @staticmethod
+    def _cap_image(cap):
+        raw = getattr(cap, "raw_frame", None)
+        return raw if raw is not None else cap.png
+
+    @staticmethod
+    def _combined_hash(caps) -> str:
+        """Hash captured regions without forcing a PNG encode for raw frames."""
+        import hashlib
+        parts = []
+        for cap in caps:
+            raw = getattr(cap, "raw_frame", None)
+            if raw is not None:
+                digest = raw_frame_digest(raw)
+                if digest:
+                    parts.append(b"raw:" + digest.encode("ascii"))
+                    continue
+            parts.append(bytes(cap.png))
+        return hashlib.sha256(b"".join(parts)).hexdigest()
+
+    def _signature(self, image):
         """MSSIM grayscale array (Luna's metric), bytes fallback, or None."""
+        raw = getattr(image, "raw_frame", None)
+        if raw is None and not isinstance(image, (bytes, bytearray)) \
+                and not hasattr(image, "raw_frame"):
+            raw = image
+        if raw is not None:
+            sig = raw_frame_gray(raw, 48)
+            if sig is not None:
+                return sig
+            sig = raw_frame_signature(raw, 32)
+            if sig is not None:
+                return sig
+        png = getattr(image, "png", image)
         sig = frame_gray(png)
         if sig is None:
             sig = frame_signature(png)
@@ -179,8 +216,8 @@ class PipelineWorker(QObject):
         if not caps:
             return None
         if len(caps) == 1:
-            return self._signature(caps[0].png)
-        sigs = [self._signature(c.png) for c in caps]
+            return self._signature(caps[0])
+        sigs = [self._signature(c) for c in caps]
         if any(s is None for s in sigs):
             return None
         return tuple(sigs)
@@ -238,6 +275,7 @@ class PipelineWorker(QObject):
                 return
             self.stageChanged.emit(request_id, "capture")
             fast_sig = None
+            caps_sig = None
             if (not force and self._auto_mode in ("analysis", "trigger")
                     and isinstance(portal_frame, dict)
                     and portal_frame.get("frame") is not None
@@ -262,8 +300,8 @@ class PipelineWorker(QObject):
                     return
                 if not force:
                     if self._auto_mode in ("analysis", "trigger"):
-                        sig = self._combined_signature(caps)
-                        if not self._allow_frame_sig(sig):
+                        caps_sig = self._combined_signature(caps)
+                        if not self._allow_frame_sig(caps_sig):
                             self.skipped.emit(request_id)
                             return
                     else:
@@ -271,41 +309,33 @@ class PipelineWorker(QObject):
                         # OCR'd capture — a static screen costs one hash compare.
                         # Any real change (even 1px) OCRs on this very tick; the
                         # text gate keeps identical text from re-translating.
-                        import hashlib
-                        joined = b"".join(c.png for c in caps)
-                        combined = hashlib.sha256(joined).hexdigest()
+                        combined = self._combined_hash(caps)
                         if combined == self._last_periodic_hash:
                             self.skipped.emit(request_id)
                             return
                         self._last_periodic_hash = combined
             cap0 = caps[0]
-            pngs = [c.png for c in caps]
-            if len(pngs) == 1:
+            images = [self._cap_image(c) for c in caps]
+            if len(images) == 1:
                 res = self.pipeline.run(
-                    pngs[0], context,
+                    images[0], context,
                     capture_backend=cap0.backend, capture_ms=cap0.ms,
                     on_stage=lambda s: self.stageChanged.emit(request_id, s))
             else:
                 res = self.pipeline.run_all(
-                    pngs, context,
+                    images, context,
                     capture_backend="+".join(sorted({c.backend for c in caps})),
                     capture_ms=sum(c.ms for c in caps),
                     on_stage=lambda s: self.stageChanged.emit(request_id, s))
             if force and not getattr(res, "error", "") and not getattr(res, "skipped", False):
                 if self._auto_mode == "analysis" and self.gate is not None:
-                    sig = fast_sig
-                    if (sig is None and isinstance(portal_frame, dict)
-                            and portal_frame.get("frame") is not None
-                            and type(self.capture) is CaptureService):
-                        sig = self.capture.portal_gray_signatures(self.profile, portal_frame)
+                    sig = fast_sig if fast_sig is not None else caps_sig
                     if sig is None:
                         sig = self._combined_signature(caps)
                     if sig is not None:
                         self.gate.seed(sig)
                 elif self._auto_mode == "period":
-                    import hashlib
-                    self._last_periodic_hash = hashlib.sha256(
-                        b"".join(c.png for c in caps)).hexdigest()
+                    self._last_periodic_hash = self._combined_hash(caps)
             self.resultReady.emit(request_id, res)
         except Exception as e:  # pragma: no cover - defensive
             self.failed.emit(request_id, str(e))
@@ -467,7 +497,8 @@ class PipelineWorker(QObject):
             if cap is None:
                 raise RuntimeError(
                     "No capture backend. Try Pick region, portal, grim or mss.")
-            png, backend, capture_ms = cap.png, cap.backend, cap.ms
+            png = self._cap_image(cap)
+            backend, capture_ms = cap.backend, cap.ms
         else:
             raise ValueError("Unknown one-shot job")
 
@@ -1300,7 +1331,8 @@ class PipelineWorker(QObject):
             self.selfTestStage.emit("capture", True, _ms(t0), f"{cap.backend} · {cap.width}×{cap.height}")
 
             t1 = time.perf_counter()
-            res = self.pipeline.run(cap.png, [], capture_backend=cap.backend, capture_ms=cap.ms)
+            res = self.pipeline.run(self._cap_image(cap), [],
+                                    capture_backend=cap.backend, capture_ms=cap.ms)
             stage_detail = " · ".join(
                 f"{k}={v}ms" for k, v in res.timings.items() if k.startswith("ocr_"))
             ocr_text = res.src[:60] if res.src else "no text detected"
