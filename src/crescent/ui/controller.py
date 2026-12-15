@@ -439,11 +439,19 @@ class AppController(QObject):
         self._dict_download_id = 0
         self._dict_import_id = 0
         self._dict_remove_id = 0
+        self._dict_lookup_busy = False
+        self._dict_lookup_error = ""
+        self._dict_panel_visible = False
         self._anki_req_id = 0
         self._anki_test_req_id = 0
         self._anki_test_busy = False
         self._anki_test_ok = False
         self._anki_test_status = ""
+        self._anki_send_busy = False
+        self._anki_send_ok = False
+        self._anki_send_status = ""
+        self._override_error = ""
+        self._overlay_quick_open = False
         self._api = None
         self._blur_hooked = False
         self._auto_hide_seq = 0
@@ -718,6 +726,26 @@ class AppController(QObject):
         return bool((self._dict_status.get("tokenizer") or {}).get("available"))
 
     @Property(bool, notify=stateChanged)
+    def dictTokenizerEnabled(self) -> bool:
+        return bool(getattr(self.cfg, "dict_tokenizer", True))
+
+    @Property(bool, notify=stateChanged)
+    def dictLookupBusy(self) -> bool:
+        return bool(self._dict_lookup_busy)
+
+    @Property(str, notify=stateChanged)
+    def dictLookupError(self) -> str:
+        return str(self._dict_lookup_error or "")
+
+    @Property(bool, notify=stateChanged)
+    def dictPanelVisible(self) -> bool:
+        return bool(self._dict_panel_visible)
+
+    @Property(str, notify=stateChanged)
+    def translationOverrideError(self) -> str:
+        return str(self._override_error or "")
+
+    @Property(bool, notify=stateChanged)
     def ankiTestBusy(self) -> bool:
         return bool(self._anki_test_busy)
 
@@ -728,6 +756,18 @@ class AppController(QObject):
     @Property(str, notify=stateChanged)
     def ankiTestStatus(self) -> str:
         return str(self._anki_test_status or "")
+
+    @Property(bool, notify=stateChanged)
+    def ankiSendBusy(self) -> bool:
+        return bool(self._anki_send_busy)
+
+    @Property(bool, notify=stateChanged)
+    def ankiSendOk(self) -> bool:
+        return bool(self._anki_send_ok)
+
+    @Property(str, notify=stateChanged)
+    def ankiSendStatus(self) -> str:
+        return str(self._anki_send_status or "")
 
     @Property(bool, notify=stateChanged)
     def networkRunning(self) -> bool:
@@ -807,6 +847,18 @@ class AppController(QObject):
     @Property(bool, notify=stateChanged)
     def overlayVisible(self) -> bool:
         return self.overlay is not None and self._overlay_visible
+
+    @Property(bool, notify=stateChanged)
+    def overlayQuickControlsVisible(self) -> bool:
+        return bool(self._overlay_quick_open)
+
+    @Property(int, notify=stateChanged)
+    def overlayFontPt(self) -> int:
+        return max(8, self._ov_int("overlay_font_pt", 14))
+
+    @Property(str, notify=stateChanged)
+    def overlayAnchor(self) -> str:
+        return self._ov_str("overlay_anchor", "above") or "above"
 
     @Property("QStringList", notify=stateChanged)
     def monitorNames(self) -> list[str]:
@@ -1454,13 +1506,21 @@ class AppController(QObject):
         self._dict_download_id += 1
         self._dict_import_id += 1
         self._dict_remove_id += 1
+        self._dict_req_id += 1
         self._dict_busy = False
         self._dict_operation = ""
+        self._dict_lookup_busy = False
+        self._dict_lookup_error = ""
+        self._dict_panel_visible = False
         self._anki_req_id += 1
         self._anki_test_req_id += 1
         self._anki_test_busy = False
         self._anki_test_ok = False
         self._anki_test_status = ""
+        self._anki_send_busy = False
+        self._anki_send_ok = False
+        self._anki_send_status = ""
+        self._overlay_quick_open = False
         try:
             self._worker.cancelAllArgos()
         except Exception:
@@ -2589,14 +2649,28 @@ class AppController(QObject):
     @Slot()
     def pause(self) -> None:
         if not self._running and not self._busy:
-            # Even a paused pipeline can have an in-flight Anki test/send;
-            # invalidate its request id so the late result is dropped.
+            # Even a paused pipeline can have an in-flight Anki test/send or
+            # dictionary lookup; invalidate its request id so the late result
+            # is dropped.
             self._anki_req_id += 1
             self._anki_test_req_id += 1
+            self._dict_req_id += 1
+            changed = False
             if self._anki_test_busy or self._anki_test_status:
                 self._anki_test_busy = False
                 self._anki_test_ok = False
                 self._anki_test_status = ""
+                changed = True
+            if self._anki_send_busy or self._anki_send_status:
+                self._anki_send_busy = False
+                self._anki_send_ok = False
+                self._anki_send_status = ""
+                changed = True
+            if self._dict_lookup_busy or self._dict_lookup_error:
+                self._dict_lookup_busy = False
+                self._dict_lookup_error = ""
+                changed = True
+            if changed:
                 self.stateChanged.emit()
             return
         self._running = False
@@ -2610,6 +2684,11 @@ class AppController(QObject):
         self._anki_test_busy = False
         self._anki_test_ok = False
         self._anki_test_status = ""
+        self._anki_send_busy = False
+        self._anki_send_ok = False
+        self._anki_send_status = ""
+        self._dict_lookup_busy = False
+        self._dict_lookup_error = ""
         # Drop any in-flight capture: its result must not pop the
         # overlay back on after pausing.
         self._request_id += 1
@@ -2660,6 +2739,8 @@ class AppController(QObject):
         self._all_results = []
         self._dict_results = []
         self._dict_query = ""
+        self._dict_lookup_busy = False
+        self._dict_lookup_error = ""
         self._error_text = ""
         self._clear_capture_preview()
         try:
@@ -4023,51 +4104,83 @@ class AppController(QObject):
         self.translationMemoryChanged.emit()
         self.stateChanged.emit()
 
+    def _set_override_error(self, message: str) -> bool:
+        text = str(message or "")
+        self._override_error = text
+        if text:
+            self.toastRequested.emit(text)
+        self.stateChanged.emit()
+        return False
+
+    @Slot()
+    def clearTranslationOverrideError(self) -> None:
+        if self._override_error:
+            self._override_error = ""
+            self.stateChanged.emit()
+
+    def _sync_after_override(self, src_text: str, dst_text: str,
+                             src_lang: str, dst_lang: str, *,
+                             row_entry=None) -> None:
+        """Keep live display, overlay, quick result, TTS and clipboard in sync."""
+        last_entry = self.history.last()
+        live_matches = (
+            self._last_src.strip() == src_text
+            or (row_entry is not None and row_entry is last_entry)
+            or (last_entry is not None
+                and last_entry.src.strip() == src_text))
+        if live_matches:
+            self._last_src = src_text
+            self._last_dst = dst_text
+            self._last_provider = "memory"
+            if src_lang:
+                self._last_src_lang = src_lang
+            self._overlay_text(src_text, dst_text, "memory")
+            self._auto_output(src_text, dst_text)
+            self.translationReady.emit()
+        if self._quick_src.strip() == src_text and self._quick_dst:
+            self._quick_dst = dst_text
+            self._quick_provider = "memory"
+        self.historyChanged.emit()
+        self._refresh_tm_ui()
+
     def _edit_history_override(self, row: int, new_dst: str) -> bool:
         if self._shutdown_done:
             return False
         entry = self.history_model.entryAt(int(row))
         if entry is None:
-            self.toastRequested.emit("Select a history line to edit")
-            return False
+            return self._set_override_error("Select a history line to edit")
+        src_text = entry.src
         clean = str(new_dst or "").strip()
         if not clean:
-            self.toastRequested.emit("Translation cannot be empty")
-            return False
+            return self._set_override_error("Translation cannot be empty")
         sl, dl = self._override_langs(
-            entry.src, getattr(entry, "src_lang", ""),
+            src_text, getattr(entry, "src_lang", ""),
             getattr(entry, "dst_lang", ""))
         if not sl or not dl:
-            self.toastRequested.emit(
+            return self._set_override_error(
                 "Select source and target languages before saving an override")
-            return False
         try:
             stored = self.translation_memory.add(
-                sl, dl, entry.src, clean, provider="memory",
+                sl, dl, src_text, clean, provider="memory",
                 note="history override")
         except Exception as exc:
-            self.toastRequested.emit(f"Override failed: {str(exc)[:160]}")
-            return False
+            return self._set_override_error(
+                f"Override failed: {str(exc)[:160]}")
         if stored is None:
-            self.toastRequested.emit("Override failed: invalid source text")
-            return False
+            return self._set_override_error(
+                "Override failed: invalid source text")
         if not self.history_model.updateEntry(
                 int(row), clean, provider="memory", src_lang=sl,
                 dst_lang=dl, edited=True):
-            return False
+            return self._set_override_error(
+                "Override failed: history line is no longer available")
         try:
             self.history.save()
         except Exception:
             pass
-        if (self._last_src.strip() == entry.src.strip()
-                or entry is self.history.last()):
-            self._last_src = entry.src
-            self._last_dst = clean
-            self._last_provider = "memory"
-            self._overlay_text(self._last_src, clean, "memory")
-            self.translationReady.emit()
-        self.historyChanged.emit()
-        self._refresh_tm_ui()
+        self._override_error = ""
+        self._sync_after_override(
+            src_text, clean, sl, dl, row_entry=entry)
         self.toastRequested.emit("Override saved to translation memory")
         return True
 
@@ -4094,26 +4207,24 @@ class AppController(QObject):
         src_text = str(src or "").strip()
         dst_text = str(dst or "").strip()
         if not src_text or not dst_text:
-            self.toastRequested.emit("Source and translation cannot be empty")
-            return False
+            return self._set_override_error(
+                "Source and translation cannot be empty")
         sl, dl = self._override_langs(src_text, src_lang, dst_lang)
         if not sl or not dl:
-            self.toastRequested.emit(
+            return self._set_override_error(
                 "Select source and target languages before saving an override")
-            return False
         try:
             stored = self.translation_memory.add(
                 sl, dl, src_text, dst_text, provider="memory",
                 note="user override")
         except Exception as exc:
-            self.toastRequested.emit(f"Override failed: {str(exc)[:160]}")
-            return False
+            return self._set_override_error(
+                f"Override failed: {str(exc)[:160]}")
         if stored is None:
-            self.toastRequested.emit("Override failed: invalid source text")
-            return False
+            return self._set_override_error(
+                "Override failed: invalid source text")
         try:
-            rows = range(self.history_model.rowCount())
-            for row in rows:
+            for row in range(self.history_model.rowCount()):
                 e = self.history_model.entryAt(row)
                 if e is not None and e.src.strip() == src_text:
                     self.history_model.updateEntry(
@@ -4122,19 +4233,25 @@ class AppController(QObject):
             self.history.save()
         except Exception:
             pass
-        last_entry = self.history.last()
-        if (self._last_src.strip() == src_text
-                or (last_entry is not None
-                    and last_entry.src.strip() == src_text)):
-            self._last_src = src_text
-            self._last_dst = dst_text
-            self._last_provider = "memory"
-            self._overlay_text(self._last_src, dst_text, "memory")
-            self.translationReady.emit()
-        self.historyChanged.emit()
-        self._refresh_tm_ui()
+        self._override_error = ""
+        self._sync_after_override(
+            src_text, dst_text, sl, dl,
+            row_entry=self.history.last() if (
+                self.history.last() is not None
+                and self.history.last().src.strip() == src_text) else None)
         self.toastRequested.emit("Override saved to translation memory")
         return True
+
+    @Slot(str, result=bool)
+    def editLastTranslation(self, new_dst: str) -> bool:
+        """Inline edit the current live translation as a TM override."""
+        if self._shutdown_done:
+            return False
+        src_text = self._last_src.strip()
+        if not src_text:
+            return self._set_override_error("No translation to edit yet")
+        return self.saveTranslationOverride(
+            src_text, new_dst, self._last_src_lang)
 
     @Slot(str, str, str, result=bool)
     def removeTranslationMemoryOverride(self, src_lang: str,
@@ -5715,9 +5832,13 @@ class AppController(QObject):
 
     @Slot()
     def clearDictResults(self) -> None:
-        if self._dict_results or self._dict_query:
+        if (self._dict_results or self._dict_query
+                or self._dict_lookup_busy or self._dict_lookup_error):
+            self._dict_req_id += 1
             self._dict_results = []
             self._dict_query = ""
+            self._dict_lookup_busy = False
+            self._dict_lookup_error = ""
             self.stateChanged.emit()
 
     # -- dictionary / Anki ---------------------------------------------
@@ -5744,6 +5865,50 @@ class AppController(QObject):
         self._configure_worker()
         self._refresh_capabilities()
         self.stateChanged.emit()
+
+    @Slot(bool)
+    def setDictTokenizerEnabled(self, enabled: bool) -> None:
+        """Toggle Japanese tokenization/furigana and apply immediately."""
+        if self._shutdown_done:
+            return
+        value = bool(enabled)
+        try:
+            self._settings.setValue("dict_tokenizer", value)
+        except Exception:
+            pass
+        self.cfg.dict_tokenizer = value
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            self._settings.refresh()
+        except Exception:
+            pass
+        self._configure_worker()
+        self._refresh_capabilities()
+        self.stateChanged.emit()
+
+    @Slot()
+    def openDictionaryPanel(self) -> None:
+        if self._shutdown_done or self._dict_panel_visible:
+            return
+        self._dict_panel_visible = True
+        self.stateChanged.emit()
+
+    @Slot()
+    def closeDictionaryPanel(self) -> None:
+        if self._shutdown_done or not self._dict_panel_visible:
+            return
+        self._dict_panel_visible = False
+        self.stateChanged.emit()
+
+    @Slot()
+    def toggleDictionaryPanel(self) -> None:
+        if self._dict_panel_visible:
+            self.closeDictionaryPanel()
+        else:
+            self.openDictionaryPanel()
 
     def _replace_dict_capabilities(self) -> None:
         entries = self._dict_capability_entries()
@@ -5772,6 +5937,13 @@ class AppController(QObject):
             return
         self._dict_status_id += 1
         self.dictStatusRequested.emit(self._dict_status_id)
+
+    @Slot()
+    def clearDictError(self) -> None:
+        if self._dict_error or self._dict_lookup_error:
+            self._dict_error = ""
+            self._dict_lookup_error = ""
+            self.stateChanged.emit()
 
     @Slot(int, object, str)
     def _on_dict_status(self, req_id: int, status, err: str) -> None:
@@ -5896,11 +6068,19 @@ class AppController(QObject):
 
     @Slot(str)
     def lookupWord(self, word: str) -> None:
+        if self._shutdown_done:
+            return
         w = (word or "").strip() or (self._last_src.strip().split(" ")[0] if self._last_src else "")
         if not w:
             self.toastRequested.emit("Nothing to look up")
             return
+        if self._dict_lookup_busy and w == self._dict_query:
+            self.toastRequested.emit("Dictionary lookup already in progress")
+            return
         self._dict_query = w
+        self._dict_lookup_busy = True
+        self._dict_lookup_error = ""
+        self._dict_panel_visible = True
         self._dict_req_id += 1
         self.dictLookupRequested.emit(self._dict_req_id, w)
         self.stateChanged.emit()
@@ -5909,13 +6089,20 @@ class AppController(QObject):
     def _on_dict_result(self, req_id: int, word: str, rows, err: str) -> None:
         if self._shutdown_done or req_id != self._dict_req_id:
             return
+        self._dict_lookup_busy = False
         if err:
             self._dict_results = []
-            self.toastRequested.emit(f"Dictionary failed: {err}")
+            message = f"Dictionary failed: {err}"
+            self._dict_lookup_error = message
+            self.toastRequested.emit(message)
         else:
             self._dict_results = list(rows or [])
             if not self._dict_results:
-                self.toastRequested.emit(f"No dictionary entry for '{word[:20]}'")
+                message = f"No dictionary entry for '{word[:20]}'"
+                self._dict_lookup_error = message
+                self.toastRequested.emit(message)
+            else:
+                self._dict_lookup_error = ""
         self.stateChanged.emit()
 
     def _anki_setting(self, key: str, default=None):
@@ -6010,7 +6197,11 @@ class AppController(QObject):
         front = (front or "").strip()
         back = (back or "").strip()
         if not front or not back:
+            self._anki_send_busy = False
+            self._anki_send_ok = False
+            self._anki_send_status = "Nothing to send yet"
             self.toastRequested.emit("Nothing to send yet")
+            self.stateChanged.emit()
             return
         common = self._anki_common_payload()
         extra_fields: dict[str, str] = {}
@@ -6020,6 +6211,10 @@ class AppController(QObject):
             if text:
                 extra_fields[str(common["context_field"])] = text
         self._anki_req_id += 1
+        self._anki_send_busy = True
+        self._anki_send_ok = False
+        self._anki_send_status = "Sending to Anki…"
+        self.stateChanged.emit()
         self.ankiSendRequested.emit(self._anki_req_id, {
             "deck": common["deck"],
             "host": common["host"],
@@ -6038,8 +6233,12 @@ class AppController(QObject):
     def _on_anki_result(self, req_id: int, ok: bool, message: str) -> None:
         if self._shutdown_done or req_id != self._anki_req_id:
             return
-        self.toastRequested.emit(str(message or (
-            "Sent to Anki" if ok else "Anki request failed")))
+        self._anki_send_busy = False
+        self._anki_send_ok = bool(ok)
+        self._anki_send_status = str(message or (
+            "Sent to Anki" if ok else "Anki request failed"))
+        self.toastRequested.emit(self._anki_send_status)
+        self.stateChanged.emit()
 
     def _anki_test_payload(self) -> dict:
         common = self._anki_common_payload()
@@ -6759,6 +6958,8 @@ class AppController(QObject):
         page = max(0, min(4, int(page)))
         if page != self._current_page:
             self._current_page = page
+            if page != 0 and self._overlay_quick_open:
+                self._overlay_quick_open = False
             if page == 1:
                 emit_capture = False
                 with self._capture_lock:
@@ -7210,6 +7411,166 @@ class AppController(QObject):
         self._update_overlay_overlap()
         self.toastRequested.emit("Overlay position saved")
         self.stateChanged.emit()
+
+    @Slot()
+    def openOverlayQuickControls(self) -> None:
+        if self._shutdown_done or self._overlay_quick_open:
+            return
+        self._overlay_quick_open = True
+        self.stateChanged.emit()
+
+    @Slot()
+    def closeOverlayQuickControls(self) -> None:
+        if self._shutdown_done or not self._overlay_quick_open:
+            return
+        self._overlay_quick_open = False
+        self.stateChanged.emit()
+
+    @Slot()
+    def toggleOverlayQuickControls(self) -> None:
+        if self._overlay_quick_open:
+            self.closeOverlayQuickControls()
+        else:
+            self.openOverlayQuickControls()
+
+    def _has_profile_font_override(self) -> bool:
+        value = getattr(self.profile, "overlay_font_pt", None)
+        return value is not None and str(value).strip() not in (
+            "", "__inherit__", "inherit")
+
+    def _write_overlay_placement(self, *, font_pt=None,
+                                 position: dict | None = None) -> None:
+        if font_pt is not None:
+            if self._has_profile_font_override():
+                self.profile.overlay_font_pt = int(font_pt)
+                try:
+                    self.profile.save()
+                except Exception:
+                    pass
+                try:
+                    self._profile_editor.reload(self.profile)
+                except Exception:
+                    pass
+            else:
+                updates = {"overlay_font_pt": int(font_pt)}
+                try:
+                    self._settings.commitValues(updates)
+                except Exception:
+                    self.cfg.overlay_font_pt = int(font_pt)
+                try:
+                    self.cfg.save()
+                except Exception:
+                    pass
+                try:
+                    self._profile_editor.refreshGlobals()
+                except Exception:
+                    pass
+        if position:
+            if self._has_profile_position_override():
+                for key, value in position.items():
+                    setattr(self.profile, key, value)
+                try:
+                    self.profile.save()
+                except Exception:
+                    pass
+                try:
+                    self._profile_editor.reload(self.profile)
+                except Exception:
+                    pass
+            else:
+                try:
+                    self._settings.commitValues(position)
+                except Exception:
+                    for key, value in position.items():
+                        setattr(self.cfg, key, value)
+                try:
+                    self.cfg.save()
+                except Exception:
+                    pass
+                try:
+                    self._profile_editor.refreshGlobals()
+                except Exception:
+                    pass
+        self._apply_overlay()
+        self._unmute_overlap()
+        self._update_overlay_overlap()
+        self.stateChanged.emit()
+
+    @Slot(int, result=int)
+    def setOverlayFontPt(self, pt: int) -> int:
+        if self._shutdown_done:
+            return self.overlayFontPt
+        try:
+            value = max(8, min(64, int(pt)))
+        except (TypeError, ValueError):
+            return self.overlayFontPt
+        self._write_overlay_placement(font_pt=value)
+        self.toastRequested.emit(f"Overlay font size: {value} pt")
+        return value
+
+    @Slot(int, result=int)
+    def adjustOverlayFont(self, delta: int) -> int:
+        try:
+            step = int(delta)
+        except (TypeError, ValueError):
+            step = 0
+        return self.setOverlayFontPt(self.overlayFontPt + step)
+
+    @Slot(str, result=bool)
+    def setOverlayAnchor(self, anchor: str) -> bool:
+        if self._shutdown_done:
+            return False
+        value = str(anchor or "").strip().lower()
+        if value not in ("above", "below", "top", "bottom", "manual",
+                         "inplace"):
+            self.toastRequested.emit("Unknown overlay position")
+            return False
+        self._write_overlay_placement(
+            position={"overlay_anchor": value})
+        self.toastRequested.emit(f"Overlay position: {value}")
+        return True
+
+    @Slot(str, result=bool)
+    def setOverlayPositionPreset(self, anchor: str) -> bool:
+        return self.setOverlayAnchor(anchor)
+
+    @Slot(int, int, result=bool)
+    def nudgeOverlay(self, dx: int, dy: int) -> bool:
+        if self._shutdown_done:
+            return False
+        try:
+            step_x, step_y = int(dx), int(dy)
+        except (TypeError, ValueError):
+            return False
+        if step_x == 0 and step_y == 0:
+            return True
+        anchor = self.overlayAnchor
+        if anchor != "manual":
+            try:
+                rx, ry = int(self.profile.region.x), int(self.profile.region.y)
+                est_x, est_y, _w, _h = self._overlay_rect_estimate()
+                base_x, base_y = est_x - rx, est_y - ry
+            except Exception:
+                base_x = self._ov_int("overlay_offset_x", 0)
+                base_y = self._ov_int("overlay_offset_y", -12)
+            nx = max(-2000, min(2000, base_x + step_x))
+            ny = max(-2000, min(2000, base_y + step_y))
+            updates = {
+                "overlay_anchor": "manual",
+                "overlay_offset_x": nx,
+                "overlay_offset_y": ny,
+            }
+        else:
+            nx = max(-2000, min(2000,
+                                self._ov_int("overlay_offset_x", 0) + step_x))
+            ny = max(-2000, min(2000,
+                                self._ov_int("overlay_offset_y", -12) + step_y))
+            updates = {
+                "overlay_offset_x": nx,
+                "overlay_offset_y": ny,
+            }
+        self._write_overlay_placement(position=updates)
+        return True
 
     def _update_overlay_overlap(self) -> None:
         self._overlay_overlap = False if getattr(self, "_overlap_muted", False) else self._compute_overlap()

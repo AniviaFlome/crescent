@@ -654,6 +654,233 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         controller.setCurrentPage(0)
         QTest.qWait(20)
 
+        # Task 5.4: DictionaryPanel source/tokenizer controls, structured rows
+        # with furigana/tokens, and offline import/download controls.
+        def find_in(root_item, name):
+            pending = [root_item]
+            while pending:
+                candidate = pending.pop()
+                if candidate.objectName() == name:
+                    return candidate
+                pending.extend(candidate.childItems())
+            found = root_item.findChild(QQuickItem, name)
+            assert found is not None, name
+            return found
+
+        def click_qitem(target):
+            point = target.mapToScene(QPointF(target.width() / 2,
+                                            target.height() / 2))
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton,
+                             pos=point.toPoint())
+            qapp.processEvents()
+
+        def text_values(root_item):
+            out = []
+            pending = [root_item]
+            while pending:
+                candidate = pending.pop()
+                if str(candidate.metaObject().className()).startswith("QQuickText"):
+                    out.append(str(candidate.property("text") or ""))
+                pending.extend(candidate.childItems())
+            return out
+
+        assert not item("consoleDictionaryPanel").isVisible()
+        controller.openDictionaryPanel()
+        QTest.qWait(30)
+        dict_panel = item("consoleDictionaryPanel")
+        assert dict_panel.isVisible()
+        assert find_in(dict_panel, "dictSourceCombo") is not None
+        assert find_in(dict_panel, "dictTokenizerSwitch") is not None
+        assert find_in(dict_panel, "dictDownloadButton") is not None
+        assert find_in(dict_panel, "dictImportButton") is not None
+        controller.setDictSource("offline")
+        QTest.qWait(30)
+        source_combo = find_in(dict_panel, "dictSourceCombo")
+        assert source_combo.property("displayText") == "Offline only"
+        controller.setDictTokenizerEnabled(False)
+        QTest.qWait(30)
+        assert find_in(dict_panel, "dictTokenizerSwitch").property("checked") is False
+        controller.setDictTokenizerEnabled(True)
+        QTest.qWait(30)
+        assert find_in(dict_panel, "dictTokenizerSwitch").property("checked") is True
+
+        controller._dict_query = "日本"
+        controller._dict_lookup_busy = True
+        controller._dict_req_id += 1
+        controller.stateChanged.emit()
+        QTest.qWait(30)
+        assert find_in(dict_panel, "dictLookupProgressText").isVisible()
+        controller._on_dict_result(
+            controller._dict_req_id, "日本",
+            [{"word": "日本", "reading": "にほん",
+              "meanings": ["Japan"], "parts": ["n"], "source": "jmdict",
+              "tokens": [{"surface": "日本", "reading": "にほん"}],
+              "furigana": "日本(にほん)"}], "")
+        QTest.qWait(30)
+        result_texts = text_values(dict_panel)
+        assert any("Japan" in t for t in result_texts)
+        assert any("日本(にほん)" in t for t in result_texts)
+        assert any("日本" in t and "にほん" in t for t in result_texts)
+        controller.lookupWord("bad")
+        QTest.qWait(20)
+        controller._on_dict_result(
+            controller._dict_req_id, "bad", [], "network down")
+        QTest.qWait(30)
+        error_text = find_in(dict_panel, "dictLookupErrorText")
+        assert error_text.isVisible()
+        assert "network down" in str(error_text.property("text"))
+        controller.clearDictResults()
+        controller.closeDictionaryPanel()
+        controller.setDictSource("auto")
+        QTest.qWait(30)
+        assert not item("consoleDictionaryPanel").isVisible()
+
+        # Task 5.4: inline Console edit saves a TM override and keeps the
+        # pinned read-only liveTranslationText contract.
+        controller.cfg.src_lang = "Japanese"
+        controller.cfg.dst_lang = "English"
+        controller.cfg.auto_detect_lang = False
+        controller._present_text(
+            "こんにちは", "Hello", "google", "text",
+            src_lang="Japanese", dst_lang="English")
+        QTest.qWait(40)
+        assert item("liveEditTranslationButton").isVisible()
+        click_item("liveEditTranslationButton")
+        QTest.qWait(30)
+        assert item("liveTranslationEdit").isVisible()
+        assert item("liveTranslationText").property("readOnly")
+        item("liveTranslationEdit").setProperty("text", "Hi!")
+        QTest.qWait(20)
+        click_item("liveSaveOverrideButton")
+        QTest.qWait(40)
+        assert controller.lastDst == "Hi!"
+        assert controller.lastProvider == "memory"
+        assert controller.translation_memory.lookup(
+            "Japanese", "English", "こんにちは") == "Hi!"
+        live_entry = controller.history_model.entryAt(
+            controller.history_model.rowCount() - 1)
+        assert live_entry.dst == "Hi!" and live_entry.edited is True
+        assert item("liveTranslationText").property("readOnly")
+        assert item("liveTranslationText").isVisible()
+        assert item("liveTranslationText").property("text") == "Hi!"
+        assert not item("liveEditError").isVisible()
+
+        # Empty edit shows visible validation and Cancel restores display.
+        click_item("liveEditTranslationButton")
+        QTest.qWait(20)
+        item("liveTranslationEdit").setProperty("text", "   ")
+        QTest.qWait(20)
+        click_item("liveSaveOverrideButton")
+        QTest.qWait(20)
+        assert item("liveEditError").isVisible()
+        assert "empty" in str(item("liveEditError").property("text")).lower()
+        click_item("liveCancelOverrideButton")
+        QTest.qWait(20)
+        assert not item("liveTranslationEdit").isVisible()
+
+        # Task 5.4: History detail inline edit + edited marker.
+        controller.setCurrentPage(2)
+        QTest.qWait(50)
+        assert item("historyEditTranslationButton").isVisible()
+        click_item("historyEditTranslationButton")
+        QTest.qWait(30)
+        assert item("historyTranslationEdit").isVisible()
+        item("historyTranslationEdit").setProperty("text", "Greetings")
+        QTest.qWait(20)
+        click_item("historySaveOverrideButton")
+        QTest.qWait(50)
+        assert controller.translation_memory.lookup(
+            "Japanese", "English", "こんにちは") == "Greetings"
+        assert controller.lastDst == "Greetings"
+        assert item("historyEditedBadge").isVisible()
+        history_entry = controller.history_model.entryAt(
+            controller.history_model.rowCount() - 1)
+        assert history_entry.dst == "Greetings"
+        assert history_entry.edited is True
+
+        # Task 5.4: Anki add/test controls surface busy state, errors, and
+        # prevent duplicate clicks while in flight.
+        anki_sends = []
+        anki_tests = []
+        controller.ankiSendRequested.disconnect()
+        controller.ankiSendRequested.connect(
+            lambda rid, payload: anki_sends.append((rid, payload)))
+        controller.ankiTestRequested.disconnect()
+        controller.ankiTestRequested.connect(
+            lambda rid, payload: anki_tests.append((rid, payload)))
+        assert item("historyAnkiAddButton").isVisible()
+        assert item("historyAnkiTestButton").isVisible()
+        assert item("historyAnkiContextSwitch").property("text") == "Context"
+        controller.settings.setValue("anki_context_enabled", True)
+        controller.settings.setValue("anki_context_content", "sentence")
+        QTest.qWait(30)
+        click_item("historyAnkiAddButton")
+        QTest.qWait(40)
+        assert len(anki_sends) == 1
+        assert controller.ankiSendBusy
+        assert not item("historyAnkiAddButton").isEnabled()
+        assert "Sending" in str(
+            item("historyAnkiSendStatus").property("text"))
+        controller._on_anki_result(
+            anki_sends[-1][0], False,
+            "AnkiConnect error: duplicate — set Allow")
+        QTest.qWait(30)
+        assert not controller.ankiSendBusy
+        assert "duplicate" in str(
+            item("historyAnkiSendStatus").property("text"))
+        click_item("historyAnkiTestButton")
+        QTest.qWait(40)
+        assert len(anki_tests) == 1
+        assert controller.ankiTestBusy
+        assert not item("historyAnkiTestButton").isEnabled()
+        controller._on_anki_test_result(
+            anki_tests[-1][0], False, "Anki test failed: connection refused")
+        QTest.qWait(30)
+        assert not controller.ankiTestBusy
+        assert "connection refused" in str(
+            item("historyAnkiTestStatus").property("text"))
+        controller.revertSettings()
+        QTest.qWait(20)
+
+        # Task 5.4: overlay quick controls from Console popup and Hotkeys.
+        assert not controller.overlayQuickControlsVisible
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+        controller.openOverlayQuickControls()
+        QTest.qWait(40)
+        quick_popup = window.findChild(QObject, "overlayQuickControlsPopup")
+        assert quick_popup is not None
+        assert quick_popup.property("visible")
+        quick_content = quick_popup.property("contentItem")
+        old_font = controller.overlayFontPt
+        font_inc = find_in(quick_content, "consoleOverlayFontIncreaseButton")
+        click_qitem(font_inc)
+        QTest.qWait(40)
+        assert controller.overlayFontPt == old_font + 1
+        assert controller.cfg.overlay_font_pt == old_font + 1
+        below_btn = find_in(quick_content, "consoleOverlayAnchorBelow")
+        click_qitem(below_btn)
+        QTest.qWait(40)
+        assert controller.overlayAnchor == "below"
+        assert controller.cfg.overlay_anchor == "below"
+        down_btn = find_in(quick_content, "consoleOverlayNudgeDown")
+        click_qitem(down_btn)
+        QTest.qWait(40)
+        assert controller.overlayAnchor == "manual"
+        assert controller.cfg.overlay_anchor == "manual"
+        controller.closeOverlayQuickControls()
+        QTest.qWait(30)
+        assert not quick_popup.property("visible")
+
+        controller.setCurrentPage(3)
+        controller.setSettingsPage(5)
+        QTest.qWait(40)
+        assert item("hotkeyOverlayQuickControls") is not None
+        assert item("hotkeyOverlayFontIncreaseButton") is not None
+        assert item("hotkeyOverlayAnchorAbove") is not None
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+
         # Close-to-tray and minimize hide the window when a tray host is
         # reported; the compositor's minimize support is not involved.
         controller.cfg.close_to_tray = True

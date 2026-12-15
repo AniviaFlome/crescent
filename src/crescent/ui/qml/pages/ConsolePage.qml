@@ -13,6 +13,44 @@ Item {
     readonly property var activeChain: App.activeChain || []
     readonly property bool activeWork: App.busy && (App.stage === "ocr" || App.stage === "translate" || App.stage === "settling" || !App.running)
     readonly property bool hasReads: (App.stats.reads + App.stats.dropped) > 0
+    property bool liveEditing: false
+    property string liveEditError: ""
+
+    function beginLiveEdit() {
+        if (App.lastDst === "")
+            return
+        liveTranslationEdit.text = String(App.lastDst || "")
+        page.liveEditError = ""
+        page.liveEditing = true
+        liveTranslationEdit.forceActiveFocus()
+    }
+
+    function cancelLiveEdit() {
+        page.liveEditError = ""
+        page.liveEditing = false
+    }
+
+    function saveLiveEdit() {
+        var clean = String(liveTranslationEdit.text || "").trim()
+        if (clean === "") {
+            page.liveEditError = "Translation cannot be empty"
+            return
+        }
+        if (!App.editLastTranslation(clean)) {
+            page.liveEditError = App.translationOverrideError || "Could not save translation override"
+            return
+        }
+        page.liveEditError = ""
+        page.liveEditing = false
+    }
+
+    Connections {
+        target: App
+        function onTranslationReady() {
+            if (page.liveEditing)
+                page.cancelLiveEdit()
+        }
+    }
 
     function stageDisplay(stat) {
         if (!stat)
@@ -104,6 +142,16 @@ Item {
                         onTriggered: App.clearPortalSource()
                     }
                     MenuSeparator {}
+                    AppMenuItem {
+                        objectName: "openDictionaryPanelItem"
+                        text: "Dictionary & offline…"
+                        onTriggered: App.openDictionaryPanel()
+                    }
+                    AppMenuItem {
+                        objectName: "openOverlayQuickControlsItem"
+                        text: "Overlay font & position…"
+                        onTriggered: App.openOverlayQuickControls()
+                    }
                     AppMenuItem { text: "Add capture region…"; onTriggered: App.addExtraRegion() }
                     AppMenuItem {
                         text: "Clear extra regions (" + App.extraRegionCount + ")"
@@ -384,11 +432,31 @@ Item {
                                 visible: App.lastSrc !== "" && App.settings.values.live_show_source && App.lastDst !== ""
                                 color: Colors.colors.divider
                             }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: App.lastDst !== "" && (App.lastProvider === "memory"
+                                                                || page.liveEditing)
+                                spacing: 6
+                                ChipLabel {
+                                    visible: App.lastProvider === "memory"
+                                    objectName: "liveOverrideBadge"
+                                    text: "TM override"
+                                    tone: "accent"
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: page.liveEditing
+                                    text: "Editing current translation"
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                }
+                            }
                             TextArea {
                                 objectName: "liveTranslationText"
                                 Layout.fillWidth: true
                                 implicitHeight: contentHeight
-                                visible: App.lastDst !== ""
+                                visible: App.lastDst !== "" && !page.liveEditing
                                 text: App.lastDst
                                 textFormat: TextEdit.PlainText
                                 readOnly: true
@@ -402,6 +470,62 @@ Item {
                                 font.pixelSize: App.settings.values.live_translation_pt
                                 font.weight: Font.Medium
                                 background: null
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                visible: App.lastDst !== "" && page.liveEditing
+                                spacing: 6
+
+                                AppTextArea {
+                                    id: liveTranslationEdit
+                                    objectName: "liveTranslationEdit"
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 92
+                                    textFormat: TextEdit.PlainText
+                                    placeholderText: "Edit translation…"
+                                    Accessible.name: "Edit current translation"
+                                    onTextChanged: {
+                                        if (page.liveEditError !== "")
+                                            page.liveEditError = ""
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    AppButton {
+                                        objectName: "liveSaveOverrideButton"
+                                        text: "Save override"
+                                        iconName: "check"
+                                        variant: "primary"
+                                        compact: true
+                                        onClicked: page.saveLiveEdit()
+                                    }
+                                    AppButton {
+                                        objectName: "liveCancelOverrideButton"
+                                        text: "Cancel"
+                                        variant: "ghost"
+                                        compact: true
+                                        onClicked: page.cancelLiveEdit()
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Saves a translation memory override for this source line."
+                                        color: Colors.colors.textMuted
+                                        font.family: Colors.fontFamily
+                                        font.pixelSize: Colors.metrics.fontMicro
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                                Text {
+                                    objectName: "liveEditError"
+                                    Layout.fillWidth: true
+                                    visible: page.liveEditError !== ""
+                                    text: page.liveEditError
+                                    color: Colors.colors.warning
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
                             }
                         }
                     }
@@ -459,97 +583,31 @@ Item {
                         }
                     }
 
-                    // Jisho dictionary lookup results
-                    ColumnLayout {
+                    DictionaryPanel {
+                        id: consoleDictionaryPanel
+                        objectName: "consoleDictionaryPanel"
                         Layout.fillWidth: true
-                        visible: App.dictResults.length > 0
-                        spacing: 6
+                        visible: App.dictPanelVisible || App.dictResults.length > 0
+                        onCloseRequested: {
+                            App.closeDictionaryPanel()
+                            App.clearDictResults()
+                        }
+                    }
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 1
-                            color: Colors.colors.divider
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Text {
-                                Layout.fillWidth: true
-                                text: "Dictionary" + (App.dictQuery ? " · " + App.dictQuery : "")
-                                color: Colors.colors.textMuted
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontCaption
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                            }
-                            IconButton {
-                                tooltip: "Hide dictionary"
-                                iconName: "x"
-                                implicitWidth: 22
-                                implicitHeight: 22
-                                iconSize: 12
-                                onClicked: App.clearDictResults()
-                            }
-                        }
-                        Repeater {
-                            model: App.dictResults
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: (modelData.word || "")
-                                          + (modelData.reading && modelData.reading !== modelData.word
-                                             ? "  (" + modelData.reading + ")" : "")
-                                    color: Colors.colors.textPrimary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontSmall
-                                    font.weight: Font.DemiBold
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    visible: !!(modelData.furigana || "")
-                                    Layout.fillWidth: true
-                                    text: modelData.furigana || ""
-                                    color: Colors.colors.accent
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    visible: (modelData.tokens || []).length > 0
-                                    Layout.fillWidth: true
-                                    text: (modelData.tokens || []).map(function(t) {
-                                        return (t.surface || "") + (t.reading && t.reading !== t.surface
-                                            ? "(" + t.reading + ")" : "")
-                                    }).join(" · ")
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: (modelData.meanings || []).join(" · ")
-                                    color: Colors.colors.textSecondary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    visible: (modelData.parts || []).length > 0
-                                           || (modelData.source || "") !== ""
-                                    Layout.fillWidth: true
-                                    text: ((modelData.parts || []).join(", ")
-                                           + ((modelData.parts || []).length > 0
-                                              && (modelData.source || "") !== "" ? " · " : "")
-                                           + (modelData.source || ""))
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-                        }
+                    AnkiActions {
+                        id: consoleAnkiActions
+                        objectName: "consoleAnkiActions"
+                        Layout.fillWidth: true
+                        visible: App.lastSrc !== "" && App.lastDst !== ""
+                        front: App.lastSrc
+                        back: App.lastDst
+                        compact: true
+                        addButtonName: "consoleAnkiAddButton"
+                        testButtonName: "consoleAnkiTestButton"
+                        sendStatusName: "consoleAnkiSendStatus"
+                        testStatusName: "consoleAnkiTestStatus"
+                        contextSwitchName: "consoleAnkiContextSwitch"
+                        contextModeName: "consoleAnkiContextMode"
                     }
 
                     // Structured footer action bar
@@ -587,6 +645,17 @@ Item {
                             onClicked: App.speakCurrent()
                         }
                         IconButton {
+                            objectName: "liveEditTranslationButton"
+                            tooltip: "Edit translation (saves TM override)"
+                            iconName: "settings"
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            iconSize: 14
+                            visible: App.lastDst !== ""
+                            enabled: App.lastDst !== "" && !page.liveEditing
+                            onClicked: page.beginLiveEdit()
+                        }
+                        IconButton {
                             tooltip: "Re-translate line"
                             iconName: "refresh-cw"
                             implicitWidth: 28
@@ -617,12 +686,13 @@ Item {
                             }
                         }
                         IconButton {
-                            tooltip: "Send line to Anki"
+                            tooltip: "Add line to Anki"
                             iconName: "upload"
                             implicitWidth: 28
                             implicitHeight: 28
                             iconSize: 14
                             enabled: App.lastSrc !== "" && App.lastDst !== ""
+                                     && !App.ankiSendBusy
                             onClicked: App.sendToAnki()
                         }
 
@@ -1181,6 +1251,61 @@ Item {
                 }
 
                 Item { Layout.fillHeight: true }
+            }
+        }
+    }
+
+    Popup {
+        id: overlayQuickPopup
+        objectName: "overlayQuickControlsPopup"
+        visible: App.overlayQuickControlsVisible
+        modal: true
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(420, page.width - 32)
+        padding: 14
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        onClosed: {
+            if (App.overlayQuickControlsVisible)
+                App.closeOverlayQuickControls()
+        }
+
+        background: Rectangle {
+            color: Colors.colors.mantle
+            radius: Colors.metrics.radiusLg
+            border.width: 1
+            border.color: Colors.colors.borderStrong
+        }
+
+        contentItem: ColumnLayout {
+            width: overlayQuickPopup.availableWidth
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    Layout.fillWidth: true
+                    text: "Overlay quick controls"
+                    color: Colors.colors.textPrimary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontTitle3
+                    font.weight: Font.DemiBold
+                }
+                IconButton {
+                    objectName: "overlayQuickControlsCloseButton"
+                    iconName: "x"
+                    tooltip: "Close overlay quick controls"
+                    onClicked: App.closeOverlayQuickControls()
+                }
+            }
+
+            OverlayQuickControls {
+                id: consoleOverlayQuickControls
+                objectName: "consoleOverlayQuickControls"
+                objectNamePrefix: "consoleOverlay"
+                Layout.fillWidth: true
             }
         }
     }

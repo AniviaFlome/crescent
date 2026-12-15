@@ -11,6 +11,8 @@ Item {
     property int selectionRevision: 0
     property real selectedTimestamp: -1
     property string selectedSrc: ""
+    property bool editingTranslation: false
+    property string editError: ""
     readonly property var selected: {
         // Proxy rows can change without either the count or current index changing.
         var revision = page.selectionRevision
@@ -25,13 +27,50 @@ Item {
 
     function rememberSelection() {
         var e = App.historyFilter.entryAt(historyList.currentIndex)
+        var nextTimestamp = e && e.src !== undefined ? Number(e.timestamp || 0) : -1
+        var nextSrc = e && e.src !== undefined ? String(e.src) : ""
+        if (nextTimestamp !== page.selectedTimestamp || nextSrc !== page.selectedSrc)
+            page.cancelEdit()
         if (e && e.src !== undefined) {
-            page.selectedTimestamp = Number(e.timestamp || 0)
-            page.selectedSrc = String(e.src)
+            page.selectedTimestamp = nextTimestamp
+            page.selectedSrc = nextSrc
         } else {
             page.selectedTimestamp = -1
             page.selectedSrc = ""
         }
+    }
+
+    function beginEdit() {
+        if (!page.hasSelection || page.selected.sourceRow === undefined)
+            return
+        historyTranslationEdit.text = String(page.selected.dst || "")
+        page.editError = ""
+        page.editingTranslation = true
+        historyTranslationEdit.forceActiveFocus()
+    }
+
+    function cancelEdit() {
+        if (page.editingTranslation || page.editError !== "")
+            page.editError = ""
+        page.editingTranslation = false
+    }
+
+    function saveEdit() {
+        if (!page.hasSelection || page.selected.sourceRow === undefined) {
+            page.editError = "Select a history line to edit"
+            return
+        }
+        var clean = String(historyTranslationEdit.text || "").trim()
+        if (clean === "") {
+            page.editError = "Translation cannot be empty"
+            return
+        }
+        if (!App.editHistoryTranslation(page.selected.sourceRow, clean)) {
+            page.editError = App.translationOverrideError || "Could not save translation override"
+            return
+        }
+        page.editingTranslation = false
+        page.editError = ""
     }
 
     Connections {
@@ -308,88 +347,15 @@ Item {
 
                     Card {
                         Layout.fillWidth: true
-                        visible: App.dictResults.length > 0
-                        title: "Dictionary" + (App.dictQuery ? " · " + App.dictQuery : "")
-                        subtitle: "Lookup results for the selected or queried text"
-                        RowLayout {
+                        visible: App.dictPanelVisible || App.dictResults.length > 0
+                        DictionaryPanel {
+                            id: historyDictionaryPanel
+                            objectName: "historyDictionaryPanel"
                             Layout.fillWidth: true
-                            spacing: 6
-                            Text {
-                                Layout.fillWidth: true
-                                text: (App.dictResults.length > 0
-                                       && (App.dictResults[0].source || "") !== "")
-                                      ? "Source: " + App.dictResults[0].source : ""
-                                color: Colors.colors.textMuted
-                                font.family: Colors.monoFamily
-                                font.pixelSize: Colors.metrics.fontMicro
-                                wrapMode: Text.Wrap
-                            }
-                            AppButton {
-                                text: "Hide"
-                                iconName: "x"
-                                variant: "ghost"
-                                compact: true
-                                onClicked: App.clearDictResults()
-                            }
-                        }
-                        Repeater {
-                            model: App.dictResults
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: (modelData.word || "")
-                                          + (modelData.reading && modelData.reading !== modelData.word
-                                             ? "  (" + modelData.reading + ")" : "")
-                                    color: Colors.colors.textPrimary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontSmall
-                                    font.weight: Font.DemiBold
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    visible: !!(modelData.furigana || "")
-                                    Layout.fillWidth: true
-                                    text: modelData.furigana || ""
-                                    color: Colors.colors.accent
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    visible: (modelData.tokens || []).length > 0
-                                    Layout.fillWidth: true
-                                    text: (modelData.tokens || []).map(function(t) {
-                                        return (t.surface || "") + (t.reading && t.reading !== t.surface
-                                            ? "(" + t.reading + ")" : "")
-                                    }).join(" · ")
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: (modelData.meanings || []).join(" · ")
-                                    color: Colors.colors.textSecondary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    wrapMode: Text.Wrap
-                                }
-                                Text {
-                                    visible: (modelData.parts || []).length > 0
-                                           || (modelData.source || "") !== ""
-                                    Layout.fillWidth: true
-                                    text: ((modelData.parts || []).join(", ")
-                                           + ((modelData.parts || []).length > 0
-                                              && (modelData.source || "") !== "" ? " · " : "")
-                                           + (modelData.source || ""))
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    wrapMode: Text.Wrap
-                                }
+                            showDivider: false
+                            onCloseRequested: {
+                                App.closeDictionaryPanel()
+                                App.clearDictResults()
                             }
                         }
                     }
@@ -425,10 +391,28 @@ Item {
                             visible: page.hasSelection
                             color: Colors.colors.divider
                         }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: page.hasSelection && !!page.selected.edited
+                            spacing: 6
+                            ChipLabel {
+                                objectName: "historyEditedBadge"
+                                text: "Edited override"
+                                tone: "accent"
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Stored in translation memory"
+                                color: Colors.colors.textMuted
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                            }
+                        }
                         TextArea {
+                            objectName: "historyTranslationText"
                             Layout.fillWidth: true
                             implicitHeight: contentHeight + topPadding + bottomPadding
-                            visible: page.hasSelection
+                            visible: page.hasSelection && !page.editingTranslation
                             readOnly: true
                             selectByMouse: true
                             padding: 0
@@ -442,6 +426,62 @@ Item {
                             font.weight: Font.Medium
                             wrapMode: TextEdit.Wrap
                             background: null
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: page.hasSelection && page.editingTranslation
+                            spacing: 6
+
+                            AppTextArea {
+                                id: historyTranslationEdit
+                                objectName: "historyTranslationEdit"
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 96
+                                textFormat: TextEdit.PlainText
+                                placeholderText: "Edit translation…"
+                                Accessible.name: "Edit translation"
+                                onTextChanged: {
+                                    if (page.editError !== "")
+                                        page.editError = ""
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                AppButton {
+                                    objectName: "historySaveOverrideButton"
+                                    text: "Save override"
+                                    iconName: "check"
+                                    variant: "primary"
+                                    compact: true
+                                    onClicked: page.saveEdit()
+                                }
+                                AppButton {
+                                    objectName: "historyCancelOverrideButton"
+                                    text: "Cancel"
+                                    variant: "ghost"
+                                    compact: true
+                                    onClicked: page.cancelEdit()
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Saves a translation memory override for this source line."
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            Text {
+                                objectName: "historyEditError"
+                                Layout.fillWidth: true
+                                visible: page.editError !== ""
+                                text: page.editError
+                                color: Colors.colors.warning
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                wrapMode: Text.Wrap
+                            }
                         }
                         Rectangle {
                             Layout.fillWidth: true
@@ -494,6 +534,15 @@ Item {
                                 enabled: page.hasSelection && !App.busy
                                 onClicked: App.retranslateText(page.selected.src)
                             }
+                            AppButton {
+                                objectName: "historyEditTranslationButton"
+                                text: page.editingTranslation ? "Editing…" : "Edit translation"
+                                iconName: "settings"
+                                variant: "ghost"
+                                compact: true
+                                enabled: page.hasSelection && !page.editingTranslation
+                                onClicked: page.beginEdit()
+                            }
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -509,14 +558,6 @@ Item {
                                     App.lookupWord(sel || page.selected.src)
                                 }
                             }
-                            AppButton {
-                                text: "Send to Anki"
-                                iconName: "upload"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection
-                                onClicked: App.sendLineToAnki(page.selected.src, page.selected.dst)
-                            }
                             Item { Layout.fillWidth: true }
                             AppButton {
                                 text: "Delete line"
@@ -526,6 +567,20 @@ Item {
                                 enabled: page.hasSelection && historyList.currentIndex >= 0
                                 onClicked: App.historyFilter.removeAt(historyList.currentIndex)
                             }
+                        }
+                        AnkiActions {
+                            id: historyAnkiActions
+                            objectName: "historyAnkiActions"
+                            Layout.fillWidth: true
+                            visible: page.hasSelection
+                            front: page.selected.src || ""
+                            back: page.selected.dst || ""
+                            addButtonName: "historyAnkiAddButton"
+                            testButtonName: "historyAnkiTestButton"
+                            sendStatusName: "historyAnkiSendStatus"
+                            testStatusName: "historyAnkiTestStatus"
+                            contextSwitchName: "historyAnkiContextSwitch"
+                            contextModeName: "historyAnkiContextMode"
                         }
                     }
                 }

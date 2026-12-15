@@ -393,6 +393,22 @@ Item {
                 }
             }
 
+            AnkiActions {
+                id: quickAnkiActions
+                objectName: "quickAnkiActions"
+                Layout.fillWidth: true
+                visible: App.quickTranslateSrc !== "" && App.quickTranslateDst !== ""
+                front: App.quickTranslateSrc
+                back: App.quickTranslateDst
+                compact: true
+                addButtonName: "quickAnkiAddButton"
+                testButtonName: "quickAnkiTestButton"
+                sendStatusName: "quickAnkiSendStatus"
+                testStatusName: "quickAnkiTestStatus"
+                contextSwitchName: "quickAnkiContextSwitch"
+                contextModeName: "quickAnkiContextMode"
+            }
+
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 1

@@ -67,6 +67,7 @@ class HistoryModel(QAbstractListModel):
     TimestampRole = Qt.UserRole + 6
     IndexRole = Qt.UserRole + 7
     LatencyRole = Qt.UserRole + 8
+    EditedRole = Qt.UserRole + 9
 
     changed = Signal()
 
@@ -98,6 +99,8 @@ class HistoryModel(QAbstractListModel):
             return index.row()
         if role == self.LatencyRole:
             return e.latency_ms
+        if role == self.EditedRole:
+            return bool(getattr(e, "edited", False))
         if role == Qt.DisplayRole:
             return f"{e.src} => {e.dst}"
         return None
@@ -112,6 +115,7 @@ class HistoryModel(QAbstractListModel):
             self.TimestampRole: b"timestamp",
             self.IndexRole: b"index",
             self.LatencyRole: b"latency",
+            self.EditedRole: b"edited",
         }
 
     def entryAt(self, row: int):
@@ -411,6 +415,10 @@ class HistoryFilterModel(QSortFilterProxyModel):
             "latency": entry.latency_ms,
             "time": format_history_time(entry.t),
             "timestamp": entry.t,
+            "src_lang": entry.src_lang,
+            "dst_lang": entry.dst_lang,
+            "edited": bool(getattr(entry, "edited", False)),
+            "sourceRow": int(src_idx.row()),
         }
 
     @Slot(float, str, result=int)

@@ -78,6 +78,14 @@ ItemDelegate {
                 font.pixelSize: Colors.metrics.fontMicro
                 renderType: Text.NativeRendering
             }
+            Text {
+                visible: !!model.edited
+                text: "edited"
+                color: Colors.colors.accent
+                font.family: Colors.monoFamily
+                font.pixelSize: Colors.metrics.fontMicro
+                renderType: Text.NativeRendering
+            }
             Item { Layout.fillWidth: true }
             Text {
                 text: {

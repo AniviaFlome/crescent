@@ -107,6 +107,19 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
+            title: "Overlay quick controls"
+            subtitle: "Adjust the live overlay font size and position without leaving the game view. Also available in Console → More actions and the command palette."
+
+            OverlayQuickControls {
+                id: hotkeyOverlayQuickControls
+                objectName: "hotkeyOverlayQuickControls"
+                objectNamePrefix: "hotkeyOverlay"
+                Layout.fillWidth: true
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
             title: "Compositor bind"
             subtitle: "Recommended: no dialog and no portal dependency"
 
