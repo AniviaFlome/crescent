@@ -60,6 +60,9 @@ dev = [
 hook = [
   "frida>=16,<17",
 ]
+argos = [
+  "argostranslate>=1.9",
+]
 
 [project.scripts]
 crescent = "crescent.__main__:main"

@@ -25,6 +25,7 @@
   withManga ? false,
   withTesseract ? false,
   withHook ? false,
+  withArgos ? false,
   cudaPythonPackages ? null,
   cudaPackages ? null,
   onnxruntimeGpu ? null,
@@ -145,6 +146,9 @@ py.buildPythonApplication (finalAttrs: {
     ]
     ++ lib.optionals withHook [
       py.frida-python
+    ]
+    ++ lib.optionals withArgos [
+      py.argostranslate
     ];
 
   postBuild = ''

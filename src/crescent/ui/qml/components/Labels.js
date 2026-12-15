@@ -44,6 +44,7 @@ var OPTIONS = {
     "deepl": "DeepL",
     "ollama": "Ollama",
     "openai-compat": "OpenAI-compatible",
+    "argos": "Argos Translate",
     "rapid": "RapidOCR",
     "manga": "MangaOCR",
     "tesseract": "Tesseract",

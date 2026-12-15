@@ -560,7 +560,7 @@ class ProviderModel(QAbstractListModel):
     )
     _INT_OPTIONS = ("num_predict", "max_tokens")
     _FLOAT_OPTIONS = ("temperature", "timeout")
-    _BOOL_OPTIONS = ("free",)
+    _BOOL_OPTIONS = ("free", "offline")
 
     changed = Signal()
 
@@ -631,6 +631,8 @@ class ProviderModel(QAbstractListModel):
             return nl
         if nl == "google":
             return "google"
+        if nl == "argos":
+            return "argos"
         return "custom"
 
     @staticmethod
@@ -648,6 +650,8 @@ class ProviderModel(QAbstractListModel):
             return "Lingva (free)"
         if nl == "libre":
             return "LibreTranslate"
+        if nl == "argos":
+            return "Argos Translate"
         if nl == "ollama":
             return "Ollama"
         if nl in ("ollama-milmmt", "milmmt"):
@@ -683,6 +687,7 @@ class ProviderModel(QAbstractListModel):
             "ollama-translategemma": "Ollama · TranslateGemma",
             "translategemma": "Ollama · TranslateGemma",
             "openai-compat": "LLM",
+            "argos": "Argos Translate",
         }.get(low, ptype or "Provider")
 
     @classmethod

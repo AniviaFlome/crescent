@@ -36,6 +36,25 @@ AppScrollView {
                + " · " + (s.hits || 0) + " hits / " + (s.misses || 0) + " misses"
     }
 
+    function argosStatusLabel() {
+        if (App.argosBusy)
+            return App.argosOperation === "remove" ? "Removing…"
+                   : (App.argosOperation === "install" ? "Installing…" : "Working…")
+        if (!App.argosAvailable)
+            return "Not installed"
+        if (App.argosStatus === "error")
+            return "Error"
+        return "Available"
+    }
+
+    function argosStatusTone() {
+        if (App.argosBusy)
+            return "accent"
+        if (!App.argosAvailable || App.argosStatus === "error")
+            return "warning"
+        return "success"
+    }
+
     function submitAddProvider() {
         if (addProviderCombo.currentIndex < 0
                 || addProviderCombo.currentIndex >= addProviderCombo.model.length)
@@ -119,7 +138,7 @@ AppScrollView {
                     width: Math.min(220, parent.width)
                     model: [
                         "google", "bing", "mymemory", "lingva", "libre",
-                        "deepl", "ollama", "openai-compat"
+                        "deepl", "ollama", "openai-compat", "argos"
                     ]
                     displayFor: function(name) { return Labels.option(name) }
                 }
@@ -137,6 +156,170 @@ AppScrollView {
                     variant: "secondary"
                     enabled: addProviderCombo.currentIndex >= 0
                     onClicked: root.submitAddProvider()
+                }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            objectName: "argosManagerCard"
+            title: "Argos Translate (offline)"
+            subtitle: "Optional local translation models. Installs and removals run in the background."
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Badge {
+                    objectName: "argosStatusBadge"
+                    text: root.argosStatusLabel()
+                    tone: root.argosStatusTone()
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: App.argosBusy
+                          ? (App.argosStage !== "" ? App.argosStage
+                                                   : "Working on Argos language package…")
+                          : (App.argosAvailable
+                             ? "Installed language pairs can be removed below; add Argos to the provider chain above."
+                             : "Argos Translate is an optional offline provider.")
+                    color: Colors.colors.textSecondary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                    wrapMode: Text.Wrap
+                }
+                AppButton {
+                    objectName: "argosRefreshButton"
+                    text: "Refresh"
+                    iconName: "refresh-cw"
+                    variant: "ghost"
+                    compact: true
+                    enabled: !App.argosBusy
+                    onClicked: App.refreshArgosModels()
+                }
+            }
+
+            Rectangle {
+                visible: App.argosBusy
+                Layout.fillWidth: true
+                implicitHeight: 4
+                radius: 2
+                color: Colors.colors.surface0
+                Rectangle {
+                    width: parent.width * Math.max(0, Math.min(1, App.argosProgress))
+                    height: parent.height
+                    radius: parent.radius
+                    color: Colors.colors.accent
+                }
+            }
+
+            Text {
+                objectName: "argosErrorText"
+                visible: App.argosError !== ""
+                Layout.fillWidth: true
+                text: App.argosError
+                textFormat: Text.PlainText
+                color: Colors.colors.warning
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                visible: App.argosInstalledPairs.length > 0
+                Text {
+                    text: "Installed language pairs"
+                    color: Colors.colors.textSecondary
+                    font.family: Colors.fontFamily
+                    font.pixelSize: Colors.metrics.fontCaption
+                }
+                Repeater {
+                    model: App.argosInstalledPairs
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: modelData.label || modelData.pair || ""
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            elide: Text.ElideRight
+                        }
+                        Badge {
+                            text: modelData.pair || ""
+                            tone: "muted"
+                        }
+                        AppButton {
+                            text: "Remove"
+                            variant: "ghostDanger"
+                            compact: true
+                            enabled: !App.argosBusy
+                            onClicked: App.removeArgosPair(modelData.from_code,
+                                                           modelData.to_code)
+                        }
+                    }
+                }
+            }
+
+            Text {
+                visible: App.argosAvailable && App.argosInstalledPairs.length === 0
+                Layout.fillWidth: true
+                text: "No Argos language pairs installed yet. Pick a source and target language and install a pair."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                AppComboBox {
+                    id: argosFromCombo
+                    objectName: "argosFromCombo"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 180
+                    model: App.languages
+                    currentIndex: 0
+                    enabled: !App.argosBusy
+                    Accessible.name: "Argos source language"
+                }
+                AppComboBox {
+                    id: argosToCombo
+                    objectName: "argosToCombo"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 180
+                    model: App.languages
+                    currentIndex: Math.min(1, Math.max(0, App.languages.length - 1))
+                    enabled: !App.argosBusy
+                    Accessible.name: "Argos target language"
+                }
+                AppButton {
+                    objectName: "argosInstallPairButton"
+                    text: App.argosBusy && App.argosOperation === "install"
+                          ? "Installing…" : "Install pair"
+                    iconName: "download"
+                    variant: "secondary"
+                    compact: true
+                    loading: App.argosBusy && App.argosOperation === "install"
+                    enabled: App.argosAvailable && !App.argosBusy
+                             && argosFromCombo.currentIndex >= 0
+                             && argosToCombo.currentIndex >= 0
+                    onClicked: App.installArgosPair(argosFromCombo.currentText,
+                                                    argosToCombo.currentText)
+                }
+                AppButton {
+                    objectName: "argosCancelButton"
+                    visible: App.argosBusy
+                    text: "Cancel"
+                    variant: "ghost"
+                    compact: true
+                    onClicked: App.cancelArgosOperation()
                 }
             }
         }

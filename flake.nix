@@ -56,11 +56,13 @@
           with-manga = crescent.override { withManga = true; };
           with-tesseract = crescent.override { withTesseract = true; };
           with-hook = crescent.override { withHook = true; };
+          with-argos = crescent.override { withArgos = true; };
           full = crescent.override {
             cudaSupport = true;
             withManga = true;
             withTesseract = true;
             withHook = true;
+            withArgos = true;
           };
           lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix { };
         };

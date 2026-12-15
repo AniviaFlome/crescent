@@ -47,7 +47,7 @@ PROVIDER_FIELDS = ("name", "type", "enabled", "endpoint", "model",
 _PROVIDER_KNOWN_TYPES = {
     "google", "bing", "mymemory", "deepl", "libre", "lingva",
     "ollama", "ollama-generic", "ollama-milmmt", "milmmt",
-    "ollama-translategemma", "translategemma", "openai-compat",
+    "ollama-translategemma", "translategemma", "openai-compat", "argos",
 }
 _PROVIDER_OLLAMA_TYPES = {
     "ollama", "ollama-generic", "ollama-milmmt", "milmmt",

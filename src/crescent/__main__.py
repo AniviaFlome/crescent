@@ -265,7 +265,17 @@ def _engines() -> int:
     except Exception:
         tess_ok, tess_langs = False, []
     print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()} tesseract available={tess_ok} {tess_langs[:8]}")
-    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, openai-compat/llm:<model> (ollama background-only; translategemma models auto-use their official prompt)")
+    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, openai-compat/llm:<model>, argos (offline; optional) (ollama background-only; translategemma models auto-use their official prompt)")
+    try:
+        from .translate.argos import diagnostics as argos_diag
+        argos_info = argos_diag(import_check=False)
+        argos_line = (f"argos translate: available={bool(argos_info.get('available'))} "
+                      f"installed={bool(argos_info.get('installed'))}")
+        if argos_info.get("error"):
+            argos_line += f" error={argos_info['error']}"
+        print(argos_line)
+    except Exception as exc:
+        print(f"argos translate: available=False error={exc}")
     info = portal_diagnose()
     print(f"portal screencast: gi={info['gi']} gst={info['gst_namespace']} "
           f"init={info['gst_init']} pipewiresrc={info['pipewiresrc']}")

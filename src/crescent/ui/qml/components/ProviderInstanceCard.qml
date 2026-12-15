@@ -49,6 +49,7 @@ Rectangle {
     readonly property bool isLibre: typeKey === "libre"
     readonly property bool isLingva: typeKey === "lingva"
     readonly property bool isMyMemory: typeKey === "mymemory"
+    readonly property bool isArgos: typeKey === "argos"
     readonly property bool showEndpoint: isOllama || isOpenAI || isLibre || isLingva
     readonly property bool showModel: isOllama || isOpenAI
     readonly property bool showKeys: isDeepL || isOpenAI || isLibre
@@ -112,6 +113,7 @@ Rectangle {
         root.syncText(openaiTemperatureField, root.optionText("temperature"))
         root.syncText(openaiMaxTokensField, root.optionText("max_tokens"))
         root.syncText(myMemoryEmailField, root.optionText("email"))
+        root.syncText(argosSourceField, root.optionText("source_lang"))
     }
 
     function syncFromModel() {
@@ -430,6 +432,36 @@ Rectangle {
                 Layout.fillWidth: true
                 placeholderText: "Optional MyMemory email"
                 onTextEdited: App.setProviderOption(root.rowIndex, "email", text)
+            }
+
+            Text {
+                visible: root.isArgos
+                text: "Default source"
+                color: Colors.colors.textSecondary
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                Layout.preferredWidth: 110
+            }
+            AppTextField {
+                id: argosSourceField
+                visible: root.isArgos
+                Layout.fillWidth: true
+                placeholderText: "Optional fallback when Auto (e.g. Japanese)"
+                onTextEdited: {
+                    if (!App.setProviderOption(root.rowIndex, "source_lang", text))
+                        root.syncOptionFields()
+                }
+            }
+
+            Text {
+                visible: root.isArgos
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                text: "Offline pairs are downloaded on demand in the Argos Translate card below; language pairs are chosen per source/target at translate time."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontCaption
+                wrapMode: Text.Wrap
             }
         }
 

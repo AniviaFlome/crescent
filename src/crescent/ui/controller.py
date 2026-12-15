@@ -95,6 +95,7 @@ class AppController(QObject):
     historyChanged = Signal()
     providersChanged = Signal()
     cacheChanged = Signal()
+    argosChanged = Signal()
     ollamaModelsChanged = Signal()
     selfTestStage = Signal(str, bool, int, str)
     navigateTo = Signal(int)
@@ -115,6 +116,10 @@ class AppController(QObject):
     ollamaModelsRequested = Signal(str)
     cacheStatsRequested = Signal(int)
     cacheClearRequested = Signal(int)
+    argosListRequested = Signal(int)
+    argosInstallRequested = Signal(int, str, str)
+    argosRemoveRequested = Signal(int, str, str)
+    argosCancelRequested = Signal()
     selfTestRequested = Signal(object)
     compareRequested = Signal(int, str, str, str, object)
     resetStateRequested = Signal()
@@ -235,6 +240,30 @@ class AppController(QObject):
             "available": False,
             "status": "ready" if self.cfg.use_trans_cache else "disabled",
         }
+        self._argos_list_id = 0
+        self._argos_install_id = 0
+        self._argos_remove_id = 0
+        self._argos_busy = False
+        self._argos_operation = ""
+        self._argos_progress = 0.0
+        self._argos_stage = ""
+        self._argos_installed_pairs: list[dict] = []
+        self._argos_installed_packages: list[dict] = []
+        try:
+            from ..translate.argos import diagnostics as _argos_diagnostics
+            _argos_info = _argos_diagnostics(import_check=False)
+        except Exception as _argos_exc:
+            _argos_info = {
+                "available": False,
+                "installed": False,
+                "error": str(_argos_exc),
+                "pairs": [],
+            }
+        self._argos_available = bool(_argos_info.get("available"))
+        self._argos_status = "unknown" if self._argos_available else "missing"
+        self._argos_error = (
+            "" if self._argos_available
+            else str(_argos_info.get("error") or ""))
         self._self_test: dict[str, dict] = {}
         self._self_test_running = False
         self._capabilities: list[dict] = []
@@ -277,6 +306,10 @@ class AppController(QObject):
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
         self.cacheStatsRequested.connect(self._worker.cacheStats)
         self.cacheClearRequested.connect(self._worker.clearCache)
+        self.argosListRequested.connect(self._worker.listArgos)
+        self.argosInstallRequested.connect(self._worker.installArgos)
+        self.argosRemoveRequested.connect(self._worker.removeArgos)
+        self.argosCancelRequested.connect(self._worker.cancelArgos)
         self.selfTestRequested.connect(self._worker.selfTest)
         self.compareRequested.connect(self._worker.compareAll)
         self.resetStateRequested.connect(self._worker.resetTranslationState)
@@ -292,6 +325,10 @@ class AppController(QObject):
         self._worker.ollamaModels.connect(self._on_ollama_models)
         self._worker.cacheStatsReady.connect(self._on_cache_stats)
         self._worker.cacheClearReady.connect(self._on_cache_cleared)
+        self._worker.argosListReady.connect(self._on_argos_list)
+        self._worker.argosInstallReady.connect(self._on_argos_install_ready)
+        self._worker.argosRemoveReady.connect(self._on_argos_remove_ready)
+        self._worker.argosProgress.connect(self._on_argos_progress)
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
         self._worker.inputReady.connect(self._on_input_result)
@@ -307,6 +344,8 @@ class AppController(QObject):
 
         self._refresh_capabilities()
         self._configure_worker()
+        if self._argos_available:
+            self.refreshArgosModels()
 
     # ==================================================================
     # Properties: state
@@ -711,6 +750,42 @@ class AppController(QObject):
     def cacheClearing(self) -> bool:
         return bool(self._cache_clearing)
 
+    @Property(bool, notify=argosChanged)
+    def argosAvailable(self) -> bool:
+        return bool(self._argos_available)
+
+    @Property("QVariantList", notify=argosChanged)
+    def argosInstalledPairs(self) -> list[dict]:
+        return [dict(pair) for pair in self._argos_installed_pairs]
+
+    @Property("QVariantList", notify=argosChanged)
+    def argosInstalledPackages(self) -> list[dict]:
+        return [dict(pkg) for pkg in self._argos_installed_packages]
+
+    @Property(bool, notify=argosChanged)
+    def argosBusy(self) -> bool:
+        return bool(self._argos_busy)
+
+    @Property(float, notify=argosChanged)
+    def argosProgress(self) -> float:
+        return float(self._argos_progress)
+
+    @Property(str, notify=argosChanged)
+    def argosError(self) -> str:
+        return str(self._argos_error)
+
+    @Property(str, notify=argosChanged)
+    def argosStatus(self) -> str:
+        return str(self._argos_status)
+
+    @Property(str, notify=argosChanged)
+    def argosStage(self) -> str:
+        return str(self._argos_stage)
+
+    @Property(str, notify=argosChanged)
+    def argosOperation(self) -> str:
+        return str(self._argos_operation)
+
     @Property(str, constant=True)
     def version(self) -> str:
         return __version__
@@ -853,6 +928,15 @@ class AppController(QObject):
         self._cache_stats_id += 1
         self._cache_clear_id += 1
         self._cache_clearing = False
+        self._argos_list_id += 1
+        self._argos_install_id += 1
+        self._argos_remove_id += 1
+        self._argos_busy = False
+        self._argos_operation = ""
+        try:
+            self._worker.cancelAllArgos()
+        except Exception:
+            pass
         self._busy = False
         self._pending_once = False
         self._trigger_active = False
@@ -1420,6 +1504,102 @@ class AppController(QObject):
         self._diagnostics_report = self._build_report()
         self.cacheChanged.emit()
         self.toastRequested.emit(str(message or ("Cache cleared" if ok else "Cache clear failed")))
+
+    # -- Argos offline model manager ---------------------------------------
+    def _apply_argos_snapshot(self, snapshot) -> None:
+        if not isinstance(snapshot, dict) or snapshot.get("busy"):
+            return
+        if "available" in snapshot:
+            self._argos_available = bool(snapshot.get("available"))
+        status = str(snapshot.get("status") or "")
+        if status:
+            self._argos_status = status
+        if isinstance(snapshot.get("installed_pairs"), list):
+            self._argos_installed_pairs = [
+                dict(pair) if isinstance(pair, dict) else pair
+                for pair in snapshot.get("installed_pairs") or []
+            ]
+        if isinstance(snapshot.get("installed_packages"), list):
+            self._argos_installed_packages = [
+                dict(pkg) if isinstance(pkg, dict) else pkg
+                for pkg in snapshot.get("installed_packages") or []
+            ]
+        error = str(snapshot.get("error") or "")
+        if error:
+            self._argos_error = error
+        elif not self._argos_busy and status != "missing":
+            self._argos_error = ""
+
+    @Slot(int, object)
+    def _on_argos_list(self, request_id: int, snapshot) -> None:
+        if self._shutdown_done or request_id != self._argos_list_id:
+            return
+        if isinstance(snapshot, dict) and snapshot.get("busy"):
+            self._argos_error = str(
+                snapshot.get("error") or "Another Argos model operation is already running")
+        else:
+            self._apply_argos_snapshot(snapshot)
+        self._diagnostics_report = self._build_report()
+        self.argosChanged.emit()
+
+    @Slot(int, float, str)
+    def _on_argos_progress(self, request_id: int, fraction: float,
+                           message: str) -> None:
+        if self._shutdown_done or not self._argos_busy:
+            return
+        expected = (self._argos_install_id if self._argos_operation == "install"
+                    else self._argos_remove_id if self._argos_operation == "remove"
+                    else -1)
+        if request_id != expected:
+            return
+        try:
+            self._argos_progress = max(0.0, min(1.0, float(fraction)))
+        except (TypeError, ValueError):
+            pass
+        self._argos_stage = str(message or "")
+        self.argosChanged.emit()
+
+    def _finish_argos_operation(self, request_id: int, expected_id: int,
+                                kind: str, ok: bool, message: str,
+                                snapshot) -> None:
+        if self._shutdown_done or request_id != expected_id:
+            return
+        self._argos_busy = False
+        self._argos_operation = ""
+        self._argos_stage = str(message or "")
+        if ok:
+            self._argos_progress = 1.0
+        self._apply_argos_snapshot(snapshot)
+        if ok:
+            if self._argos_error and not isinstance(snapshot, dict):
+                self._argos_error = ""
+            if isinstance(snapshot, dict) and not snapshot.get("error"):
+                self._argos_error = ""
+        else:
+            if isinstance(snapshot, dict) and snapshot.get("busy"):
+                self._argos_error = str(message or self._argos_error)
+            else:
+                self._argos_error = str(
+                    message or ("Argos model operation failed"))
+        self._diagnostics_report = self._build_report()
+        self.argosChanged.emit()
+        if kind == "install":
+            fallback = "Argos install failed" if not ok else "Argos package installed"
+        else:
+            fallback = "Argos remove failed" if not ok else "Argos package removed"
+        self.toastRequested.emit(str(message or fallback))
+
+    @Slot(int, bool, str, object)
+    def _on_argos_install_ready(self, request_id: int, ok: bool,
+                                message: str, snapshot) -> None:
+        self._finish_argos_operation(
+            request_id, self._argos_install_id, "install", ok, message, snapshot)
+
+    @Slot(int, bool, str, object)
+    def _on_argos_remove_ready(self, request_id: int, ok: bool,
+                               message: str, snapshot) -> None:
+        self._finish_argos_operation(
+            request_id, self._argos_remove_id, "remove", ok, message, snapshot)
 
     @Slot(str, bool, int, str)
     def _on_self_test(self, stage: str, ok: bool, ms: int, detail: str) -> None:
@@ -2540,6 +2720,100 @@ class AppController(QObject):
         self._cache_clearing = True
         self.cacheChanged.emit()
         self.cacheClearRequested.emit(self._cache_clear_id)
+
+    # -- Argos offline model manager ---------------------------------------
+    @Slot()
+    def refreshArgosModels(self) -> None:
+        if self._shutdown_done:
+            return
+        self._argos_list_id += 1
+        self._argos_error = ""
+        self.argosChanged.emit()
+        self.argosListRequested.emit(self._argos_list_id)
+
+    @Slot()
+    def refreshArgos(self) -> None:
+        self.refreshArgosModels()
+
+    @Slot(str, str, result=bool)
+    def installArgosPair(self, from_lang: str, to_lang: str) -> bool:
+        if self._shutdown_done:
+            return False
+        from ..translate.argos import normalize_code
+        from_code = normalize_code(from_lang)
+        to_code = normalize_code(to_lang)
+        if not from_code or not to_code:
+            message = (
+                f"Unsupported Argos language pair {from_lang!r} → {to_lang!r}; "
+                "choose supported languages from the language list.")
+            self._argos_error = message
+            self._diagnostics_report = self._build_report()
+            self.argosChanged.emit()
+            self.toastRequested.emit(message)
+            return False
+        if from_code == to_code:
+            message = "Argos source and target languages must differ"
+            self._argos_error = message
+            self.argosChanged.emit()
+            self.toastRequested.emit(message)
+            return False
+        if self._argos_busy:
+            self.toastRequested.emit(
+                "Another Argos model operation is already running")
+            return False
+        self._argos_install_id += 1
+        self._argos_busy = True
+        self._argos_operation = "install"
+        self._argos_progress = 0.0
+        self._argos_stage = "Queued"
+        self._argos_error = ""
+        self.argosChanged.emit()
+        self.argosInstallRequested.emit(
+            self._argos_install_id, from_code, to_code)
+        return True
+
+    @Slot(str, str, result=bool)
+    def removeArgosPair(self, from_lang: str, to_lang: str = "") -> bool:
+        if self._shutdown_done:
+            return False
+        from ..translate.argos import normalize_code
+        raw_from = str(from_lang or "").strip()
+        raw_to = str(to_lang or "").strip()
+        if not raw_to and "-" in raw_from:
+            raw_from, raw_to = raw_from.split("-", 1)
+        from_code = normalize_code(raw_from)
+        to_code = normalize_code(raw_to)
+        if not from_code or not to_code:
+            message = (
+                f"Unsupported Argos language pair {from_lang!r} → {to_lang!r}; "
+                "specify both source and target languages.")
+            self._argos_error = message
+            self._diagnostics_report = self._build_report()
+            self.argosChanged.emit()
+            self.toastRequested.emit(message)
+            return False
+        if self._argos_busy:
+            self.toastRequested.emit(
+                "Another Argos model operation is already running")
+            return False
+        self._argos_remove_id += 1
+        self._argos_busy = True
+        self._argos_operation = "remove"
+        self._argos_progress = 0.0
+        self._argos_stage = "Queued"
+        self._argos_error = ""
+        self.argosChanged.emit()
+        self.argosRemoveRequested.emit(
+            self._argos_remove_id, from_code, to_code)
+        return True
+
+    @Slot()
+    def cancelArgosOperation(self) -> None:
+        if self._shutdown_done or not self._argos_busy:
+            return
+        self._argos_stage = "Cancelling…"
+        self.argosChanged.emit()
+        self.argosCancelRequested.emit()
 
     # -- history -------------------------------------------------------
     @staticmethod
@@ -4412,6 +4686,30 @@ class AppController(QObject):
              "detail": mss_detail, "hint": ""},
         ]
         try:
+            if self._argos_status in ("ready", "error"):
+                argos_ok = bool(self._argos_available)
+                argos_error = self._argos_error
+            else:
+                from ..translate.argos import diagnostics as argos_diag
+                argos_info = argos_diag(import_check=False)
+                argos_ok = bool(argos_info.get("available"))
+                argos_error = str(argos_info.get("error") or "")
+            if argos_ok:
+                count = len(self._argos_installed_pairs)
+                argos_detail = (f"Offline provider · {count} pair(s)"
+                                if count else "Offline provider installed")
+                argos_hint = ""
+            else:
+                argos_detail = "Not installed"
+                argos_hint = argos_error or (
+                    "Optional offline provider: enable the Argos extra or Nix withArgos variant")
+            self._capabilities.append({
+                "name": "Argos Translate", "ok": argos_ok, "tier": "optional",
+                "detail": argos_detail, "hint": argos_hint,
+            })
+        except Exception:
+            pass
+        try:
             from ..hook.frida_backend import FridaBackend, read_ptrace_scope
             from ..hook.preload_backend import find_preload_library
             from ..hook.wine_env import discover_wine_engines
@@ -4531,6 +4829,15 @@ class AppController(QObject):
             f"disk_bytes={int(cache.get('disk_bytes') or 0)}, "
             f"hits={int(cache.get('hits') or 0)}, "
             f"misses={int(cache.get('misses') or 0)}")
+        argos_pairs = ", ".join(
+            str(pair.get("pair") or "") for pair in self._argos_installed_pairs
+            if isinstance(pair, dict)) or "none"
+        argos_line = (
+            f"Argos Translate: available={bool(self._argos_available)}, "
+            f"status={self._argos_status}, installed_pairs={argos_pairs}")
+        if self._argos_error:
+            argos_line += f", error={self._redact_provider_secrets(self._argos_error)}"
+        lines.append(argos_line)
         if self._self_test:
             lines.append("")
             lines.append("Last self-test:")

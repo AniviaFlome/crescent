@@ -620,6 +620,7 @@ class TranslatorChain:
         game_context: str = "",
         glossary: list[dict] | None = None,
     ) -> Translator | None:
+        from .argos import ArgosTranslator
         from .bing import BingFreeTranslator
         from .deepl import DeepLTranslator
         from .google import GoogleFreeTranslator
@@ -753,6 +754,13 @@ class TranslatorChain:
                 game_context=inst_context,
                 glossary=inst_glossary,
             )
+        elif low == "argos":
+            source_fallback = str(
+                options.get("source_lang")
+                or options.get("source")
+                or instance.model
+                or "").strip()
+            t = ArgosTranslator(source_lang=source_fallback)
         else:
             t = UnsupportedProviderTranslator(
                 instance.name, instance.type or "(missing type)")

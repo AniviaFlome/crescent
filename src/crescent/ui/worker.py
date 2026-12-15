@@ -77,6 +77,10 @@ class PipelineWorker(QObject):
     ankiReady = Signal(int, bool, str)
     cacheStatsReady = Signal(int, object)
     cacheClearReady = Signal(int, bool, str, object)
+    argosListReady = Signal(int, object)
+    argosInstallReady = Signal(int, bool, str, object)
+    argosRemoveReady = Signal(int, bool, str, object)
+    argosProgress = Signal(int, float, str)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -93,6 +97,8 @@ class PipelineWorker(QObject):
         self.profile: Profile | None = None
         self.pipeline: TranslationPipeline | None = None
         self._draft_providers = None
+        self._argos_lock = Lock()
+        self._argos_active: dict | None = None
 
     @Slot(object, object)
     def configure(self, cfg_dict, profile_dict) -> None:
@@ -791,6 +797,173 @@ class PipelineWorker(QObject):
             self.cacheClearReady.emit(
                 request_id, False, f"Cache clear failed: {str(exc)[:160]}",
                 self._cache_stats_snapshot())
+
+    # -- Argos offline model manager --------------------------------------
+    @staticmethod
+    def _argos_mod():
+        from ..translate import argos as argos_mod
+        return argos_mod
+
+    def _argos_snapshot(self) -> dict:
+        try:
+            return dict(self._argos_mod().manager_snapshot())
+        except Exception as exc:
+            return {
+                "available": False,
+                "installed": False,
+                "status": "error",
+                "error": str(exc)[:300],
+                "installed_pairs": [],
+                "installed_packages": [],
+            }
+
+    @staticmethod
+    def _argos_busy_snapshot(message: str) -> dict:
+        return {
+            "available": True,
+            "installed": True,
+            "status": "busy",
+            "busy": True,
+            "error": message,
+            "installed_pairs": [],
+            "installed_packages": [],
+        }
+
+    @Slot(int)
+    def listArgos(self, request_id: int) -> None:
+        """List installed Argos language packages off the GUI thread."""
+        with self._argos_lock:
+            busy = self._argos_active is not None
+        if busy:
+            self.argosListReady.emit(
+                request_id,
+                self._argos_busy_snapshot(
+                    "Another Argos model operation is already running"),
+            )
+            return
+        self.argosListReady.emit(request_id, self._argos_snapshot())
+
+    @Slot(int)
+    def listArgosModels(self, request_id: int) -> None:
+        self.listArgos(request_id)
+
+    @Slot(int, str, str)
+    def installArgosPackage(self, request_id: int, from_code: str,
+                            to_code: str) -> None:
+        self.installArgos(request_id, from_code, to_code)
+
+    @Slot(int, str, str)
+    def removeArgosPackage(self, request_id: int, from_code: str,
+                           to_code: str) -> None:
+        self.removeArgos(request_id, from_code, to_code)
+
+    def _start_argos_operation(self, kind: str, request_id: int, runner) -> None:
+        with self._argos_lock:
+            if self._argos_active is not None:
+                busy = True
+                cancel = None
+            else:
+                busy = False
+                cancel = Event()
+                self._argos_active = {
+                    "id": request_id, "kind": kind, "cancel": cancel,
+                }
+        if busy:
+            message = "Another Argos model operation is already running"
+            snapshot = self._argos_busy_snapshot(message)
+            if kind == "install":
+                self.argosInstallReady.emit(request_id, False, message, snapshot)
+            else:
+                self.argosRemoveReady.emit(request_id, False, message, snapshot)
+            return
+
+        def progress(fraction, message) -> None:
+            if cancel.is_set():
+                return
+            with self._argos_lock:
+                active = self._argos_active
+                if active is None or active.get("id") != request_id:
+                    return
+            try:
+                self.argosProgress.emit(
+                    request_id, max(0.0, min(1.0, float(fraction))), str(message))
+            except Exception:
+                pass
+
+        def run() -> None:
+            try:
+                ok, message = runner(cancel, progress)
+            except Exception as exc:
+                argos_mod = self._argos_mod()
+                cancelled_cls = getattr(argos_mod, "ArgosCancelled", None)
+                if isinstance(cancelled_cls, type) and isinstance(exc, cancelled_cls):
+                    ok = False
+                    message = str(exc) or "Argos model operation cancelled"
+                else:
+                    ok = False
+                    message = str(exc)[:300] or "Argos model operation failed"
+            snapshot = self._argos_snapshot()
+            with self._argos_lock:
+                active = self._argos_active
+                if active is not None and active.get("id") == request_id:
+                    self._argos_active = None
+            if kind == "install":
+                self.argosInstallReady.emit(
+                    request_id, bool(ok), str(message), snapshot)
+            else:
+                self.argosRemoveReady.emit(
+                    request_id, bool(ok), str(message), snapshot)
+
+        # Model downloads/installs run on their own daemon thread so they
+        # never block the pipeline's worker thread or delay cancellation.
+        # Without a Qt application (direct unit-test calls) run synchronously
+        # so signals are delivered immediately on the calling thread.
+        from PySide6.QtCore import QCoreApplication
+        if QCoreApplication.instance() is None:
+            run()
+            return
+        Thread(
+            target=run,
+            name=f"crescent-argos-{kind}-{request_id}",
+            daemon=True,
+        ).start()
+
+    @Slot(int, str, str)
+    def installArgos(self, request_id: int, from_code: str, to_code: str) -> None:
+        """Download and install one Argos language package off the UI thread."""
+        def runner(cancel, progress):
+            argos_mod = self._argos_mod()
+            info = argos_mod.install_language_package(
+                from_code, to_code, progress=progress, cancel=cancel)
+            label = str((info or {}).get("label") or f"{from_code} → {to_code}")
+            return True, f"Installed Argos {label}"
+        self._start_argos_operation("install", request_id, runner)
+
+    @Slot(int, str, str)
+    def removeArgos(self, request_id: int, from_code: str, to_code: str) -> None:
+        """Remove one installed Argos language package off the UI thread."""
+        def runner(cancel, progress):
+            argos_mod = self._argos_mod()
+            if cancel.is_set():
+                raise argos_mod.ArgosCancelled("Argos model operation cancelled")
+            info = argos_mod.remove_language_package(from_code, to_code)
+            label = str((info or {}).get("label") or f"{from_code} → {to_code}")
+            return True, f"Removed Argos {label}"
+        self._start_argos_operation("remove", request_id, runner)
+
+    @Slot()
+    def cancelArgos(self) -> None:
+        self.cancelAllArgos()
+
+    def cancelAllArgos(self) -> None:
+        """Thread-safe cancellation hook used by controller shutdown."""
+        with self._argos_lock:
+            active = self._argos_active
+        if active is not None:
+            try:
+                active["cancel"].set()
+            except Exception:
+                pass
 
     @Slot(str)
     def listOllamaModels(self, host: str) -> None:

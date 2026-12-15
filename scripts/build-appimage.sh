@@ -21,6 +21,11 @@ if [ "${SKIP_PIP:-0}" != 1 ]; then
       'opencv-python-headless>=4.8' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
   fi
+  # Optional offline Argos Translate provider (large; opt-in via WITH_ARGOS=1).
+  if [ "${WITH_ARGOS:-0}" = 1 ]; then
+    python -m pip install 'argostranslate>=1.9' \
+      --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
+  fi
   # rapidocr pulls in the GUI opencv-python wheel while the project asks for
   # opencv-python-headless; both install a `cv2` module and the last one wins.
   # Force the headless build so the AppImage does not depend on Qt5/FFmpeg
@@ -138,9 +143,10 @@ rm -rf \
 rm -rf "$SL"/opencv_python.libs "$SL"/opencv_python-*.dist-info "$SL"/cv2/qt 2>/dev/null || true
 # PDF image plugin depends on the pruned QtPdf module.
 rm -f "$SL"/PySide6/Qt/plugins/imageformats/libqpdf.so 2>/dev/null || true
-# MangaOCR (torch + transformers) is optional in the AppImage: RapidOCR is the
-# primary engine. Build with WITH_MANGA=1 to keep it (adds ~700MB).
-if [ "${WITH_MANGA:-0}" != 1 ]; then
+# MangaOCR (torch + transformers) and Argos Translate (torch/stanza) are
+# optional in the AppImage: RapidOCR is the primary engine. Build with
+# WITH_MANGA=1 or WITH_ARGOS=1 to keep those runtime stacks.
+if [ "${WITH_MANGA:-0}" != 1 ] && [ "${WITH_ARGOS:-0}" != 1 ]; then
   rm -rf "$SL"/torch "$SL"/torchgen "$SL"/functorch "$SL"/transformers \
     "$SL"/manga_ocr "$SL"/tokenizers "$SL"/safetensors "$SL"/huggingface_hub \
     "$SL"/fugashi "$SL"/unidic_lite "$SL"/jaconv "$SL"/sentencepiece \
