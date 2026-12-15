@@ -7,6 +7,29 @@ import "../components"
 Item {
     id: page
 
+    function formatBytes(value) {
+        var n = Number(value || 0)
+        if (n < 1024)
+            return Math.round(n) + " B"
+        if (n < 1024 * 1024)
+            return (n / 1024).toFixed(1) + " KB"
+        return (n / (1024 * 1024)).toFixed(1) + " MB"
+    }
+
+    function cacheSummary() {
+        var s = App.cacheStats || ({})
+        if (s.status === "disabled")
+            return "Cache disabled — enable it in Settings → Translation and save"
+        if (s.status === "unavailable" || s.status === "error")
+            return "Cache unavailable" + (s.error ? " — " + s.error : "")
+        var diskEntries = (s.disk_entries === null || s.disk_entries === undefined)
+                          ? "—" : String(s.disk_entries)
+        return "Memory " + (s.memory_entries || 0) + "/" + (s.memory_limit || 0)
+               + " entries · Disk " + diskEntries + " entries · "
+               + page.formatBytes(s.disk_bytes || 0)
+               + " · " + (s.hits || 0) + " hits / " + (s.misses || 0) + " misses"
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: Colors.metrics.spacing16
@@ -88,6 +111,188 @@ Item {
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    objectName: "diagnosticsActiveChainCard"
+                    Layout.fillWidth: true
+                    title: "Active chain"
+                    subtitle: "Applied provider order from the saved configuration. Secrets are never shown."
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Badge {
+                            text: App.activeChain.length + " active"
+                            tone: "accent"
+                        }
+                        Badge {
+                            visible: App.settings.dirty
+                            text: "Draft unsaved"
+                            tone: "warning"
+                        }
+                        Item { Layout.fillWidth: true }
+                        AppButton {
+                            text: "Edit chain"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: {
+                                App.setCurrentPage(3)
+                                App.setSettingsPage(3)
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: App.activeChain.length === 0
+                        Layout.fillWidth: true
+                        text: "No active providers. Add and enable one in Settings → Translation."
+                        color: Colors.colors.warning
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontSmall
+                        wrapMode: Text.Wrap
+                    }
+
+                    Repeater {
+                        model: App.activeChain
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Colors.metrics.spacing12
+                            Text {
+                                text: modelData.position + "."
+                                color: Colors.colors.textMuted
+                                font.family: Colors.monoFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                                Layout.preferredWidth: 22
+                                Layout.alignment: Qt.AlignTop
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.name
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.type
+                                          + (modelData.model ? " · " + modelData.model : "")
+                                          + (modelData.keyCount > 0 ? " · " + modelData.keyCount + " key(s)" : "")
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    wrapMode: Text.WrapAnywhere
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: App.settings.dirty
+                        Layout.fillWidth: true
+                        text: "Settings draft has unsaved changes; these are not applied to the active chain yet."
+                        color: Colors.colors.warning
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Colors.colors.divider
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+                            RowLayout {
+                                spacing: 8
+                                Text {
+                                    text: "Translation cache"
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    font.weight: Font.Medium
+                                }
+                                Badge {
+                                    text: {
+                                        var s = App.cacheStats || ({})
+                                        if (s.status === "disabled") return "Disabled"
+                                        if (s.status === "unavailable" || s.status === "error") return "Unavailable"
+                                        return "Active"
+                                    }
+                                    tone: {
+                                        var s = App.cacheStats || ({})
+                                        if (s.status === "disabled") return "muted"
+                                        if (s.status === "unavailable" || s.status === "error") return "warning"
+                                        return "success"
+                                    }
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: page.cacheSummary()
+                                color: Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                        AppButton {
+                            text: "Refresh"
+                            iconName: "refresh-cw"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: App.refreshCacheStats()
+                        }
+                        AppButton {
+                            objectName: "diagnosticsClearCacheButton"
+                            text: App.cacheClearing ? "Clearing…" : "Clear cache"
+                            iconName: "trash-2"
+                            variant: "secondary"
+                            compact: true
+                            loading: App.cacheClearing
+                            enabled: !App.cacheClearing
+                            onClicked: App.clearTranslationCache()
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: App.providerDiagnostics.length > 0
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Text {
+                            text: "Provider migration / fallback warnings"
+                            color: Colors.colors.warning
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            font.weight: Font.DemiBold
+                        }
+                        Repeater {
+                            model: App.providerDiagnostics
+                            Text {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                text: "• " + modelData
+                                textFormat: Text.PlainText
+                                color: Colors.colors.textSecondary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontCaption
+                                wrapMode: Text.Wrap
                             }
                         }
                     }
@@ -184,7 +389,9 @@ Item {
                 Card {
                     Layout.fillWidth: true
                     title: "Providers"
-                    subtitle: App.providers.count > 0 ? "Test configured providers individually." : "No providers configured. Add one in Settings → Translation."
+                    subtitle: App.providers.count > 0
+                              ? "Draft provider instances (including disabled) — testing uses the current settings draft."
+                              : "No providers configured. Add one in Settings → Translation."
                     Repeater {
                         model: App.providers
                         ColumnLayout {

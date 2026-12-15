@@ -10,6 +10,7 @@ Item {
 
     readonly property bool wide: page.width >= 1000
     readonly property var chainStats: App.stats.stageStats
+    readonly property var activeChain: App.activeChain || []
     readonly property bool activeWork: App.busy && (App.stage === "ocr" || App.stage === "translate" || App.stage === "settling" || !App.running)
     readonly property bool hasReads: (App.stats.reads + App.stats.dropped) > 0
 
@@ -945,6 +946,96 @@ Item {
                             compact: true
                             onClicked: App.selectPortalWindow()
                         }
+                    }
+                }
+
+                // Applied provider chain (never unsaved draft values/secrets)
+                Card {
+                    objectName: "activeChainCard"
+                    Layout.fillWidth: true
+                    padding: 14
+                    cardColor: Colors.colors.mantle
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Active chain"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            font.weight: Font.DemiBold
+                        }
+                        Badge {
+                            visible: App.settings.dirty
+                            text: "Draft unsaved"
+                            tone: "warning"
+                        }
+                        AppButton {
+                            text: "Edit"
+                            variant: "ghost"
+                            compact: true
+                            onClicked: {
+                                App.setCurrentPage(3)
+                                App.setSettingsPage(3)
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: page.activeChain.length === 0
+                        Layout.fillWidth: true
+                        text: "No active providers"
+                        color: Colors.colors.textMuted
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                    }
+
+                    Repeater {
+                        model: page.activeChain
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                text: modelData.position + "."
+                                color: Colors.colors.textMuted
+                                font.family: Colors.monoFamily
+                                font.pixelSize: Colors.metrics.fontMicro
+                                Layout.alignment: Qt.AlignTop
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                spacing: 0
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.name
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.type + (modelData.model ? " · " + modelData.model : "")
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.monoFamily
+                                    font.pixelSize: Colors.metrics.fontMicro
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: App.settings.dirty
+                        Layout.fillWidth: true
+                        text: "Settings changed — save Settings to apply the draft chain."
+                        color: Colors.colors.warning
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontMicro
+                        wrapMode: Text.Wrap
                     }
                 }
 

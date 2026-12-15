@@ -8,15 +8,21 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict, fields
+from types import SimpleNamespace
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..config import (
+    _PROVIDER_FLAT_FIELDS,
+    _PROVIDER_OLLAMA_TYPES,
+    _PROVIDER_OPENAI_TYPES,
     AppConfig,
     Profile,
     _canon_mode,
     _flat_provider_snapshot,
+    _project_flat_from_providers,
     _reconcile_providers_with_flat,
+    _select_legacy_targets,
     normalize_provider_instances,
 )
 
@@ -76,6 +82,7 @@ class SettingsEditor(QObject):
         self._values = asdict(cfg)
         self._baseline = asdict(cfg)
         self._defaults = asdict(AppConfig())
+        self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._dirty = False
 
     @Property("QVariantMap", notify=valuesChanged)
@@ -123,9 +130,10 @@ class SettingsEditor(QObject):
             if k in _PROTECTED_SETTINGS:
                 continue
             if self._values.get(k) != v:
-                self._values[k] = v
+                self._values[k] = copy.deepcopy(v)
                 changed = True
         # Translators draft lives in the providers model; keep it in sync.
+        self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(self._values != self._baseline)
         if changed:
             self.valuesChanged.emit()
@@ -163,6 +171,11 @@ class SettingsEditor(QObject):
         if self._values[key] == value:
             return
         self._values[key] = value
+        if key == "providers":
+            # Direct programmatic provider-list edits are authoritative; any
+            # flat values already present are treated as stale projections
+            # until the user edits a flat field afterwards.
+            self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 
@@ -179,25 +192,85 @@ class SettingsEditor(QObject):
                 continue
             if getattr(self._cfg, key) != value or self._values.get(key) != value:
                 changed = True
-            setattr(self._cfg, key, value)
-            self._baseline[key] = list(value) if isinstance(value, list) else value
-            self._values[key] = list(value) if isinstance(value, list) else value
+            stored = copy.deepcopy(value) if isinstance(value, list) else value
+            setattr(self._cfg, key, copy.deepcopy(stored) if isinstance(stored, list) else stored)
+            self._baseline[key] = copy.deepcopy(stored)
+            self._values[key] = copy.deepcopy(stored)
+        if updates and any(
+                key == "providers" or key in _PROVIDER_FLAT_FIELDS
+                for key in (updates or {})):
+            self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(self._values != self._baseline)
         if changed:
             self.valuesChanged.emit()
 
+    def _reconcile_draft_flat_into_providers(self, providers):
+        """Apply flat-field edits made since the last projection to providers."""
+        old_flat = (self._last_projected_flat
+                    if self._last_projected_flat is not None
+                    else _flat_provider_snapshot(self._baseline))
+        new_flat = _flat_provider_snapshot(self._values)
+        normalized = normalize_provider_instances(providers or [], warnings=[])
+        if old_flat != new_flat:
+            normalized = _reconcile_providers_with_flat(
+                normalized, old_flat, new_flat, warnings=[])
+            normalized = normalize_provider_instances(
+                normalized, warnings=[])
+        return normalized
+
+    def _clear_missing_provider_flat_projection(self, providers, values) -> None:
+        """Neutralize flat projections for provider types with no instance."""
+        defaults = self._defaults
+        if not _select_legacy_targets(
+                providers, _PROVIDER_OLLAMA_TYPES, {"ollama"}, ("ollama:",)):
+            for key in ("ollama_host", "ollama_model", "ollama_num_predict"):
+                values[key] = copy.deepcopy(defaults.get(key, values.get(key)))
+        if not _select_legacy_targets(providers, {"deepl"}, {"deepl"}):
+            values["deepl_api_key"] = defaults.get("deepl_api_key", "")
+        if not _select_legacy_targets(
+                providers, _PROVIDER_OPENAI_TYPES, {"openai-compat"}, ("llm:",)):
+            for key in ("openai_endpoint", "openai_api_key", "openai_model"):
+                values[key] = copy.deepcopy(defaults.get(key, values.get(key)))
+        if not _select_legacy_targets(providers, {"libre"}, {"libre"}):
+            values["libre_host"] = defaults.get("libre_host", values.get("libre_host", ""))
+        if not _select_legacy_targets(providers, {"lingva"}, {"lingva"}):
+            values["lingva_host"] = defaults.get("lingva_host", values.get("lingva_host", ""))
+
+    def setProviderInstances(self, providers) -> None:
+        """Update the draft provider list and synchronized flat projections.
+
+        Pending flat-field edits are reconciled into matching instances before
+        projecting, so mixed legacy/provider edits never silently cancel each
+        other. Deleted provider types also clear their stale flat projection
+        (including secrets) so removed credentials are never persisted.
+        """
+        normalized = self._reconcile_draft_flat_into_providers(providers)
+        values = copy.deepcopy(self._values)
+        values["providers"] = [p.to_dict() for p in normalized]
+        helper = SimpleNamespace(**values)
+        _project_flat_from_providers(helper, normalized)
+        for key in _PROVIDER_FLAT_FIELDS:
+            if key in values:
+                self._values[key] = copy.deepcopy(getattr(helper, key, values[key]))
+        self._values["providers"] = copy.deepcopy(values["providers"])
+        self._clear_missing_provider_flat_projection(normalized, self._values)
+        self._last_projected_flat = _flat_provider_snapshot(self._values)
+        self._set_dirty(self._values != self._baseline)
+        self.valuesChanged.emit()
+        return normalized
+
     def effectiveProviders(self):
         """Draft provider instances including unsaved legacy flat edits."""
-        old_flat = _flat_provider_snapshot(self._baseline)
+        old_flat = (self._last_projected_flat
+                    if self._last_projected_flat is not None
+                    else _flat_provider_snapshot(self._baseline))
         new_flat = _flat_provider_snapshot(self._values)
         warnings: list[str] = []
         providers = normalize_provider_instances(
             self._values.get("providers") or [], warnings=warnings)
-        providers_unchanged = (
-            self._values.get("providers") == self._baseline.get("providers"))
-        if providers_unchanged and old_flat != new_flat:
-            # Existing flat-field UI edits must update provider instances
-            # rather than silently diverging from the stored provider list.
+        if old_flat != new_flat:
+            # Flat-field edits must update provider instances even when the
+            # chain was also edited in the same draft.
             providers = _reconcile_providers_with_flat(
                 providers, old_flat, new_flat, warnings=warnings)
             providers = normalize_provider_instances(
@@ -211,10 +284,13 @@ class SettingsEditor(QObject):
         old_flat = _flat_provider_snapshot(self._baseline)
         new_flat = _flat_provider_snapshot(self._values)
         providers = self.effectiveProviders()
-        if (old_flat != new_flat
-                or self._values.get("providers") != self._baseline.get("providers")):
+        providers_changed = (
+            self._values.get("providers") != self._baseline.get("providers"))
+        if old_flat != new_flat or providers_changed:
             self._values["providers"] = [p.to_dict() for p in providers]
             self._values["translators"] = [p.name for p in providers if p.enabled]
+        if providers_changed:
+            self._clear_missing_provider_flat_projection(providers, self._values)
         fresh = AppConfig.from_dict(self._values)
         fresh.save()
         for f in fields(AppConfig):
@@ -229,6 +305,7 @@ class SettingsEditor(QObject):
             self._cfg._migrated = fresh._migrated  # type: ignore[attr-defined]
         self._baseline = copy.deepcopy(asdict(self._cfg))
         self._values = copy.deepcopy(self._baseline)
+        self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(False)
         if old_values != self._values:
             self.valuesChanged.emit()
@@ -242,14 +319,21 @@ class SettingsEditor(QObject):
                 setattr(self._cfg, f.name, getattr(fresh, f.name))
         self._values = asdict(self._cfg)
         self._baseline = asdict(self._cfg)
+        self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(False)
         self.valuesChanged.emit()
 
     def refresh(self) -> None:
         # Controller-owned metadata may change while the settings form is open.
+        current_flat = _flat_provider_snapshot(self._values)
+        flat_edits_pending = (
+            self._last_projected_flat is not None
+            and current_flat != self._last_projected_flat)
         edits = {k: v for k, v in self._values.items() if v != self._baseline[k]}
         self._baseline = asdict(self._cfg)
         self._values = {**self._baseline, **edits}
+        if not flat_edits_pending:
+            self._last_projected_flat = _flat_provider_snapshot(self._values)
         self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 

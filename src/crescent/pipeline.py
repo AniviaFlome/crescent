@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import time
@@ -468,7 +469,8 @@ def build_chain_from_config(cfg, profile: Profile | None = None, *,
         request_interval = float(getattr(cfg, "request_interval", 0.0) or 0.0)
     if cache_dir is _UNSET:
         try:
-            cache_dir = Path.home() / ".cache" / "crescent"
+            cache_dir = (Path(os.environ.get("XDG_CACHE_HOME")
+                              or str(Path.home() / ".cache")) / "crescent")
         except Exception:
             cache_dir = None
     if providers:

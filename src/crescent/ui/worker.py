@@ -7,6 +7,7 @@ signals.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import time
 import urllib.request
@@ -74,6 +75,8 @@ class PipelineWorker(QObject):
     inputReady = Signal(int, object)
     dictReady = Signal(int, str, object, str)
     ankiReady = Signal(int, bool, str)
+    cacheStatsReady = Signal(int, object)
+    cacheClearReady = Signal(int, bool, str, object)
 
     def __init__(self, wayland: bool | None = None, parent=None):
         super().__init__(parent)
@@ -658,6 +661,136 @@ class PipelineWorker(QObject):
             self.failed.emit(request_id, str(e))
         finally:
             self.stageChanged.emit(request_id, "idle")
+
+    # -- translation cache controls (worker-thread safe) -------------------
+    @staticmethod
+    def _default_cache_dir() -> Path:
+        return (Path(os.environ.get("XDG_CACHE_HOME")
+                     or str(Path.home() / ".cache")) / "crescent")
+
+    def _live_cache(self):
+        pipeline = self.pipeline
+        if pipeline is None:
+            return None
+        chain = getattr(pipeline, "chain", None)
+        cache = getattr(chain, "cache", None)
+        return cache
+
+    def _cache_enabled_target(self) -> bool:
+        if self.cfg is not None:
+            try:
+                return bool(self.cfg.use_trans_cache)
+            except Exception:
+                pass
+        chain = getattr(self.pipeline, "chain", None)
+        return bool(getattr(chain, "use_cache", True))
+
+    @staticmethod
+    def _disk_cache_stats(base: Path) -> dict:
+        from ..translate.cache import KEY_SCHEMA_VERSION, TranslationCache
+
+        sqlite_path = base / "trans_cache.sqlite"
+        disk_present = sqlite_path.exists()
+        disk_entries = None
+        disk_bytes = 0
+        for path in (sqlite_path, Path(f"{sqlite_path}-wal"),
+                     Path(f"{sqlite_path}-shm")):
+            try:
+                disk_bytes += path.stat().st_size
+            except OSError:
+                continue
+        if disk_present:
+            cache = None
+            try:
+                cache = TranslationCache(base)
+                stats = cache.stats()
+                disk_entries = stats.get("disk_entries")
+                disk_present = bool(stats.get("disk_present"))
+                disk_bytes = int(stats.get("disk_bytes", disk_bytes) or 0)
+            except Exception:
+                pass
+            finally:
+                if cache is not None:
+                    try:
+                        cache.close()
+                    except Exception:
+                        pass
+        return {
+            "memory_entries": 0,
+            "memory_limit": 2000,
+            "disk_entries": disk_entries,
+            "disk_present": disk_present,
+            "disk_bytes": disk_bytes,
+            "hits": 0,
+            "misses": 0,
+            "schema_version": KEY_SCHEMA_VERSION,
+        }
+
+    def _cache_stats_snapshot(self) -> dict:
+        cache = self._live_cache()
+        if cache is not None:
+            try:
+                stats = dict(cache.stats())
+            except Exception:
+                stats = self._disk_cache_stats(self._default_cache_dir())
+            stats["enabled"] = True
+            stats["available"] = True
+            stats["status"] = "ready"
+            return stats
+        stats = self._disk_cache_stats(self._default_cache_dir())
+        enabled = self._cache_enabled_target()
+        stats["enabled"] = False
+        stats["available"] = False
+        stats["status"] = "unavailable" if enabled else "disabled"
+        return stats
+
+    @Slot(int)
+    def cacheStats(self, request_id: int) -> None:
+        try:
+            stats = self._cache_stats_snapshot()
+        except Exception as exc:
+            stats = {
+                "memory_entries": 0, "memory_limit": 2000,
+                "disk_entries": None, "disk_present": False, "disk_bytes": 0,
+                "hits": 0, "misses": 0, "schema_version": 0,
+                "enabled": False, "available": False, "status": "error",
+                "error": str(exc)[:160],
+            }
+        self.cacheStatsReady.emit(request_id, stats)
+
+    @Slot(int)
+    def clearCache(self, request_id: int) -> None:
+        try:
+            cache = self._live_cache()
+            if cache is not None:
+                cache.clear()
+                self.cacheClearReady.emit(
+                    request_id, True, "Translation cache cleared",
+                    self._cache_stats_snapshot())
+                return
+            base = self._default_cache_dir()
+            sqlite_path = base / "trans_cache.sqlite"
+            if sqlite_path.exists():
+                from ..translate.cache import TranslationCache
+                disk_cache = TranslationCache(base)
+                try:
+                    disk_cache.clear()
+                finally:
+                    disk_cache.close()
+                message = ("On-disk translation cache cleared"
+                           if self._cache_enabled_target()
+                           else "Translation cache disabled — cleared on-disk cache")
+                self.cacheClearReady.emit(
+                    request_id, True, message,
+                    self._cache_stats_snapshot())
+                return
+            self.cacheClearReady.emit(
+                request_id, True, "Translation cache is disabled — nothing to clear",
+                self._cache_stats_snapshot())
+        except Exception as exc:
+            self.cacheClearReady.emit(
+                request_id, False, f"Cache clear failed: {str(exc)[:160]}",
+                self._cache_stats_snapshot())
 
     @Slot(str)
     def listOllamaModels(self, host: str) -> None:

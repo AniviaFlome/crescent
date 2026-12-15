@@ -20,7 +20,17 @@ from .. import __version__
 from ..capture.fallback import list_mss_monitors
 from ..capture.portal import PortalCapture, portal_available
 from ..capture.screenshot import screenshot_available
-from ..config import AppConfig, Profile, config_dir, secrets_available
+from ..config import (
+    _PROVIDER_OLLAMA_TYPES,
+    _SECRET_FIELDS,
+    AppConfig,
+    Profile,
+    ProviderConfig,
+    _is_provider_secret_key,
+    _parse_legacy_provider_name,
+    config_dir,
+    secrets_available,
+)
 from ..history import History
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
@@ -84,6 +94,7 @@ class AppController(QObject):
     profilesChanged = Signal()
     historyChanged = Signal()
     providersChanged = Signal()
+    cacheChanged = Signal()
     ollamaModelsChanged = Signal()
     selfTestStage = Signal(str, bool, int, str)
     navigateTo = Signal(int)
@@ -102,6 +113,8 @@ class AppController(QObject):
     providerCheckRequested = Signal(str, str, str, str)
     providerDraftProviders = Signal(object)
     ollamaModelsRequested = Signal(str)
+    cacheStatsRequested = Signal(int)
+    cacheClearRequested = Signal(int)
     selfTestRequested = Signal(object)
     compareRequested = Signal(int, str, str, str, object)
     resetStateRequested = Signal()
@@ -136,7 +149,8 @@ class AppController(QObject):
         self.recent_history.resetSession()
         self.profiles_model = ProfileListModel(self.cfg.active_profile, self)
         self._ensure_profile_order()
-        self._providers = ProviderModel(self.cfg.translators, self)
+        self._providers = ProviderModel(parent=self)
+        self._providers.setInstances(self.cfg.effective_providers())
         self._settings = SettingsEditor(self.cfg, self)
         self._profile_editor = ProfileEditor(self.profile, self.cfg, self)
         self._colors = Colors(self)
@@ -204,6 +218,23 @@ class AppController(QObject):
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
         self._provider_test_results: dict[str, dict] = {}
+        self._provider_test_snapshots: dict[str, list[dict]] = {}
+        self._cache_stats_id = 0
+        self._cache_clear_id = 0
+        self._cache_clearing = False
+        self._cache_stats: dict = {
+            "memory_entries": 0,
+            "memory_limit": 2000,
+            "disk_entries": None,
+            "disk_present": False,
+            "disk_bytes": 0,
+            "hits": 0,
+            "misses": 0,
+            "schema_version": 2,
+            "enabled": False,
+            "available": False,
+            "status": "ready" if self.cfg.use_trans_cache else "disabled",
+        }
         self._self_test: dict[str, dict] = {}
         self._self_test_running = False
         self._capabilities: list[dict] = []
@@ -244,6 +275,8 @@ class AppController(QObject):
         self.providerCheckRequested.connect(self._worker.checkProvider)
         self.providerDraftProviders.connect(self._worker.setProviderDraft)
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
+        self.cacheStatsRequested.connect(self._worker.cacheStats)
+        self.cacheClearRequested.connect(self._worker.clearCache)
         self.selfTestRequested.connect(self._worker.selfTest)
         self.compareRequested.connect(self._worker.compareAll)
         self.resetStateRequested.connect(self._worker.resetTranslationState)
@@ -257,6 +290,8 @@ class AppController(QObject):
         self._worker.skipped.connect(self._on_skipped)
         self._worker.providerStatus.connect(self._on_provider_status)
         self._worker.ollamaModels.connect(self._on_ollama_models)
+        self._worker.cacheStatsReady.connect(self._on_cache_stats)
+        self._worker.cacheClearReady.connect(self._on_cache_cleared)
         self._worker.selfTestStage.connect(self._on_self_test)
         self._worker.compareReady.connect(self._on_compare)
         self._worker.inputReady.connect(self._on_input_result)
@@ -628,9 +663,53 @@ class AppController(QObject):
     def providerNames(self):
         return self._providers.names
 
+    @Property("QStringList", notify=providersChanged)
+    def enabledProviderNames(self):
+        return self._providers.enabledNames
+
     @Property("QVariantMap", notify=providersChanged)
     def providerTestResults(self) -> dict:
         return dict(self._provider_test_results)
+
+    @Property("QVariantList", notify=providersChanged)
+    def activeChain(self):
+        """Applied (saved) ordered enabled provider chain, secret-free."""
+        return self._active_chain_entries()
+
+    @Property(str, notify=providersChanged)
+    def activeChainText(self) -> str:
+        entries = self._active_chain_entries()
+        if not entries:
+            return "No active providers"
+        parts = []
+        for entry in entries:
+            label = str(entry.get("name") or "")
+            ptype = str(entry.get("type") or "")
+            model = str(entry.get("model") or "")
+            detail = ptype
+            if model:
+                detail = f"{detail} · {model}" if detail else model
+            parts.append(f"{label} ({detail})" if detail else label)
+        return " → ".join(parts)
+
+    @Property("QStringList", notify=providersChanged)
+    def providerDiagnostics(self):
+        try:
+            return list(self.cfg.provider_diagnostics)
+        except Exception:
+            return []
+
+    @Property("QStringList", notify=providersChanged)
+    def providerWarnings(self):
+        return self.providerDiagnostics
+
+    @Property("QVariantMap", notify=cacheChanged)
+    def cacheStats(self) -> dict:
+        return dict(self._cache_stats)
+
+    @Property(bool, notify=cacheChanged)
+    def cacheClearing(self) -> bool:
+        return bool(self._cache_clearing)
 
     @Property(str, constant=True)
     def version(self) -> str:
@@ -771,6 +850,9 @@ class AppController(QObject):
         self._cancel_input()
         self._request_id += 1
         self._compare_id += 1
+        self._cache_stats_id += 1
+        self._cache_clear_id += 1
+        self._cache_clearing = False
         self._busy = False
         self._pending_once = False
         self._trigger_active = False
@@ -977,6 +1059,7 @@ class AppController(QObject):
             self.configureRequested.emit(asdict(self.cfg), asdict(self.profile))
         except Exception:
             pass
+        self.refreshCacheStats()
 
     def _maybe_pending(self) -> None:
         if self._busy:
@@ -1131,6 +1214,7 @@ class AppController(QObject):
         self._update_overlay_overlap()
         self.translationReady.emit()
         self.stateChanged.emit()
+        self.refreshCacheStats()
         self._maybe_pending()
 
     @Slot(int, str)
@@ -1164,15 +1248,135 @@ class AppController(QObject):
         self.stateChanged.emit()
         self._maybe_pending()
 
+    def _collect_provider_secret_values(self) -> list[str]:
+        secrets: list[str] = []
+
+        def collect(value, *, secret: bool = False) -> None:
+            if isinstance(value, str):
+                if secret and value:
+                    secrets.append(value)
+                return
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    collect(item, secret=secret or _is_provider_secret_key(key))
+            elif isinstance(value, (list, tuple)):
+                for item in value:
+                    collect(item, secret=secret)
+
+        try:
+            values = dict(self._settings.values or {})
+        except Exception:
+            values = {}
+        for field_name in _SECRET_FIELDS:
+            value = values.get(field_name)
+            if value:
+                secrets.append(str(value))
+        raw_providers = values.get("providers") or []
+        if isinstance(raw_providers, list):
+            for item in raw_providers:
+                if not isinstance(item, dict):
+                    continue
+                keys = item.get("keys") or []
+                if isinstance(keys, str):
+                    keys = [keys]
+                for key in keys if isinstance(keys, (list, tuple)) else []:
+                    if key:
+                        secrets.append(str(key))
+                collect(item.get("options") or {})
+                collect(item.get("extra") or {})
+
+        provider_groups = []
+        try:
+            provider_groups.append(list(self._settings.effectiveProviders()))
+        except Exception:
+            pass
+        try:
+            provider_groups.append(list(self.cfg.effective_providers()))
+        except Exception:
+            pass
+        for group in provider_groups:
+            for provider in group:
+                secrets.extend(str(k) for k in (provider.keys or []) if str(k))
+                collect(provider.options or {})
+                collect(provider.extra or {})
+        for field_name in _SECRET_FIELDS:
+            value = str(getattr(self.cfg, field_name, "") or "")
+            if value:
+                secrets.append(value)
+        return secrets
+
+    def _redact_provider_secrets(self, text, extra_secrets=None) -> str:
+        result = str(text or "")
+        if not result:
+            return result
+        secrets = list(self._collect_provider_secret_values())
+        if extra_secrets:
+            secrets.extend(str(s) for s in extra_secrets if str(s))
+        for secret in sorted(set(secrets), key=len, reverse=True):
+            if secret and secret in result:
+                result = result.replace(secret, "***")
+        return result
+
+    def _provider_name_exists(self, name: str) -> bool:
+        nl = str(name or "").strip().lower()
+        return any(str(n).lower() == nl for n in self._providers.names)
+
+    def _provider_type_for_name(self, name: str) -> str:
+        nl = str(name or "").strip().lower()
+        for i, row_name in enumerate(self._providers.names):
+            if str(row_name).lower() == nl:
+                instance = self._providers.instanceAt(i)
+                if instance is not None:
+                    return str(instance.type or "").strip().lower()
+        for getter in (self._settings.effectiveProviders,
+                       self.cfg.effective_providers):
+            try:
+                providers = getter()
+            except Exception:
+                continue
+            for provider in providers:
+                if str(provider.name).lower() == nl:
+                    return str(provider.type or "").strip().lower()
+        return ""
+
+    def _is_ollama_provider_name(self, name: str) -> bool:
+        ptype = self._provider_type_for_name(name)
+        if ptype:
+            return ptype in _PROVIDER_OLLAMA_TYPES or ptype.startswith("ollama:")
+        nl = str(name or "").strip().lower()
+        return (nl == "ollama" or nl.startswith("ollama:")
+                or nl in ("ollama-generic", "ollama-milmmt", "milmmt",
+                          "ollama-translategemma", "translategemma"))
+
+    def _cancel_provider_test_snapshots(self, name: str) -> None:
+        nl = str(name or "").strip().lower()
+        for entry in self._provider_test_snapshots.get(nl, []):
+            entry["canceled"] = True
+        self._provider_test_results.pop(nl, None)
+
     @Slot(str, bool, str)
     def _on_provider_status(self, name: str, ok: bool, detail: str) -> None:
         nl = (name or "").strip().lower()
+        snapshot = None
+        pending = self._provider_test_snapshots.get(nl)
+        if pending:
+            snapshot = pending.pop(0)
+            if not pending:
+                self._provider_test_snapshots.pop(nl, None)
+        if snapshot is not None:
+            if snapshot.get("canceled"):
+                return
+            if snapshot.get("row_existed") and not self._provider_name_exists(name):
+                self._provider_test_results.pop(nl, None)
+                return
+        extra = snapshot.get("secrets") if snapshot is not None else None
+        detail = self._redact_provider_secrets(detail, extra_secrets=extra)
         self._providers.setStatus(name, "ok" if ok else "down", detail)
         self._provider_test_results[nl] = {
             "status": "ok" if ok else "down",
             "detail": detail,
         }
-        if nl.startswith("ollama"):
+        if self._is_ollama_provider_name(name):
             self._ollama_status = "ready" if ok else detail
         self._diagnostics_report = self._build_report()
         label = {
@@ -1195,6 +1399,27 @@ class AppController(QObject):
     def _on_ollama_models(self, models) -> None:
         self._ollama_models = [str(m) for m in (models or [])]
         self.ollamaModelsChanged.emit()
+
+    @Slot(int, object)
+    def _on_cache_stats(self, request_id: int, stats) -> None:
+        if self._shutdown_done or request_id != self._cache_stats_id:
+            return
+        if isinstance(stats, dict):
+            self._cache_stats = dict(stats)
+        self._diagnostics_report = self._build_report()
+        self.cacheChanged.emit()
+
+    @Slot(int, bool, str, object)
+    def _on_cache_cleared(self, request_id: int, ok: bool,
+                          message: str, stats) -> None:
+        if self._shutdown_done or request_id != self._cache_clear_id:
+            return
+        if isinstance(stats, dict):
+            self._cache_stats = dict(stats)
+        self._cache_clearing = False
+        self._diagnostics_report = self._build_report()
+        self.cacheChanged.emit()
+        self.toastRequested.emit(str(message or ("Cache cleared" if ok else "Cache clear failed")))
 
     @Slot(str, bool, int, str)
     def _on_self_test(self, stage: str, ok: bool, ms: int, detail: str) -> None:
@@ -1968,15 +2193,54 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     # -- settings ------------------------------------------------------
+    def _reload_provider_model_from_config(self) -> None:
+        old_names = {str(n).lower() for n in self._providers.names}
+        try:
+            self._providers.setInstances(self.cfg.effective_providers())
+        except Exception:
+            self._providers.setInstances(self.cfg.providers)
+        new_names = {str(n).lower() for n in self._providers.names}
+        for gone in sorted(old_names - new_names):
+            self._cancel_provider_test_snapshots(gone)
+
+    def _enabled_draft_providers(self) -> list[str]:
+        try:
+            draft = self._settings.effectiveProviders()
+        except Exception:
+            draft = []
+        if draft:
+            return [p.name for p in draft if p.enabled]
+        return list(self._providers.enabledNames)
+
+    def _active_chain_entries(self) -> list[dict]:
+        try:
+            providers = self.cfg.effective_providers()
+        except Exception:
+            providers = []
+        active = [p for p in providers if p.enabled]
+        out: list[dict] = []
+        for pos, p in enumerate(active, start=1):
+            out.append({
+                "position": pos,
+                "name": str(p.name or ""),
+                "type": str(p.type or ""),
+                "model": str(p.model or ""),
+                "keyCount": len(p.keys or []),
+                "label": ProviderModel.instance_display(
+                    p.name, p.type, p.model),
+            })
+        return out
+
     @Slot()
     def saveSettings(self) -> None:
-        if not self._providers.enabledNames:
+        if not self._providers.enabledNames or not self._enabled_draft_providers():
             # TranslatorChain treats an empty chain as a request for Google.
             # Never turn "all disabled" into an unexpected external request.
             self.toastRequested.emit("Enable at least one translation provider before saving")
             return
         self._settings.setValue("translators", self._providers.enabledNames)
         self._settings.save()
+        self._reload_provider_model_from_config()
         self._colors.setFlavor(self.cfg.theme)
         self._colors.setAccent(self.cfg.accent)
         self._profile_editor.refreshGlobals()
@@ -1990,6 +2254,7 @@ class AppController(QObject):
         self._apply_network()
         self._apply_global_hotkeys()
         self._refresh_capabilities()
+        self.providersChanged.emit()
         self.settingsSaved.emit()
         self._unmute_overlap()
         self._update_overlay_overlap()
@@ -2003,7 +2268,7 @@ class AppController(QObject):
         self._colors.setAccent(self.cfg.accent)
         self._profile_editor.refreshGlobals()
         self.shortcutsChanged.emit()
-        self._providers.setProviders(self.cfg.translators)
+        self._reload_provider_model_from_config()
         self.providersChanged.emit()
         self.history_model.setLimit(max(20, int(self.cfg.history_limit)))
         self._sync_hook_settings()
@@ -2022,9 +2287,14 @@ class AppController(QObject):
     @Slot()
     def resetSettingsToDefaults(self) -> None:
         self._settings.resetAll()
+        # Any in-flight provider test targets the discarded draft chain.
+        for name in list(self._providers.names):
+            self._cancel_provider_test_snapshots(name)
         # Draft providers follow the default chain.
         try:
-            self._providers.setProviders(["google"])
+            self._providers.setInstances([
+                ProviderConfig(name="google", type="google", enabled=True)],
+                preserve_status=False)
         except Exception:
             pass
         self._sync_providers()
@@ -2055,8 +2325,30 @@ class AppController(QObject):
         self._providers.add(name)
         self._sync_providers()
 
+    @Slot(str, str, result=str)
+    def addProviderInstance(self, provider_type: str, name: str = "") -> str:
+        raw_type = str(provider_type or "").strip()
+        if not raw_type:
+            return ""
+        ptype, model_override, _provided = _parse_legacy_provider_name(raw_type)
+        base_name = str(name or "").strip() or (ptype or raw_type)
+        final_name = self._providers.uniqueName(base_name)
+        instance = ProviderConfig(
+            name=final_name,
+            type=ptype or raw_type,
+            enabled=True,
+            model=model_override,
+        )
+        if not self._providers.addInstance(instance):
+            return ""
+        self._sync_providers()
+        return final_name
+
     @Slot(int)
     def removeProvider(self, row: int) -> None:
+        instance = self._providers.instanceAt(row)
+        if instance is not None:
+            self._cancel_provider_test_snapshots(instance.name)
         self._providers.removeAt(row)
         self._sync_providers()
 
@@ -2076,9 +2368,79 @@ class AppController(QObject):
         self._sync_providers()
 
     def _sync_providers(self) -> None:
-        self._settings.setValue("translators", self._providers.enabledNames)
+        try:
+            incoming = self._providers.toConfigs()
+            reconciled = self._settings.setProviderInstances(incoming)
+            if isinstance(reconciled, list):
+                incoming_names = [p.name for p in incoming]
+                reconciled_names = [p.name for p in reconciled]
+                reconciled_enabled = [bool(p.enabled) for p in reconciled]
+                incoming_enabled = [bool(p.enabled) for p in incoming]
+                if (incoming_names != reconciled_names
+                        or incoming_enabled != reconciled_enabled
+                        or len(reconciled) != len(incoming)):
+                    self._providers.setInstances(
+                        reconciled, preserve_status=True)
+                else:
+                    self._providers.applyReconciledInstances(incoming, reconciled)
+        except Exception:
+            self._settings.setValue("translators", self._providers.enabledNames)
         self.providersChanged.emit()
         self.stateChanged.emit()
+
+    @Slot(int, str, str, result=bool)
+    def setProviderField(self, row: int, field: str, value: str) -> bool:
+        before = self._providers.instanceAt(row)
+        ok = self._providers.setField(row, field, value)
+        if ok:
+            field_name = str(field or "").strip()
+            after = self._providers.instanceAt(row)
+            if field_name == "name" and before is not None:
+                if (after is not None
+                        and after.name.lower() != before.name.lower()):
+                    self._cancel_provider_test_snapshots(before.name)
+            elif (field_name == "type" and before is not None
+                    and after is not None
+                    and (after.type.lower() != before.type.lower()
+                         or after.model != before.model)):
+                self._cancel_provider_test_snapshots(before.name)
+            self._sync_providers()
+        return ok
+
+    @Slot(int, "QVariant", result=bool)
+    def setProviderKeys(self, row: int, keys) -> bool:
+        ok = self._providers.setKeys(row, keys)
+        if ok:
+            self._sync_providers()
+        return ok
+
+    @Slot(int, int, str, result=bool)
+    def setProviderKey(self, row: int, key_index: int, value: str) -> bool:
+        ok = self._providers.setKey(row, key_index, value)
+        if ok:
+            self._sync_providers()
+        return ok
+
+    @Slot(int, result=int)
+    def addProviderKey(self, row: int) -> int:
+        index = self._providers.addKey(row, "")
+        if index >= 0:
+            self._sync_providers()
+        return index
+
+    @Slot(int, int, result=bool)
+    def removeProviderKey(self, row: int, key_index: int) -> bool:
+        ok = self._providers.removeKey(row, key_index)
+        if ok:
+            self._sync_providers()
+        return ok
+
+    @Slot(int, str, "QVariant", result=bool)
+    def setProviderOption(self, row: int, key: str, value) -> bool:
+        ok = self._providers.setOption(row, key, value)
+        if ok:
+            self._sync_providers()
+        return ok
 
     @Slot(str)
     def testProvider(self, name: str) -> None:
@@ -2086,6 +2448,13 @@ class AppController(QObject):
         # test exists precisely to validate an edit before saving it.
         vals = self._settings.values
         nl = (name or "").strip().lower()
+        wanted = str(name or "").strip()
+        self._provider_test_snapshots.setdefault(nl, []).append({
+            "name": wanted,
+            "secrets": self._collect_provider_secret_values(),
+            "canceled": False,
+            "row_existed": self._provider_name_exists(name),
+        })
         self._providers.setStatus(name, "checking", "Testing…")
         self._provider_test_results[nl] = {"status": "checking", "detail": "Testing…"}
         try:
@@ -2097,7 +2466,6 @@ class AppController(QObject):
                 [p.to_dict() for p in draft_providers])
         except Exception:
             pass
-        wanted = str(name or "").strip()
         instance = None
         for p in draft_providers:
             if p.name == wanted or p.name.lower() == wanted.lower():
@@ -2146,6 +2514,32 @@ class AppController(QObject):
     @Slot()
     def refreshOllamaModels(self) -> None:
         self.ollamaModelsRequested.emit(self._settings.values["ollama_host"])
+
+    @Slot(int)
+    def refreshOllamaModelsForRow(self, row: int) -> None:
+        host = ""
+        instance = self._providers.instanceAt(row)
+        if instance is not None and str(instance.endpoint or "").strip():
+            host = str(instance.endpoint or "").strip()
+        if not host:
+            host = str(self._settings.values.get("ollama_host", "") or "")
+        self.ollamaModelsRequested.emit(host)
+
+    @Slot()
+    def refreshCacheStats(self) -> None:
+        if self._shutdown_done:
+            return
+        self._cache_stats_id += 1
+        self.cacheStatsRequested.emit(self._cache_stats_id)
+
+    @Slot()
+    def clearTranslationCache(self) -> None:
+        if self._shutdown_done:
+            return
+        self._cache_clear_id += 1
+        self._cache_clearing = True
+        self.cacheChanged.emit()
+        self.cacheClearRequested.emit(self._cache_clear_id)
 
     # -- history -------------------------------------------------------
     @staticmethod
@@ -4090,8 +4484,26 @@ class AppController(QObject):
             labels = []
             for p in provider_instances:
                 state = "" if p.enabled else " (disabled)"
-                labels.append(f"{p.name}[{p.type}{state}]")
+                model_part = f":{p.model}" if p.model else ""
+                labels.append(
+                    f"{p.name}[{p.type}{model_part}{state}] "
+                    f"keys={len(p.keys or [])}")
             lines.append("Provider instances: " + ", ".join(labels))
+        active_entries = self._active_chain_entries()
+        if active_entries:
+            lines.append("Active chain (applied):")
+            for entry in active_entries:
+                detail = str(entry.get("type") or "")
+                model = str(entry.get("model") or "")
+                if model:
+                    detail = f"{detail} · {model}" if detail else model
+                lines.append(
+                    f"  {entry.get('position')}. {entry.get('name')}"
+                    f" [{detail}]")
+        else:
+            lines.append("Active chain (applied): (none)")
+        if self._settings.dirty:
+            lines.append("Settings draft: unsaved changes (not applied)")
         try:
             provider_warnings = list(self.cfg.provider_diagnostics)
         except Exception:
@@ -4100,6 +4512,25 @@ class AppController(QObject):
             lines.append("Provider migration/fallback warnings:")
             for warning in provider_warnings[:20]:
                 lines.append(f"  - {warning}")
+        if self._provider_test_results:
+            lines.append("Provider test results:")
+            for test_name in sorted(self._provider_test_results):
+                result = self._provider_test_results.get(test_name) or {}
+                detail = self._redact_provider_secrets(result.get("detail", ""))
+                lines.append(
+                    f"  {test_name}: {result.get('status', 'unknown')}"
+                    + (f" — {detail}" if detail else ""))
+        cache = self._cache_stats or {}
+        lines.append(
+            "Translation cache: "
+            f"enabled={bool(cache.get('enabled'))}, "
+            f"status={cache.get('status', 'unknown')}, "
+            f"memory={int(cache.get('memory_entries') or 0)}/"
+            f"{int(cache.get('memory_limit') or 0)}, "
+            f"disk_entries={cache.get('disk_entries')}, "
+            f"disk_bytes={int(cache.get('disk_bytes') or 0)}, "
+            f"hits={int(cache.get('hits') or 0)}, "
+            f"misses={int(cache.get('misses') or 0)}")
         if self._self_test:
             lines.append("")
             lines.append("Last self-test:")

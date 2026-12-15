@@ -433,6 +433,124 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         controller.setCurrentPage(0)
         QTest.qWait(20)
 
+        # Task 3.2 surfaces: applied chain on Console/Diagnostics, draft
+        # provider-instance editor and multi-key rows in Translation settings.
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+        assert item("activeChainCard").isVisible()
+        controller.setCurrentPage(4)
+        QTest.qWait(20)
+        assert item("diagnosticsActiveChainCard") is not None
+        controller.setCurrentPage(3)
+        controller.setSettingsPage(3)
+        QTest.qWait(30)
+        assert item("addProviderButton") is not None
+        assert item("clearCacheButton") is not None
+        assert item("providerInstanceCard") is not None
+        assert controller.addProviderInstance("openai-compat", "smoke-llm") == "smoke-llm"
+        smoke_idx = controller.providerNames.index("smoke-llm")
+        controller.setProviderField(smoke_idx, "endpoint", "https://smoke.example/v1")
+        controller.setProviderField(smoke_idx, "model", "smoke-model")
+        controller.setProviderKeys(
+            smoke_idx, ["secret-smoke-one", "secret-smoke-two"])
+        QTest.qWait(40)
+        assert item("providerInstanceCard") is not None
+
+        def find_provider_card(row_index):
+            pending = [window.contentItem()]
+            while pending:
+                candidate = pending.pop()
+                if (candidate.objectName() == "providerInstanceCard"
+                        and candidate.property("rowIndex") == row_index):
+                    return candidate
+                pending.extend(candidate.childItems())
+            return None
+
+        card = find_provider_card(smoke_idx)
+        assert card is not None
+        key_field = item(f"providerKeyField-{smoke_idx}-0")
+
+        def echo_mode(field):
+            expr = QQmlExpression(engine.rootContext(), field, "Number(echoMode)")
+            mode, undefined = expr.evaluate()
+            assert not undefined
+            return int(mode)
+
+        assert echo_mode(key_field) != 0
+        card.setProperty("revealKeys", True)
+        QTest.qWait(20)
+        assert echo_mode(key_field) == 0
+        card.setProperty("revealKeys", False)
+        QTest.qWait(20)
+        assert echo_mode(key_field) != 0
+        assert item(f"providerAddKeyButton-{smoke_idx}") is not None
+        assert item(f"providerRevealKeysButton-{smoke_idx}") is not None
+        assert item(f"providerRemoveKeyButton-{smoke_idx}-0") is not None
+
+        QQmlExpression(engine.rootContext(), card, "addKey()").evaluate()
+        QTest.qWait(30)
+        assert len(controller._providers.instanceAt(smoke_idx).keys) == 3
+        QQmlExpression(engine.rootContext(), card, "removeKeyAt(2)").evaluate()
+        QTest.qWait(30)
+        assert len(controller._providers.instanceAt(smoke_idx).keys) == 2
+
+        name_field = item(f"providerNameField-{smoke_idx}")
+        name_field.setProperty("text", "google")
+        QQmlExpression(engine.rootContext(), card, "commitNameField()").evaluate()
+        QTest.qWait(20)
+        assert name_field.property("text") == "smoke-llm"
+        assert card.property("nameError") != ""
+        name_field.setProperty("text", "")
+        QQmlExpression(engine.rootContext(), card, "commitNameField()").evaluate()
+        QTest.qWait(20)
+        assert name_field.property("text") == "smoke-llm"
+        assert "empty" in str(card.property("nameError")).lower()
+        name_field.setProperty("text", "smoke-llm")
+        QQmlExpression(engine.rootContext(), card, "commitNameField()").evaluate()
+        QTest.qWait(20)
+        assert card.property("nameError") == ""
+
+        # Typing through a colliding prefix must not get stuck or rewrite the
+        # field while typing; clearing/re-entering stays possible until blur.
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from PySide6.QtGui import QKeyEvent
+
+        def type_text(text):
+            for ch in text:
+                for event_type in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+                    event = QKeyEvent(
+                        event_type, 0, Qt.KeyboardModifier.NoModifier, ch)
+                    QCoreApplication.sendEvent(window, event)
+                qapp.processEvents()
+                QTest.qWait(10)
+
+        name_field.forceActiveFocus()
+        QTest.qWait(20)
+        QTest.keyClick(
+            window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        type_text("google-2")
+        QTest.qWait(40)
+        assert name_field.property("text") == "google-2"
+        assert controller._providers.instanceAt(smoke_idx).name == "google-2"
+        assert card.property("nameError") == ""
+        QTest.keyClick(
+            window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        QTest.keyClick(window, Qt.Key.Key_Backspace)
+        QTest.qWait(30)
+        assert name_field.property("text") == ""
+        assert "empty" in str(card.property("nameError")).lower()
+        assert controller._providers.instanceAt(smoke_idx).name == "google-2"
+        type_text("smoke-llm")
+        QTest.qWait(40)
+        assert name_field.property("text") == "smoke-llm"
+        assert controller._providers.instanceAt(smoke_idx).name == "smoke-llm"
+        assert card.property("nameError") == ""
+        controller.revertSettings()
+        QTest.qWait(40)
+        assert not controller.settings.dirty
+        controller.setCurrentPage(0)
+        QTest.qWait(20)
+
         # Close-to-tray and minimize hide the window when a tray host is
         # reported; the compositor's minimize support is not involved.
         controller.cfg.close_to_tray = True

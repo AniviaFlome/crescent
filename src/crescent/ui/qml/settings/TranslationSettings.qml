@@ -13,42 +13,37 @@ AppScrollView {
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ScrollBar.vertical: AppScrollBar {}
 
-    component ProviderTestRow: RowLayout {
-        required property string providerKey
-        required property string buttonText
-        readonly property var probe: App.providerTestResults[providerKey] || null
-        readonly property bool testing: !!(probe && probe.status === "checking")
-        readonly property string detailText: probe ? String(probe.detail || "") : ""
-        Layout.fillWidth: true
-        spacing: 8
+    function formatBytes(value) {
+        var n = Number(value || 0)
+        if (n < 1024)
+            return Math.round(n) + " B"
+        if (n < 1024 * 1024)
+            return (n / 1024).toFixed(1) + " KB"
+        return (n / (1024 * 1024)).toFixed(1) + " MB"
+    }
 
-        AppButton {
-            text: parent.testing ? "Testing…" : parent.buttonText
-            iconName: "zap"
-            loading: parent.testing
-            enabled: !parent.testing
-            onClicked: App.testProvider(parent.providerKey)
-        }
-        StatusDot {
-            visible: parent.probe !== null && !parent.testing
-            state: !parent.probe ? "idle" : (parent.probe.status === "ok" ? "ok" : "down")
-        }
-        Text {
-            visible: parent.detailText !== ""
-            text: parent.detailText
-            textFormat: Text.PlainText
-            color: (parent.probe && parent.probe.status === "down")
-                   ? Colors.colors.warning : Colors.colors.textSecondary
-            font.family: Colors.fontFamily
-            font.pixelSize: Colors.metrics.fontCaption
-            elide: Text.ElideRight
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-        }
-        Item {
-            visible: parent.detailText === ""
-            Layout.fillWidth: true
-        }
+    function cacheSummary() {
+        var s = App.cacheStats || ({})
+        if (s.status === "disabled")
+            return "Cache disabled — enable it and save to start collecting entries"
+        if (s.status === "unavailable" || s.status === "error")
+            return "Cache unavailable" + (s.error ? " — " + s.error : "")
+        var diskEntries = (s.disk_entries === null || s.disk_entries === undefined)
+                          ? "—" : String(s.disk_entries)
+        return "Memory " + (s.memory_entries || 0) + "/" + (s.memory_limit || 0)
+               + " entries · Disk " + diskEntries + " entries · "
+               + root.formatBytes(s.disk_bytes || 0)
+               + " · " + (s.hits || 0) + " hits / " + (s.misses || 0) + " misses"
+    }
+
+    function submitAddProvider() {
+        if (addProviderCombo.currentIndex < 0
+                || addProviderCombo.currentIndex >= addProviderCombo.model.length)
+            return
+        var providerType = addProviderCombo.model[addProviderCombo.currentIndex]
+        var created = App.addProviderInstance(providerType, addProviderNameField.text)
+        if (created !== "")
+            addProviderNameField.text = ""
     }
 
     ColumnLayout {
@@ -85,49 +80,34 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             title: "Provider chain"
-            subtitle: "Tried in order. The first success wins."
+            subtitle: "Draft order — tried in order, first success wins. Save settings to apply."
 
             Repeater {
                 model: App.providers
-
-                ColumnLayout {
+                ProviderInstanceCard {
                     Layout.fillWidth: true
-                    spacing: Colors.metrics.spacing8
-
-                    ProviderRow {
-                        Layout.fillWidth: true
-                        display: (index + 1) + ". " + model.display
-                        status: model.status
-                        detail: model.detail
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Colors.metrics.spacing8
-                        AppSwitch {
-                            text: "Enabled"
-                            checked: model.enabled
-                            onToggled: App.setProviderEnabled(index, checked)
-                        }
-                        Item { Layout.fillWidth: true }
-                        IconButton {
-                            iconName: "arrow-up"
-                            tooltip: "Move up"
-                            enabled: index > 0
-                            onClicked: App.moveProviderUp(index)
-                        }
-                        IconButton {
-                            iconName: "arrow-down"
-                            tooltip: "Move down"
-                            enabled: index < App.providers.count - 1
-                            onClicked: App.moveProviderDown(index)
-                        }
-                        IconButton {
-                            iconName: "trash-2"
-                            tooltip: "Remove provider"
-                            onClicked: App.removeProvider(index)
-                        }
-                    }
+                    rowIndex: index
+                    instanceName: model.name
+                    providerType: model.providerType
+                    instanceEnabled: model.enabled
+                    endpoint: model.endpoint
+                    modelName: model.modelName
+                    keys: model.keys || []
+                    options: model.options || ({})
+                    display: model.display
+                    status: model.status
+                    detail: model.detail
                 }
+            }
+
+            Text {
+                visible: App.providers.count === 0
+                Layout.fillWidth: true
+                text: "No provider instances configured. Add one below before saving."
+                color: Colors.colors.textMuted
+                font.family: Colors.fontFamily
+                font.pixelSize: Colors.metrics.fontSmall
+                wrapMode: Text.Wrap
             }
 
             Flow {
@@ -137,16 +117,26 @@ AppScrollView {
                 AppComboBox {
                     id: addProviderCombo
                     width: Math.min(220, parent.width)
-                    model: ["google", "bing", "mymemory", "lingva", "libre", "deepl", "ollama", "openai-compat"]
+                    model: [
+                        "google", "bing", "mymemory", "lingva", "libre",
+                        "deepl", "ollama", "openai-compat"
+                    ]
                     displayFor: function(name) { return Labels.option(name) }
                 }
+                AppTextField {
+                    id: addProviderNameField
+                    width: Math.min(200, parent.width)
+                    placeholderText: "Name (optional)"
+                    onAccepted: root.submitAddProvider()
+                }
                 AppButton {
+                    id: addProviderButton
+                    objectName: "addProviderButton"
                     text: "Add provider"
                     iconName: "plus"
                     variant: "secondary"
-                    enabled: App.providerNames.indexOf(addProviderCombo.currentText) < 0
-                    onClicked: App.addProvider(
-                        addProviderCombo.model[addProviderCombo.currentIndex])
+                    enabled: addProviderCombo.currentIndex >= 0
+                    onClicked: root.submitAddProvider()
                 }
             }
         }
@@ -214,45 +204,8 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: "Google"
-            subtitle: App.providerNames.indexOf("google") >= 0
-                      ? "Active in provider chain · no setup required"
-                      : "Not in provider chain · no setup required"
-
-            ProviderTestRow {
-                providerKey: "google"
-                buttonText: "Test Google"
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
-            title: "DeepL"
-            subtitle: App.providerNames.indexOf("deepl") >= 0
-                      ? "Active in provider chain · requires an API key"
-                      : "Not in provider chain · requires an API key"
-
-            SettingRow {
-                resetKey: "deepl_api_key"
-                label: "API key"
-                description: App.secretsEncrypted
-                             ? "Encrypted at rest in config.json (config folder)"
-                             : "Stored in config.json (install 'cryptography' to encrypt)"
-                SecretField {
-                    fieldWidth: 240
-                    configKey: "deepl_api_key"
-                }
-            }
-            ProviderTestRow {
-                providerKey: "deepl"
-                buttonText: "Test DeepL"
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
             title: "Caching & throttling"
-            subtitle: "SQLite cache and delay between requests"
+            subtitle: "SQLite cache, in-memory LRU, and delay between requests"
 
             SettingRow {
                 resetKey: "use_trans_cache"
@@ -279,51 +232,77 @@ AppScrollView {
                     }
                 }
             }
-        }
 
-        Card {
-            Layout.fillWidth: true
-            title: "LLM (OpenAI-compatible)"
-            subtitle: "Covers DeepSeek / Gemini / Claude / Qwen / OpenRouter / Groq presets"
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Colors.colors.divider
+            }
 
-            SettingRow {
-                resetKey: "openai_endpoint"
-                label: "Endpoint"
-                SettingTextField {
-                    Layout.preferredWidth: 260
-                    configKey: "openai_endpoint"
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 2
+                    RowLayout {
+                        spacing: 8
+                        Text {
+                            text: "Translation cache"
+                            color: Colors.colors.textPrimary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            font.weight: Font.Medium
+                        }
+                        Badge {
+                            text: {
+                                var s = App.cacheStats || ({})
+                                if (s.status === "disabled") return "Disabled"
+                                if (s.status === "unavailable" || s.status === "error") return "Unavailable"
+                                return "Active"
+                            }
+                            tone: {
+                                var s = App.cacheStats || ({})
+                                if (s.status === "disabled") return "muted"
+                                if (s.status === "unavailable" || s.status === "error") return "warning"
+                                return "success"
+                            }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.cacheSummary()
+                        color: Colors.colors.textSecondary
+                        font.family: Colors.fontFamily
+                        font.pixelSize: Colors.metrics.fontCaption
+                        wrapMode: Text.Wrap
+                    }
                 }
-            }
-            SettingRow {
-                resetKey: "openai_api_key"
-                label: "API key"
-                description: App.secretsEncrypted
-                             ? "Encrypted at rest in config.json"
-                             : "Stored in config.json (encryption unavailable)"
-                SecretField {
-                    fieldWidth: 240
-                    configKey: "openai_api_key"
+                AppButton {
+                    text: "Refresh"
+                    iconName: "refresh-cw"
+                    variant: "ghost"
+                    compact: true
+                    onClicked: App.refreshCacheStats()
                 }
-            }
-            SettingRow {
-                resetKey: "openai_model"
-                label: "Model"
-                SettingTextField {
-                    Layout.preferredWidth: 240
-                    configKey: "openai_model"
-                    placeholderText: "e.g. deepseek-chat, gemini-2.5-flash"
+                AppButton {
+                    objectName: "clearCacheButton"
+                    text: App.cacheClearing ? "Clearing…" : "Clear cache"
+                    iconName: "trash-2"
+                    variant: "secondary"
+                    compact: true
+                    loading: App.cacheClearing
+                    enabled: !App.cacheClearing
+                    onClicked: App.clearTranslationCache()
                 }
-            }
-            ProviderTestRow {
-                providerKey: "openai-compat"
-                buttonText: "Test LLM"
             }
         }
 
         Card {
             Layout.fillWidth: true
             title: "Context & glossary"
-            subtitle: "Sent to LLM translators"
+            subtitle: "Sent to LLM translators (global fallback for all LLM instances)"
 
             SettingRow {
                 resetKey: "game_context_enabled"
@@ -428,7 +407,7 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             title: "LLM system prompt"
-            subtitle: "Applies to Ollama and OpenAI-compatible translators even when Context & glossary is off"
+            subtitle: "Fallback for Ollama and OpenAI-compatible instances without an instance-specific prompt"
 
             AppTextArea {
                 id: llmPromptField
@@ -447,111 +426,6 @@ AppScrollView {
                 onTextChanged: {
                     if (activeFocus && text !== (App.settings.values.llm_system_prompt || ""))
                         App.settings.setValue("llm_system_prompt", text)
-                }
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
-            title: "LibreTranslate"
-            subtitle: "Self-hosted or public instance"
-
-            SettingRow {
-                resetKey: "libre_host"
-                label: "Host"
-                SettingTextField {
-                    Layout.preferredWidth: 260
-                    configKey: "libre_host"
-                }
-            }
-            ProviderTestRow {
-                providerKey: "libre"
-                buttonText: "Test LibreTranslate"
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
-            title: "Lingva"
-            subtitle: "Self-hosted or public Google-scrape instance"
-
-            SettingRow {
-                resetKey: "lingva_host"
-                label: "Host"
-                SettingTextField {
-                    Layout.preferredWidth: 260
-                    configKey: "lingva_host"
-                }
-            }
-            ProviderTestRow {
-                providerKey: "lingva"
-                buttonText: "Test Lingva"
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
-            title: "Ollama"
-            subtitle: "Background-only: Crescent never starts or pulls models"
-
-            SettingRow {
-                resetKey: "ollama_host"
-                label: "Host"
-                SettingTextField {
-                    Layout.preferredWidth: 260
-                    configKey: "ollama_host"
-                }
-            }
-            SettingRow {
-                resetKey: "ollama_model"
-                label: "Model"
-                description: "Pick a discovered tag or type your own. Refresh re-scans /api/tags."
-                EditableComboBox {
-                    Layout.preferredWidth: 260
-                    placeholderText: "Pick or type a tag"
-                    model: App.ollamaModels
-                    value: App.settings.values.ollama_model
-                    onValueEdited: function(text) {
-                        App.settings.setValue("ollama_model", text)
-                    }
-                    onActivated: App.settings.setValue("ollama_model", model[currentIndex])
-                    onAccepted: App.settings.setValue("ollama_model", editText.trim())
-                }
-            }
-            RowLayout {
-                readonly property var probe: App.providerTestResults["ollama"] || null
-                readonly property bool testing: !!(probe && probe.status === "checking")
-                Layout.fillWidth: true
-                spacing: 8
-                AppButton {
-                    text: "Refresh models"
-                    iconName: "refresh-cw"
-                    onClicked: App.refreshOllamaModels()
-                }
-                AppButton {
-                    text: parent.testing ? "Testing…" : "Test Ollama"
-                    iconName: "zap"
-                    loading: parent.testing
-                    enabled: !parent.testing
-                    onClicked: App.testProvider("ollama")
-                }
-                Item { Layout.fillWidth: true }
-                Badge {
-                    Layout.maximumWidth: 220
-                    text: App.ollamaStatus
-                          ? (App.ollamaStatus.charAt(0).toUpperCase() + App.ollamaStatus.slice(1))
-                          : ""
-                    tone: App.ollamaStatus === "ready" ? "success" : "muted"
-                }
-            }
-            SettingRow {
-                resetKey: "ollama_num_predict"
-                label: "num_predict"
-                description: "Maximum tokens generated per line"
-                SettingSpinBox {
-                    configKey: "ollama_num_predict"
-                    from: 64; to: 4096; stepSize: 64
-                    Accessible.name: "Ollama num_predict"
                 }
             }
         }
