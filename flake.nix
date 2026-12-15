@@ -43,8 +43,9 @@
               pkgsStableCuda.callPackage ./nix/onnxruntime-gpu.nix { }
             else
               null;
+          lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix { };
           crescent = pkgsStable.callPackage ./nix/package.nix {
-            inherit buildId onnxruntimeGpu;
+            inherit buildId lunabridge onnxruntimeGpu;
             cudaPythonPackages = pkgsStableCuda.python312Packages;
             cudaPackages = pkgsStableCuda.cudaPackages;
           };
@@ -64,13 +65,16 @@
             withHook = true;
             withArgos = true;
           };
-          lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix { };
+          inherit lunabridge;
         };
     in
     {
       overlays.default = final: _prev: {
-        crescent = final.callPackage ./nix/package.nix { inherit buildId; };
         crescent-lunabridge = final.callPackage ./nix/lunabridge.nix { };
+        crescent = final.callPackage ./nix/package.nix {
+          inherit buildId;
+          lunabridge = final.crescent-lunabridge;
+        };
       };
 
       packages = forAllSystems mkPackages;

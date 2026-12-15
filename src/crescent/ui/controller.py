@@ -138,6 +138,7 @@ class AppController(QObject):
     dictLookupRequested = Signal(int, str)
     ankiSendRequested = Signal(int, object)
     _hookSearchReady = Signal(object)
+    _profileWatchReady = Signal(int, object)
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -304,6 +305,11 @@ class AppController(QObject):
         self._hook_threads_model = HookThreadModel(self)
         self._hook_search_results: list[dict] = []
         self._pending_hook_text: str | None = None
+        self._hook_setup_report: dict = {}
+        self._profile_autoswitch_last_sig: tuple | None = None
+        self._profile_autoswitch_busy = False
+        self._profile_autoswitch_seq = 0
+        self._profile_autoswitch_internal = False
         self._clipboard_watcher = None
         self._dict_results: list[dict] = []
         self._dict_query = ""
@@ -377,6 +383,10 @@ class AppController(QObject):
         self._history_save_timer = QTimer(self)
         self._history_save_timer.setSingleShot(True)
         self._history_save_timer.timeout.connect(self.history.save)
+        self._profile_watch_timer = QTimer(self)
+        self._profile_watch_timer.setInterval(2000)
+        self._profile_watch_timer.timeout.connect(self._trigger_profile_autoswitch)
+        self._profileWatchReady.connect(self._on_profile_autoswitch_result)
 
         self._refresh_capabilities()
         self._configure_worker()
@@ -474,6 +484,14 @@ class AppController(QObject):
         except Exception:
             pass
         return ""
+
+    @Property("QVariantMap", notify=stateChanged)
+    def hookSetupReport(self) -> dict:
+        return dict(self._hook_setup_report or {})
+
+    @Property(bool, notify=stateChanged)
+    def profileAutoSwitch(self) -> bool:
+        return bool(getattr(self.cfg, "profile_auto_switch", True))
 
     @Property("QVariantList", notify=stateChanged)
     def dictResults(self):
@@ -979,6 +997,7 @@ class AppController(QObject):
         self._resume_portal()
         self._apply_network()
         self._apply_global_hotkeys()
+        self._apply_profile_watch_timer()
         self.stateChanged.emit()
 
     @Slot()
@@ -1016,6 +1035,10 @@ class AppController(QObject):
         self._stage = "idle"
         self._timer.stop()
         self._history_save_timer.stop()
+        self._profile_watch_timer.stop()
+        self._profile_autoswitch_seq += 1
+        self._profile_autoswitch_busy = False
+        self._profile_autoswitch_last_sig = None
         self._stop_clipboard_watch()
         try:
             if self._hook is not None:
@@ -2773,6 +2796,8 @@ class AppController(QObject):
         self._apply_network()
         self._apply_global_hotkeys()
         self._refresh_capabilities()
+        self._profile_autoswitch_last_sig = None
+        self._apply_profile_watch_timer()
         self.refreshPlugins()
         self.providersChanged.emit()
         self.settingsSaved.emit()
@@ -2799,6 +2824,8 @@ class AppController(QObject):
         self._apply_network()
         self._apply_global_hotkeys()
         self._refresh_capabilities()
+        self._profile_autoswitch_last_sig = None
+        self._apply_profile_watch_timer()
         self.refreshPlugins()
         self._unmute_overlap()
         self._update_overlay_overlap()
@@ -4159,6 +4186,159 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     @Slot()
+    def refreshHookSetup(self) -> None:
+        """Revalidate LunaHook/Textractor files and refresh guidance."""
+        if self._shutdown_done:
+            return
+        self._refresh_capabilities()
+        self.stateChanged.emit()
+
+    @Slot()
+    def installBundledHookBridge(self) -> None:
+        """Copy bundled crescent-lunabridge{32,64}.exe into the user engine dir."""
+        try:
+            from ..hook.setup import install_bundled_bridge, user_engine_root
+            custom = str(getattr(self.cfg, "hook_lunahook_dir", "") or "").strip()
+            dest = Path(custom).expanduser() if custom else user_engine_root("lunahook")
+            copied = install_bundled_bridge(dest)
+            if copied:
+                self.toastRequested.emit(
+                    f"Installed bundled bridge ({len(copied)} file(s)) in {dest}")
+            else:
+                self.toastRequested.emit("No bundled bridge files found to install")
+        except Exception as e:
+            self.toastRequested.emit(f"Bridge install failed: {e}")
+        self._refresh_capabilities()
+        self.stateChanged.emit()
+
+    def _apply_profile_watch_timer(self) -> None:
+        enabled = bool(getattr(self.cfg, "profile_auto_switch", True))
+        if self.headless or self._shutdown_done or not enabled:
+            self._profile_watch_timer.stop()
+            return
+        if not self._profile_watch_timer.isActive():
+            self._profile_watch_timer.start()
+
+    @Slot(bool)
+    def setProfileAutoSwitch(self, enabled: bool) -> None:
+        val = bool(enabled)
+        if bool(getattr(self.cfg, "profile_auto_switch", True)) == val:
+            return
+        self.cfg.profile_auto_switch = val
+        try:
+            self.cfg.save()
+        except Exception:
+            pass
+        try:
+            self._settings.refresh()
+        except Exception:
+            pass
+        self._profile_autoswitch_last_sig = None
+        self._apply_profile_watch_timer()
+        self.toastRequested.emit(
+            "Profile auto-switch enabled" if val
+            else "Profile auto-switch disabled")
+        self.stateChanged.emit()
+
+    def _ordered_profiles_for_autoswitch(self) -> list[tuple[str, str]]:
+        try:
+            available = list(Profile.list_names())
+        except Exception:
+            available = []
+        ordered: list[str] = []
+        for name in list(getattr(self.cfg, "profile_order", None) or []) + available:
+            name_s = str(name or "").strip()
+            if name_s and name_s not in ordered and name_s in available:
+                ordered.append(name_s)
+        out: list[tuple[str, str]] = []
+        for name in ordered:
+            try:
+                profile = Profile.load(name)
+            except Exception:
+                continue
+            exe = str(getattr(profile, "game_exe", "") or "").strip()
+            if exe:
+                out.append((name, exe))
+        return out
+
+    def _apply_profile_autoswitch(self, processes) -> str | None:
+        """Apply one auto-switch decision to a process snapshot."""
+        if self._shutdown_done:
+            return None
+        if not bool(getattr(self.cfg, "profile_auto_switch", True)):
+            return None
+        try:
+            from ..autoswitch import match_profiles
+            mapping = self._ordered_profiles_for_autoswitch()
+            if not mapping:
+                self._profile_autoswitch_last_sig = None
+                return None
+            matches = match_profiles(mapping, processes)
+            if not matches:
+                self._profile_autoswitch_last_sig = None
+                return None
+            active = self.profile.name
+            active_match = next(
+                (m for m in matches if m.profile == active), None)
+            if active_match is not None:
+                self._profile_autoswitch_last_sig = active_match.signature
+                return None
+            target = matches[0]
+            # Never discard unsaved edits in the profile editor.
+            if self._profile_editor.dirty:
+                return None
+            if target.signature == self._profile_autoswitch_last_sig:
+                return None
+            self._profile_autoswitch_last_sig = target.signature
+            self._profile_autoswitch_internal = True
+            try:
+                self.switchProfile(target.profile)
+            finally:
+                self._profile_autoswitch_internal = False
+            names = ", ".join(target.process_names) or "running process"
+            self.toastRequested.emit(
+                f"Auto-switched profile: {target.profile} ({names})")
+            return target.profile
+        except Exception:
+            return None
+
+    def _trigger_profile_autoswitch(self) -> None:
+        """Kick off a background process scan for profile auto-switch."""
+        if self._shutdown_done or self.headless:
+            return
+        if not bool(getattr(self.cfg, "profile_auto_switch", True)):
+            return
+        if self._profile_autoswitch_busy:
+            return
+        self._profile_autoswitch_busy = True
+        self._profile_autoswitch_seq += 1
+        seq = self._profile_autoswitch_seq
+        ctrl = self
+
+        def _scan():
+            try:
+                from ..hook.wine_env import list_processes
+                procs = list_processes()[:200]
+            except Exception:
+                procs = []
+            if ctrl._shutdown_done or seq != ctrl._profile_autoswitch_seq:
+                return
+            try:
+                ctrl._profileWatchReady.emit(seq, procs)
+            except Exception:
+                pass
+
+        Thread(target=_scan, name="crescent-profile-autoswitch",
+               daemon=True).start()
+
+    @Slot(int, object)
+    def _on_profile_autoswitch_result(self, seq: int, processes) -> None:
+        self._profile_autoswitch_busy = False
+        if self._shutdown_done or seq != self._profile_autoswitch_seq:
+            return
+        self._apply_profile_autoswitch(processes)
+
+    @Slot()
     def hookListenPreload(self) -> None:
         """Start the LD_PRELOAD Unix-socket listener for --launch-hook games."""
         try:
@@ -5418,7 +5598,34 @@ class AppController(QObject):
     # ==================================================================
     # Diagnostics
     # ==================================================================
+    def _refresh_hook_setup_report(self) -> None:
+        try:
+            from ..hook.setup import build_hook_setup_report
+            report = build_hook_setup_report(
+                str(getattr(self.cfg, "hook_lunahook_dir", "") or ""),
+                str(getattr(self.cfg, "hook_textractor_dir", "") or ""),
+            )
+            self._hook_setup = report
+            self._hook_setup_report = report.to_dict()
+        except Exception as e:
+            self._hook_setup = None
+            self._hook_setup_report = {
+                "flatpak": False,
+                "sandboxed": False,
+                "lunahook": {"ok": False, "usable": False, "missing": [],
+                             "issues": [], "found": {}, "guidance_text": ""},
+                "textractor": {"ok": False, "usable": False, "missing": [],
+                               "issues": [], "found": {}, "guidance_text": ""},
+                "bundled_bridge": {},
+                "ready": False,
+                "summary": f"Hook setup check failed: {e}",
+                "flatpak_guidance": {},
+                "flatpak_guidance_text": "",
+                "guidance_text": "",
+            }
+
     def _refresh_capabilities(self) -> None:
+        self._refresh_hook_setup_report()
         from ..ocr.manga import MangaOcrEngine
         from ..ocr.rapid import RapidOcrEngine, runtime_providers
         try:
@@ -5532,32 +5739,59 @@ class AppController(QObject):
         try:
             from ..hook.frida_backend import FridaBackend, read_ptrace_scope
             from ..hook.preload_backend import find_preload_library
-            from ..hook.wine_env import discover_wine_engines
 
             preload_lib = find_preload_library()
             frida_ok = FridaBackend().available()
             wine_bin = shutil.which("wine") or shutil.which("wine64")
-            engines = discover_wine_engines(
-                str(getattr(self.cfg, "hook_lunahook_dir", "") or ""),
-                str(getattr(self.cfg, "hook_textractor_dir", "") or ""),
-            )
-            luna = engines["lunahook"]
-            luna_ok = bool((luna["host32"] and luna["bridge32"]) or (luna["host64"] and luna["bridge64"]))
-            tr = engines["textractor"]
-            tr_ok = bool(tr["cli32"] or tr["cli64"])
+            setup = self._hook_setup_report or {}
+            flatpak = bool(setup.get("flatpak"))
+            flatpak_hint = str(setup.get("flatpak_guidance_text") or "")
+            luna = setup.get("lunahook") or {}
+            tr = setup.get("textractor") or {}
+            luna_files_ok = bool(luna.get("ok"))
+            tr_files_ok = bool(tr.get("ok"))
+            luna_ok = bool(luna.get("usable")) and not flatpak
+            tr_ok = bool(tr.get("usable")) and not flatpak
+            if flatpak:
+                luna_detail = "Blocked by Flatpak sandbox"
+                tr_detail = "Blocked by Flatpak sandbox"
+                proton_detail = "Blocked by Flatpak sandbox"
+                preload_detail = "Blocked by Flatpak sandbox"
+                frida_detail = "Blocked by Flatpak sandbox"
+                luna_hint = tr_hint = proton_hint = flatpak_hint
+            else:
+                if luna_ok:
+                    luna_detail = "Ready"
+                elif luna_files_ok and not wine_bin:
+                    luna_detail = "Files OK; Wine missing"
+                else:
+                    luna_detail = "Not configured"
+                if tr_ok:
+                    tr_detail = "Ready"
+                elif tr_files_ok and not wine_bin:
+                    tr_detail = "Files OK; Wine missing"
+                else:
+                    tr_detail = "Not configured"
+                proton_detail = wine_bin or "Not installed"
+                preload_detail = (
+                    str(preload_lib) if preload_lib
+                    else ("Available" if (shutil.which("cc") or shutil.which("gcc")) else "Not available"))
+                frida_detail = "Installed" if frida_ok else "Not installed"
+                luna_hint = str(luna.get("guidance_text") or "") if not luna_ok else ""
+                tr_hint = str(tr.get("guidance_text") or "") if not tr_ok else ""
+                proton_hint = ""
             ptrace = read_ptrace_scope()
             self._capabilities.extend([
-                {"name": "Hook: LD_PRELOAD", "ok": preload_lib is not None or bool(shutil.which("cc") or shutil.which("gcc")), "tier": "optional",
-                 "detail": str(preload_lib) if preload_lib else ("Available" if (shutil.which("cc") or shutil.which("gcc")) else "Not available"),
-                 "hint": ""},
-                {"name": "Hook: Frida", "ok": frida_ok, "tier": "optional",
-                 "detail": "Installed" if frida_ok else "Not installed", "hint": ""},
-                {"name": "Hook: Proton", "ok": bool(wine_bin), "tier": "optional",
-                 "detail": wine_bin or "Not installed", "hint": ""},
+                {"name": "Hook: LD_PRELOAD", "ok": (not flatpak) and (preload_lib is not None or bool(shutil.which("cc") or shutil.which("gcc"))), "tier": "optional",
+                 "detail": preload_detail, "hint": flatpak_hint if flatpak else ""},
+                {"name": "Hook: Frida", "ok": (not flatpak) and frida_ok, "tier": "optional",
+                 "detail": frida_detail, "hint": flatpak_hint if flatpak else ""},
+                {"name": "Hook: Proton", "ok": (not flatpak) and bool(wine_bin), "tier": "optional",
+                 "detail": proton_detail, "hint": proton_hint},
                 {"name": "Hook: LunaHook", "ok": luna_ok, "tier": "optional",
-                 "detail": "Ready" if luna_ok else "Not configured", "hint": ""},
+                 "detail": luna_detail, "hint": luna_hint},
                 {"name": "Hook: TextractorCLI", "ok": tr_ok, "tier": "optional",
-                 "detail": "Ready" if tr_ok else "Not configured", "hint": ""},
+                 "detail": tr_detail, "hint": tr_hint},
                 {"name": "Linux ptrace_scope", "ok": ptrace in (None, 0), "tier": "optional",
                  "detail": f"Restricted (ptrace_scope={ptrace})" if (ptrace is not None and ptrace >= 1) else "Unrestricted",
                  "hint": ""},
@@ -5592,6 +5826,40 @@ class AppController(QObject):
         ]
         for cap in self._capabilities:
             lines.append(f"  [{'ok' if cap['ok'] else '--'}] {cap['name']}: {cap['detail']}")
+        hook_setup = self._hook_setup_report or {}
+        if hook_setup:
+            lines.append("")
+            lines.append("Hook setup:")
+            lines.append(
+                f"  Flatpak sandbox: {'yes' if hook_setup.get('flatpak') else 'no'}")
+            if hook_setup.get("flatpak"):
+                for guidance_line in str(
+                        hook_setup.get("flatpak_guidance_text") or "").splitlines():
+                    lines.append(f"  {guidance_line}")
+            for label, key in (("LunaHook", "lunahook"),
+                               ("TextractorCLI", "textractor")):
+                item = hook_setup.get(key) or {}
+                if item.get("usable"):
+                    state = "ready"
+                elif item.get("ok"):
+                    state = "files present (Wine unavailable)"
+                else:
+                    state = "missing or invalid"
+                if hook_setup.get("flatpak") and item.get("ok"):
+                    state += " (blocked in Flatpak)"
+                lines.append(f"  {label}: {state}")
+                missing = item.get("missing") or []
+                if missing:
+                    lines.append("    missing: " + ", ".join(str(p) for p in missing))
+                for issue in item.get("issues") or []:
+                    detail = issue.get("detail") if isinstance(issue, dict) else str(issue)
+                    if detail:
+                        lines.append(f"    issue: {detail}")
+            bundled = hook_setup.get("bundled_bridge") or {}
+            if bundled:
+                lines.append(
+                    "  Bundled bridge: "
+                    + ", ".join(f"{k}={v}" for k, v in sorted(bundled.items())))
         lines.append("")
         try:
             tm_stats = self.translation_memory.stats()

@@ -362,15 +362,40 @@ def build_in_prefix_command(
     return argv, env
 
 
+def bundled_lunabridge_dirs() -> list[Path]:
+    """Return packaged locations that may ship crescent-lunabridge{32,64}.exe."""
+    candidates: list[str] = []
+    bridge_env = (os.environ.get("CRESCENT_LUNABRIDGE_DIR") or "").strip()
+    if bridge_env:
+        candidates.append(bridge_env)
+    for raw in (os.environ.get("XDG_DATA_DIRS") or "").split(":"):
+        raw = raw.strip()
+        if raw:
+            candidates.append(str(Path(raw) / "crescent" / "lunabridge"))
+    candidates.extend((
+        "/app/share/crescent/lunabridge",
+        "/usr/local/share/crescent/lunabridge",
+        "/usr/share/crescent/lunabridge",
+    ))
+    out: list[Path] = []
+    seen: set[str] = set()
+    for raw in candidates:
+        key = os.path.normpath(raw)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(Path(raw).expanduser())
+    return out
+
+
 def _engine_search_roots(custom_dir: str, subdir: str) -> list[Path]:
     roots: list[Path] = []
     if custom_dir and custom_dir.strip():
         roots.append(Path(custom_dir).expanduser())
     xdg_data = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share")))
     roots.append(xdg_data / "crescent" / "hook-engines" / subdir)
-    bridge_env = (os.environ.get("CRESCENT_LUNABRIDGE_DIR") or "").strip()
-    if bridge_env and subdir == "lunahook":
-        roots.append(Path(bridge_env))
+    if subdir == "lunahook":
+        roots.extend(bundled_lunabridge_dirs())
     return roots
 
 

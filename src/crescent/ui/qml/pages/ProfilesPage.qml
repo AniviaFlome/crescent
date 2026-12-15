@@ -1365,6 +1365,200 @@ Item {
                             placeholderText: "Memo for this profile"
                             Component.onCompleted: syncText(App.gameNotes, true)
                         }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Colors.colors.divider
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                text: "Hook engine setup"
+                                color: Colors.colors.textPrimary
+                                font.family: Colors.fontFamily
+                                font.pixelSize: Colors.metrics.fontBody
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                            }
+                            AppButton {
+                                objectName: "hookSetupRefreshButton"
+                                text: "Revalidate"
+                                variant: "ghost"
+                                compact: true
+                                onClicked: App.refreshHookSetup()
+                            }
+                            AppButton {
+                                objectName: "hookSetupInstallBridgeButton"
+                                text: "Install bundled bridge"
+                                variant: "secondary"
+                                compact: true
+                                visible: !!(App.hookSetupReport.bundled_bridge
+                                           && (App.hookSetupReport.bundled_bridge.bridge32
+                                               || App.hookSetupReport.bundled_bridge.bridge64))
+                                onClicked: App.installBundledHookBridge()
+                            }
+                        }
+                        Text {
+                            text: App.hookSetupReport.summary || "Checking hook engines…"
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontSmall
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Banner {
+                            objectName: "hookSetupFlatpakBanner"
+                            visible: !!App.hookSetupReport.flatpak
+                            tone: "warning"
+                            text: App.hookSetupReport.flatpak
+                                  ? ((App.hookSetupReport.flatpak_guidance
+                                      && App.hookSetupReport.flatpak_guidance.summary)
+                                     ? App.hookSetupReport.flatpak_guidance.summary
+                                     : "Flatpak sandbox limitation")
+                                  : ""
+                        }
+                        Text {
+                            objectName: "hookSetupFlatpakGuidance"
+                            visible: !!App.hookSetupReport.flatpak
+                            text: App.hookSetupReport.flatpak_guidance_text || ""
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "hookSetupLunaMissing"
+                            visible: !!(App.hookSetupReport.lunahook
+                                        && App.hookSetupReport.lunahook.missing
+                                        && App.hookSetupReport.lunahook.missing.length > 0)
+                            text: App.hookSetupReport.lunahook
+                                  ? ("LunaHook missing:\n" + (App.hookSetupReport.lunahook.missing_text || ""))
+                                  : ""
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "hookSetupLunaIssues"
+                            visible: !!(App.hookSetupReport.lunahook
+                                        && App.hookSetupReport.lunahook.issues_text
+                                        && App.hookSetupReport.lunahook.issues_text.length > 0)
+                            text: App.hookSetupReport.lunahook
+                                  ? (App.hookSetupReport.lunahook.issues_text || "")
+                                  : ""
+                            color: Colors.colors.warning
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "hookSetupLunaGuidance"
+                            visible: !!(App.hookSetupReport.lunahook
+                                        && !App.hookSetupReport.lunahook.ok
+                                        && App.hookSetupReport.lunahook.guidance_text
+                                        && App.hookSetupReport.lunahook.guidance_text.length > 0)
+                            text: App.hookSetupReport.lunahook
+                                  ? (App.hookSetupReport.lunahook.guidance_text || "")
+                                  : ""
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "hookSetupTextractorMissing"
+                            visible: !!(App.hookSetupReport.textractor
+                                        && App.hookSetupReport.textractor.missing
+                                        && App.hookSetupReport.textractor.missing.length > 0)
+                            text: App.hookSetupReport.textractor
+                                  ? ("TextractorCLI missing:\n" + (App.hookSetupReport.textractor.missing_text || ""))
+                                  : ""
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "hookSetupTextractorIssues"
+                            visible: !!(App.hookSetupReport.textractor
+                                        && App.hookSetupReport.textractor.issues_text
+                                        && App.hookSetupReport.textractor.issues_text.length > 0)
+                            text: App.hookSetupReport.textractor
+                                  ? (App.hookSetupReport.textractor.issues_text || "")
+                                  : ""
+                            color: Colors.colors.warning
+                            font.family: Colors.monoFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            objectName: "hookSetupTextractorGuidance"
+                            visible: !!(App.hookSetupReport.textractor
+                                        && !App.hookSetupReport.textractor.ok
+                                        && App.hookSetupReport.textractor.guidance_text
+                                        && App.hookSetupReport.textractor.guidance_text.length > 0)
+                            text: App.hookSetupReport.textractor
+                                  ? (App.hookSetupReport.textractor.guidance_text || "")
+                                  : ""
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    text: "Auto-switch profile for running games"
+                                    color: Colors.colors.textPrimary
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontSmall
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: "Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits)."
+                                    color: Colors.colors.textMuted
+                                    font.family: Colors.fontFamily
+                                    font.pixelSize: Colors.metrics.fontCaption
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            AppSwitch {
+                                id: profileAutoSwitchToggle
+                                objectName: "profileAutoSwitchToggle"
+                                Accessible.name: "Auto-switch profile for running games"
+                                function sync() {
+                                    if (checked !== App.profileAutoSwitch)
+                                        checked = App.profileAutoSwitch
+                                }
+                                Component.onCompleted: sync()
+                                onToggled: {
+                                    if (checked !== App.profileAutoSwitch)
+                                        App.setProfileAutoSwitch(checked)
+                                }
+                                Connections {
+                                    target: App
+                                    function onStateChanged() {
+                                        profileAutoSwitchToggle.sync()
+                                    }
+                                }
+                            }
+                        }
                     }
                     Card {
                         Layout.fillWidth: true

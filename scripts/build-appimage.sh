@@ -39,6 +39,35 @@ cp -r src/crescent "$APPDIR/usr/lib/crescent/" 2>/dev/null || true
 if command -v cc >/dev/null 2>&1 && [ -f csrc/crescent_hook_preload.c ]; then
   cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o "$APPDIR/usr/lib/crescent/libcrescent_hook.so" || true
 fi
+# Bundle the Windows LunaHook JSON-lines bridge executables (32/64-bit).
+BRIDGE_DIR="$APPDIR/usr/share/crescent/lunabridge"
+mkdir -p "$BRIDGE_DIR"
+if [ -f csrc/crescent_lunabridge.c ] \
+   && command -v i686-w64-mingw32-gcc >/dev/null 2>&1 \
+   && command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+  i686-w64-mingw32-gcc -O2 -Wall -Wextra csrc/crescent_lunabridge.c \
+    -o "$BRIDGE_DIR/crescent-lunabridge32.exe"
+  x86_64-w64-mingw32-gcc -O2 -Wall -Wextra csrc/crescent_lunabridge.c \
+    -o "$BRIDGE_DIR/crescent-lunabridge64.exe"
+elif [ -n "${CRESCENT_LUNABRIDGE_DIR:-}" ] \
+   && [ -f "$CRESCENT_LUNABRIDGE_DIR/crescent-lunabridge32.exe" ] \
+   && [ -f "$CRESCENT_LUNABRIDGE_DIR/crescent-lunabridge64.exe" ]; then
+  cp -f "$CRESCENT_LUNABRIDGE_DIR/crescent-lunabridge32.exe" "$BRIDGE_DIR/"
+  cp -f "$CRESCENT_LUNABRIDGE_DIR/crescent-lunabridge64.exe" "$BRIDGE_DIR/"
+elif [ -f result/share/crescent/lunabridge/crescent-lunabridge32.exe ] \
+   && [ -f result/share/crescent/lunabridge/crescent-lunabridge64.exe ]; then
+  cp -f result/share/crescent/lunabridge/crescent-lunabridge{32,64}.exe "$BRIDGE_DIR/"
+elif command -v nix >/dev/null 2>&1; then
+  BRIDGE_OUT="$(nix build --no-link --print-out-paths .#packages.x86_64-linux.lunabridge 2>/dev/null | tail -n1 || true)"
+  if [ -n "$BRIDGE_OUT" ] \
+     && [ -f "$BRIDGE_OUT/share/crescent/lunabridge/crescent-lunabridge32.exe" ] \
+     && [ -f "$BRIDGE_OUT/share/crescent/lunabridge/crescent-lunabridge64.exe" ]; then
+    cp -f "$BRIDGE_OUT/share/crescent/lunabridge/crescent-lunabridge"{32,64}.exe "$BRIDGE_DIR/"
+  fi
+fi
+if [ ! -f "$BRIDGE_DIR/crescent-lunabridge32.exe" ] || [ ! -f "$BRIDGE_DIR/crescent-lunabridge64.exe" ]; then
+  echo "WARN: crescent-lunabridge32/64.exe not found; install gcc-mingw-w64 or set CRESCENT_LUNABRIDGE_DIR" >&2
+fi
 mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 cp assets/crescent.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/crescent.svg"
 cp assets/crescent.svg "$APPDIR/crescent.svg"
@@ -191,6 +220,7 @@ LIB="\$HERE/../lib"
 unset PYTHONHOME
 export PYTHONPATH="\$LIB/crescent:\${PYTHONPATH:-}"
 export CRESCENT_HOOK_PRELOAD_LIB="\${CRESCENT_HOOK_PRELOAD_LIB:-\$LIB/crescent/libcrescent_hook.so}"
+export CRESCENT_LUNABRIDGE_DIR="\${CRESCENT_LUNABRIDGE_DIR:-\$HERE/../share/crescent/lunabridge}"
 export CRESCENT_BUILD_ID="\${CRESCENT_BUILD_ID:-$BUILD_ID}"
 export QT_QPA_PLATFORM="\${QT_QPA_PLATFORM:-wayland;xcb}"
 if [ -x "\$LIB/ld-linux-x86-64.so.2" ] && [ -x "\$HERE/python3.12" ]; then

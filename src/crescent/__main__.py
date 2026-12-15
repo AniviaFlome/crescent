@@ -283,6 +283,24 @@ def _engines() -> int:
         print(f"portal error: {info['error']}")
     if not info["typelibs"]:
         print("portal hint: Gst-1.0.typelib not found on GI_TYPELIB_PATH")
+    try:
+        from .config import AppConfig
+        from .hook.setup import build_hook_setup_report
+        cfg = AppConfig.load()
+        report = build_hook_setup_report(
+            str(getattr(cfg, "hook_lunahook_dir", "") or ""),
+            str(getattr(cfg, "hook_textractor_dir", "") or ""),
+        )
+        print(f"hook setup: {report.summary()} flatpak={report.flatpak}")
+        for label, item in (("lunahook", report.lunahook),
+                            ("textractor", report.textractor)):
+            if item.get("missing"):
+                print(f"hook {label} missing: " + ", ".join(item["missing"]))
+            if item.get("issues"):
+                print(f"hook {label} issues: " + "; ".join(
+                    str(i.get("detail") or "") for i in item["issues"]))
+    except Exception as exc:
+        print(f"hook setup: unavailable ({exc})")
     return 0
 
 

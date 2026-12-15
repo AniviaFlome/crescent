@@ -21,6 +21,7 @@
   tesseract,
   xorg,
   noto-fonts-cjk-sans,
+  lunabridge,
   cudaSupport ? config.cudaSupport,
   withManga ? false,
   withTesseract ? false,
@@ -101,6 +102,7 @@ py.buildPythonApplication (finalAttrs: {
       ../LICENSE
       ../src
       ../csrc/crescent_hook_preload.c
+      ../csrc/crescent_lunabridge.c
       ../assets
       ../tests
       ../scripts/benchmark.py
@@ -158,6 +160,10 @@ py.buildPythonApplication (finalAttrs: {
 
   postInstall = ''
     install -Dm755 libcrescent_hook.so $out/lib/crescent/libcrescent_hook.so
+    install -Dm755 ${lunabridge}/share/crescent/lunabridge/crescent-lunabridge32.exe \
+      $out/share/crescent/lunabridge/crescent-lunabridge32.exe
+    install -Dm755 ${lunabridge}/share/crescent/lunabridge/crescent-lunabridge64.exe \
+      $out/share/crescent/lunabridge/crescent-lunabridge64.exe
     install -Dm644 assets/crescent.svg $out/share/icons/hicolor/scalable/apps/crescent.svg
     install -Dm644 assets/crescent.desktop $out/share/applications/io.github.aniviaflome.Crescent.desktop
     install -Dm644 assets/io.github.aniviaflome.Crescent.metainfo.xml $out/share/metainfo/io.github.aniviaflome.Crescent.metainfo.xml
@@ -175,6 +181,7 @@ py.buildPythonApplication (finalAttrs: {
       --set-default QT_QUICK_BACKEND software
       --set-default QT_QUICK_CONTROLS_STYLE Basic
       --set-default CRESCENT_HOOK_PRELOAD_LIB "$out/lib/crescent/libcrescent_hook.so"
+      --set-default CRESCENT_LUNABRIDGE_DIR "$out/share/crescent/lunabridge"
       --set-default FONTCONFIG_FILE "${fontsConf}"
       --set CRESCENT_BUILD_ID "${buildId}"
       --unset QT_STYLE_OVERRIDE

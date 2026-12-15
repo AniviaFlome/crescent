@@ -1320,6 +1320,9 @@ class AppConfig:
     hook_ws_url: str = "ws://127.0.0.1:6677"
     hook_auto_reselect: bool = True
     hook_skip_ocr_when_attached: bool = True
+    # Watch running processes and auto-switch to a profile whose game_exe
+    # matches; users can opt out from Profiles > Game & Hooks.
+    profile_auto_switch: bool = True
 
     def __post_init__(self) -> None:
         self._provider_diagnostics = list(
@@ -1703,8 +1706,33 @@ class AppConfig:
             warnings.append(
                 f"unknown config field {key!r} ignored (legacy compatibility)")
         for k, v in data.items():
-            if k in valid_fields and k != "providers":
+            if k not in valid_fields or k == "providers":
+                continue
+            default = getattr(cfg, k)
+            try:
+                if isinstance(default, bool):
+                    if isinstance(v, str):
+                        parsed = _opt_bool(v)
+                        if parsed is None:
+                            continue
+                        v = parsed
+                    else:
+                        v = bool(v)
+                elif isinstance(default, int) and not isinstance(v, bool):
+                    v = int(v)
+                elif isinstance(default, float) and not isinstance(v, bool):
+                    v = float(v)
+                elif isinstance(default, list):
+                    if isinstance(v, str):
+                        v = [s.strip() for s in v.split(",") if s.strip()]
+                    elif not isinstance(v, list):
+                        continue
+                    v = [str(x) for x in v]
+                elif isinstance(default, str) and not isinstance(v, str):
+                    continue
                 setattr(cfg, k, v)
+            except (TypeError, ValueError):
+                continue
         if isinstance(cfg.translators, str):
             cfg.translators = [
                 s.strip() for s in cfg.translators.split(",") if s.strip()]

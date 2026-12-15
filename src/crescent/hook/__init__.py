@@ -14,6 +14,13 @@ from .preload_backend import (
     launch_with_hook,
 )
 from .proc_backend import ProcMemBackend, scan_process_memory, search_text_in_memory
+from .setup import (
+    SetupReport,
+    build_hook_setup_report,
+    detect_flatpak,
+    flatpak_guidance,
+    install_bundled_bridge,
+)
 from .threads import ThreadRegistry, compute_signature, compute_thread_id
 from .wine_env import (
     build_in_prefix_command,
@@ -39,16 +46,21 @@ __all__ = [
     "PreloadSocketBackend",
     "ProcMemBackend",
     "ProcessInfo",
+    "SetupReport",
     "TextractorCliBackend",
     "ThreadRegistry",
     "WebSocketHookBackend",
+    "build_hook_setup_report",
     "build_in_prefix_command",
     "compute_signature",
     "compute_thread_id",
+    "detect_flatpak",
     "discover_wine_engines",
     "ensure_preload_library",
     "find_preload_library",
+    "flatpak_guidance",
     "inspect_process",
+    "install_bundled_bridge",
     "launch_with_hook",
     "list_processes",
     "parse_hook_code",

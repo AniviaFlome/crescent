@@ -53,6 +53,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
+            gcc-mingw-w64-i686 \
+            gcc-mingw-w64-x86-64 \
             patchelf \
             file \
             desktop-file-utils \
