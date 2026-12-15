@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .. import APP_ID
+from ..logging_setup import install_exception_hooks, setup_logging
 
 
 def _desktop_exec() -> str:
@@ -39,29 +40,64 @@ def _desktop_exec() -> str:
     return f"{q_exe} -m crescent"
 
 
-def _desktop_entry_text() -> str:
+def _desktop_entry_text(exec_cmd: str | None = None) -> str:
+    exe = exec_cmd or _desktop_exec()
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=Crescent\n"
+        "GenericName=Game Translator\n"
         "Comment=Linux LunaTranslator alternative (OCR-first)\n"
-        f"Exec={_desktop_exec()}\n"
+        f"Exec={exe}\n"
         "Icon=crescent\n"
-        "Categories=Utility;\n"
+        "Terminal=false\n"
+        "Categories=Utility;Game;\n"
+        "Keywords=translate;translator;OCR;game;visual novel;overlay;LunaTranslator;\n"
         f"StartupWMClass={APP_ID}\n"
+        "StartupNotify=true\n"
+        "X-Crescent-Owned=true\n"
+        "Actions=CaptureOnce;ToggleOverlay;\n"
+        "\n"
+        "[Desktop Action CaptureOnce]\n"
+        "Name=Capture and translate once\n"
+        f"Exec={exe} --ocr-once\n"
+        "\n"
+        "[Desktop Action ToggleOverlay]\n"
+        "Name=Toggle overlay\n"
+        f"Exec={exe} --toggle-overlay\n"
     )
 
 
-def _ensure_user_desktop_file() -> None:
-    """Install ~/.local/share/applications/<APP_ID>.desktop if missing.
+def _package_desktop_entry_exists() -> bool:
+    """True when an installed package already provides our desktop entry."""
+    dirs = [p for p in (os.environ.get("XDG_DATA_DIRS") or "").split(":") if p]
+    default_dirs = ["/usr/local/share", "/usr/share"]
+    rel = Path("applications") / f"{APP_ID}.desktop"
+    seen: set[str] = set()
+    for raw in [*dirs, *default_dirs]:
+        if raw in seen:
+            continue
+        seen.add(raw)
+        try:
+            if (Path(raw) / rel).is_file():
+                return True
+        except OSError:
+            continue
+    return False
 
-    The xdg-desktop-portal daemon resolves the host app-id on the *host* side
-    (requiring a valid reverse-DNS desktop entry id on xdg-desktop-portal >=
-    1.20), so the nix store's share/applications desktop entry is invisible to
-    it. A user-level desktop file lets the portal (and launchers) resolve the
-    id. Best-effort: never break startup over this.
+
+def _ensure_user_desktop_file() -> None:
+    """Install a user desktop entry only when no packaged entry exists.
+
+    xdg-desktop-portal resolves app ids through a host-visible .desktop file.
+    Package installs (Nix, Flatpak, distro packages) already ship the shared
+    entry; in that case we must not shadow it with a hand-written user file.
+    Dev checkouts and loose launches still get an owned entry so portal
+    registration works. Foreign user entries are never clobbered.
     """
     try:
+        if _package_desktop_entry_exists():
+            return
         entry = _desktop_entry_text()
         target = Path.home() / ".local" / "share" / "applications" / f"{APP_ID}.desktop"
         try:
@@ -69,20 +105,21 @@ def _ensure_user_desktop_file() -> None:
                 return
         except OSError:
             pass
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # Don't clobber a foreign entry: only write when missing or when it
-        # already looks like ours (same Exec/StartupWMClass).
+        existing = ""
         try:
             if target.is_file():
                 existing = target.read_text(encoding="utf-8", errors="replace")
-                if f"StartupWMClass={APP_ID}" not in existing and "crescent" not in existing.lower():
-                    return
         except OSError:
-            pass
-        try:
-            target.write_text(entry, encoding="utf-8")
-        except OSError:
-            pass
+            existing = ""
+        owned = (
+            "X-Crescent-Owned=true" in existing
+            or f"StartupWMClass={APP_ID}" in existing
+            or "crescent" in existing.lower()
+        )
+        if existing and not owned:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(entry, encoding="utf-8")
     except Exception:
         pass
 
@@ -192,10 +229,27 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
             dump: bool = False, page: int | None = None,
             settings_page: int | None = None) -> int:
     gui_mode = not (headless or screenshot_path or dump)
+    if gui_mode:
+        # Single instance: a second GUI launch raises the running window and
+        # exits before creating another QApplication/engine.
+        try:
+            from ..ipc import send_command
+            already_running, _detail = send_command("activate", timeout=0.5)
+            if already_running:
+                return 0
+        except Exception:
+            pass
     if not gui_mode:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         os.environ.setdefault("QT_QUICK_BACKEND", "software")
         os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
+
+    # Structured rotating file logging (task 1.2)
+    try:
+        setup_logging()
+        install_exception_hooks()
+    except Exception:
+        pass  # best-effort; do not break startup
 
     from PySide6.QtCore import Qt, QTimer, QUrl
     from PySide6.QtGui import QGuiApplication
@@ -291,6 +345,26 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         controller.shutdown()
         return 1
 
+    def _show_main_window() -> None:
+        try:
+            objects = engine.rootObjects()
+            if not objects:
+                return
+            window = objects[0]
+            from PySide6.QtGui import QWindow
+            if window.visibility() == QWindow.Visibility.Minimized:
+                window.showNormal()
+            else:
+                window.show()
+            raiser = getattr(window, "raise_", None) or getattr(window, "raise", None)
+            if callable(raiser):
+                raiser()
+            window.requestActivate()
+        except Exception:
+            pass
+
+    controller.activateRequested.connect(_show_main_window)
+
     if page is not None:
         controller.setCurrentPage(page)
     if settings_page is not None:
@@ -358,13 +432,18 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     ipc_server = None
     if gui_mode:
         try:
-            from ..ipc import IpcServer
+            from ..ipc import IpcServer, send_command
             ipc_server = IpcServer(controller)
             if ipc_server.start():
                 app._crescent_ipc = ipc_server
                 app.aboutToQuit.connect(ipc_server.close)
             else:
                 ipc_server = None
+                # Startup raced a first instance; hand off and exit cleanly.
+                still_running, _detail = send_command("activate", timeout=0.5)
+                if still_running:
+                    controller.shutdown()
+                    return 0
         except Exception:
             ipc_server = None
 

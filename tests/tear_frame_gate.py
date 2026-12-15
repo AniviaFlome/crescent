@@ -18,8 +18,7 @@ if str(ROOT / "src") not in sys.path:
 
 import numpy as np
 
-from crescent.frame_gate import FrameGate, change_similarity, frame_similarity
-
+from crescent.frame_gate import FrameGate, change_similarity
 
 FRAMES = ("A", "B", "C")
 STABLE_TICKS = 2

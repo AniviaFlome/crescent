@@ -92,6 +92,7 @@ class AppController(QObject):
     shortcutsChanged = Signal()
     minimizeRequested = Signal()
     toggleWindowRequested = Signal()
+    activateRequested = Signal()
     quitRequested = Signal()
     trayChanged = Signal()
 
@@ -3073,6 +3074,11 @@ class AppController(QObject):
         self.toggleWindowRequested.emit()
 
     @Slot()
+    def requestActivate(self) -> None:
+        """Raise and focus the running main window (second launch / IPC)."""
+        self.activateRequested.emit()
+
+    @Slot()
     def quitApp(self) -> None:
         """Quit through the app bootstrap so teardown stays in one place."""
         self.quitRequested.emit()
@@ -3098,6 +3104,34 @@ class AppController(QObject):
         self._refresh_capabilities()
         self.stateChanged.emit()
         self.copyText(self._diagnostics_report)
+
+    @Slot()
+    def exportDiagnostics(self) -> None:
+        """Export a redacted diagnostics ZIP to a user-chosen save path."""
+        from datetime import datetime
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from ..logging_setup import export_diagnostics
+
+        default_name = f"crescent-diagnostics-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
+        path, _ = QFileDialog.getSaveFileName(
+            None,
+            "Export Diagnostics Bundle",
+            str(Path.home() / default_name),
+            "ZIP Archive (*.zip)",
+        )
+        if not path:
+            return
+        try:
+            self._refresh_capabilities()
+            zip_path = export_diagnostics(
+                zip_path=Path(path),
+                diagnostics_text=self._diagnostics_report,
+            )
+            self.toastRequested.emit(f"Diagnostics exported → {zip_path.name}")
+        except Exception as exc:
+            self.toastRequested.emit(f"Diagnostics export failed: {exc}")
 
     @Slot()
     def skipOnboarding(self) -> None:

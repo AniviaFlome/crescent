@@ -191,6 +191,12 @@ class IpcServer:
         if c == "toggle-window":
             ctrl.toggleWindow()
             return True, "toggled"
+        if c == "activate":
+            fn = getattr(ctrl, "requestActivate", None)
+            if callable(fn):
+                fn()
+                return True, "activated"
+            return False, "activate unavailable"
         if c == "hook-listen-preload":
             ctrl.hookListenPreload()
             return True, "listening"

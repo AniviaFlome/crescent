@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.aniviaflome.Crescent</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Crescent</name>
+  <summary>Linux-native, OCR-first game translator</summary>
+  <developer id="io.github.aniviaflome">
+    <name>AniviaFlome</name>
+  </developer>
+  <description>
+    <p>
+      Crescent is a Linux-native, OCR-first game translator for Steam Proton,
+      Wine, emulators, and native Linux games on Wayland and X11. It captures a
+      selected game region, recognizes on-screen text with local OCR, and shows
+      translations in a click-through overlay above the game.
+    </p>
+    <p>
+      Features include portal and grim/mss capture, RapidOCR with optional
+      MangaOCR and Tesseract engines, multiple online and local translation
+      providers with fallback chains and glossaries, text hooking backends,
+      history export, dictionary lookup, AnkiConnect, and text-to-speech.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.aniviaflome.Crescent.desktop</launchable>
+  <provides>
+    <binary>crescent</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+    <category>Game</category>
+  </categories>
+  <keywords>
+    <keyword>translate</keyword>
+    <keyword>translator</keyword>
+    <keyword>OCR</keyword>
+    <keyword>game</keyword>
+    <keyword>visual novel</keyword>
+    <keyword>overlay</keyword>
+    <keyword>LunaTranslator</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/AniviaFlome/crescent</url>
+  <url type="bugtracker">https://github.com/AniviaFlome/crescent/issues</url>
+  <url type="vcs-browser">https://github.com/AniviaFlome/crescent</url>
+  <releases>
+    <release version="0.1.0" date="2026-11-26">
+      <description>
+        <p>Initial public release with OCR-first capture, translation providers, overlays, and text hooks.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

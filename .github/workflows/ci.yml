@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -27,14 +30,18 @@ jobs:
         run: ruff check src tests scripts
 
   test:
-    name: Tests & QML smoke
+    name: Tests & QML smoke (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install headless Qt & font dependencies
         run: |
@@ -65,7 +72,7 @@ jobs:
             'opencv-python-headless>=4.8'
           python -m pip install --no-deps --upgrade --force-reinstall 'opencv-python-headless>=4.8'
 
-      - name: Run pytest
+      - name: Run fast pytest suite
         run: python -m pytest tests/ -q
 
       - name: Run offscreen QML smoke & CLI checks
@@ -77,3 +84,48 @@ jobs:
           python -m crescent --version
           python -m crescent --help-engines
           python -m crescent --ui-smoke
+
+  slow:
+    name: Slow benchmark smoke
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and benchmark dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]' \
+            'rapidocr-onnxruntime==1.4.4' \
+            'onnxruntime>=1.17' \
+            'opencv-python-headless>=4.8'
+          python -m pip install --no-deps --upgrade --force-reinstall 'opencv-python-headless>=4.8'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - name: Run slow benchmark test (opt-in)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QML_DISABLE_DISK_CACHE: "1"
+        run: python -m pytest -m slow tests/test_benchmark_script.py -q
+
+  nix:
+    name: Nix flake check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Run Nix flake checks
+        run: nix flake check --print-build-logs

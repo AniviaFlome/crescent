@@ -505,4 +505,7 @@ ignore = [
 [tool.pytest.ini_options]
 markers = [
   "video: real-footage OCR test (downloads a YouTube clip when CRESCENT_VIDEO_TEST=1)",
+  "slow: slow/soak tests (subprocess benchmarks, integration)",
+  "benchmark: benchmark tests (real subprocess runs)",
 ]
+addopts = "-m \"not slow and not benchmark\""

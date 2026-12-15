@@ -31,6 +31,12 @@ Item {
                 variant: "secondary"
                 onClicked: App.copyDiagnostics()
             }
+            AppButton {
+                text: "Export bundle…"
+                iconName: "download"
+                variant: "ghost"
+                onClicked: App.exportDiagnostics()
+            }
         }
         AppScrollView {
             id: scroll

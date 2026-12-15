@@ -12,8 +12,6 @@
   pipewire,
   gobject-introspection,
   wrapGAppsNoGuiHook,
-  copyDesktopItems,
-  makeDesktopItem,
   makeFontsConf,
   fontconfig,
   grim,
@@ -111,7 +109,6 @@ py.buildPythonApplication (finalAttrs: {
   build-system = [ py.setuptools ];
 
   nativeBuildInputs = [
-    copyDesktopItems
     gobject-introspection
     qt6.wrapQtAppsHook
     wrapGAppsNoGuiHook
@@ -150,18 +147,6 @@ py.buildPythonApplication (finalAttrs: {
       py.frida-python
     ];
 
-  desktopItems = [
-    (makeDesktopItem {
-      name = "io.github.aniviaflome.Crescent";
-      desktopName = "Crescent";
-      comment = pyproject.project.description;
-      exec = "crescent";
-      icon = "crescent";
-      categories = [ "Utility" ];
-      startupWMClass = "io.github.aniviaflome.Crescent";
-    })
-  ];
-
   postBuild = ''
     ${stdenv.cc.targetPrefix}cc -shared -fPIC -O2 \
       csrc/crescent_hook_preload.c -ldl -pthread -o libcrescent_hook.so
@@ -170,6 +155,8 @@ py.buildPythonApplication (finalAttrs: {
   postInstall = ''
     install -Dm755 libcrescent_hook.so $out/lib/crescent/libcrescent_hook.so
     install -Dm644 assets/crescent.svg $out/share/icons/hicolor/scalable/apps/crescent.svg
+    install -Dm644 assets/crescent.desktop $out/share/applications/io.github.aniviaflome.Crescent.desktop
+    install -Dm644 assets/io.github.aniviaflome.Crescent.metainfo.xml $out/share/metainfo/io.github.aniviaflome.Crescent.metainfo.xml
   '';
 
   # Avoid double-wrapping: merge Qt + GApps wrapper args into wrapPythonPrograms.

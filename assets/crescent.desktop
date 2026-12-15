@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Crescent
+GenericName=Game Translator
+Comment=Linux LunaTranslator alternative (OCR-first)
+Exec=crescent
+Icon=crescent
+Terminal=false
+Categories=Utility;Game;
+Keywords=translate;translator;OCR;game;visual novel;overlay;LunaTranslator;
+StartupWMClass=io.github.aniviaflome.Crescent
+StartupNotify=true
+Actions=CaptureOnce;ToggleOverlay;
+
+[Desktop Action CaptureOnce]
+Name=Capture and translate once
+Exec=crescent --ocr-once
+
+[Desktop Action ToggleOverlay]
+Name=Toggle overlay
+Exec=crescent --toggle-overlay
