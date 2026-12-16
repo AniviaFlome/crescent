@@ -1,17 +1,18 @@
 #!/usr/bin/env python
-"""Crescent OCR + translation benchmark — measurement, not pass/fail.
+"""Crescent performance benchmark — baseline metrics and optional budgets.
 
 Run inside the dev shell from the repo root (or via ./scripts/benchmark.sh):
 
     ./scripts/benchmark.sh                         # OCR (most-used models) + translation
     ./scripts/benchmark.sh --suite ocr             # offline OCR only
     ./scripts/benchmark.sh --suite translate       # translation only (network)
-    ./scripts/benchmark.sh --suite all             # OCR + full-pipeline + translation
+    ./scripts/benchmark.sh --suite all             # every suite below
     ./scripts/benchmark.sh --models all --download # fetch & test all presets
     ./scripts/benchmark.sh --verbose               # per-style & per-category detail
     ./scripts/benchmark.sh --json out.json         # full machine-readable report
+    ./scripts/benchmark.sh --check-budgets         # exit 1 when a budget fails
 
-Sections:
+Suites:
 
 * ocr: most-used rec-model presets (bundled, v5, v6-small, korean, english)
   evaluated on clean (darkbox, aa) AND complex (translucent CG, busy_bg,
@@ -23,17 +24,32 @@ Sections:
   configured local/keyed providers (deepl, libre, ollama/translategemma) on
   categorized game-text reference pairs (JP->EN, EN->TR, KO->EN), summarized
   as one compact row per provider.
+* startup: cold offscreen UI launch, controller initialization, config/profile
+  load and module import latency.
+* latency: capture-to-OCR stage latency on 720p VN frames, legacy-PNG vs
+  raw-frame capture, plus static-scene tick CPU cost.
+* cache: two-layer translation-cache memory hit, SQLite disk hit, put, miss.
+* ui: history/model/overlay/stats/page-switch interaction latency.
 
-Exit code is 0 unless the harness itself fails; a bad model or a failing
-provider is data, not an error.
+The JSON report always includes ``budgets`` (pass/fail against
+``DEFAULT_BUDGETS`` documented in docs/performance.md). Exit code is 0 unless
+the harness fails or ``--check-budgets`` is set and a measured metric exceeds
+its budget; a bad model or a failing provider is data, not an error.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import math
+import os
+import shutil
 import statistics
+import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,11 +70,32 @@ from tests.vn_frames import (
     ALL_STYLES,
     CLEAN_STYLES,
     COMPLEX_STYLES,
+    TEXTBOX,
     _find_cjk_font,
     _vn_frame,
     _vn_frame_complex,
     text_strip,
 )
+
+VALID_SUITES = ("ocr", "pipeline", "translate", "startup", "latency", "cache", "ui")
+
+# Concrete pass/fail thresholds; keep in sync with docs/performance.md.
+DEFAULT_BUDGETS: dict[str, float] = {
+    "startup.import_ms": 3000.0,
+    "startup.config_load_ms": 200.0,
+    "startup.profile_load_ms": 200.0,
+    "startup.controller_init_ms": 4000.0,
+    "startup.ui_smoke_ms": 5000.0,
+    "latency.capture_p95_ms": 100.0,
+    "latency.capture_to_ocr_p50_ms": 500.0,
+    "latency.capture_to_ocr_p95_ms": 1000.0,
+    "static_scene.cpu_pct": 5.0,
+    "cache.memory_hit_p95_ms": 2.0,
+    "cache.disk_hit_p95_ms": 20.0,
+    "cache.put_p95_ms": 25.0,
+    "cache.miss_p95_ms": 20.0,
+    "ui.interaction_p95_ms": 100.0,
+}
 
 # -- model presets -----------------------------------------------------------
 
@@ -251,18 +288,20 @@ def _acc_from_cers(cers: list[float]) -> float:
 
 def parse_suites(suite_arg: str, *, full_pipeline: bool = False,
                  translate: bool = False, no_translate: bool = False) -> set[str]:
-    """Resolve CLI suite selection into a subset of {'ocr', 'pipeline', 'translate'}."""
-    valid = {"ocr", "pipeline", "translate"}
+    """Resolve CLI suite selection into a subset of VALID_SUITES."""
+    valid = set(VALID_SUITES)
     tokens = [t.strip().lower() for t in (suite_arg or "").split(",") if t.strip()]
     suites: set[str] = set()
     for tok in tokens:
         if tok == "all":
             suites.update(valid)
+        elif tok == "perf":
+            suites.update({"startup", "latency", "cache", "ui"})
         elif tok in valid:
             suites.add(tok)
         else:
             raise SystemExit(
-                f"unknown suite: {tok!r} (choose from ocr, pipeline, translate, all)")
+                f"unknown suite: {tok!r} (choose from {', '.join(VALID_SUITES)}, all)")
     if full_pipeline:
         suites.add("pipeline")
     if translate:
@@ -270,6 +309,108 @@ def parse_suites(suite_arg: str, *, full_pipeline: bool = False,
     if no_translate:
         suites.discard("translate")
     return suites
+
+
+# -- budgets (pure, testable) ------------------------------------------------
+
+def _metric_unit(metric: str) -> str:
+    if metric.endswith("_ms"):
+        return "ms"
+    if metric.endswith("_mb"):
+        return "MiB"
+    if metric.endswith("_pct"):
+        return "%"
+    if metric.endswith("_s"):
+        return "s"
+    return "count"
+
+
+def _lookup_metric(report: dict, dotted: str):
+    if isinstance(report, dict) and dotted in report:
+        cur = report[dotted]
+    else:
+        cur = report
+        for part in dotted.split("."):
+            if not isinstance(cur, dict) or part not in cur:
+                return None
+            cur = cur[part]
+    if cur is None or isinstance(cur, bool) or not isinstance(cur, (int, float)):
+        return None
+    value = float(cur)
+    return value if math.isfinite(value) else None
+
+
+def apply_budget_overrides(budgets: dict[str, float],
+                           overrides: list[str] | None) -> dict[str, float]:
+    """Apply ``KEY=VALUE`` overrides to a budget map (CLI + tests)."""
+    out = {str(k): float(v) for k, v in (budgets or {}).items()}
+    for item in overrides or []:
+        if "=" not in item:
+            raise SystemExit(f"invalid --budget {item!r}; expected KEY=VALUE")
+        key, raw = item.split("=", 1)
+        key = key.strip()
+        if key not in out:
+            raise SystemExit(
+                f"unknown budget metric: {key!r} "
+                f"(choose from {', '.join(sorted(out))})")
+        try:
+            value = float(raw)
+        except ValueError:
+            raise SystemExit(f"invalid budget value for {key}: {raw!r}") from None
+        if not math.isfinite(value):
+            raise SystemExit(f"invalid budget value for {key}: {raw!r}")
+        out[key] = value
+    return out
+
+
+def evaluate_budgets(report: dict,
+                     budgets: dict[str, float] | None = None) -> dict:
+    """Compare measured report metrics against budgets (missing metrics skipped)."""
+    thresholds = {str(k): float(v)
+                  for k, v in (DEFAULT_BUDGETS if budgets is None else budgets).items()}
+    checks: list[dict] = []
+    missing: list[str] = []
+    for metric in sorted(thresholds):
+        threshold = thresholds[metric]
+        value = _lookup_metric(report, metric)
+        if value is None:
+            missing.append(metric)
+            continue
+        ok = math.isfinite(value) and value <= threshold
+        checks.append({
+            "metric": metric,
+            "value": round(value, 4),
+            "threshold": threshold,
+            "unit": _metric_unit(metric),
+            "ok": bool(ok),
+        })
+    failures = [c for c in checks if not c["ok"]]
+    return {
+        "ok": not failures,
+        "passed": not failures,
+        "checks": checks,
+        "failures": failures,
+        "missing": missing,
+        "thresholds": thresholds,
+    }
+
+
+def format_budget_summary(result: dict) -> str:
+    lines = [
+        "\n== Performance Budgets ==",
+        f"  {'metric':32} {'actual':>12} {'budget':>12} {'unit':>6} {'':>4}",
+    ]
+    for c in result.get("checks", []):
+        lines.append(
+            f"  {c['metric']:32} {c['value']:>12} {c['threshold']:>12} "
+            f"{c['unit']:>6} {'PASS' if c['ok'] else 'FAIL':>4}"
+        )
+    if not result.get("checks"):
+        lines.append("  (no measured metrics matched the configured budgets)")
+    if result.get("failures"):
+        names = ", ".join(c["metric"] for c in result["failures"])
+        lines.append(f"  budget failures: {names}")
+    return "\n".join(lines)
 
 
 def resolve_model_list(models_arg: list[str]) -> list[str]:
@@ -729,14 +870,626 @@ def run_translation(args, report: dict, *, provider_factory=_providers) -> None:
             print(f"  {r['provider']:14} {short:8} {vals[0]:>8} {vals[1]:>7} {vals[2]:>7} {vals[3]:>7}")
 
 
+# -- performance suites (startup / latency / cache / UI) ---------------------
+
+def _p50(values: list[float]) -> float:
+    vals = sorted(float(v) for v in values if v is not None)
+    return statistics.median(vals) if vals else 0.0
+
+
+def _p95(values: list[float]) -> float:
+    vals = sorted(float(v) for v in values if v is not None)
+    if not vals:
+        return 0.0
+    idx = max(0, min(len(vals) - 1, math.ceil(0.95 * len(vals)) - 1))
+    return vals[idx]
+
+
+def _ms_stats(values: list[float], digits: int = 3) -> dict:
+    return {
+        "p50_ms": round(_p50(values), digits),
+        "p95_ms": round(_p95(values), digits),
+    }
+
+
+@contextmanager
+def _temp_config_dir(prefix: str = "crescent-bench-"):
+    old = os.environ.get("XDG_CONFIG_HOME")
+    path = Path(tempfile.mkdtemp(prefix=prefix))
+    os.environ["XDG_CONFIG_HOME"] = str(path)
+    try:
+        yield path
+    finally:
+        if old is None:
+            os.environ.pop("XDG_CONFIG_HOME", None)
+        else:
+            os.environ["XDG_CONFIG_HOME"] = old
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _bench_subprocess_env(tmp_config: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    src = str(ROOT / "src")
+    old_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = src + (os.pathsep + old_pp if old_pp else "")
+    env["XDG_CONFIG_HOME"] = str(tmp_config)
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    env.setdefault("QT_QUICK_BACKEND", "software")
+    env.setdefault("QML_DISABLE_DISK_CACHE", "1")
+    return env
+
+
+def _run_subprocess(cmd: list[str], env: dict[str, str], *,
+                    timeout: float = 120.0) -> tuple[float, int, str, str]:
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        cmd, cwd=str(ROOT), env=env, capture_output=True, text=True,
+        timeout=timeout, check=False)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return elapsed_ms, proc.returncode, proc.stdout, proc.stderr
+
+
+def _parse_marker(stdout: str, marker: str) -> float:
+    for line in reversed(stdout.splitlines()):
+        if line.startswith(marker):
+            try:
+                return float(line[len(marker):].strip())
+            except ValueError:
+                break
+    raise RuntimeError(f"startup probe did not emit {marker}")
+
+
+def _probe_startup(*, runs: int = 1, timeout: float = 120.0) -> dict:
+    runs = max(1, int(runs))
+    import_code = (
+        "import time; t=time.perf_counter(); "
+        "import crescent.ui.controller; "
+        "print('CRESCENT_METRIC=' + repr((time.perf_counter()-t)*1000.0))"
+    )
+    controller_code = (
+        "import os, time; "
+        "os.environ.setdefault('QT_QPA_PLATFORM','offscreen'); "
+        "os.environ.setdefault('QT_QUICK_BACKEND','software'); "
+        "from PySide6.QtWidgets import QApplication; "
+        "app=QApplication([]); "
+        "from crescent.ui.controller import AppController; "
+        "t=time.perf_counter(); "
+        "c=AppController(headless=True); "
+        "c.processRequested.disconnect(); "
+        "ms=(time.perf_counter()-t)*1000.0; "
+        "c.shutdown(); "
+        "print('CRESCENT_METRIC=' + repr(ms))"
+    )
+    imports: list[float] = []
+    controller_init: list[float] = []
+    ui_smoke: list[float] = []
+    config_loads: list[float] = []
+    profile_loads: list[float] = []
+    with _temp_config_dir() as tmp_config:
+        env = _bench_subprocess_env(tmp_config)
+        for _ in range(runs):
+            _total, rc, out, err = _run_subprocess(
+                [sys.executable, "-c", import_code], env, timeout=timeout)
+            if rc != 0:
+                raise RuntimeError(f"import probe failed: {err[-400:]}")
+            imports.append(_parse_marker(out, "CRESCENT_METRIC="))
+
+            _elapsed, rc, out, err = _run_subprocess(
+                [sys.executable, "-c", controller_code], env, timeout=timeout)
+            if rc != 0:
+                raise RuntimeError(f"controller probe failed: {err[-400:]}")
+            controller_init.append(_parse_marker(out, "CRESCENT_METRIC="))
+
+            ms, rc, out, err = _run_subprocess(
+                [sys.executable, "-m", "crescent", "--ui-smoke"],
+                env, timeout=timeout)
+            if rc != 0:
+                raise RuntimeError(
+                    f"ui-smoke startup failed ({rc}): "
+                    f"{(err or out)[-400:]}")
+            ui_smoke.append(ms)
+
+        cfg = AppConfig(src_lang="Japanese", dst_lang="English",
+                        auto_detect_lang=False)
+        cfg.save()
+        prof = Profile(name="bench", region=Region(*TEXTBOX))
+        prof.save()
+        config_runs = max(5, runs)
+        for _ in range(config_runs):
+            t0 = time.perf_counter()
+            AppConfig.load()
+            config_loads.append((time.perf_counter() - t0) * 1000.0)
+            t0 = time.perf_counter()
+            Profile.load("bench")
+            profile_loads.append((time.perf_counter() - t0) * 1000.0)
+    return {
+        "runs": runs,
+        "import_ms": _p50(imports),
+        "import_p95_ms": _p95(imports),
+        "config_load_ms": _p50(config_loads),
+        "config_load_p95_ms": _p95(config_loads),
+        "profile_load_ms": _p50(profile_loads),
+        "profile_load_p95_ms": _p95(profile_loads),
+        "controller_init_ms": _p50(controller_init),
+        "controller_init_p95_ms": _p95(controller_init),
+        "ui_smoke_ms": _p50(ui_smoke),
+        "ui_smoke_p95_ms": _p95(ui_smoke),
+    }
+
+
+def measure_startup(*, runs: int = 1, probe=None, timeout: float = 120.0) -> dict:
+    """Measure cold startup components; ``probe`` is injectable for unit tests."""
+    runs = max(1, int(runs))
+    raw = dict(probe(runs=runs) or {}) if probe is not None else _probe_startup(
+        runs=runs, timeout=timeout)
+    out = {"runs": int(raw.get("runs", runs))}
+    for key in ("import_ms", "config_load_ms", "profile_load_ms",
+                "controller_init_ms", "ui_smoke_ms"):
+        out[key] = round(float(raw.get(key, 0.0) or 0.0), 3)
+    for key in ("import_p95_ms", "config_load_p95_ms", "profile_load_p95_ms",
+                "controller_init_p95_ms", "ui_smoke_p95_ms"):
+        if key in raw:
+            out[key] = round(float(raw.get(key, 0.0) or 0.0), 3)
+    for key, value in raw.items():
+        if key not in out:
+            out[key] = value
+    return out
+
+
+def _raw_from_png(png: bytes):
+    import numpy as np
+    from PIL import Image
+
+    from crescent.capture.region import RawFrame
+    with Image.open(io.BytesIO(png)) as im:
+        rgb = im.convert("RGB")
+        w, h = rgb.size
+        arr = np.asarray(rgb)
+    bgrx = np.empty((h, w, 4), dtype=np.uint8)
+    bgrx[:, :, 0] = arr[:, :, 2]
+    bgrx[:, :, 1] = arr[:, :, 1]
+    bgrx[:, :, 2] = arr[:, :, 0]
+    bgrx[:, :, 3] = 255
+    return RawFrame(bgrx.tobytes(), w, h, "BGRx")
+
+
+def _synthetic_static_frame(width: int = 1280, height: int = 720):
+    import numpy as np
+
+    from crescent.capture.region import RawFrame
+    arr = np.zeros((height, width, 4), dtype=np.uint8)
+    arr[:, :, 0] = 32
+    arr[:, :, 1] = 28
+    arr[:, :, 2] = 24
+    arr[:, :, 3] = 255
+    tx, ty, tw, th = TEXTBOX
+    y0, y1 = min(height, ty), min(height, ty + th)
+    x0, x1 = min(width, tx), min(width, tx + tw)
+    if y1 > y0 and x1 > x0:
+        arr[y0:y1, x0:x1, :3] = 224
+    return RawFrame(arr.tobytes(), width, height, "BGRx")
+
+
+def measure_static_scene_cpu(*, ticks: int = 100, tick_interval_ms: float = 100.0,
+                             frame=None, profile: Profile | None = None,
+                             capture_service=None, gate=None,
+                             clock=time.process_time,
+                             wall_clock=time.perf_counter) -> dict:
+    """Measure CPU cost of a static portal tick (signature + frame gate)."""
+    from crescent.frame_gate import FrameGate
+    from crescent.pipeline import CaptureService
+
+    ticks = max(2, int(ticks))
+    raw = frame if frame is not None else _synthetic_static_frame()
+    prof = profile or Profile(name="bench", region=Region(*TEXTBOX))
+    svc = capture_service or CaptureService(wayland=True, backend="portal")
+    gate_obj = gate or FrameGate(
+        stable_ticks=2, stability_threshold=0.5, consistency_threshold=0.95)
+    envelope = {
+        "frame": (raw.data, raw.width, raw.height),
+        "source_type": "window",
+        "position": None,
+    }
+    # Warm the crop/signature cache and settle the gate so every timed tick is
+    # the steady-state static-scene path (no OCR, one signature compare).
+    for _ in range(3):
+        sig = svc.portal_gray_signatures(prof, envelope)
+        if sig is not None:
+            gate_obj.offer(sig)
+    cpu0, wall0 = clock(), wall_clock()
+    for _ in range(ticks):
+        sig = svc.portal_gray_signatures(prof, envelope)
+        if sig is not None:
+            gate_obj.offer(sig)
+    cpu_ms = (clock() - cpu0) * 1000.0
+    wall_ms = (wall_clock() - wall0) * 1000.0
+    cpu_ms_per_tick = cpu_ms / ticks
+    wall_ms_per_tick = wall_ms / ticks
+    cpu_pct = 100.0 * cpu_ms_per_tick / max(1e-9, float(tick_interval_ms))
+    return {
+        "ticks": ticks,
+        "tick_interval_ms": round(float(tick_interval_ms), 3),
+        "cpu_ms_per_tick": round(cpu_ms_per_tick, 4),
+        "wall_ms_per_tick": round(wall_ms_per_tick, 4),
+        "cpu_pct": round(cpu_pct, 4),
+        "frame_width": int(getattr(raw, "width", 0)),
+        "frame_height": int(getattr(raw, "height", 0)),
+    }
+
+
+def measure_capture_to_ocr(*, font: str | None = None, runs: int = 6,
+                           profile: Profile | None = None, frames=None,
+                           capture_service=None, pipeline=None,
+                           static_ticks: int = 100,
+                           clock=time.perf_counter) -> dict:
+    """Measure capture -> OCR latency on full 720p frames (stub translator)."""
+    from crescent.capture.region import RawFrame
+    from crescent.pipeline import CaptureService, TranslationPipeline
+    from crescent.translate.base import TranslateResult
+    from crescent.translate.chain import ChainResult
+
+    runs = max(1, int(runs))
+    prof = profile or Profile(name="bench", region=Region(*TEXTBOX))
+    if frames is None:
+        lines = LINE_SETS["en"][1][:3]
+        frames = [_raw_from_png(_vn_frame(line, font_path=font))
+                  for line in lines]
+    coerced = []
+    for frame in frames:
+        if isinstance(frame, RawFrame):
+            coerced.append(frame)
+        elif isinstance(frame, (bytes, bytearray)):
+            coerced.append(_raw_from_png(bytes(frame)))
+        else:
+            coerced.append(frame)
+    if not coerced:
+        raise ValueError("measure_capture_to_ocr requires at least one frame")
+
+    svc = capture_service or CaptureService(wayland=True, backend="portal")
+    if pipeline is None:
+        class _StubChain:
+            def translate(self, text, src="Japanese", dst="English", context=None):
+                return ChainResult(TranslateResult("stub", "stub"), [], [],
+                                   total_ms=1)
+
+        cfg = AppConfig(src_lang="English", dst_lang="Turkish",
+                        auto_detect_lang=False, ocr_rec_model="bundled")
+        pipe = TranslationPipeline(cfg, prof, chain=_StubChain())
+        try:
+            pipe.warmup()
+        except Exception:
+            pass
+        # Warm the OCR backend so the first measured sample is not cold.
+        first_env = {
+            "frame": (coerced[0].data, coerced[0].width, coerced[0].height),
+            "source_type": "window",
+            "position": None,
+        }
+        warm_cap = svc.grab(prof, first_env)
+        warm_img = (warm_cap.raw_frame if warm_cap is not None
+                    and warm_cap.raw_frame is not None
+                    else (warm_cap.png if warm_cap is not None else b"")
+                    or coerced[0])
+        try:
+            pipe.run(warm_img)
+        except Exception:
+            pass
+    else:
+        pipe = pipeline
+
+    samples: list[dict] = []
+    envelopes = []
+    for idx in range(runs):
+        frame = coerced[idx % len(coerced)]
+        envelope = {
+            "frame": (frame.data, frame.width, frame.height),
+            "source_type": "window",
+            "position": None,
+        }
+        envelopes.append(envelope)
+        t0 = clock()
+        cap = svc.grab(prof, envelope)
+        t_cap = clock()
+        if cap is None:
+            img = frame
+        elif getattr(cap, "raw_frame", None) is not None:
+            img = cap.raw_frame
+        else:
+            img = getattr(cap, "png", b"") or frame
+        res = pipe.run(img)
+        t_end = clock()
+        capture_ms = (t_cap - t0) * 1000.0
+        ocr_ms = (t_end - t_cap) * 1000.0
+        total_ms = (t_end - t0) * 1000.0
+        sample = {
+            "capture_ms": round(capture_ms, 3),
+            "ocr_ms": round(ocr_ms, 3),
+            "capture_to_ocr_ms": round(total_ms, 3),
+            "total_ms": round(total_ms, 3),
+            "engine": str(getattr(res, "ocr_engine", "") or ""),
+            "timings": dict(getattr(res, "timings", {}) or {}),
+        }
+        samples.append(sample)
+
+    capture_vals = [s["capture_ms"] for s in samples]
+    ocr_vals = [s["ocr_ms"] for s in samples]
+    total_vals = [s["capture_to_ocr_ms"] for s in samples]
+
+    legacy_png: list[float] = []
+    try:
+        for envelope in envelopes[:3]:
+            t0 = clock()
+            CaptureService._portal_png(envelope, prof)
+            legacy_png.append((clock() - t0) * 1000.0)
+    except Exception:
+        legacy_png = []
+
+    static_scene = measure_static_scene_cpu(ticks=static_ticks)
+    result = {
+        "runs": runs,
+        "samples": samples,
+        "capture_p50_ms": round(_p50(capture_vals), 3),
+        "capture_p95_ms": round(_p95(capture_vals), 3),
+        "ocr_p50_ms": round(_p50(ocr_vals), 3),
+        "ocr_p95_ms": round(_p95(ocr_vals), 3),
+        "capture_to_ocr_p50_ms": round(_p50(total_vals), 3),
+        "capture_to_ocr_p95_ms": round(_p95(total_vals), 3),
+        "total_p50_ms": round(_p50(total_vals), 3),
+        "legacy_png_capture_p50_ms": (
+            round(_p50(legacy_png), 3) if legacy_png else None),
+        "raw_capture_p50_ms": round(_p50(capture_vals), 3),
+        "static_scene": static_scene,
+        "static_scene_cpu_pct": static_scene["cpu_pct"],
+    }
+    return result
+
+
+def measure_cache_latency(*, entries: int = 200, hits: int = 200,
+                          cache_factory=None, cache_dir: Path | None = None,
+                          clock=time.perf_counter) -> dict:
+    """Measure memory hit, disk hit, put and miss latency of TranslationCache."""
+    from crescent.translate.cache import TranslationCache
+
+    entries = max(1, int(entries))
+    hits = max(1, int(hits))
+    factory = cache_factory or TranslationCache
+    tmp = None
+    if cache_dir is None:
+        tmp = tempfile.TemporaryDirectory(prefix="crescent-bench-cache-")
+        cache_dir = Path(tmp.name)
+        cleanup_dir = True
+    else:
+        cache_dir = Path(cache_dir)
+        cleanup_dir = False
+    cache = None
+    try:
+        cache = factory(cache_dir=cache_dir)
+        puts: list[float] = []
+        for i in range(entries):
+            t0 = clock()
+            cache.put("bench", "Japanese", "English",
+                      f"line-{i}-日本語", f"translated-{i}")
+            puts.append((clock() - t0) * 1000.0)
+
+        memory_hits: list[float] = []
+        for i in range(hits):
+            idx = i % entries
+            t0 = clock()
+            val = cache.get("bench", "Japanese", "English",
+                            f"line-{idx}-日本語")
+            memory_hits.append((clock() - t0) * 1000.0)
+            if val is None:
+                raise RuntimeError("cache memory hit unexpectedly missed")
+
+        disk_hits: list[float] = []
+        for i in range(hits):
+            idx = i % entries
+            # Clear only the in-memory LRU so the lookup exercises SQLite.
+            cache.memory.clear()
+            t0 = clock()
+            val = cache.get("bench", "Japanese", "English",
+                            f"line-{idx}-日本語")
+            disk_hits.append((clock() - t0) * 1000.0)
+            if val is None:
+                raise RuntimeError("cache disk hit unexpectedly missed")
+
+        misses: list[float] = []
+        for i in range(hits):
+            t0 = clock()
+            cache.get("bench", "Japanese", "English", f"missing-{i}")
+            misses.append((clock() - t0) * 1000.0)
+
+        stats = cache.stats()
+        return {
+            "entries": entries,
+            "hits": hits,
+            "put_p50_ms": round(_p50(puts), 4),
+            "put_p95_ms": round(_p95(puts), 4),
+            "memory_hit_p50_ms": round(_p50(memory_hits), 4),
+            "memory_hit_p95_ms": round(_p95(memory_hits), 4),
+            "disk_hit_p50_ms": round(_p50(disk_hits), 4),
+            "disk_hit_p95_ms": round(_p95(disk_hits), 4),
+            "miss_p50_ms": round(_p50(misses), 4),
+            "miss_p95_ms": round(_p95(misses), 4),
+            "stats": stats,
+        }
+    finally:
+        if cache is not None:
+            try:
+                cache.close()
+            except Exception:
+                pass
+        if cleanup_dir and tmp is not None:
+            tmp.cleanup()
+
+
+def _probe_ui(*, runs: int = 20) -> dict:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
+    os.environ.pop("QT_STYLE_OVERRIDE", None)
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from crescent.history import History
+    from crescent.ui.controller import AppController
+    from crescent.ui.models import HistoryModel, ProviderModel
+    from crescent.ui.overlay_layer import LayerOverlay
+    from crescent.ui.stats import StatsTracker
+
+    runs = max(1, int(runs))
+    samples: dict[str, list[float]] = {
+        "history_add_ms": [],
+        "history_update_ms": [],
+        "overlay_update_ms": [],
+        "stats_record_ms": [],
+        "provider_status_ms": [],
+        "page_switch_ms": [],
+    }
+    model = HistoryModel(History(limit=max(50, runs + 5)))
+    stats = StatsTracker()
+    ov = LayerOverlay()
+    ov._send = lambda _payload: None
+    providers = ProviderModel(["google", "deepl"])
+    try:
+        for i in range(runs):
+            t0 = time.perf_counter()
+            model.add(f"src-{i}", f"dst-{i}", "stub", latency_ms=10)
+            samples["history_add_ms"].append((time.perf_counter() - t0) * 1000.0)
+            row = max(0, model.rowCount() - 1)
+            t0 = time.perf_counter()
+            model.updateEntry(row, dst=f"edited-{i}")
+            samples["history_update_ms"].append((time.perf_counter() - t0) * 1000.0)
+
+            t0 = time.perf_counter()
+            ov.show_text(f"src-{i}", f"dst-{i}", "stub")
+            ov.set_opacity(0.5 + (i % 3) * 0.1)
+            ov.hide()
+            ov.show()
+            samples["overlay_update_ms"].append((time.perf_counter() - t0) * 1000.0)
+
+            t0 = time.perf_counter()
+            stats.record_result({"capture": 1, "ocr": 10,
+                                 "translate": 4, "total": 15 + i})
+            samples["stats_record_ms"].append((time.perf_counter() - t0) * 1000.0)
+
+            t0 = time.perf_counter()
+            providers.setStatus("google", "ok" if i % 2 else "down",
+                                f"detail-{i}")
+            samples["provider_status_ms"].append((time.perf_counter() - t0) * 1000.0)
+    finally:
+        model.cancel_pending()
+        stats.cancel_pending()
+        stats.stop_timer()
+        ov.close()
+
+    ctrl = AppController(headless=True)
+    try:
+        ctrl.processRequested.disconnect()
+        for i in range(max(5, runs)):
+            page = i % 5
+            t0 = time.perf_counter()
+            ctrl.setCurrentPage(page)
+            samples["page_switch_ms"].append((time.perf_counter() - t0) * 1000.0)
+        app.processEvents()
+    finally:
+        ctrl.shutdown()
+
+    out: dict = {"runs": runs}
+    p95s: list[float] = []
+    for name, vals in samples.items():
+        stem = name[:-3]
+        out[f"{stem}_p50_ms"] = round(_p50(vals), 4)
+        out[f"{stem}_p95_ms"] = round(_p95(vals), 4)
+        p95s.append(_p95(vals))
+    out["interaction_p95_ms"] = round(max(p95s) if p95s else 0.0, 4)
+    return out
+
+
+def measure_ui_interactions(*, runs: int = 20, probe=None) -> dict:
+    """Measure UI interaction latency; ``probe`` is injectable for unit tests."""
+    runs = max(1, int(runs))
+    if probe is not None:
+        raw = dict(probe(runs=runs) or {})
+        raw.setdefault("runs", runs)
+        if "interaction_p95_ms" not in raw:
+            p95s = [float(v) for k, v in raw.items()
+                    if k.endswith("_p95_ms") and isinstance(v, (int, float))]
+            raw["interaction_p95_ms"] = max(p95s) if p95s else 0.0
+        for key, value in list(raw.items()):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                raw[key] = round(float(value), 4) if isinstance(value, float) else value
+        return raw
+    return _probe_ui(runs=runs)
+
+
+def run_startup(args, report: dict, *, probe=None) -> None:
+    runs = max(1, int(getattr(args, "startup_runs", 1) or 1))
+    data = measure_startup(runs=runs, probe=probe)
+    report["startup"] = data
+    print("\n== Startup (cold subprocess + config/profile load, median ms) ==")
+    for key in ("import_ms", "config_load_ms", "profile_load_ms",
+                "controller_init_ms", "ui_smoke_ms"):
+        print(f"  {key[:-3]:18} {data.get(key, 0)}ms")
+
+
+def run_capture_to_ocr(args, font: str | None, report: dict, *,
+                       measure=None) -> None:
+    runs = max(1, int(getattr(args, "runs", 6) or 1))
+    data = (measure(runs=runs, font=font) if measure is not None
+            else measure_capture_to_ocr(runs=runs, font=font))
+    report["latency"] = data
+    report["static_scene"] = data["static_scene"]
+    print("\n== Capture -> OCR latency (720p, median / p95 ms) ==")
+    print(f"  {'capture':>12} {'ocr':>12} {'capture->ocr':>14} {'p95':>10}")
+    print(f"  {data['capture_p50_ms']:>10}ms {data['ocr_p50_ms']:>10}ms "
+          f"{data['capture_to_ocr_p50_ms']:>12}ms "
+          f"{data['capture_to_ocr_p95_ms']:>8}ms")
+    legacy = data.get("legacy_png_capture_p50_ms")
+    if legacy is not None:
+        print(f"  legacy PNG capture: {legacy}ms vs raw capture: "
+              f"{data.get('raw_capture_p50_ms')}ms")
+    print(f"  static-scene CPU: {data['static_scene_cpu_pct']}% "
+          f"({data['static_scene']['cpu_ms_per_tick']}ms/tick)")
+
+
+def run_cache(args, report: dict, *, cache_factory=None,
+              cache_dir: Path | None = None) -> None:
+    entries = max(1, int(getattr(args, "cache_entries", 200) or 200))
+    hits = max(1, int(getattr(args, "cache_hits", entries) or entries))
+    data = measure_cache_latency(
+        entries=entries, hits=hits, cache_factory=cache_factory,
+        cache_dir=cache_dir)
+    report["cache"] = data
+    print("\n== Translation Cache latency (median / p95 ms) ==")
+    for label, key in (("put", "put"), ("memory hit", "memory_hit"),
+                       ("disk hit", "disk_hit"), ("miss", "miss")):
+        print(f"  {label:10} {data[f'{key}_p50_ms']:>8}ms "
+              f"{data[f'{key}_p95_ms']:>8}ms")
+
+
+def run_ui(args, report: dict, *, probe=None) -> None:
+    runs = max(1, int(getattr(args, "ui_runs", 20) or 20))
+    data = measure_ui_interactions(runs=runs, probe=probe)
+    report["ui"] = data
+    print("\n== UI interaction latency (ms) ==")
+    for key in sorted(data):
+        if key.endswith("_p50_ms"):
+            stem = key[:-len("_p50_ms")]
+            p50 = data.get(key, 0)
+            p95 = data.get(f"{stem}_p95_ms", 0)
+            print(f"  {stem:18} {p50:>8}ms {p95:>8}ms")
+    print(f"  {'interaction p95':18} {data.get('interaction_p95_ms', 0):>8}ms")
+
+
 # -- entry --------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--suite", default="ocr,translate",
-        help="comma-separated suites: ocr, pipeline, translate, all "
-             "(default: ocr,translate)")
+        help="comma-separated suites: ocr, pipeline, translate, startup, "
+             "latency, cache, ui, perf, all (default: ocr,translate)")
     ap.add_argument(
         "--models", nargs="+", default=list(DEFAULT_MODELS),
         help="rec models to benchmark, or 'all' "
@@ -775,10 +1528,29 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--json", default="",
         help="write the full report (incl. per-line reads) as JSON")
+    ap.add_argument(
+        "--startup-runs", type=int, default=1,
+        help="cold startup subprocess repetitions (default 1)")
+    ap.add_argument(
+        "--cache-entries", type=int, default=200,
+        help="translation-cache entries measured in the cache suite (default 200)")
+    ap.add_argument(
+        "--cache-hits", type=int, default=0,
+        help="cache hit/miss lookups (default: same as --cache-entries)")
+    ap.add_argument(
+        "--ui-runs", type=int, default=20,
+        help="UI interaction repetitions per operation (default 20)")
+    ap.add_argument(
+        "--budget", action="append", default=[], metavar="KEY=VALUE",
+        help="override a performance budget threshold (repeatable)")
+    ap.add_argument(
+        "--check-budgets", "--enforce-budgets", action="store_true",
+        dest="check_budgets",
+        help="exit 1 when any measured metric exceeds its budget")
     return ap
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     suites = parse_suites(
         args.suite,
@@ -786,9 +1558,11 @@ def main(argv: list[str] | None = None) -> None:
         translate=args.translate,
         no_translate=args.no_translate,
     )
+    budgets = apply_budget_overrides(DEFAULT_BUDGETS, args.budget)
 
     font = _find_cjk_font()
-    if font is None and ("ocr" in suites or "pipeline" in suites):
+    if font is None and ("ocr" in suites or "pipeline" in suites
+                         or "latency" in suites):
         print("no CJK font found: lines render as glyph blocks; quality "
               "numbers will be meaningless (set CRESCENT_TEST_CJK_FONT)")
     report: dict = {"font": font, "runs": args.runs, "suites": sorted(suites)}
@@ -799,6 +1573,19 @@ def main(argv: list[str] | None = None) -> None:
         run_full_pipeline(args, font, report)
     if "translate" in suites:
         run_translation(args, report)
+    if "startup" in suites:
+        run_startup(args, report)
+    if "latency" in suites:
+        run_capture_to_ocr(args, font, report)
+    if "cache" in suites:
+        run_cache(args, report)
+    if "ui" in suites:
+        run_ui(args, report)
+
+    budget_result = evaluate_budgets(report, budgets)
+    report["budgets"] = budget_result
+    report["ok"] = bool(budget_result["ok"])
+    print(format_budget_summary(budget_result))
 
     if args.json:
         Path(args.json).write_text(
@@ -806,6 +1593,10 @@ def main(argv: list[str] | None = None) -> None:
             encoding="utf-8")
         print(f"\nreport written to {args.json}")
 
+    if args.check_budgets and not budget_result["ok"]:
+        return 1
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
