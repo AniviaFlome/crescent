@@ -21,6 +21,56 @@ import subprocess
 import sys
 from contextlib import contextmanager
 
+from .overlay_geometry import (
+    _capture_edge_rects,
+    _normalize_regions,
+    compute_layer_geometry,
+    format_overlay_dst,
+    format_provider_tag,
+)
+from .overlay_gtk import (
+    _empty_region,
+    _GtkCaptureEdges,
+    _GtkInplaceCanvas,
+    _max_height,
+    _monitor_geometry,
+    _monitor_width,
+    _pick_monitor,
+    _rounded_rect_path,
+)
+from .overlay_style import (
+    _css_string,
+    _gtk_css,
+    _hex_rgb,
+    _safe_color,
+    apply_line_height,
+)
+
+__all__ = [
+    "LayerOverlay",
+    "_GtkCaptureEdges",
+    "_GtkInplaceCanvas",
+    "_capture_edge_rects",
+    "_css_string",
+    "_empty_region",
+    "_gtk_css",
+    "_hex_rgb",
+    "_max_height",
+    "_monitor_geometry",
+    "_monitor_width",
+    "_normalize_regions",
+    "_pick_monitor",
+    "_rounded_rect_path",
+    "_run_child",
+    "_safe_color",
+    "apply_input_shape",
+    "apply_line_height",
+    "available",
+    "compute_layer_geometry",
+    "format_overlay_dst",
+    "format_provider_tag",
+]
+
 
 def available() -> bool:
     """True when GTK3 + gtk-layer-shell GI bindings are importable."""
@@ -434,83 +484,6 @@ class LayerOverlay:
 # Child process: GTK layer-shell window
 # --------------------------------------------------------------------------
 
-def _monitor_geometry():
-    """ of the primary monitor, or a sane fallback."""
-    try:
-        from gi.repository import Gdk
-        display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        geo = monitor.get_geometry()
-        return int(geo.width), int(geo.height)
-    except Exception:
-        return 1280, 720
-
-
-def _monitor_width() -> int:
-    return _monitor_geometry()[0]
-
-
-def _max_height(mon_h: int | None = None) -> int:
-    """Cap for the overlay surface: at most ~45% of the monitor height."""
-    h = int(mon_h) if mon_h is not None else _monitor_geometry()[1]
-    return max(120, int(h * 0.45))
-
-
-def _pick_monitor(state: dict):
-    """Return for the configured monitor / region."""
-    try:
-        from gi.repository import Gdk
-        display = Gdk.Display.get_default()
-        if display is None:
-            return None, None
-        region = state.get("region") or {}
-        if str(state.get("anchor", "above") or "above") == "manual":
-            rx = int(region.get("x", 0)) + int(state.get("offset_x", 0))
-            ry = int(region.get("y", 0)) + int(state.get("offset_y", 0))
-        else:
-            rx = int(region.get("x", 0)) + int(region.get("w", 0)) // 2
-            ry = int(region.get("y", 0)) + int(region.get("h", 0)) // 2
-        wanted = str(state.get("monitor", "auto") or "auto")
-        monitor = None
-        if wanted != "auto":
-            for i in range(display.get_n_monitors()):
-                m = display.get_monitor(i)
-                model = (m.get_model() or "") + " " + (m.get_manufacturer() or "")
-                if wanted.lower() in model.lower():
-                    monitor = m
-                    break
-        if monitor is None:
-            try:
-                monitor = display.get_monitor_at_point(rx, ry)
-            except Exception:
-                monitor = display.get_primary_monitor() or display.get_monitor(0)
-        geo = monitor.get_geometry()
-        return monitor, geo
-    except Exception:
-        return None, None
-
-
-def _empty_region():
-    """An empty cairo input region, or None if unavailable."""
-    try:
-        import cairo
-        return cairo.Region()
-    except Exception:
-        pass
-    try:
-        # Gdk can create an empty region without pycairo.
-        from gi.repository import Gdk
-        rect = Gdk.Rectangle()
-        rect.x, rect.y, rect.width, rect.height = 0, 0, 0, 0
-        try:
-            return Gdk.cairo_region_create_rectangle(rect)
-        except Exception:
-            pass
-    except Exception:
-        pass
-    return None
-
-
 def apply_input_shape(gdk_win, click_through: bool) -> bool:
     """Apply or clear the empty input shape on a Gdk window.
 
@@ -532,521 +505,6 @@ def apply_input_shape(gdk_win, click_through: bool) -> bool:
     except Exception:
         return False
 
-
-
-def _safe_color(value: str, fallback: str) -> str:
-    value = str(value or "").strip()
-    if len(value) == 7 and value.startswith("#"):
-        try:
-            int(value[1:], 16)
-            return value
-        except ValueError:
-            pass
-    return fallback
-
-
-def _hex_rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
-    color = _safe_color(value, f"#{fallback[0]:02x}{fallback[1]:02x}{fallback[2]:02x}")
-    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
-
-
-def _css_string(value: str) -> str:
-    # CSS hex escapes need a terminator so following hex digits stay literal.
-    return '"' + "".join(
-        f"\\{ord(c):x} " if c in '\\"\'' or ord(c) < 32 or ord(c) == 127 else c
-        for c in value
-    ) + '"'
-
-
-def _normalize_regions(regions: list[dict]) -> list[dict]:
-    result = []
-    for region in regions:
-        try:
-            rect = {k: int(region[k]) for k in ("x", "y", "w", "h")}
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        if rect["w"] > 0 and rect["h"] > 0:
-            result.append(rect)
-    return result
-
-
-def _capture_edge_rects(regions: list[dict], width: int, bounds=None):
-    """Thin strips, clipped per output without inventing borders at seams."""
-    for r in _normalize_regions(regions):
-        x, y, w, h = (r[k] for k in ("x", "y", "w", "h"))
-        t = min(width, w, h)
-        strips = ((x, y, w, t), (x, y + h - t, w, t),
-                  (x, y, t, h), (x + w - t, y, t, h))
-        for sx, sy, sw, sh in strips:
-            if bounds is not None:
-                bx, by, bw, bh = bounds
-                right, bottom = min(sx + sw, bx + bw), min(sy + sh, by + bh)
-                sx, sy = max(sx, bx), max(sy, by)
-                sw, sh = right - sx, bottom - sy
-            if sw > 0 and sh > 0:
-                yield sx, sy, sw, sh
-
-
-def apply_line_height(labels, value: float) -> None:
-    """GTK3 CSS has no line-height; Pango attributes survive label re-layout."""
-    from gi.repository import Pango
-    factor = max(1.0, min(2.0, float(value)))
-    for label in labels:
-        attrs = Pango.AttrList()
-        if hasattr(Pango, "attr_line_height_new"):
-            attrs.insert(Pango.attr_line_height_new(factor))
-            label.set_attributes(attrs)
-        else:
-            # Pango < 1.50: layout spacing is additional inter-line space.
-            label.set_attributes(attrs)
-            layout = label.get_layout()
-            metrics = layout.get_context().get_metrics(label.get_style_context().get_font(0), None)
-            layout.set_spacing(round((factor - 1) * (metrics.get_ascent() + metrics.get_descent())))
-
-
-def _gtk_css(state: dict) -> bytes:
-    plate = max(0.0, min(1.0, float(state["plate_opacity"])))
-    text_a = max(0.0, min(1.0, float(state["text_opacity"])))
-    try:
-        src_a = max(0.0, min(1.0, float(state.get("src_opacity", 0.85))))
-    except Exception:
-        src_a = 0.85
-    size = int(state["font_pt"])
-    src_size = max(9, size - 4)
-    tr, tg, tb = _hex_rgb(state.get("text_color", ""), (205, 214, 244))
-    pr, pg, pb = _hex_rgb(state.get("plate_color", ""), (17, 17, 27))
-    sr, sg, sb = _hex_rgb(state.get("src_color", "") or state.get("text_color", ""),
-                          (166, 173, 200))
-    er, eg, eb = _hex_rgb(state.get("edge_color", "") or state.get("text_color", ""),
-                          (205, 214, 244))
-    radius = max(0, min(24, int(state.get("radius", 10))))
-    try:
-        pad_x = max(0, min(48, int(state.get("pad_x", 14))))
-    except Exception:
-        pad_x = 14
-    try:
-        pad_y = max(0, min(48, int(state.get("pad_y", 10))))
-    except Exception:
-        pad_y = 10
-
-    edge = (f"border-width: 1px; border-style: solid; "
-            f"border-color: rgba({er}, {eg}, {eb}, 0.35);"
-            if state.get("show_edges", False) else "border-width: 0;")
-    family = str(state.get("font_family", "") or "").strip()
-    family_css = f"font-family: {_css_string(family)}; " if family else ""
-    weight = str(state.get("font_weight", "medium") or "medium").lower()
-    weight_css = {"regular": "400", "medium": "500", "bold": "700"}.get(weight, "500")
-    return f"""
-        window {{ background: transparent; }}
-        label {{
-            color: rgba({tr}, {tg}, {tb}, {text_a:.2f});
-            background-color: rgba({pr}, {pg}, {pb}, {plate:.2f});
-            border-radius: {radius}px;
-            {edge}
-            padding: {pad_y}px {pad_x}px;
-            font-size: {size}pt;
-            {family_css}font-weight: {weight_css};
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
-        }}
-        label#src {{
-            color: rgba({sr}, {sg}, {sb}, {src_a:.2f});
-            font-size: {src_size}pt;
-            padding: {max(4, pad_y - 4)}px {pad_x}px;
-        }}
-    """.encode()
-
-
-class _GtkCaptureEdges:
-    def __init__(self):
-        self.windows = []
-        self.signature = None
-
-    def update(self, state: dict) -> None:
-        from gi.repository import Gdk, Gtk, GtkLayerShell
-        regions = state.get("capture_regions", [])
-        color = _safe_color(state.get("capture_edge_color"), "#cba6f7")
-        width = max(1, min(20, int(state.get("capture_edge_width", 2))))
-        display = Gdk.Display.get_default()
-        monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
-        signature = (repr(regions), state.get("capture_show_edges", False), color, width,
-                     tuple((m.get_geometry().x, m.get_geometry().y,
-                            m.get_geometry().width, m.get_geometry().height) for m in monitors))
-        if signature == self.signature:
-            return
-        self.close()
-        self.signature = signature
-        if not state.get("capture_show_edges", False):
-            return
-        css = Gtk.CssProvider()
-        css.load_from_data(f"window {{ background-color: {color}; }}".encode())
-        for monitor in monitors:
-            geo = monitor.get_geometry()
-            for x, y, w, h in _capture_edge_rects(
-                    regions, width, (geo.x, geo.y, geo.width, geo.height)):
-                win = Gtk.Window()
-                self.windows.append(win)
-                win.set_decorated(False)
-                win.set_accept_focus(False)
-                win.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-                GtkLayerShell.init_for_window(win)
-                GtkLayerShell.set_namespace(win, "crescent-capture-edges")
-                GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
-                GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
-                GtkLayerShell.set_exclusive_zone(win, -1)
-                GtkLayerShell.set_monitor(win, monitor)
-                for edge, margin in ((GtkLayerShell.Edge.LEFT, x - geo.x),
-                                     (GtkLayerShell.Edge.TOP, y - geo.y)):
-                    GtkLayerShell.set_anchor(win, edge, True)
-                    GtkLayerShell.set_margin(win, edge, margin)
-                win.set_size_request(w, h)
-
-                def input_shape(window, *_args):
-                    if not apply_input_shape(window.get_window(), True):
-                        # Insensitivity does NOT make a Wayland surface click-through:
-                        # drop capture edge windows locally without killing the subtitle child.
-                        print("crescent overlay: capture edges click-through unavailable; disabling edges",
-                              file=sys.stderr, flush=True)
-                        self.close()
-                    return False
-
-                win.connect("realize", input_shape)
-                win.connect("map-event", input_shape)
-                win.realize()
-                if not apply_input_shape(win.get_window(), True):
-                    print("crescent overlay: capture edges click-through unavailable; disabling edges",
-                          file=sys.stderr, flush=True)
-                    self.close()
-                    return
-                win.show()
-
-    def close(self) -> None:
-        for window in self.windows:
-            window.destroy()
-        self.windows.clear()
-        self.signature = None
-
-
-def _rounded_rect_path(cr, x: float, y: float, w: float, h: float, r: float) -> None:
-    import math
-    r = max(0.0, min(r, w * 0.5, h * 0.5))
-    cr.new_sub_path()
-    cr.arc(x + w - r, y + r, r, -math.pi * 0.5, 0.0)
-    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi * 0.5)
-    cr.arc(x + r, y + h - r, r, math.pi * 0.5, math.pi)
-    cr.arc(x + r, y + r, r, math.pi, math.pi * 1.5)
-    cr.close_path()
-
-
-class _GtkInplaceCanvas:
-    """Full-monitor transparent click-through Cairo/PangoCairo canvas for in-place blocks."""
-
-    def __init__(self):
-        self.win = None
-        self.area = None
-        self.blocks: list[dict] = []
-        self.mon_x = 0
-        self.mon_y = 0
-        self.mon_w = 1920
-        self.mon_h = 1080
-        self.font_override = ""
-        self._patch_cache: dict[str, object] = {}
-
-    def _ensure_window(self, monitor):
-        from gi.repository import Gtk, GtkLayerShell
-
-        if self.win is None:
-            win = Gtk.Window()
-            win.set_decorated(False)
-            win.set_app_paintable(True)
-            win.set_accept_focus(False)
-            win.set_skip_taskbar_hint(True)
-            win.set_skip_pager_hint(True)
-            visual = win.get_screen().get_rgba_visual()
-            if visual is not None:
-                win.set_visual(visual)
-            GtkLayerShell.init_for_window(win)
-            GtkLayerShell.set_namespace(win, "crescent-inplace")
-            GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
-            GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
-            GtkLayerShell.set_exclusive_zone(win, -1)
-            for edge in (
-                GtkLayerShell.Edge.LEFT,
-                GtkLayerShell.Edge.RIGHT,
-                GtkLayerShell.Edge.TOP,
-                GtkLayerShell.Edge.BOTTOM,
-            ):
-                GtkLayerShell.set_anchor(win, edge, True)
-                GtkLayerShell.set_margin(win, edge, 0)
-
-            area = Gtk.DrawingArea()
-            area.connect("draw", self._on_draw)
-            win.add(area)
-
-            def _click_through(w, *_args):
-                apply_input_shape(w.get_window(), True)
-                return False
-
-            win.connect("realize", _click_through)
-            win.connect("map-event", _click_through)
-            self.win = win
-            self.area = area
-
-        if monitor is not None:
-            try:
-                GtkLayerShell.set_monitor(self.win, monitor)
-            except Exception:
-                pass
-
-    def _decode_patch(self, b64: str):
-        if not b64:
-            return None
-        if b64 in self._patch_cache:
-            return self._patch_cache[b64]
-        try:
-            import base64
-            import io
-
-            import cairo
-
-            raw = base64.b64decode(b64)
-            surf = cairo.ImageSurface.create_from_png(io.BytesIO(raw))
-            if len(self._patch_cache) > 64:
-                self._patch_cache.clear()
-            self._patch_cache[b64] = surf
-            return surf
-        except Exception:
-            return None
-
-    def _on_draw(self, _widget, cr) -> bool:
-        try:
-            import cairo
-            import gi
-            gi.require_version("PangoCairo", "1.0")
-            from gi.repository import Pango, PangoCairo
-        except Exception:
-            return False
-
-        from ..inplace import ARCHETYPE_FONTS
-
-        cr.set_operator(cairo.OPERATOR_SOURCE)
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.0)
-        cr.paint()
-        cr.set_operator(cairo.OPERATOR_OVER)
-
-        for blk in self.blocks:
-            dst = str(blk.get("dst", "") or "").strip()
-            if not dst:
-                continue
-            bx = float(blk.get("x", 0.0)) - self.mon_x
-            by = float(blk.get("y", 0.0)) - self.mon_y
-            bw = max(8.0, float(blk.get("w", 0.0)))
-            bh = max(8.0, float(blk.get("h", 0.0)))
-            style = blk.get("style") or {}
-
-            # 1. Background erasure / blend
-            pad_x, pad_y = 4.0, 2.0
-            rx, ry, rw, rh = bx - pad_x, by - pad_y, bw + pad_x * 2.0, bh + pad_y * 2.0
-            bg_mode = str(style.get("bg_mode", "solid") or "solid")
-            patch_surf = self._decode_patch(str(style.get("bg_patch_b64", "") or "")) if bg_mode == "inpaint" else None
-            if patch_surf is not None:
-                cr.save()
-                _rounded_rect_path(cr, rx, ry, rw, rh, 4.0)
-                cr.clip()
-                sx = rw / max(1.0, float(patch_surf.get_width()))
-                sy = rh / max(1.0, float(patch_surf.get_height()))
-                cr.translate(rx, ry)
-                cr.scale(sx, sy)
-                cr.set_source_surface(patch_surf, 0.0, 0.0)
-                cr.paint()
-                cr.restore()
-            else:
-                br, bg, bb = _hex_rgb(style.get("bg_color", ""), (17, 17, 27))
-                _rounded_rect_path(cr, rx, ry, rw, rh, 4.0)
-                if bg_mode == "gradient" and style.get("bg_color_bottom"):
-                    br2, bg2, bb2 = _hex_rgb(style.get("bg_color_bottom", ""), (br, bg, bb))
-                    pat = cairo.LinearGradient(rx, ry, rx, ry + rh)
-                    pat.add_color_stop_rgba(0.0, br / 255.0, bg / 255.0, bb / 255.0, 0.96)
-                    pat.add_color_stop_rgba(1.0, br2 / 255.0, bg2 / 255.0, bb2 / 255.0, 0.96)
-                    cr.set_source(pat)
-                else:
-                    cr.set_source_rgba(br / 255.0, bg / 255.0, bb / 255.0, 0.96)
-                cr.fill()
-
-            # 2. Auto-fit PangoCairo layout
-            archetype = str(style.get("font_archetype", "sans") or "sans")
-            family = self.font_override or ARCHETYPE_FONTS.get(archetype, "Inter, Sans")
-            orig_px = max(10, min(72, int(style.get("font_px", 18) or 18)))
-            min_px = max(10, int(orig_px * 0.65))
-            weight_num = max(300, min(800, int(style.get("font_weight", 500) or 500)))
-            align_str = str(blk.get("alignment", "left") or "left")
-            pango_align = {
-                "center": Pango.Alignment.CENTER,
-                "right": Pango.Alignment.RIGHT,
-            }.get(align_str, Pango.Alignment.LEFT)
-
-            max_w = min(bw * 1.15, max(bw, self.mon_w - bx - 8.0))
-            layout = PangoCairo.create_layout(cr)
-            layout.set_text(dst, -1)
-            layout.set_wrap(Pango.WrapMode.WORD_CHAR)
-            layout.set_alignment(pango_align)
-            layout.set_width(int(max_w * Pango.SCALE))
-
-            font_px = orig_px
-            while True:
-                desc = Pango.FontDescription.from_string(f"{family} {font_px}px")
-                try:
-                    desc.set_weight(Pango.Weight(weight_num))
-                except Exception:
-                    pass
-                layout.set_font_description(desc)
-                _ink, logical = layout.get_pixel_extents()
-                if logical.height <= bh * 1.18 or font_px <= min_px:
-                    break
-                font_px -= 1
-
-            _ink, logical = layout.get_pixel_extents()
-            tx = bx
-            ty = by + max(0.0, (bh - logical.height) * 0.5)
-
-            # 3. Drop shadow
-            sh_col = str(style.get("shadow_color", "") or "")
-            sh_dx = float(style.get("shadow_dx", 0.0) or 0.0)
-            sh_dy = float(style.get("shadow_dy", 0.0) or 0.0)
-            if sh_col and (sh_dx or sh_dy):
-                sr, sg, sb = _hex_rgb(sh_col, (0, 0, 0))
-                cr.save()
-                cr.move_to(tx + sh_dx, ty + sh_dy)
-                cr.set_source_rgba(sr / 255.0, sg / 255.0, sb / 255.0, 0.72)
-                PangoCairo.show_layout(cr, layout)
-                cr.restore()
-
-            # 4. Outline stroke + foreground fill
-            fr, fg, fb = _hex_rgb(style.get("fg_color", ""), (255, 255, 255))
-            out_col = str(style.get("outline_color", "") or "")
-            out_w = float(style.get("outline_width", 0.0) or 0.0)
-            cr.save()
-            cr.move_to(tx, ty)
-            if out_col and out_w > 0.0:
-                or_, og, ob = _hex_rgb(out_col, (0, 0, 0))
-                PangoCairo.layout_path(cr, layout)
-                cr.set_source_rgba(or_ / 255.0, og / 255.0, ob / 255.0, 0.95)
-                cr.set_line_width(out_w * 2.0)
-                cr.set_line_join(cairo.LINE_JOIN_ROUND)
-                cr.stroke_preserve()
-                cr.set_source_rgba(fr / 255.0, fg / 255.0, fb / 255.0, 1.0)
-                cr.fill()
-            else:
-                cr.set_source_rgba(fr / 255.0, fg / 255.0, fb / 255.0, 1.0)
-                PangoCairo.show_layout(cr, layout)
-            cr.restore()
-
-        return False
-
-    def show_blocks(self, blocks: list[dict], monitor, geo, font_override: str = "") -> None:
-        self.blocks = list(blocks or [])
-        self.font_override = str(font_override or "").strip()
-        self.mon_x = int(getattr(geo, "x", 0)) if geo is not None else 0
-        self.mon_y = int(getattr(geo, "y", 0)) if geo is not None else 0
-        self.mon_w = int(getattr(geo, "width", 1920)) if geo is not None else 1920
-        self.mon_h = int(getattr(geo, "height", 1080)) if geo is not None else 1080
-        self._ensure_window(monitor)
-        if not self.win.get_visible():
-            self.win.show_all()
-        apply_input_shape(self.win.get_window(), True)
-        if self.area is not None:
-            self.area.queue_draw()
-
-    def hide(self) -> None:
-        self.blocks = []
-        if self.win is not None:
-            self.win.hide()
-
-    def close(self) -> None:
-        self.blocks = []
-        self._patch_cache.clear()
-        if self.win is not None:
-            self.win.destroy()
-            self.win = None
-            self.area = None
-
-
-def format_provider_tag(provider: str) -> str:
-    """Compact display tag for an overlay provider prefix.
-
-    Strips redundant ollama backend prefixes like 'ollama-translategemma:' when
-    followed by a model name so the badge reads 'translategemma:4b' instead of
-    'ollama-translategemma:translategemma:4b'.
-    """
-    p = str(provider or "").strip()
-    for prefix in ("ollama-translategemma:", "ollama-generic:", "ollama-milmmt:"):
-        if p.lower().startswith(prefix) and len(p) > len(prefix):
-            return p[len(prefix):]
-    return p
-
-
-def format_overlay_dst(dst: str, provider: str = "", show_provider: bool = False) -> str:
-    """Format translated overlay line, adding [provider] only when enabled."""
-    if provider and show_provider:
-        tag = format_provider_tag(provider)
-        return f"[{tag}] {dst}" if tag else dst
-    return dst
-
-
-def compute_layer_geometry(state: dict, mon_x: int, mon_y: int,
-                           mon_w: int, mon_h: int) -> dict:
-    """Compute layer-shell anchors, margins, wrap width, and horizontal box margin."""
-    anchor = str(state.get("anchor", "above") or "above")
-    region = state.get("region") or {}
-    rx = int(region.get("x", 0))
-    ry = int(region.get("y", 0))
-    rh = int(region.get("h", 0))
-    ox = int(state.get("offset_x", 0))
-    oy = int(state.get("offset_y", 0))
-    pct = max(10, min(100, int(state.get("max_width_pct", 60))))
-    target_w = max(320, int(mon_w * pct / 100))
-    side = max(0, (mon_w - target_w) // 2)
-    rel_y = ry - mon_y
-    max_v = max(12, mon_h - 40)
-    max_x = max(0, mon_w - 80)
-    if anchor == "above":
-        return {
-            "anchors": {"left": True, "right": True, "bottom": True},
-            "margins": {"left": side, "right": side,
-                        "bottom": max(12, min(max_v, mon_h - rel_y + 12 + oy))},
-            "box_margin_h": 40,
-            "wrap_width": max(200, target_w - 80),
-        }
-    if anchor == "below":
-        return {
-            "anchors": {"left": True, "right": True, "top": True},
-            "margins": {"left": side, "right": side,
-                        "top": max(12, min(max_v, rel_y + rh + 12 + oy))},
-            "box_margin_h": 40,
-            "wrap_width": max(200, target_w - 80),
-        }
-    if anchor == "top":
-        return {
-            "anchors": {"left": True, "right": True, "top": True},
-            "margins": {"left": side, "right": side,
-                        "top": max(12, min(max_v, 24 + oy))},
-            "box_margin_h": 40,
-            "wrap_width": max(200, target_w - 80),
-        }
-    if anchor == "bottom":
-        return {
-            "anchors": {"left": True, "right": True, "bottom": True},
-            "margins": {"left": side, "right": side,
-                        "bottom": max(12, min(max_v, 24 + oy))},
-            "box_margin_h": 40,
-            "wrap_width": max(200, target_w - 80),
-        }
-    return {
-        "anchors": {"left": True, "top": True},
-        "margins": {"left": max(0, min(max_x, rx - mon_x + ox)),
-                    "top": max(0, min(max_v, rel_y + oy))},
-        "box_margin_h": 0,
-        "wrap_width": max(200, target_w),
-    }
 
 
 def _run_child() -> int:
