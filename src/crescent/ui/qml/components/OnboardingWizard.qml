@@ -85,28 +85,6 @@ Item {
         return root.stepNames[idx]
     }
 
-    component WizardShortcutField: HotkeyField {
-        id: field
-        required property string fieldKey
-        property string accessibleLabel: ""
-
-        Layout.preferredWidth: 210
-        label: accessibleLabel
-        sequence: App.settings.values[fieldKey] || ""
-        Connections {
-            target: App.settings
-            function onValuesChanged() {
-                var v = App.settings.values[field.fieldKey] || ""
-                if (field.sequence !== v)
-                    field.sequence = v
-            }
-        }
-        onCaptured: function(sequence) {
-            if ((App.settings.values[field.fieldKey] || "") !== sequence)
-                App.settings.setValue(field.fieldKey, sequence)
-        }
-    }
-
     // Dismissible scrim: blocks interaction with the console behind the wizard.
     Rectangle {
         anchors.fill: parent
@@ -177,21 +155,7 @@ Item {
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Repeater {
-                    model: App.onboardingStepCount
-                    delegate: Rectangle {
-                        required property int index
-                        Layout.fillWidth: true
-                        implicitHeight: 3
-                        radius: 1.5
-                        color: index <= App.onboardingStep
-                               ? Colors.colors.accent : Colors.colors.surface2
-                    }
-                }
-            }
+            OnboardingStepProgress {}
 
             StackLayout {
                 objectName: "onboardingStepStack"
@@ -215,80 +179,12 @@ Item {
                         width: capabilityStep.availableWidth
                         spacing: 10
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Check your capabilities")
-                            color: Colors.colors.textPrimary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBodyLarge
-                            font.weight: Font.DemiBold
+                        OnboardingStepIntro {
+                            title: qsTr("Check your capabilities")
+                            description: qsTr("Crescent uses the tools below on this system. Optional items can be added later from Settings and Diagnostics.")
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Crescent uses the tools below on this system. Optional items can be added later from Settings and Diagnostics.")
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontSmall
-                            wrapMode: Text.Wrap
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            Badge {
-                                text: App.ocrAvailable ? qsTr("OCR ready") : qsTr("OCR missing")
-                                tone: App.ocrAvailable ? "success" : "warning"
-                            }
-                            Badge {
-                                text: App.portalAvailable ? qsTr("Portal ready")
-                                      : (App.wayland ? qsTr("Fallback capture") : qsTr("X11 capture"))
-                                tone: App.portalAvailable || App.wayland ? "success" : "info"
-                            }
-                            Badge {
-                                text: App.enabledProviderNames.length > 0
-                                      ? (App.enabledProviderNames.length + (App.enabledProviderNames.length === 1 ? qsTr(" provider") : qsTr(" providers")))
-                                      : qsTr("No provider")
-                                tone: App.enabledProviderNames.length > 0 ? "success" : "warning"
-                            }
-                            Item { Layout.fillWidth: true }
-                        }
-                        Repeater {
-                            model: App.onboardingCapabilities
-                            delegate: RowLayout {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                IconImage {
-                                    name: modelData.ok ? "check" : "x"
-                                    size: 14
-                                    color: modelData.ok
-                                           ? Colors.colors.success : Colors.colors.danger
-                                    Layout.alignment: Qt.AlignTop
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.name || ""
-                                        color: Colors.colors.textPrimary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontSmall
-                                        font.weight: Font.Medium
-                                        wrapMode: Text.Wrap
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: String(modelData.detail || "")
-                                              + (modelData.tier === "optional"
-                                                 ? qsTr(" · optional") : qsTr(" · required"))
-                                        color: Colors.colors.textMuted
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontCaption
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
+                        OnboardingCapabilityList {
+                            capabilities: App.onboardingCapabilities
                         }
                         AppButton {
                             objectName: "onboardingRefreshCapabilitiesButton"
@@ -316,72 +212,11 @@ Item {
                         width: captureStep.availableWidth
                         spacing: 10
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Choose what to capture")
-                            color: Colors.colors.textPrimary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBodyLarge
-                            font.weight: Font.DemiBold
+                        OnboardingStepIntro {
+                            title: qsTr("Choose what to capture")
+                            description: qsTr("Pick the dialogue area on screen, auto-detect a text box, or pin a window/monitor with the portal.")
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Pick the dialogue area on screen, auto-detect a text box, or pin a window/monitor with the portal.")
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontSmall
-                            wrapMode: Text.Wrap
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: captureStatus.implicitHeight + 24
-                            radius: Colors.metrics.radiusSm
-                            color: Colors.colors.base
-                            border.width: 1
-                            border.color: Colors.colors.border
-
-                            RowLayout {
-                                id: captureStatus
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                spacing: 10
-
-                                StatusDot {
-                                    state: App.regionValid ? "ok" : "idle"
-                                    Layout.alignment: Qt.AlignTop
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: App.regionValid
-                                              ? App.regionText
-                                              : qsTr("No region selected yet")
-                                        color: Colors.colors.textPrimary
-                                        font.family: Colors.monoFamily
-                                        font.pixelSize: Colors.metrics.fontSmall
-                                        font.weight: Font.DemiBold
-                                        wrapMode: Text.Wrap
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: App.portalPinned
-                                              ? (qsTr("Pinned ") + (App.portalSourceType || qsTr("source"))
-                                                 + (App.portalSourceTitle
-                                                    ? (": " + App.portalSourceTitle) : ""))
-                                              : (App.portalAvailable
-                                                 ? qsTr("Desktop capture ready — portable screenshots or pick a region.")
-                                                 : qsTr("Grim/MSS fallback capture — pick a region on screen."))
-                                        color: Colors.colors.textSecondary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontCaption
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
-                        }
+                        OnboardingCaptureStatusCard {}
                         Flow {
                             Layout.fillWidth: true
                             spacing: 8
@@ -456,21 +291,9 @@ Item {
                         width: languageStep.availableWidth
                         spacing: 10
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Pick your languages")
-                            color: Colors.colors.textPrimary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBodyLarge
-                            font.weight: Font.DemiBold
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Choose the language in your game and the language you want to read. Auto works best when the source language is unknown.")
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontSmall
-                            wrapMode: Text.Wrap
+                        OnboardingStepIntro {
+                            title: qsTr("Pick your languages")
+                            description: qsTr("Choose the language in your game and the language you want to read. Auto works best when the source language is unknown.")
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -487,37 +310,13 @@ Item {
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
                                 }
-                                AppComboBox {
-                                    id: srcCombo
+                                OnboardingLanguageComboBox {
                                     objectName: "onboardingSrcLanguageCombo"
-                                    Layout.fillWidth: true
                                     Accessible.name: qsTr("Source language")
-                                    model: {
-                                        var list = [qsTr("Not set"), qsTr("Auto")].concat(App.languages)
-                                        var v = root.srcLangValue
-                                        if (v && v.toLowerCase() !== "auto"
-                                                && list.indexOf(v) < 0)
-                                            list.push(v)
-                                        return list
-                                    }
-                                    function syncIndex() {
-                                        var v = root.srcLangValue
-                                        if (!v)
-                                            currentIndex = 0
-                                        else if (v.toLowerCase() === "auto")
-                                            currentIndex = 1
-                                        else
-                                            currentIndex = Math.max(0, model.indexOf(v))
-                                    }
-                                    Component.onCompleted: syncIndex()
-                                    onModelChanged: syncIndex()
-                                    onActivated: App.setOnboardingLanguage(
-                                        "src_lang",
-                                        currentIndex === 0 ? ""
-                                        : (currentIndex === 1 ? "auto" : model[currentIndex]))
-                                    Connections {
-                                        target: App.profileEditor
-                                        function onValuesChanged() { srcCombo.syncIndex() }
+                                    includeAuto: true
+                                    currentLanguage: root.srcLangValue
+                                    onLanguageSelected: function(language) {
+                                        App.setOnboardingLanguage("src_lang", language)
                                     }
                                 }
                             }
@@ -532,30 +331,12 @@ Item {
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
                                 }
-                                AppComboBox {
-                                    id: dstCombo
+                                OnboardingLanguageComboBox {
                                     objectName: "onboardingDstLanguageCombo"
-                                    Layout.fillWidth: true
                                     Accessible.name: qsTr("Target language")
-                                    model: {
-                                        var list = [qsTr("Not set")].concat(App.languages)
-                                        var v = root.dstLangValue
-                                        if (v && list.indexOf(v) < 0)
-                                            list.push(v)
-                                        return list
-                                    }
-                                    function syncIndex() {
-                                        var v = root.dstLangValue
-                                        currentIndex = !v ? 0 : Math.max(0, model.indexOf(v))
-                                    }
-                                    Component.onCompleted: syncIndex()
-                                    onModelChanged: syncIndex()
-                                    onActivated: App.setOnboardingLanguage(
-                                        "dst_lang",
-                                        currentIndex === 0 ? "" : model[currentIndex])
-                                    Connections {
-                                        target: App.profileEditor
-                                        function onValuesChanged() { dstCombo.syncIndex() }
+                                    currentLanguage: root.dstLangValue
+                                    onLanguageSelected: function(language) {
+                                        App.setOnboardingLanguage("dst_lang", language)
                                     }
                                 }
                             }
@@ -587,21 +368,9 @@ Item {
                         width: testStep.availableWidth
                         spacing: 10
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Try a test translation")
-                            color: Colors.colors.textPrimary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBodyLarge
-                            font.weight: Font.DemiBold
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Send a short phrase through the configured provider chain. It runs in the background, so the window stays responsive.")
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontSmall
-                            wrapMode: Text.Wrap
+                        OnboardingStepIntro {
+                            title: qsTr("Try a test translation")
+                            description: qsTr("Send a short phrase through the configured provider chain. It runs in the background, so the window stays responsive.")
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -740,54 +509,12 @@ Item {
                         width: hotkeyStep.availableWidth
                         spacing: 10
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Set up your hotkeys")
-                            color: Colors.colors.textPrimary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBodyLarge
-                            font.weight: Font.DemiBold
+                        OnboardingStepIntro {
+                            title: qsTr("Set up your hotkeys")
+                            description: qsTr("Rebind any in-app shortcut. Click a field and press a key combination; Escape clears it. Changes apply when you finish setup.")
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Rebind any in-app shortcut. Click a field and press a key combination; Escape clears it. Changes apply when you finish setup.")
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontSmall
-                            wrapMode: Text.Wrap
-                        }
-                        Repeater {
-                            model: root.inAppBindings
-                            delegate: RowLayout {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: 12
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.label
-                                        color: Colors.colors.textPrimary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontSmall
-                                        font.weight: Font.Medium
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.hint
-                                        color: Colors.colors.textSecondary
-                                        font.family: Colors.fontFamily
-                                        font.pixelSize: Colors.metrics.fontCaption
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                                WizardShortcutField {
-                                    fieldKey: modelData.key
-                                    accessibleLabel: modelData.label
-                                }
-                            }
+                        OnboardingHotkeyBindings {
+                            bindings: root.inAppBindings
                         }
                         Text {
                             objectName: "onboardingHotkeyDuplicate"
