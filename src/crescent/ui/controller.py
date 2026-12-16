@@ -809,10 +809,17 @@ class AppController(QObject):
         self._region_stale_muted = False
         # Guided onboarding wizard state. Legacy configs with onboarding_done
         # set (or existing pre-wizard configs migrated on load) start done so
-        # upgraded users are never forced through setup.
-        self._onboarding_completed = bool(
-            getattr(self.cfg, "onboarding_completed", False)
-            or getattr(self.cfg, "onboarding_done", False))
+        # upgraded users are never forced through setup. New-schema configs
+        # distinguish "skipped" from "completed": onboarding_done is only the
+        # legacy umbrella flag, never a reason to mark a skipped install as
+        # completed on restart.
+        if getattr(self.cfg, "onboarding_wizard_version", 0):
+            self._onboarding_completed = bool(
+                getattr(self.cfg, "onboarding_completed", False))
+        else:
+            self._onboarding_completed = bool(
+                getattr(self.cfg, "onboarding_completed", False)
+                or getattr(self.cfg, "onboarding_done", False))
         self._onboarding_skipped = bool(
             getattr(self.cfg, "onboarding_skipped", False))
         self._onboarding_done = bool(

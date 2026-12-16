@@ -23,6 +23,112 @@ _GPU_VALUES = ("gpu", "rhi", "hardware", "opengl", "vulkan", "metal",
                "d3d11", "0", "false", "no")
 
 
+def _qpa_platforms(env) -> list[str]:
+    raw = str(env.get("QT_QPA_PLATFORM") or "").strip().lower()
+    return [part.strip() for part in raw.split(";") if part.strip()]
+
+
+def _wayland_socket_ready(env) -> bool:
+    """True when WAYLAND_DISPLAY points at a live-looking Wayland socket.
+
+    A missing socket (stale/leaked WAYLAND_DISPLAY from another session) must
+    not make the app believe it is running on Wayland.  If no runtime dir is
+    present we cannot inspect the path, so preserve the historical heuristic
+    and trust the variable.
+    """
+    name = str(env.get("WAYLAND_DISPLAY") or "").strip()
+    if not name:
+        return False
+    path = Path(name)
+    if not path.is_absolute():
+        runtime = str(env.get("XDG_RUNTIME_DIR") or "").strip()
+        if not runtime:
+            return True
+        path = Path(runtime) / name
+    try:
+        import stat
+
+        return stat.S_ISSOCK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _x11_display_is_software_only(env=None) -> bool:
+    """Detect virtual/no-GPU X11 displays (Xvfb/Xdummy, no DRI acceleration).
+
+    Qt 6.10's GLX integration aborts the process when an X server has GLX but
+    no matching FBConfig (a common Xvfb workspace setup).  On such displays
+    the software Qt Quick backend is the only safe choice.  Returns False for
+    real hardware X11/Wayland sessions and for unreadable/absent displays so
+    normal GPU/RHI behavior is unchanged.
+    """
+    env = os.environ if env is None else env
+    display = str(env.get("DISPLAY") or "").strip()
+    if not display:
+        return False
+    try:
+        import ctypes
+        import ctypes.util
+
+        lib_name = ctypes.util.find_library("X11") or "libX11.so.6"
+        try:
+            lib = ctypes.CDLL(lib_name)
+        except OSError:
+            lib = ctypes.CDLL("libX11.so.6")
+    except Exception:
+        return False
+    try:
+        lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        lib.XOpenDisplay.restype = ctypes.c_void_p
+        lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        lib.XCloseDisplay.restype = ctypes.c_int
+        lib.XQueryExtension.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p,
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+        ]
+        lib.XQueryExtension.restype = ctypes.c_int
+        raw_display = display.encode("utf-8", "surrogateescape")
+        handle = lib.XOpenDisplay(raw_display)
+        if not handle:
+            return False
+        try:
+            def _has_extension(name: bytes) -> bool:
+                op = ctypes.c_int()
+                ev = ctypes.c_int()
+                err = ctypes.c_int()
+                return bool(lib.XQueryExtension(
+                    handle, name, ctypes.byref(op),
+                    ctypes.byref(ev), ctypes.byref(err)))
+
+            if not _has_extension(b"GLX"):
+                return True
+            # Xvfb/Xdummy advertise GLX (often software-only GLX) but do not
+            # expose DRI2/DRI3 kernel-backed acceleration.
+            return not (_has_extension(b"DRI2") or _has_extension(b"DRI3"))
+        finally:
+            lib.XCloseDisplay(handle)
+    except Exception:
+        return False
+
+
+def _use_x11_platform(env, platforms: list[str]) -> bool:
+    """True when Qt will (or can fall back to) an X11 platform plugin."""
+    if not str(env.get("DISPLAY") or "").strip():
+        return False
+    wayland_ready = _wayland_socket_ready(env)
+    if not platforms:
+        return not wayland_ready
+    has_x11 = any(p in ("xcb", "x11") for p in platforms)
+    has_wayland = any(p.startswith("wayland") for p in platforms)
+    if has_x11 and has_wayland:
+        # Qt's "<wayland>;<xcb>" fallback list only reaches xcb when Wayland
+        # cannot connect.
+        return not wayland_ready
+    return has_x11
+
+
 def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
     """Choose the Qt Quick scene-graph backend for the current environment.
 
@@ -42,7 +148,8 @@ def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
     existing = str(env.get("QT_QUICK_BACKEND") or "").strip()
     if existing:
         return existing
-    platform = str(env.get("QT_QPA_PLATFORM") or "").split(";")[0].strip().lower()
+    platforms = _qpa_platforms(env)
+    platform = platforms[0] if platforms else ""
     if (headless or platform in ("offscreen", "minimal", "vnc")
             or platform.startswith("offscreen")):
         return "software"
@@ -52,6 +159,9 @@ def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
         return "software"
     if str(env.get("LIBGL_ALWAYS_SOFTWARE") or "").strip().lower() in (
             "1", "true", "yes"):
+        return "software"
+    if _use_x11_platform(env, platforms) and _x11_display_is_software_only(env):
+        # Virtual/no-GPU X11 display: GPU/RHI would abort in Qt's GLX init.
         return "software"
     # GPU/RHI default: do not force software on a real desktop session.
     return None
@@ -65,6 +175,16 @@ def apply_render_environment(env=None, *, headless: bool = False) -> str | None:
     (``"software"`` or ``None`` for Qt's GPU/RHI default).
     """
     env = os.environ if env is None else env
+    platforms = _qpa_platforms(env)
+    # A stale/leaked WAYLAND_DISPLAY (or the packaged "wayland;xcb" default
+    # with no usable Wayland socket) should settle directly on xcb instead of
+    # letting Qt attempt a dead Wayland plugin first.
+    if (str(env.get("DISPLAY") or "").strip()
+            and not _wayland_socket_ready(env)
+            and ((not platforms and env.get("WAYLAND_DISPLAY"))
+                 or (any(p.startswith("wayland") for p in platforms)
+                     and any(p in ("xcb", "x11") for p in platforms)))):
+        env["QT_QPA_PLATFORM"] = "xcb"
     override = str(env.get(RENDER_BACKEND_ENV) or "").strip().lower()
     selected = select_quick_backend(env, headless=headless)
     if override and override != "auto" and override in _GPU_VALUES:
