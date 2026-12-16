@@ -45,6 +45,10 @@ API, accessibility/localization, and benchmarked performance.
   `docs/troubleshooting.md` (diagnostics, privacy/network behavior, local data),
   `docs/screenshots/` (current offscreen renders), and updated
   `README.md`/`CHANGELOG.md`/`docs/plugins.md`/`docs/performance.md`.
+- **Release verification**: `docs/release-0.2.0.md` records 0.2.0
+  version/metadata alignment, fast-suite/ruff/QML-smoke/Nix checks,
+  benchmark/soak budget reports, release workflow dry-run, regression fixes, and
+  environment-limited Flatpak/AppImage validation notes.
 
 **Observability and release guardrails**
 - Rotating structured file logs in new `logging_setup.py` under
@@ -255,6 +259,10 @@ API, accessibility/localization, and benchmarked performance.
 - QML/layout regressions across minimum/default/viewport sizes, tab/nav focus,
   duplicate shortcut warnings, and settings reset/discard flows are covered by
   the expanded offscreen smoke/accessibility/golden tests.
+- Stable-Qt 6.10 compatibility: app switches expose the portable
+  `Accessible.CheckBox` role instead of Qt 6.12's `Accessible.Switch`, and
+  provider key add/remove/edit actions use scalar controller slots instead of
+  JS-array `QVariant` arguments that the stable Qt QML bridge dropped.
 
 ### Security
 - Diagnostics export redacts configured secrets and token patterns, caps total

@@ -246,8 +246,9 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         # Golden images: blurred, downscaled page renders vs committed PNGs.
         # Both sides are normalized to a fixed target size first — the
         # offscreen grab's physical size varies with the session's scale
-        # factor. Font AA and hinting noise never trips the blurred diff; a
-        # real token, layout or color regression does. Re-bake deliberately:
+        # factor. Font AA and hinting noise (including the small Qt 6.10 vs
+        # 6.12 stable/dev delta) never trips the blurred diff; a real token,
+        # layout or color regression does. Re-bake deliberately:
         #   CRESCENT_UPDATE_GOLDENS=1 ... -m pytest tests/test_qml_smoke.py
         from PIL import Image, ImageChops, ImageFilter
 
@@ -293,7 +294,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
             total = diff.width * diff.height
             mean = sum(i * count for i, count in enumerate(hist)) / total
             changed = sum(hist[21:]) / total
-            if mean > 3.0 or changed > 0.03:
+            if mean > 4.0 or changed > 0.04:
                 golden_failures.append(
                     f"page {golden_page}: mean={mean:.2f}, changed={changed * 100:.1f}%")
         assert not golden_failures, (

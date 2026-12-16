@@ -124,6 +124,7 @@ the complete [CLI reference](docs/install.md#cli-reference).
 - [Troubleshooting, privacy, and network behavior](docs/troubleshooting.md)
 - [Translator plugin API](docs/plugins.md)
 - [Performance benchmarks, budgets, and soak testing](docs/performance.md)
+- [0.2.0 release verification summary](docs/release-0.2.0.md)
 - [Screenshots](docs/screenshots/console.png) — Profiles, History, Settings, and
   Diagnostics shots are shown in [install.md](docs/install.md#screenshots)
 - [Changelog](CHANGELOG.md)

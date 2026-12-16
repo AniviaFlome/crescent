@@ -16,7 +16,7 @@ Every message is a single JSON object per line with an envelope:
 
 Engine -> client on startup::
 
-    {"v":1,"type":"ready","protocol":1,"pid":123,"version":"0.1.0"}
+    {"v":1,"type":"ready","protocol":1,"pid":123,"version":"0.2.0"}
 
 Requests (client -> engine), each carrying a client-chosen ``id``
 that is echoed on every response:

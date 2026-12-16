@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import json
 import types
+from pathlib import Path
 
 import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
 
 from crescent.config import AppConfig, ProviderConfig
 from crescent.translate.cache import TranslationCache
@@ -33,6 +36,18 @@ def _wait_until(predicate, timeout_ms: int = 4000) -> bool:
         QTest.qWait(20)
         waited += 20
     return bool(predicate())
+
+
+def test_provider_card_key_actions_use_scalar_slots_for_stable_qt():
+    card = (
+        ROOT / "src" / "crescent" / "ui" / "qml" / "components"
+        / "ProviderInstanceCard.qml"
+    ).read_text(encoding="utf-8")
+    assert "App.addProviderKey(root.rowIndex)" in card
+    assert "App.removeProviderKey(root.rowIndex, keyIdx)" in card
+    assert "App.setProviderKey(root.rowIndex, keyRow.keyIndex, text)" in card
+    # Passing JS arrays into the QVariant slot is a no-op on Qt 6.10.
+    assert "App.setProviderKeys(" not in card
 
 
 def test_provider_model_instance_metadata_editing(qapp):

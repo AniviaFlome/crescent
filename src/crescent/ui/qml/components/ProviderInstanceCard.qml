@@ -5,7 +5,8 @@ import Crescent 1.0
 import "Labels.js" as Labels
 
 // Editor for one named provider instance. All edits write straight into the
-// settings draft through App.setProviderField/setProviderKeys/setProviderOption;
+// settings draft through App.setProviderField/setProviderKey/addProviderKey/
+// removeProviderKey/setProviderOption;
 // nothing is applied to the saved configuration until Save settings.
 Rectangle {
     id: root
@@ -127,18 +128,21 @@ Rectangle {
         root.syncOptionFields()
     }
 
+    // Use the scalar controller slots rather than passing a JS array through
+    // setProviderKeys(row, QVariant): Qt 6.10's QML bridge drops JS-array
+    // arguments to that slot, which left Add/Remove key as a no-op there.
     function addKey() {
         var next = (root.localKeys || []).slice()
         next.push("")
         root.localKeys = next
-        App.setProviderKeys(root.rowIndex, next)
+        App.addProviderKey(root.rowIndex)
     }
 
     function removeKeyAt(keyIdx) {
         var next = (root.localKeys || []).slice()
         next.splice(keyIdx, 1)
         root.localKeys = next
-        App.setProviderKeys(root.rowIndex, next)
+        App.removeProviderKey(root.rowIndex, keyIdx)
     }
 
     Layout.fillWidth: true
@@ -519,7 +523,7 @@ Rectangle {
                         placeholderText: qsTr("API key")
                         onTextEdited: {
                             root.localKeys[keyRow.keyIndex] = text
-                            App.setProviderKeys(root.rowIndex, root.localKeys.slice())
+                            App.setProviderKey(root.rowIndex, keyRow.keyIndex, text)
                         }
                     }
                     IconButton {

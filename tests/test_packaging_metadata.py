@@ -346,6 +346,27 @@ def test_release_workflow_builds_smokes_and_checksums_lite_and_flatpak():
         assert artifact in files, artifact
 
 
+def test_release_version_alignment_across_pyproject_init_and_metainfo():
+    pyproject = tomllib.loads(_read(PYPROJECT))
+    version = pyproject["project"]["version"]
+    assert version == "0.2.0"
+
+    init_text = _read(ROOT / "src" / "crescent" / "__init__.py")
+    match = re.search(r'__version__\s*=\s*"([^"]+)"', init_text)
+    assert match and match.group(1) == version
+
+    metainfo = ET.parse(METAINFO).getroot()
+    releases = metainfo.findall("releases/release")
+    assert releases, "metainfo has no release entries"
+    assert releases[0].attrib.get("version") == version
+    assert releases[0].attrib.get("date") == "2026-12-16"
+
+    workflow = _workflow()
+    on_block = workflow.get("on", workflow.get(True))  # PyYAML parses `on` as True
+    dispatch = on_block["workflow_dispatch"]["inputs"]
+    assert "v0.2.0" in str(dispatch["tag"].get("description", ""))
+
+
 def test_desktop_and_metainfo_consistency_for_nix_lite_and_flatpak():
     desktop_text = _read(DESKTOP)
     keys = {}

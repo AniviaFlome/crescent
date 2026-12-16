@@ -107,17 +107,18 @@ py.buildPythonApplication (finalAttrs: {
     fileset = lib.fileset.unions [
       ../pyproject.toml
       ../README.md
+      ../CHANGELOG.md
       ../LICENSE
+      ../flake.nix
       ../src
       ../csrc/crescent_hook_preload.c
       ../csrc/crescent_lunabridge.c
       ../assets
+      ../docs
+      ../nix
       ../tests
       ../packaging
-      ../scripts/benchmark.py
-      ../scripts/build-appimage.sh
-      ../scripts/build-flatpak.sh
-      ../scripts/build-translations.sh
+      ../scripts
       ../.github
     ];
   };

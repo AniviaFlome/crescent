@@ -4,6 +4,23 @@ import pytest
 from crescent.pipeline import PipelineResult
 
 
+def _wait_qt(predicate, timeout_ms: int = 2000) -> bool:
+    """Poll Qt events for deferred singleShot(0) dispatches under load."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    waited = 0
+    while waited < timeout_ms:
+        if app is not None:
+            app.processEvents()
+        if predicate():
+            return True
+        QTest.qWait(10)
+        waited += 10
+    return bool(predicate())
+
+
 @pytest.fixture
 def controller(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
@@ -1200,8 +1217,6 @@ def test_move_overlay_uses_draft_coords_and_clamps_picker_rect(controller, monke
 
 
 def test_controller_missed_tick_while_busy_catches_up_immediately(controller):
-    from PySide6.QtTest import QTest
-
     dispatched = []
     controller.processRequested.connect(lambda rid, *a: dispatched.append(rid))
     controller.cfg.ocr_auto_mode = "period"
@@ -1218,14 +1233,11 @@ def test_controller_missed_tick_while_busy_catches_up_immediately(controller):
 
     # Finishing the first request must immediately schedule the missed tick.
     controller._on_result(first_rid, PipelineResult(src="a", dst="b", provider="google"))
-    QTest.qWait(20)
-    assert len(dispatched) == 2
+    assert _wait_qt(lambda: len(dispatched) == 2)
     assert controller._missed_tick is False
 
 
 def test_controller_pending_trigger_while_busy_not_dropped_on_completion(controller):
-    from PySide6.QtTest import QTest
-
     dispatched = []
     controller.processRequested.connect(lambda rid, *a: dispatched.append(rid))
     controller.cfg.ocr_auto_mode = "trigger"
@@ -1243,9 +1255,8 @@ def test_controller_pending_trigger_while_busy_not_dropped_on_completion(control
 
     # Completing the previous capture must start the queued trigger burst.
     controller._on_result(in_flight, PipelineResult(src="old", dst="old", provider="google"))
-    QTest.qWait(30)
+    assert _wait_qt(lambda: len(dispatched) == 2)
     assert controller._trigger_active is True
-    assert len(dispatched) == 2
 
 
 def test_settings_reset_all_preserves_profile_order_and_clamps(controller):

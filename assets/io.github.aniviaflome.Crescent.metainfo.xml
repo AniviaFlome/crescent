@@ -50,6 +50,11 @@
   <url type="bugtracker">https://github.com/AniviaFlome/crescent/issues</url>
   <url type="vcs-browser">https://github.com/AniviaFlome/crescent</url>
   <releases>
+    <release version="0.2.0" date="2026-12-16">
+      <description>
+        <p>Flagship Flatpak, full Nix variants, portable Crescent Lite AppImage, offline models and dictionaries, plugin API, accessibility and localization, and benchmarked performance.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-26">
       <description>
         <p>Initial public release with OCR-first capture, translation providers, overlays, and text hooks.</p>

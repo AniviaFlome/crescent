@@ -187,7 +187,9 @@ def test_component_accessibility_inventory():
         "components/AppCheckBox.qml": ["Accessible.role: Accessible.CheckBox",
                                        "Accessible.checkable: true",
                                        "Accessible.checked: root.checked"],
-        "components/AppSwitch.qml": ["Accessible.role: Accessible.Switch",
+        # QAccessible::Role only gained Switch in Qt 6.12; use the portable
+        # checkable role so stable Qt/Flatpak runs emit no QML warnings.
+        "components/AppSwitch.qml": ["Accessible.role: Accessible.CheckBox",
                                      "Accessible.checkable: true",
                                      "Accessible.checked: root.checked"],
         "components/AppComboBox.qml": ["Accessible.role: Accessible.ComboBox",

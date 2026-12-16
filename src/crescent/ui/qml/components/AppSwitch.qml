@@ -17,7 +17,9 @@ Switch {
     hoverEnabled: true
     activeFocusOnTab: true
     opacity: root.enabled ? 1.0 : 0.45
-    Accessible.role: Accessible.Switch
+    // QAccessible::Role has no Switch role before Qt 6.12; CheckBox is the
+    // portable checkable role across stable Qt/Flatpak runtimes.
+    Accessible.role: Accessible.CheckBox
     Accessible.name: root.text !== "" ? root.text : qsTr("Toggle")
     Accessible.checkable: true
     Accessible.checked: root.checked

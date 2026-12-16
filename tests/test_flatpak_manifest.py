@@ -17,6 +17,9 @@ HELPER = ROOT / "packaging" / "flatpak" / "crescent-host-helper.sh"
 BUILD_SCRIPT = ROOT / "scripts" / "build-flatpak.sh"
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 APP_ID = "io.github.aniviaflome.Crescent"
+# Resolve bash by absolute path once: some tests override PATH (or run inside
+# the Nix sandbox where /bin/bash does not exist) before spawning scripts.
+BASH = shutil.which("bash") or "bash"
 
 
 def _load_manifest() -> dict:
@@ -297,7 +300,7 @@ def test_host_helper_reports_guidance_and_missing_spawn(tmp_path):
     env.pop("CRESCENT_FLATPAK_SPAWN", None)
     env.pop("CRESCENT_HOST_HELPER_DIRECT", None)
     res = subprocess.run(
-        ["/bin/bash", str(HELPER), "status"],
+        [BASH, str(HELPER), "status"],
         capture_output=True, text=True, check=False, env=env)
     assert res.returncode != 0
     combined = res.stdout + res.stderr
@@ -372,21 +375,21 @@ def test_build_flatpak_script_structure_and_tool_guards(tmp_path):
     env["CRESCENT_FLATPAK_REPO"] = str(tmp_path / "repo")
     env.pop("CRESCENT_HOST_HELPER_DIRECT", None)
     res = subprocess.run(
-        ["/bin/bash", str(BUILD_SCRIPT), "--build"],
+        [BASH, str(BUILD_SCRIPT), "--build"],
         capture_output=True, text=True, check=False, env=env)
     assert res.returncode != 0
     assert "flatpak-builder" in res.stderr
     assert "not found" in res.stderr or "cannot build" in res.stderr
 
     res = subprocess.run(
-        ["/bin/bash", str(BUILD_SCRIPT), "--smoke", str(bundle)],
+        [BASH, str(BUILD_SCRIPT), "--smoke", str(bundle)],
         capture_output=True, text=True, check=False, env=env)
     assert res.returncode != 0
     assert "flatpak" in res.stderr
 
     # Offline manifest validation succeeds without flatpak tools.
     res = subprocess.run(
-        ["/bin/bash", str(BUILD_SCRIPT), "--check-manifest"],
+        [BASH, str(BUILD_SCRIPT), "--check-manifest"],
         capture_output=True, text=True, check=False, env=env)
     assert res.returncode == 0, res.stderr
     assert "manifest and host helper checks passed" in res.stdout

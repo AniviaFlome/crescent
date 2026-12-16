@@ -444,6 +444,7 @@ def test_controller_scopes_portal_selection_to_active_profile(
         qapp, tmp_path, monkeypatch):
     from crescent.config import Profile
 
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     store = PortalRestoreTokenStore()
     store.set("game", "window", "game-token")
     ctrl = _controller(tmp_path, monkeypatch)
