@@ -21,6 +21,12 @@ ROOT = Path(__file__).resolve().parents[1]
 QML_DIR = ROOT / "src" / "crescent" / "ui" / "qml"
 TS_DIR = ROOT / "src" / "crescent" / "translations"
 CONTROLLER = ROOT / "src" / "crescent" / "ui" / "controller.py"
+CONTROLLER_TR_SOURCES = (
+    CONTROLLER,
+    ROOT / "src" / "crescent" / "tts" / "state.py",
+    ROOT / "src" / "crescent" / "dict" / "state.py",
+    ROOT / "src" / "crescent" / "anki" / "state.py",
+)
 ENGINE_STDIO = ROOT / "src" / "crescent" / "ui" / "engine_stdio.py"
 MAIN_CLI = ROOT / "src" / "crescent" / "__main__.py"
 
@@ -128,18 +134,19 @@ def _parse_ts(path: Path) -> dict[str, dict[str, dict]]:
 
 
 def _controller_tr_sources() -> set[str]:
-    tree = ast.parse(CONTROLLER.read_text(encoding="utf-8"))
     sources: set[str] = set()
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == "tr" and len(node.args) >= 2):
-            try:
-                text = ast.literal_eval(node.args[0])
-                context = ast.literal_eval(node.args[1])
-            except Exception:
-                continue
-            if isinstance(text, str) and context == "AppController":
-                sources.add(text)
+    for path in CONTROLLER_TR_SOURCES:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "tr" and len(node.args) >= 2):
+                try:
+                    text = ast.literal_eval(node.args[0])
+                    context = ast.literal_eval(node.args[1])
+                except Exception:
+                    continue
+                if isinstance(text, str) and context == "AppController":
+                    sources.add(text)
     return sources
 
 

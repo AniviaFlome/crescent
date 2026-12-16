@@ -53,6 +53,7 @@ from ..i18n import apply_locale, normalize_locale_preference, resolve_locale, tr
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
 from ..textio.transmem import TranslationMemory
+from ..tts.state import TtsState
 from .coalesce import CoalescedEmitter
 from .editors import ProfileEditor, SettingsEditor
 from .models import (
@@ -873,45 +874,35 @@ class AppController(QObject):
         self._argos_error = (
             "" if self._argos_available
             else str(_argos_info.get("error") or ""))
-        try:
-            from ..tts import voices as _tts_voices_mod
-            _tts_diag = _tts_voices_mod.engine_diagnostics()
-            _piper_available = _tts_voices_mod.piper_available()
-            _piper_managed_dir = str(_tts_voices_mod.piper_voices_dir())
-            _piper_base_url = (os.environ.get("CRESCENT_PIPER_BASE_URL")
-                               or "").strip() or getattr(
-                _tts_voices_mod, "DEFAULT_PIPER_BASE_URL", "")
-        except Exception:
-            _tts_diag = {
-                "engines": [], "available_engines": [], "optional": {}}
-            _piper_available = False
-            _piper_managed_dir = ""
-            _piper_base_url = ""
-        self._tts_voices: list[dict] = []
-        self._tts_engines = [
-            str(e) for e in (_tts_diag.get("engines") or [])]
-        self._tts_available_engines = [
-            str(e) for e in (_tts_diag.get("available_engines") or [])]
-        self._tts_optional = dict(_tts_diag.get("optional") or {})
-        self._tts_speaking = False
-        self._tts_error = ""
-        self._tts_voices_id = 0
-        self._tts_speak_id = 0
-        self._piper_voices: list[dict] = []
-        self._piper_available = bool(_piper_available)
-        self._piper_busy = False
-        self._piper_operation = ""
-        self._piper_progress = 0.0
-        self._piper_stage = ""
-        self._piper_error = ""
-        self._piper_status = "unknown"
-        self._piper_managed_dir = str(_piper_managed_dir or "")
-        self._piper_cache_dir = ""
-        self._piper_base_url = str(_piper_base_url or "")
-        self._piper_list_id = 0
-        self._piper_download_id = 0
-        self._piper_import_id = 0
-        self._piper_remove_id = 0
+        self._tts_state = TtsState(
+            get_cfg=lambda: self.cfg,
+            get_last_src=lambda: self._last_src,
+            get_last_dst=lambda: self._last_dst,
+            is_shutdown=lambda: self._shutdown_done,
+            toast=lambda text: self.toastRequested.emit(text),
+            tts_changed=lambda: self.ttsChanged.emit(),
+            piper_changed=lambda: self.piperChanged.emit(),
+            schedule_piper_changed=lambda: (
+                self._piper_progress_changed.schedule()),
+            cancel_piper_changed=lambda: (
+                self._piper_progress_changed.cancel()),
+            emit_speak=lambda req_id, text, options: (
+                self.ttsSpeakRequested.emit(req_id, text, options)),
+            emit_stop=lambda: self.ttsStopRequested.emit(),
+            emit_voices=lambda req_id, lang: (
+                self.ttsVoicesRequested.emit(req_id, lang)),
+            emit_piper_list=lambda req_id: (
+                self.piperListRequested.emit(req_id)),
+            emit_piper_download=lambda req_id, vid, src: (
+                self.piperDownloadRequested.emit(req_id, vid, src)),
+            emit_piper_import=lambda req_id, path, vid: (
+                self.piperImportRequested.emit(req_id, path, vid)),
+            emit_piper_remove=lambda req_id, vid: (
+                self.piperRemoveRequested.emit(req_id, vid)),
+            emit_piper_cancel=lambda: self.piperCancelRequested.emit(),
+            refresh_report=lambda: setattr(
+                self, "_diagnostics_report", self._build_report()),
+        )
         self._self_test: dict[str, dict] = {}
         self._self_test_running = False
         self._capabilities: list[dict] = []
@@ -1713,7 +1704,7 @@ class AppController(QObject):
 
     @Property(str, notify=stateChanged)
     def ttsTarget(self) -> str:
-        return str(getattr(self.cfg, "tts_target", "translation") or "translation").lower()
+        return self._tts_state.target()
 
     @Property(bool, notify=stateChanged)
     def portalAvailable(self) -> bool:
@@ -2085,102 +2076,81 @@ class AppController(QObject):
         return str(self._argos_operation)
 
     # -- TTS / Piper voice manager ----------------------------------------
+    @property
+    def _tts_voices_id(self) -> int:
+        return self._tts_state.voices_req_id
+
+    @property
+    def _tts_speak_id(self) -> int:
+        return self._tts_state.speak_req_id
+
     @Property("QVariantList", notify=ttsChanged)
     def ttsVoices(self) -> list[dict]:
-        return [dict(v) for v in self._tts_voices if isinstance(v, dict)]
+        return self._tts_state.voices_snapshot()
 
     @Property("QStringList", notify=ttsChanged)
     def ttsEngines(self) -> list[str]:
-        return list(self._tts_engines)
+        return self._tts_state.engines_snapshot()
 
     @Property("QStringList", notify=ttsChanged)
     def ttsAvailableEngines(self) -> list[str]:
-        return list(self._tts_available_engines)
+        return self._tts_state.available_engines_snapshot()
 
     @Property("QVariantMap", notify=ttsChanged)
     def ttsEngineStatus(self) -> dict:
-        return dict(self._tts_optional)
+        return self._tts_state.engine_status_snapshot()
 
     @Property(bool, notify=ttsChanged)
     def ttsSpeaking(self) -> bool:
-        return bool(self._tts_speaking)
+        return bool(self._tts_state.speaking)
 
     @Property(str, notify=ttsChanged)
     def ttsError(self) -> str:
-        return str(self._tts_error or "")
+        return str(self._tts_state.error or "")
 
     @Property(str, notify=ttsChanged)
     def ttsStatusSummary(self) -> str:
-        parts: list[str] = []
-        local = self._tts_engines or []
-        parts.append(tr("Local: ", "AppController") + (
-            ", ".join(local) if local else tr("none detected", "AppController")))
-        optional = self._tts_optional or {}
-        for key, label in (("piper", "Piper"), ("edge-tts", "edge-tts")):
-            info = optional.get(key)
-            if isinstance(info, dict):
-                if info.get("available"):
-                    parts.append(tr("{label}: available", "AppController").format(
-                        label=label))
-                else:
-                    parts.append(tr("{label}: {error}", "AppController").format(
-                        label=label,
-                        error=info.get("error") or tr("not installed", "AppController")))
-            else:
-                try:
-                    from ..tts import voices as _voices_mod
-                    if key == "piper":
-                        ok = bool(_voices_mod.piper_available())
-                        err = "" if ok else _voices_mod.PIPER_MISSING_MESSAGE
-                    else:
-                        ok = bool(_voices_mod.edge_tts_available())
-                        err = "" if ok else _voices_mod.MISSING_EDGE_TTS_MESSAGE
-                except Exception:
-                    ok, err = False, ""
-                parts.append(tr("{label}: ", "AppController").format(label=label) + (
-                    tr("available", "AppController")
-                    if ok else (err or tr("not installed", "AppController"))))
-        return " · ".join(parts)
+        return self._tts_state.status_summary()
 
     @Property("QVariantList", notify=piperChanged)
     def piperVoices(self) -> list[dict]:
-        return [dict(v) for v in self._piper_voices if isinstance(v, dict)]
+        return self._tts_state.piper_voices_snapshot()
 
     @Property(bool, notify=piperChanged)
     def piperAvailable(self) -> bool:
-        return bool(self._piper_available)
+        return bool(self._tts_state.piper_available)
 
     @Property(bool, notify=piperChanged)
     def piperBusy(self) -> bool:
-        return bool(self._piper_busy)
+        return bool(self._tts_state.piper_busy)
 
     @Property(float, notify=piperChanged)
     def piperProgress(self) -> float:
-        return float(self._piper_progress)
+        return float(self._tts_state.piper_progress)
 
     @Property(str, notify=piperChanged)
     def piperError(self) -> str:
-        return str(self._piper_error or "")
+        return str(self._tts_state.piper_error or "")
 
     @Property(str, notify=piperChanged)
     def piperStatus(self) -> str:
-        return str(self._piper_status or "")
+        return str(self._tts_state.piper_status or "")
 
     @Property(str, notify=piperChanged)
     def piperStage(self) -> str:
-        return str(self._piper_stage or "")
+        return str(self._tts_state.piper_stage or "")
 
     @Property(str, notify=piperChanged)
     def piperOperation(self) -> str:
-        return str(self._piper_operation or "")
+        return str(self._tts_state.piper_operation or "")
 
     @Property(str, notify=piperChanged)
     def piperManagedDir(self) -> str:
-        return str(self._piper_managed_dir or "")
+        return str(self._tts_state.piper_managed_dir or "")
 
     @Property(str, notify=piperChanged)
     def piperBaseUrl(self) -> str:
-        return str(self._piper_base_url or "")
+        return str(self._tts_state.piper_base_url or "")
 
     @Property(str, constant=True)
     def version(self) -> str:
@@ -2337,15 +2307,7 @@ class AppController(QObject):
         self._argos_remove_id += 1
         self._argos_busy = False
         self._argos_operation = ""
-        self._tts_speak_id += 1
-        self._tts_voices_id += 1
-        self._piper_list_id += 1
-        self._piper_download_id += 1
-        self._piper_import_id += 1
-        self._piper_remove_id += 1
-        self._tts_speaking = False
-        self._piper_busy = False
-        self._piper_operation = ""
+        self._tts_state.reset_for_shutdown()
         self._dict_state.reset_for_shutdown()
         self._anki_state.reset_for_shutdown()
         self._overlay_quick_open = False
@@ -2357,11 +2319,7 @@ class AppController(QObject):
             self._worker.cancelAllTts()
         except Exception:
             pass
-        try:
-            from ..tts.speak import stop as _stop_tts
-            _stop_tts()
-        except Exception:
-            pass
+        self._tts_state.stop_local_playback()
         self._busy = False
         self._pending_once = False
         self._trigger_active = False
@@ -3308,180 +3266,51 @@ class AppController(QObject):
     # -- TTS / Piper voice manager handlers -------------------------------
     @Slot(int, object)
     def _on_tts_voices(self, request_id: int, snapshot) -> None:
-        if self._shutdown_done or request_id != self._tts_voices_id:
-            return
-        if isinstance(snapshot, dict):
-            raw_voices = snapshot.get("voices")
-            if isinstance(raw_voices, list):
-                cleaned: list[dict] = []
-                for entry in raw_voices:
-                    if isinstance(entry, dict):
-                        cleaned.append(dict(entry))
-                    elif entry is not None:
-                        text = str(entry)
-                        cleaned.append({
-                            "id": text, "name": text, "engine": "",
-                            "language": "", "path": "", "metadata": {},
-                        })
-                self._tts_voices = cleaned
-            engines = snapshot.get("engines")
-            if isinstance(engines, list):
-                self._tts_engines = [str(e) for e in engines]
-            available = snapshot.get("available_engines")
-            if isinstance(available, list):
-                self._tts_available_engines = [str(e) for e in available]
-            optional = snapshot.get("optional")
-            if isinstance(optional, dict):
-                self._tts_optional = dict(optional)
-            error = str(snapshot.get("error") or "")
-            if error:
-                self._tts_error = error
-        elif isinstance(snapshot, list):
-            self._tts_voices = [
-                dict(v) if isinstance(v, dict) else {
-                    "id": str(v), "name": str(v), "engine": "",
-                    "language": "", "path": "", "metadata": {},
-                } for v in snapshot
-            ]
-        self._diagnostics_report = self._build_report()
-        self.ttsChanged.emit()
+        self._tts_state.on_tts_voices(request_id, snapshot)
 
     @Slot(int, bool, str, str)
     def _on_tts_speak_ready(self, request_id: int, ok: bool,
                             engine: str, error: str) -> None:
-        if self._shutdown_done or request_id != self._tts_speak_id:
-            return
-        self._tts_speaking = False
-        self._tts_error = "" if ok else str(error or tr("Speech failed", 'AppController'))
-        self.ttsChanged.emit()
-        if not ok:
-            self.toastRequested.emit(tr('Speech failed: {arg0}', 'AppController').format(arg0=(self._tts_error)))
+        self._tts_state.on_tts_speak_ready(request_id, ok, engine, error)
 
     def _apply_piper_snapshot(self, snapshot) -> None:
-        if not isinstance(snapshot, dict) or snapshot.get("busy"):
-            return
-        if "available" in snapshot:
-            self._piper_available = bool(snapshot.get("available"))
-        if isinstance(snapshot.get("voices"), list):
-            self._piper_voices = [
-                dict(v) if isinstance(v, dict) else v
-                for v in snapshot.get("voices") or []
-            ]
-        elif isinstance(snapshot.get("installed_voices"), list):
-            self._piper_voices = [
-                dict(v) if isinstance(v, dict) else v
-                for v in snapshot.get("installed_voices") or []
-            ]
-        if snapshot.get("managed_dir"):
-            self._piper_managed_dir = str(snapshot.get("managed_dir"))
-        if snapshot.get("cache_dir"):
-            self._piper_cache_dir = str(snapshot.get("cache_dir"))
-        if snapshot.get("base_url"):
-            self._piper_base_url = str(snapshot.get("base_url"))
-        status = str(snapshot.get("status") or "")
-        if status:
-            self._piper_status = status
-        error = str(snapshot.get("error") or "")
-        if error:
-            self._piper_error = error
-        elif not self._piper_busy and status != "missing":
-            self._piper_error = ""
+        self._tts_state.apply_piper_snapshot(snapshot)
 
     @Slot(int, object)
     def _on_piper_list(self, request_id: int, snapshot) -> None:
-        if self._shutdown_done or request_id != self._piper_list_id:
-            return
-        if isinstance(snapshot, dict) and snapshot.get("busy"):
-            self._piper_error = str(
-                snapshot.get("error")
-                or tr("Another Piper voice operation is already running", 'AppController'))
-        else:
-            self._apply_piper_snapshot(snapshot)
-        self._diagnostics_report = self._build_report()
-        self.piperChanged.emit()
+        self._tts_state.on_piper_list(
+            request_id, snapshot, self._apply_piper_snapshot)
 
     @Slot(int, float, str)
     def _on_piper_progress(self, request_id: int, fraction: float,
                            message: str) -> None:
-        if self._shutdown_done or not self._piper_busy:
-            return
-        expected = (
-            self._piper_download_id if self._piper_operation == "download"
-            else self._piper_import_id if self._piper_operation == "import"
-            else self._piper_remove_id if self._piper_operation == "remove"
-            else -1
-        )
-        if request_id != expected:
-            return
-        try:
-            self._piper_progress = max(0.0, min(1.0, float(fraction)))
-        except (TypeError, ValueError):
-            pass
-        self._piper_stage = str(message or "")
-        self._piper_progress_changed.schedule()
+        self._tts_state.on_piper_progress(request_id, fraction, message)
 
     def _finish_piper_operation(self, request_id: int, expected_id: int,
                                 kind: str, ok: bool, message: str,
                                 snapshot) -> None:
-        if self._shutdown_done or request_id != expected_id:
-            return
-        self._piper_progress_changed.cancel()
-        self._piper_busy = False
-        self._piper_operation = ""
-        self._piper_stage = str(message or "")
-        if ok:
-            self._piper_progress = 1.0
-        self._apply_piper_snapshot(snapshot)
-        if ok:
-            if not isinstance(snapshot, dict) or not snapshot.get("error"):
-                self._piper_error = ""
-        else:
-            self._piper_error = str(message or tr("Piper voice operation failed", 'AppController'))
-        if ok and isinstance(snapshot, dict) and isinstance(
-                snapshot.get("voices"), list):
-            piper_entries = [
-                dict(v) for v in snapshot.get("voices") if isinstance(v, dict)]
-            other = [
-                v for v in self._tts_voices
-                if not (isinstance(v, dict) and v.get("engine") == "piper")
-            ]
-            self._tts_voices = other + piper_entries
-        self._diagnostics_report = self._build_report()
-        self.piperChanged.emit()
-        if ok:
-            self.ttsChanged.emit()
-        fallbacks = {
-            "download": (tr("Piper voice download failed", "AppController"),
-                         tr("Piper voice downloaded", "AppController")),
-            "import": (tr("Piper voice import failed", "AppController"),
-                       tr("Piper voice imported", "AppController")),
-            "remove": (tr("Piper voice remove failed", "AppController"),
-                       tr("Piper voice removed", "AppController")),
-        }
-        fail_msg, ok_msg = fallbacks.get(
-            kind, (tr("Piper operation failed", "AppController"),
-                   tr("Done", "AppController")))
-        self.toastRequested.emit(str(message or (ok_msg if ok else fail_msg)))
+        self._tts_state.finish_piper_operation(
+            request_id, expected_id, kind, ok, message, snapshot)
 
     @Slot(int, bool, str, object)
     def _on_piper_download_ready(self, request_id: int, ok: bool,
                                  message: str, snapshot) -> None:
         self._finish_piper_operation(
-            request_id, self._piper_download_id, "download",
+            request_id, self._tts_state.piper_download_id, "download",
             ok, message, snapshot)
 
     @Slot(int, bool, str, object)
     def _on_piper_import_ready(self, request_id: int, ok: bool,
                                message: str, snapshot) -> None:
         self._finish_piper_operation(
-            request_id, self._piper_import_id, "import",
+            request_id, self._tts_state.piper_import_id, "import",
             ok, message, snapshot)
 
     @Slot(int, bool, str, object)
     def _on_piper_remove_ready(self, request_id: int, ok: bool,
                                message: str, snapshot) -> None:
         self._finish_piper_operation(
-            request_id, self._piper_remove_id, "remove",
+            request_id, self._tts_state.piper_remove_id, "remove",
             ok, message, snapshot)
 
     @Slot(str, bool, int, str)
@@ -6025,18 +5854,7 @@ class AppController(QObject):
 
     def _auto_speak(self, src: str, dst: str) -> None:
         """Luna TTS auto-read: decoupled from history_autosave."""
-        try:
-            if not bool(getattr(self.cfg, "tts_auto_read", False)):
-                return
-            target = str(getattr(self.cfg, "tts_target", "translation") or "translation").lower()
-            text = src if target == "source" else dst
-            if text:
-                self.speakText(text)
-        except Exception as exc:
-            message = tr('Auto-read failed: {arg0}', 'AppController').format(arg0=(str(exc).strip() or type(exc).__name__))
-            self._tts_error = message
-            self.ttsChanged.emit()
-            self.toastRequested.emit(message)
+        self._tts_state.auto_speak(src, dst, self.speakText)
 
     # -- multi-region / per-game --------------------------------------
     @Slot()
@@ -6655,165 +6473,39 @@ class AppController(QObject):
     # -- TTS / Piper voice manager --------------------------------------
     @Slot()
     def refreshTtsVoices(self) -> None:
-        if self._shutdown_done:
-            return
-        self._tts_voices_id += 1
-        self.ttsVoicesRequested.emit(self._tts_voices_id, "")
-        self._piper_list_id += 1
-        self.piperListRequested.emit(self._piper_list_id)
+        self._tts_state.refresh_tts_voices()
 
     @Slot()
     def refreshPiperVoices(self) -> None:
-        if self._shutdown_done:
-            return
-        self._piper_list_id += 1
-        self.piperListRequested.emit(self._piper_list_id)
+        self._tts_state.refresh_piper_voices()
 
     @Slot(str, str, result=bool)
     def downloadPiperVoice(self, voice_id: str, source: str = "") -> bool:
-        if self._shutdown_done:
-            return False
-        from ..tts import voices as voices_mod
-        raw = str(voice_id or "").strip()
-        src = str(source or "").strip()
-        if "://" in raw and not src:
-            src = raw
-            try:
-                raw = voices_mod.voice_id_from_url(raw)
-            except Exception as exc:
-                message = str(exc) or tr("Invalid Piper voice URL", 'AppController')
-                self._piper_error = message
-                self.piperChanged.emit()
-                self.toastRequested.emit(message)
-                return False
-        try:
-            vid = voices_mod.normalize_piper_voice_id(raw)
-        except Exception as exc:
-            message = str(exc) or tr("Invalid Piper voice id", 'AppController')
-            self._piper_error = message
-            self.piperChanged.emit()
-            self.toastRequested.emit(message)
-            return False
-        if self._piper_busy:
-            self.toastRequested.emit(
-                tr("Another Piper voice operation is already running", 'AppController'))
-            return False
-        self._piper_download_id += 1
-        self._piper_busy = True
-        self._piper_operation = "download"
-        self._piper_progress = 0.0
-        self._piper_stage = tr("Queued", 'AppController')
-        self._piper_error = ""
-        self.piperChanged.emit()
-        self.piperDownloadRequested.emit(
-            self._piper_download_id, vid, src)
-        return True
+        return self._tts_state.download_piper_voice(voice_id, source)
 
     @Slot(str, str, result=bool)
     def importPiperVoice(self, path: str, voice_id: str = "") -> bool:
-        if self._shutdown_done:
-            return False
-        raw_path = str(path or "").strip()
-        if not raw_path:
-            message = tr("Choose a Piper .onnx model file to import", 'AppController')
-            self._piper_error = message
-            self.piperChanged.emit()
-            self.toastRequested.emit(message)
-            return False
-        if self._piper_busy:
-            self.toastRequested.emit(
-                tr("Another Piper voice operation is already running", 'AppController'))
-            return False
-        self._piper_import_id += 1
-        self._piper_busy = True
-        self._piper_operation = "import"
-        self._piper_progress = 0.0
-        self._piper_stage = tr("Queued", 'AppController')
-        self._piper_error = ""
-        self.piperChanged.emit()
-        self.piperImportRequested.emit(
-            self._piper_import_id, raw_path, str(voice_id or "").strip())
-        return True
+        return self._tts_state.import_piper_voice(path, voice_id)
 
     @Slot(str, result=bool)
     def removePiperVoice(self, voice_id: str) -> bool:
-        if self._shutdown_done:
-            return False
-        raw = str(voice_id or "").strip()
-        if not raw:
-            message = tr("Piper voice id is required", 'AppController')
-            self._piper_error = message
-            self.piperChanged.emit()
-            self.toastRequested.emit(message)
-            return False
-        if self._piper_busy:
-            self.toastRequested.emit(
-                tr("Another Piper voice operation is already running", 'AppController'))
-            return False
-        self._piper_remove_id += 1
-        self._piper_busy = True
-        self._piper_operation = "remove"
-        self._piper_progress = 0.0
-        self._piper_stage = tr("Queued", 'AppController')
-        self._piper_error = ""
-        self.piperChanged.emit()
-        self.piperRemoveRequested.emit(self._piper_remove_id, raw)
-        return True
+        return self._tts_state.remove_piper_voice(voice_id)
 
     @Slot()
     def cancelPiperOperation(self) -> None:
-        if self._shutdown_done or not self._piper_busy:
-            return
-        self._piper_stage = tr("Cancelling…", 'AppController')
-        self.piperChanged.emit()
-        self.piperCancelRequested.emit()
+        self._tts_state.cancel_piper_operation()
 
     @Slot(str)
     def speakText(self, text: str) -> None:
-        if self._shutdown_done:
-            return
-        t = (text or "").strip() or self._last_dst.strip()
-        if not t:
-            self.toastRequested.emit(tr("Nothing to speak yet", 'AppController'))
-            return
-        options = {
-            "engine": str(getattr(self.cfg, "tts_engine", "auto") or "auto"),
-            "voice": str(getattr(self.cfg, "tts_voice", "") or ""),
-            "rate": int(getattr(self.cfg, "tts_rate", 175) or 175),
-            "duck": bool(getattr(self.cfg, "tts_duck_audio", False)),
-            "duck_volume": int(getattr(self.cfg, "tts_duck_volume", 30) or 30),
-        }
-        self._tts_speak_id += 1
-        self._tts_speaking = True
-        self._tts_error = ""
-        self.ttsChanged.emit()
-        self.ttsSpeakRequested.emit(self._tts_speak_id, t, options)
+        self._tts_state.speak_text(text)
 
     @Slot()
     def speakCurrent(self) -> None:
-        target = str(getattr(self.cfg, "tts_target", "translation") or "translation").lower()
-        text = self._last_src if target == "source" else self._last_dst
-        self.speakText(text or self._last_dst or self._last_src)
+        self._tts_state.speak_current(self.speakText)
 
     @Slot()
     def stopSpeaking(self) -> None:
-        if not self._shutdown_done:
-            self._tts_speak_id += 1
-            if self._tts_speaking:
-                self._tts_speaking = False
-                self.ttsChanged.emit()
-        try:
-            self.ttsStopRequested.emit()
-        except Exception:
-            pass
-        try:
-            from ..tts.speak import stop
-            stop()
-        except Exception as exc:
-            if not self._shutdown_done:
-                self._tts_error = tr('Could not stop speech: {arg0}', 'AppController').format(arg0=(exc))
-                self.ttsChanged.emit()
-                self.toastRequested.emit(self._tts_error)
+        self._tts_state.stop_speaking()
 
     @Slot(str)
     def retranslateText(self, text: str) -> None:
@@ -8544,18 +8236,6 @@ class AppController(QObject):
             "argos_error": str(self._argos_error or ""),
             "argos_ok": bool(self._argos_available),
             "argos_installed_count": len(self._argos_installed_pairs),
-            "tts_engines": list(self._tts_engines),
-            "tts_available_engines": list(self._tts_available_engines),
-            "tts_optional": dict(self._tts_optional or {}),
-            "piper_available": bool(self._piper_available),
-            "edge_available": bool(
-                "edge-tts" in (self._tts_available_engines or [])),
-            "piper_hint": str(
-                ((self._tts_optional or {}).get("piper") or {}).get("error")
-                or ""),
-            "edge_hint": str(
-                ((self._tts_optional or {}).get("edge-tts") or {}).get("error")
-                or ""),
             "hook_lunahook_dir": str(getattr(self.cfg, "hook_lunahook_dir", "") or ""),
             "hook_textractor_dir": str(getattr(self.cfg, "hook_textractor_dir", "") or ""),
             "hook_setup_report": dict(self._hook_setup_report or {}),
@@ -8565,6 +8245,7 @@ class AppController(QObject):
             "cc": None,
             "ptrace": None,
         }
+        data.update(self._tts_state.capability_inputs())
         data.update(self._dict_state.capability_inputs())
         # Reuse the last off-thread probe results so the immediate snapshot
         # does not flicker while the worker refresh is in flight.
@@ -8656,12 +8337,7 @@ class AppController(QObject):
             except Exception:
                 pass
         self._monitors_cache = labels
-        if "tts_engines" in data:
-            self._tts_engines = list(data.get("tts_engines") or [])
-            self._tts_available_engines = list(
-                data.get("tts_available_engines") or [])
-            self._tts_optional = dict(data.get("tts_optional") or {})
-            self._piper_available = bool(data.get("piper_available"))
+        self._tts_state.apply_capability_data(data)
         if isinstance(data.get("hook_setup_report"), dict):
             self._hook_setup_report = dict(data["hook_setup_report"])
         self._dict_state.apply_capability_status(data)
@@ -8835,17 +8511,7 @@ class AppController(QObject):
         except Exception:
             pass
         try:
-            tts_engines = list(self._tts_engines or [])
-            optional = self._tts_optional or {}
-            piper_ok = bool((optional.get("piper") or {}).get("available"))
-            edge_ok = bool((optional.get("edge-tts") or {}).get("available"))
-            lines.append(
-                "TTS: engines=" + (", ".join(tts_engines) or "none")
-                + f", piper={'ready' if piper_ok else 'missing'}"
-                + f", edge-tts={'ready' if edge_ok else 'missing'}"
-                + f", voices={len(self._tts_voices)}"
-                + f", piper_voices={len(self._piper_voices)}"
-            )
+            lines.append(self._tts_state.report_line())
         except Exception:
             pass
         try:
