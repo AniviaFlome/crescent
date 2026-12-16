@@ -5,9 +5,74 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from threading import Thread
 
 from .. import APP_ID
 from ..logging_setup import install_exception_hooks, setup_logging
+
+# Explicit render backend override: "software" forces Qt Quick's software
+# scene graph, "gpu" / "rhi" forces Qt's hardware RHI path.  Unset/"auto"
+# uses the platform heuristics below.
+RENDER_BACKEND_ENV = "CRESCENT_RENDER_BACKEND"
+_CI_ENV_KEYS = (
+    "CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD",
+    "JENKINS_URL", "CRESCENT_CI",
+)
+_SOFTWARE_VALUES = ("software", "sw", "cpu", "1", "true", "yes")
+_GPU_VALUES = ("gpu", "rhi", "hardware", "opengl", "vulkan", "metal",
+               "d3d11", "0", "false", "no")
+
+
+def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
+    """Choose the Qt Quick scene-graph backend for the current environment.
+
+    Returns ``"software"`` when software rendering should be used, or ``None``
+    to leave Qt's GPU/RHI default untouched.  Hardware RHI is the default for
+    normal GUI sessions; offscreen/CI/headless sessions stay deterministic
+    with software rendering.  An explicit ``CRESCENT_RENDER_BACKEND`` (or an
+    already-exported ``QT_QUICK_BACKEND``) wins over every heuristic.
+    """
+    env = os.environ if env is None else env
+    override = str(env.get(RENDER_BACKEND_ENV) or "").strip().lower()
+    if override and override != "auto":
+        if override in _SOFTWARE_VALUES:
+            return "software"
+        if override in _GPU_VALUES:
+            return None
+    existing = str(env.get("QT_QUICK_BACKEND") or "").strip()
+    if existing:
+        return existing
+    platform = str(env.get("QT_QPA_PLATFORM") or "").split(";")[0].strip().lower()
+    if (headless or platform in ("offscreen", "minimal", "vnc")
+            or platform.startswith("offscreen")):
+        return "software"
+    if any(str(env.get(key) or "").strip() for key in _CI_ENV_KEYS):
+        return "software"
+    if not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY"):
+        return "software"
+    if str(env.get("LIBGL_ALWAYS_SOFTWARE") or "").strip().lower() in (
+            "1", "true", "yes"):
+        return "software"
+    # GPU/RHI default: do not force software on a real desktop session.
+    return None
+
+
+def apply_render_environment(env=None, *, headless: bool = False) -> str | None:
+    """Apply :func:`select_quick_backend` to the process environment.
+
+    Only sets ``QT_QUICK_BACKEND`` when software rendering is selected and no
+    explicit value was already provided.  Returns the selected backend
+    (``"software"`` or ``None`` for Qt's GPU/RHI default).
+    """
+    env = os.environ if env is None else env
+    override = str(env.get(RENDER_BACKEND_ENV) or "").strip().lower()
+    selected = select_quick_backend(env, headless=headless)
+    if override and override != "auto" and override in _GPU_VALUES:
+        # An explicit GPU override wins even over an ambient software Qt var.
+        env.pop("QT_QUICK_BACKEND", None)
+    elif selected == "software":
+        env["QT_QUICK_BACKEND"] = "software"
+    return selected
 
 
 def _desktop_exec() -> str:
@@ -234,15 +299,15 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         # exits before creating another QApplication/engine.
         try:
             from ..ipc import send_command
-            already_running, _detail = send_command("activate", timeout=0.5)
+            already_running, _detail = send_command("activate", timeout=0.2)
             if already_running:
                 return 0
         except Exception:
             pass
     if not gui_mode:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        os.environ.setdefault("QT_QUICK_BACKEND", "software")
         os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
+    apply_render_environment(headless=not gui_mode)
 
     # Structured rotating file logging (task 1.2)
     try:
@@ -267,7 +332,13 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
 
     os.environ.pop("QT_STYLE_OVERRIDE", None)
     _hush_portal_services_warning()
-    _ensure_user_desktop_file()
+    # The user desktop entry is pure filesystem I/O; keep it off the startup
+    # path so window creation/first paint never waits for it.
+    try:
+        Thread(target=_ensure_user_desktop_file,
+               name="crescent-desktop-entry", daemon=True).start()
+    except Exception:
+        _ensure_user_desktop_file()
 
     app = QApplication(sys.argv)
     try:

@@ -53,16 +53,56 @@ ApplicationWindow {
             Layout.fillWidth: true
         }
 
+        // Pages are loaded lazily on first visit and then kept alive (cached)
+        // so high-frequency state/model updates never re-create or reload QML
+        // page subtrees. The initial page still loads synchronously.
+        // `active` is driven imperatively (not bound to Loader.status) to
+        // avoid a QML binding loop warning.
+        component CachedPageLoader: Loader {
+            property int page: 0
+            active: false
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            function ensureLoaded() {
+                if (!active && App.currentPage === page)
+                    active = true
+            }
+            Component.onCompleted: ensureLoaded()
+            Connections {
+                target: App
+                function onStateChanged() { ensureLoaded() }
+            }
+        }
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: App.currentPage
 
-            ConsolePage {}
-            ProfilesPage {}
-            HistoryPage {}
-            SettingsPage {}
-            DiagnosticsPage {}
+            CachedPageLoader {
+                objectName: "pageLoader0"
+                page: 0
+                source: "pages/ConsolePage.qml"
+            }
+            CachedPageLoader {
+                objectName: "pageLoader1"
+                page: 1
+                source: "pages/ProfilesPage.qml"
+            }
+            CachedPageLoader {
+                objectName: "pageLoader2"
+                page: 2
+                source: "pages/HistoryPage.qml"
+            }
+            CachedPageLoader {
+                objectName: "pageLoader3"
+                page: 3
+                source: "pages/SettingsPage.qml"
+            }
+            CachedPageLoader {
+                objectName: "pageLoader4"
+                page: 4
+                source: "pages/DiagnosticsPage.qml"
+            }
         }
 
         StatusBar {

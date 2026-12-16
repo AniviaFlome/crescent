@@ -15,6 +15,8 @@ import time
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal
 
+from .coalesce import CoalescedEmitter
+
 WINDOW_SECONDS = 60.0
 # Bounded regardless of poll rate: 4/s for 60 s, plus slack for OCR-once.
 MAX_SAMPLES = 300
@@ -73,6 +75,12 @@ class StatsTracker(QObject):
         self._errors = 0
         self._running = False
         self._session_start = 0.0
+        # Coalesce bursts of pipeline results (and progress updates) into at
+        # most a few QML notifications per second while always publishing the
+        # final state promptly.
+        self._emit = CoalescedEmitter(self, "changed", interval_ms=50)
+        self._stats_cache: dict | None = None
+        self._spark_cache: list[int] | None = None
 
         # Uptime ticks only while a session is running; cheap 1 s heartbeat.
         self._timer = QTimer(self)
@@ -90,7 +98,8 @@ class StatsTracker(QObject):
             self._timer.start()
         else:
             self._timer.stop()
-        self.changed.emit()
+        self._emit.cancel()
+        self._emit.emit_now()
 
     def record_result(self, timings: dict, confidence: float = 0.0) -> None:
         """A completed pipeline pass. Unknown/absent stages stay at 0."""
@@ -110,13 +119,26 @@ class StatsTracker(QObject):
         for stage in ("capture", "ocr", "translate"):
             self._rings[stage].push(int(timings.get(stage, 0) or 0))
         self._rings["total"].push(total)
-        self.changed.emit()
+        self._stats_cache = None
+        self._spark_cache = None
+        self._emit.schedule()
 
     def record_failure(self) -> None:
         """A dispatched pass that produced no line (pipeline/OCR error)."""
         self._dropped += 1
         self._errors += 1
-        self.changed.emit()
+        self._emit.schedule()
+
+    def flush(self) -> None:
+        """Publish any pending coalesced telemetry update immediately."""
+        self._emit.flush()
+
+    def cancel_pending(self) -> None:
+        self._emit.cancel()
+
+    def stop_timer(self) -> None:
+        """Stop the uptime heartbeat during controller teardown."""
+        self._timer.stop()
 
     def reset_session(self) -> None:
         """Paused means off: clear rolling stats and session counters."""
@@ -127,12 +149,15 @@ class StatsTracker(QObject):
         self._errors = 0
         self._running = False
         self._session_start = 0.0
+        self._stats_cache = None
+        self._spark_cache = None
         self._timer.stop()
-        self.changed.emit()
+        self._emit.cancel()
+        self._emit.emit_now()
 
     def _tick(self) -> None:
         if self._running and self._session_start:
-            self.changed.emit()
+            self._emit.schedule()
 
     # -- properties -------------------------------------------------------
     @staticmethod
@@ -144,6 +169,9 @@ class StatsTracker(QObject):
 
     @Property("QVariantMap", notify=changed)
     def stageStats(self) -> dict:
+        if self._stats_cache is not None:
+            return {stage: dict(vals)
+                    for stage, vals in self._stats_cache.items()}
         out = {}
         for stage in STAGES:
             ring = self._rings[stage]
@@ -161,11 +189,14 @@ class StatsTracker(QObject):
                 "max": sorted_vals[-1] if sorted_vals else 0,
                 "count": len(vals),
             }
-        return out
+        self._stats_cache = out
+        return {stage: dict(vals) for stage, vals in out.items()}
 
     @Property("QVariantList", notify=changed)
     def sparkline(self) -> list[int]:
-        return self._rings["total"].values()
+        if self._spark_cache is None:
+            self._spark_cache = self._rings["total"].values()
+        return list(self._spark_cache)
 
     @Property(int, notify=changed)
     def reads(self) -> int:

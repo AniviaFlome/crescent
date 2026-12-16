@@ -22,6 +22,7 @@ from ..config import (
     normalize_provider_instances,
 )
 from ..history import History
+from .coalesce import CoalescedEmitter
 
 # Shared invalid index for Qt override defaults (B008: a function call in
 # a default argument is evaluated at import time — an invalid QModelIndex
@@ -75,6 +76,17 @@ class HistoryModel(QAbstractListModel):
         super().__init__(parent)
         self.history = history or History()
         self._entries = list(self.history.entries)
+        self._changed_emitter = CoalescedEmitter(self, "changed", interval_ms=30)
+        self._provider_names_cache: list[str] | None = None
+
+    def _invalidate_provider_names(self) -> None:
+        self._provider_names_cache = None
+
+    def flush_changed(self) -> None:
+        self._changed_emitter.flush()
+
+    def cancel_pending(self) -> None:
+        self._changed_emitter.cancel()
 
     def rowCount(self, parent=_ROOT) -> int:
         return 0 if parent.isValid() else len(self._entries)
@@ -136,7 +148,8 @@ class HistoryModel(QAbstractListModel):
         self.beginInsertRows(QModelIndex(), row, row)
         self._entries.append(entry)
         self.endInsertRows()
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.schedule()
         return True
 
     def updateEntry(self, row: int, dst: str | None = None, **kwargs) -> bool:
@@ -148,7 +161,8 @@ class HistoryModel(QAbstractListModel):
             return False
         idx = self.index(row, 0)
         self.dataChanged.emit(idx, idx, [])
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.schedule()
         return True
 
     def setOverride(self, row: int, dst: str, memory,
@@ -161,7 +175,8 @@ class HistoryModel(QAbstractListModel):
             return False
         idx = self.index(row, 0)
         self.dataChanged.emit(idx, idx, [])
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.schedule()
         return True
 
     def _prune_view(self) -> None:
@@ -180,7 +195,8 @@ class HistoryModel(QAbstractListModel):
         self.history.limit = max(1, int(limit))
         self.history.entries = self.history.entries[-self.history.limit:]
         self._prune_view()
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.emit_now()
 
     @Slot(int)
     def removeAt(self, row: int) -> bool:
@@ -198,7 +214,8 @@ class HistoryModel(QAbstractListModel):
             self.history.save()
         except Exception:
             pass
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.emit_now()
         return True
 
     @Slot()
@@ -207,13 +224,15 @@ class HistoryModel(QAbstractListModel):
         self.history.clear()
         self._entries = []
         self.endResetModel()
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.emit_now()
 
     def reload(self) -> None:
         self.beginResetModel()
         self._entries = list(self.history.entries)
         self.endResetModel()
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.emit_now()
 
     @Slot()
     def clearView(self) -> None:
@@ -221,7 +240,8 @@ class HistoryModel(QAbstractListModel):
         self.beginResetModel()
         self._entries = []
         self.endResetModel()
-        self.changed.emit()
+        self._invalidate_provider_names()
+        self._changed_emitter.emit_now()
 
     def save(self) -> None:
         self.history.save()
@@ -236,6 +256,8 @@ class HistoryModel(QAbstractListModel):
 
     @Property("QStringList", notify=changed)
     def providerNames(self) -> list[str]:
+        if self._provider_names_cache is not None:
+            return list(self._provider_names_cache)
         seen: list[str] = []
         for e in self._entries:
             raw = (e.provider or "").strip()
@@ -244,7 +266,8 @@ class HistoryModel(QAbstractListModel):
             prefix = raw.split(":", 1)[0].strip()
             if prefix and prefix not in seen:
                 seen.append(prefix)
-        return seen
+        self._provider_names_cache = seen
+        return list(seen)
 
 
 def _provider_matches(entry_provider: str, wanted: str) -> bool:
@@ -622,6 +645,7 @@ class ProviderModel(QAbstractListModel):
     def __init__(self, names: list[str] | None = None, parent=None):
         super().__init__(parent)
         self._rows: list[dict] = []
+        self._changed_emitter = CoalescedEmitter(self, "changed", interval_ms=30)
         self.setProviders(["google"] if names is None else names)
 
     # -- model -------------------------------------------------------------
@@ -845,14 +869,20 @@ class ProviderModel(QAbstractListModel):
             return
         idx = self.index(row, 0)
         self.dataChanged.emit(idx, idx, list(roles or self._ALL_ROLES))
-        self.changed.emit()
+        self._changed_emitter.schedule()
+
+    def flush_changed(self) -> None:
+        self._changed_emitter.flush()
+
+    def cancel_pending(self) -> None:
+        self._changed_emitter.cancel()
 
     # -- structural operations --------------------------------------------
     def setProviders(self, names: list[str]) -> None:
         self.beginResetModel()
         self._rows = [self._row(n) for n in names if str(n or "").strip()]
         self.endResetModel()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     def setInstances(self, providers, *, preserve_status: bool = True) -> None:
         """Replace rows with named provider instances (including disabled)."""
@@ -869,7 +899,7 @@ class ProviderModel(QAbstractListModel):
                 row["status"], row["detail"] = previous[inst.name]
             self._rows.append(row)
         self.endResetModel()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     def addInstance(self, instance: ProviderConfig) -> bool:
         normalized = normalize_provider_instances([instance], warnings=[])
@@ -882,7 +912,7 @@ class ProviderModel(QAbstractListModel):
         self.beginInsertRows(QModelIndex(), row, row)
         self._rows.append(self._row_from_instance(inst))
         self.endInsertRows()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
         return True
 
     def uniqueName(self, base: str) -> str:
@@ -915,7 +945,7 @@ class ProviderModel(QAbstractListModel):
         self.beginInsertRows(QModelIndex(), row, row)
         self._rows.append(self._row(name))
         self.endInsertRows()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     @Slot(int)
     def removeAt(self, row: int) -> None:
@@ -924,7 +954,7 @@ class ProviderModel(QAbstractListModel):
         self.beginRemoveRows(QModelIndex(), row, row)
         self._rows.pop(row)
         self.endRemoveRows()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     @Slot(int)
     def moveUp(self, row: int) -> None:
@@ -933,7 +963,7 @@ class ProviderModel(QAbstractListModel):
         self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), row - 1)
         self._rows[row - 1], self._rows[row] = self._rows[row], self._rows[row - 1]
         self.endMoveRows()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     @Slot(int)
     def moveDown(self, row: int) -> None:
@@ -942,7 +972,7 @@ class ProviderModel(QAbstractListModel):
         self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), row + 2)
         self._rows[row + 1], self._rows[row] = self._rows[row], self._rows[row + 1]
         self.endMoveRows()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     @Slot(int, bool)
     def setEnabled(self, row: int, enabled: bool) -> None:
@@ -1130,11 +1160,13 @@ class ProviderModel(QAbstractListModel):
         wanted = str(name or "")
         for i, r in enumerate(self._rows):
             if r["name"] == wanted or r["name"].lower() == wanted.lower():
+                if r["status"] == status and r["detail"] == detail:
+                    return True
                 r["status"] = status
                 r["detail"] = detail
                 idx = self.index(i, 0)
                 self.dataChanged.emit(idx, idx, [self.StatusRole, self.DetailRole])
-                self.changed.emit()
+                self._changed_emitter.schedule()
                 return True
         return False
 
@@ -1171,6 +1203,55 @@ class HookThreadModel(QAbstractListModel):
         self._all: list = []
         self._filtered: list = []
         self._filter_text = ""
+        self._pending_threads: list | None = None
+        self._reset_scheduled = False
+        self._last_reset = float("-inf")
+        self._changed_emitter = CoalescedEmitter(self, "changed", interval_ms=50)
+        self._reset_emitter = CoalescedEmitter(
+            self, "_resetRequested", interval_ms=50)
+        self._resetRequested.connect(self._flush_pending_threads)
+
+    _resetRequested = Signal()
+
+    @staticmethod
+    def _snapshot_key(threads) -> list[tuple]:
+        return [(
+            getattr(t, "thread_id", ""), getattr(t, "pid", 0),
+            getattr(t, "name", ""), getattr(t, "hook_code", ""),
+            getattr(t, "address", ""), getattr(t, "ctx", 0),
+            getattr(t, "ctx2", 0), getattr(t, "selected", False),
+            getattr(t, "last_text", ""), getattr(t, "preview", ""),
+            int(getattr(t, "count", 0) or 0),
+            float(getattr(t, "last_time", 0.0) or 0.0),
+            getattr(t, "backend", ""),
+        ) for t in (threads or [])]
+
+    def _apply_threads(self, threads: list) -> None:
+        self._last_reset = time.monotonic()
+        self.beginResetModel()
+        self._all = list(threads or [])
+        self._apply_filter()
+        self.endResetModel()
+        self._changed_emitter.emit_now()
+
+    def _flush_pending_threads(self) -> None:
+        if self._pending_threads is None:
+            return
+        threads = self._pending_threads
+        self._pending_threads = None
+        self._reset_scheduled = False
+        self._reset_emitter.cancel()
+        self._apply_threads(threads)
+
+    def flush(self) -> None:
+        self._flush_pending_threads()
+        self._changed_emitter.flush()
+
+    def cancel_pending(self) -> None:
+        self._pending_threads = None
+        self._reset_scheduled = False
+        self._reset_emitter.cancel()
+        self._changed_emitter.cancel()
 
     def rowCount(self, parent=_ROOT) -> int:
         return 0 if parent.isValid() else len(self._filtered)
@@ -1231,19 +1312,34 @@ class HookThreadModel(QAbstractListModel):
         ]
 
     def sync(self, threads: list) -> None:
-        self.beginResetModel()
-        self._all = list(threads or [])
-        self._apply_filter()
-        self.endResetModel()
-        self.changed.emit()
+        incoming = list(threads or [])
+        if (self._pending_threads is None
+                and self._snapshot_key(incoming) == self._snapshot_key(self._all)):
+            return
+        from PySide6.QtCore import QCoreApplication
+        if QCoreApplication.instance() is None:
+            self._flush_pending_threads()
+            self._apply_threads(incoming)
+            return
+        now = time.monotonic()
+        if self._pending_threads is None and (now - self._last_reset) >= 0.05:
+            self._apply_threads(incoming)
+            return
+        self._pending_threads = incoming
+        if not self._reset_scheduled:
+            self._reset_scheduled = True
+            self._reset_emitter.defer()
 
     @Slot()
     def clear(self) -> None:
+        self._pending_threads = None
+        self._reset_scheduled = False
+        self._reset_emitter.cancel()
         self.beginResetModel()
         self._all = []
         self._filtered = []
         self.endResetModel()
-        self.changed.emit()
+        self._changed_emitter.emit_now()
 
     @Property(str, notify=changed)
     def filterText(self) -> str:

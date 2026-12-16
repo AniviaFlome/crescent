@@ -2,25 +2,36 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import json
 import os
 import platform
+import queue
 import shutil
 import sys
 import time
+import weakref
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 
-from PySide6.QtCore import Property, QObject, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    Qt,
+    QThread,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from .. import __version__
-from ..capture.fallback import list_mss_monitors
 from ..capture.imagefile import IMAGE_EXTENSIONS, is_image_path
 from ..capture.portal import PortalCapture, portal_available
-from ..capture.screenshot import screenshot_available
 from ..config import (
     _PROVIDER_OLLAMA_TYPES,
     _SECRET_FIELDS,
@@ -38,6 +49,7 @@ from ..i18n import apply_locale, normalize_locale_preference, resolve_locale, tr
 from ..pipeline import CaptureService
 from ..session import is_wayland_session
 from ..textio.transmem import TranslationMemory
+from .coalesce import CoalescedEmitter
 from .editors import ProfileEditor, SettingsEditor
 from .models import (
     HistoryFilterModel,
@@ -49,6 +61,62 @@ from .models import (
 from .stats import StatsTracker
 from .theme import Colors
 from .worker import InputCancellation, PipelineWorker
+
+
+class _BackgroundPump(QObject):
+    """App-lifetime receiver that wakes the GUI thread for queued results."""
+
+    pumpRequested = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.pumpRequested.connect(
+            self._pump, Qt.ConnectionType.QueuedConnection)
+
+    @Slot()
+    def _pump(self) -> None:
+        _pump_background_controllers()
+
+
+_bg_pump: _BackgroundPump | None = None
+_bg_poll_controllers: dict[int, weakref.ReferenceType] = {}
+
+
+def _pump_background_controllers() -> None:
+    for key, ref in list(_bg_poll_controllers.items()):
+        ctrl = ref()
+        if ctrl is None:
+            _bg_poll_controllers.pop(key, None)
+            continue
+        try:
+            ctrl._drain_background_results()
+        except Exception:
+            _bg_poll_controllers.pop(key, None)
+            continue
+        if not ctrl._bg_callbacks:
+            _bg_poll_controllers.pop(key, None)
+
+
+def _notify_background_pump() -> None:
+    pump = _bg_pump
+    if pump is not None:
+        try:
+            pump.pumpRequested.emit()
+        except Exception:
+            pass
+
+
+def _register_background_controller(ctrl) -> None:
+    global _bg_pump
+    if QCoreApplication.instance() is None:
+        return
+    if _bg_pump is None:
+        _bg_pump = _BackgroundPump()
+    _bg_poll_controllers[id(ctrl)] = weakref.ref(ctrl)
+
+
+def _unregister_background_controller(ctrl) -> None:
+    _bg_poll_controllers.pop(id(ctrl), None)
 
 
 @contextmanager
@@ -86,10 +154,58 @@ def _safe_portal_close(portal) -> None:
         pass
 
 
+_WORKER_IMPORTS_WARMED = False
+
+
+def _warm_worker_imports() -> None:
+    """Import the heavy OCR native stack on the main thread once.
+
+    PySide's import hook + Qt's worker QThread interact badly with the first
+    cold import of the numpy/cv2/onnxruntime stack while the GUI event loop is
+    running (it can stall for many seconds). Warming it once on the main thread
+    keeps the background worker configure fast; all diagnostics probes still
+    run off-thread.
+    """
+    global _WORKER_IMPORTS_WARMED
+    if _WORKER_IMPORTS_WARMED:
+        return
+    _WORKER_IMPORTS_WARMED = True
+    try:
+        import rapidocr_onnxruntime  # noqa: F401 — warm the native stack
+    except Exception:
+        pass
+
+
 FILE_TRANSLATION_EXTENSIONS = (
     ".txt", ".md", ".markdown", ".json", ".lrc", ".srt", ".vtt",
     ".ass", ".ssa",
 )
+
+# Probe fields produced off-thread and cached for the immediate capability
+# snapshot so repeated refreshes do not flicker or re-run filesystem probes.
+_CAPABILITY_PROBE_KEYS = (
+    "screenshot_available", "grim", "slurp", "layer_shell", "rapid_ok",
+    "manga_ok", "tess_ok", "onnx_detail", "monitors", "monitor_labels",
+    "mss_detail", "preload_lib", "frida_ok", "wine_bin", "cc", "ptrace",
+)
+
+
+def _hook_process_rows(procs) -> list[dict]:
+    """Format process listings for the hook UI (pure, worker-safe)."""
+    rows = []
+    for p in (procs or [])[:80]:
+        if p.kind in ("proton64", "wine64"):
+            badge = "Proton 64"
+        elif p.kind in ("proton32", "wine32"):
+            badge = "Proton 32"
+        elif p.engine_hint:
+            badge = f"Native · {p.engine_hint}"
+        else:
+            badge = "Native"
+        d = p.to_dict()
+        d["badge"] = badge
+        rows.append(d)
+    return rows
 
 
 def _empty_quick_progress(stage: str = "idle") -> dict:
@@ -99,6 +215,368 @@ def _empty_quick_progress(stage: str = "idle") -> dict:
         "stage": stage,
         "indeterminate": False,
     }
+
+
+def _initial_hook_setup_report() -> dict:
+    """Cheap baseline hook report; full file validation runs in worker."""
+    try:
+        from ..hook.setup import detect_flatpak, flatpak_guidance, flatpak_guidance_text
+        flatpak = bool(detect_flatpak())
+        guidance = flatpak_guidance() if flatpak else {}
+        guidance_text = flatpak_guidance_text() if flatpak else ""
+    except Exception:
+        flatpak = False
+        guidance = {}
+        guidance_text = ""
+    empty_backend = {
+        "name": "", "ok": False, "usable": False, "roots": [],
+        "preferred_root": "", "found": {}, "arch": {}, "missing": [],
+        "missing_files": [], "missing_text": "", "issues": [],
+        "issues_text": "", "guidance": [], "guidance_text": "",
+    }
+    return {
+        "flatpak": flatpak,
+        "sandboxed": flatpak,
+        "wine_path": "",
+        "wine_available": False,
+        "bundled_bridge": {},
+        "lunahook": dict(empty_backend),
+        "textractor": dict(empty_backend),
+        "ready": False,
+        "summary": ("Checking hook engines…" if not flatpak
+                    else "Flatpak sandbox: host-side hook setup required"),
+        "flatpak_guidance": guidance,
+        "flatpak_guidance_text": guidance_text,
+        "guidance_text": guidance_text,
+    }
+
+
+def _compose_capability_entries(data: dict) -> list[dict]:
+    """Pure capability-entry assembly (safe on a background thread)."""
+    wayland = bool(data.get("wayland"))
+    monitors = list(data.get("monitors") or [])
+    hook_setup = data.get("hook_setup_report") or {}
+    caps: list[dict] = [
+        {"name": "ScreenCast portal", "ok": bool(data.get("portal_available")),
+         "tier": "core",
+         "detail": "PyGObject + GStreamer" if data.get("portal_available") else "Not available",
+         "hint": ""},
+        {"name": "Screenshot portal", "ok": bool(data.get("screenshot_available")),
+         "tier": "core",
+         "detail": "Available" if data.get("screenshot_available") else "Not available",
+         "hint": ""},
+        {"name": "grim", "ok": bool(data.get("grim")), "tier": "core",
+         "detail": data.get("grim") or "Not installed", "hint": ""},
+        {"name": "slurp", "ok": bool(data.get("slurp")), "tier": "core",
+         "detail": data.get("slurp") or "Not installed", "hint": ""},
+        {"name": "GTK layer-shell", "ok": bool(data.get("layer_shell")),
+         "tier": "core",
+         "detail": "Overlay above fullscreen" if data.get("layer_shell") else "Qt fallback",
+         "hint": ""},
+        {"name": "RapidOCR", "ok": bool(data.get("rapid_ok")), "tier": "core",
+         "detail": "Primary engine" if data.get("rapid_ok") else "Not installed",
+         "hint": ""},
+        {"name": "onnxruntime", "ok": bool(data.get("rapid_ok")), "tier": "core",
+         "detail": data.get("onnx_detail") or ("Not available" if not data.get("rapid_ok") else ""),
+         "hint": ""},
+        {"name": "MangaOCR", "ok": bool(data.get("manga_ok")), "tier": "optional",
+         "detail": "Fallback engine" if data.get("manga_ok") else "Not installed",
+         "hint": ""},
+        {"name": "Tesseract", "ok": bool(data.get("tess_ok")), "tier": "optional",
+         "detail": "Available" if data.get("tess_ok") else "Not installed",
+         "hint": ""},
+        {"name": "OCR.space", "ok": bool(data.get("ocrspace_key")),
+         "tier": "optional",
+         "detail": "API key set" if data.get("ocrspace_key") else "No API key",
+         "hint": ""},
+        {"name": "Google Vision", "ok": bool(data.get("gvision_key")),
+         "tier": "optional",
+         "detail": "API key set" if data.get("gvision_key") else "No API key",
+         "hint": ""},
+        {"name": "X11 monitors (mss)", "ok": bool(monitors),
+         "tier": "optional" if wayland else "core",
+         "detail": data.get("mss_detail") or "Not available", "hint": ""},
+    ]
+    if data.get("argos_ok"):
+        count = int(data.get("argos_installed_count") or 0)
+        argos_detail = (f"Offline provider · {count} pair(s)" if count
+                        else "Offline provider installed")
+        argos_hint = ""
+    else:
+        argos_detail = "Not installed"
+        argos_hint = str(data.get("argos_error") or "") or (
+            "Optional offline provider: enable the Argos extra or Nix withArgos variant")
+    caps.append({
+        "name": "Argos Translate", "ok": bool(data.get("argos_ok")),
+        "tier": "optional", "detail": argos_detail, "hint": argos_hint,
+    })
+    local_engines = list(data.get("tts_engines") or [])
+    tts_detail = ", ".join(local_engines) if local_engines else "Not installed"
+    tts_hint = "" if local_engines else (
+        "Install espeak-ng, speech-dispatcher (spd-say), or Piper for offline speech")
+    caps.extend([
+        {"name": "TTS", "ok": bool(local_engines), "tier": "optional",
+         "detail": tts_detail, "hint": tts_hint},
+        {"name": "Piper TTS", "ok": bool(data.get("piper_available")),
+         "tier": "optional",
+         "detail": "Installed" if data.get("piper_available") else "Not installed",
+         "hint": data.get("piper_hint") or ""},
+        {"name": "edge-tts", "ok": bool(data.get("edge_available")),
+         "tier": "optional",
+         "detail": "Installed (online)" if data.get("edge_available") else "Not installed",
+         "hint": data.get("edge_hint") or ""},
+    ])
+    preload_lib = data.get("preload_lib")
+    frida_ok = bool(data.get("frida_ok"))
+    wine_bin = data.get("wine_bin")
+    cc = data.get("cc")
+    setup = hook_setup or {}
+    flatpak = bool(setup.get("flatpak"))
+    flatpak_hint = str(setup.get("flatpak_guidance_text") or "")
+    luna = setup.get("lunahook") or {}
+    tr = setup.get("textractor") or {}
+    luna_files_ok = bool(luna.get("ok"))
+    tr_files_ok = bool(tr.get("ok"))
+    luna_ok = bool(luna.get("usable")) and not flatpak
+    tr_ok = bool(tr.get("usable")) and not flatpak
+    if flatpak:
+        luna_detail = "Blocked by Flatpak sandbox"
+        tr_detail = "Blocked by Flatpak sandbox"
+        proton_detail = "Blocked by Flatpak sandbox"
+        preload_detail = "Blocked by Flatpak sandbox"
+        frida_detail = "Blocked by Flatpak sandbox"
+        luna_hint = tr_hint = proton_hint = flatpak_hint
+    else:
+        if luna_ok:
+            luna_detail = "Ready"
+        elif luna_files_ok and not wine_bin:
+            luna_detail = "Files OK; Wine missing"
+        else:
+            luna_detail = "Not configured"
+        if tr_ok:
+            tr_detail = "Ready"
+        elif tr_files_ok and not wine_bin:
+            tr_detail = "Files OK; Wine missing"
+        else:
+            tr_detail = "Not configured"
+        proton_detail = wine_bin or "Not installed"
+        preload_detail = str(preload_lib) if preload_lib else (
+            "Available" if cc else "Not available")
+        frida_detail = "Installed" if frida_ok else "Not installed"
+        luna_hint = str(luna.get("guidance_text") or "") if not luna_ok else ""
+        tr_hint = str(tr.get("guidance_text") or "") if not tr_ok else ""
+        proton_hint = ""
+    ptrace = data.get("ptrace")
+    caps.extend([
+        {"name": "Hook: LD_PRELOAD",
+         "ok": (not flatpak) and (preload_lib is not None or bool(cc)),
+         "tier": "optional", "detail": preload_detail,
+         "hint": flatpak_hint if flatpak else ""},
+        {"name": "Hook: Frida", "ok": (not flatpak) and frida_ok,
+         "tier": "optional", "detail": frida_detail,
+         "hint": flatpak_hint if flatpak else ""},
+        {"name": "Hook: Proton", "ok": (not flatpak) and bool(wine_bin),
+         "tier": "optional", "detail": proton_detail, "hint": proton_hint},
+        {"name": "Hook: LunaHook", "ok": luna_ok, "tier": "optional",
+         "detail": luna_detail, "hint": luna_hint},
+        {"name": "Hook: TextractorCLI", "ok": tr_ok, "tier": "optional",
+         "detail": tr_detail, "hint": tr_hint},
+        {"name": "Linux ptrace_scope",
+         "ok": ptrace in (None, 0), "tier": "optional",
+         "detail": f"Restricted (ptrace_scope={ptrace})" if (ptrace is not None and ptrace >= 1) else "Unrestricted",
+         "hint": ""},
+    ])
+    caps.extend(list(data.get("dict_caps") or []))
+    return caps
+
+
+def _spec_installed(name: str) -> bool:
+    """Cheap import-free module presence probe (safe on worker threads)."""
+    try:
+        return importlib.util.find_spec(name) is not None
+    except Exception:
+        return False
+
+
+def _probe_capabilities_worker(inputs: dict, ctx: dict | None = None) -> dict:
+    """Collect slow/optional capability probes off the GUI thread.
+
+    All modules/callables are resolved on the GUI thread and passed in
+    ``ctx`` so this worker performs file/probe I/O only: importing modules from
+    a secondary thread while Qt's event loop is running is slow/flaky with
+    PySide6's import hook.
+    """
+    ctx = ctx or {}
+    data = dict(inputs)
+    # Hook setup report (filesystem checks).
+    try:
+        build_hook_setup_report = ctx.get("build_hook_setup_report")
+        report = build_hook_setup_report(
+            str(inputs.get("hook_lunahook_dir") or ""),
+            str(inputs.get("hook_textractor_dir") or ""),
+        )
+        data["hook_setup_report"] = report.to_dict()
+    except Exception as exc:
+        data["hook_setup_report"] = {
+            "flatpak": False, "sandboxed": False,
+            "lunahook": {"ok": False, "usable": False, "missing": [],
+                         "issues": [], "found": {}, "guidance_text": ""},
+            "textractor": {"ok": False, "usable": False, "missing": [],
+                           "issues": [], "found": {}, "guidance_text": ""},
+            "bundled_bridge": {}, "ready": False,
+            "summary": f"Hook setup check failed: {exc}",
+            "flatpak_guidance": {}, "flatpak_guidance_text": "",
+            "guidance_text": "",
+        }
+    try:
+        # GTK/gi typelibs are safe to stat without importing Gtk off-thread.
+        find_typelib = ctx.get("find_typelib")
+        data["layer_shell"] = bool(
+            _spec_installed("gi") and callable(find_typelib)
+            and find_typelib("Gtk-3.0.typelib")
+            and find_typelib("GtkLayerShell-0.1.typelib"))
+    except Exception:
+        data["layer_shell"] = False
+    rapid_ok = _spec_installed("rapidocr_onnxruntime")
+    manga_ok = _spec_installed("manga_ocr")
+    data["rapid_ok"] = bool(rapid_ok)
+    data["manga_ok"] = bool(manga_ok)
+    onnx_detail = "Not available"
+    if rapid_ok and _spec_installed("onnxruntime"):
+        try:
+            mod = sys.modules.get("onnxruntime")
+            if mod is not None and callable(getattr(mod, "get_available_providers", None)):
+                onnx_detail = ", ".join(mod.get_available_providers())
+            else:
+                onnx_detail = "Available"
+        except Exception:
+            onnx_detail = "Available"
+    data["onnx_detail"] = onnx_detail
+    try:
+        data["tess_ok"] = bool(shutil.which("tesseract"))
+    except Exception:
+        data["tess_ok"] = False
+    # Monitor enumeration touches X11; only probe on X11 sessions with a
+    # display (Wayland/headless/CI keeps an empty deterministic cache).
+    monitors: list[dict] = []
+    if inputs.get("has_display") and not inputs.get("wayland"):
+        try:
+            list_mss_monitors = ctx.get("list_mss_monitors")
+            monitors = list_mss_monitors() if callable(list_mss_monitors) else []
+        except Exception:
+            monitors = []
+    data["monitors"] = monitors
+    labels: list[str] = []
+    for m in monitors:
+        label = str(m.get("name") or m.get("model") or "").strip()
+        if label and label not in labels:
+            labels.append(label)
+    data["monitor_labels"] = labels
+    mss_installed = _spec_installed("mss")
+    if monitors:
+        mss_detail = f"{max(0, len(monitors) - 1)} monitor(s)"
+    elif mss_installed and inputs.get("wayland"):
+        mss_detail = "Not available on Wayland"
+    elif mss_installed:
+        mss_detail = "No X11 display"
+    else:
+        mss_detail = "Not installed"
+    data["mss_detail"] = mss_detail
+    try:
+        portal_diagnose = ctx.get("portal_diagnose")
+        data["portal_diagnosis"] = (
+            portal_diagnose() if callable(portal_diagnose) else {})
+    except Exception as exc:
+        data["portal_diagnosis"] = {"error": f"diagnose failed: {exc}"}
+    try:
+        screenshot_available = ctx.get("screenshot_available")
+        data["screenshot_available"] = bool(
+            screenshot_available() if callable(screenshot_available) else False)
+    except Exception:
+        data["screenshot_available"] = False
+    try:
+        data["grim"] = shutil.which("grim")
+        data["slurp"] = shutil.which("slurp")
+    except Exception:
+        data["grim"] = data["slurp"] = None
+    try:
+        if inputs.get("argos_status") in ("ready", "error"):
+            argos_ok = bool(inputs.get("argos_available"))
+            argos_error = str(inputs.get("argos_error") or "")
+        else:
+            argos_diag = ctx.get("argos_diag")
+            argos_info = (argos_diag(import_check=False) if callable(argos_diag)
+                          else {"available": False, "error": ""})
+            argos_ok = bool(argos_info.get("available"))
+            argos_error = str(argos_info.get("error") or "")
+        data["argos_ok"] = argos_ok
+        data["argos_error"] = argos_error
+    except Exception:
+        data["argos_ok"] = bool(inputs.get("argos_available"))
+        data["argos_error"] = str(inputs.get("argos_error") or "")
+    try:
+        tts_speak_mod = ctx.get("tts_speak_mod")
+        tts_voices_mod = ctx.get("tts_voices_mod")
+        if tts_speak_mod is None or tts_voices_mod is None:
+            raise RuntimeError("tts probes unavailable")
+        local_engines = tts_speak_mod.available_engines()
+        piper_ok = bool(tts_voices_mod.piper_available())
+        edge_ok = bool(tts_voices_mod.edge_tts_available())
+        data["tts_engines"] = list(local_engines)
+        data["tts_available_engines"] = list(local_engines) + (["edge-tts"] if edge_ok else [])
+        data["tts_optional"] = {
+            "piper": {"available": piper_ok,
+                      "error": "" if piper_ok else tts_voices_mod.PIPER_MISSING_MESSAGE},
+            "edge-tts": {"available": edge_ok,
+                         "error": "" if edge_ok else tts_voices_mod.MISSING_EDGE_TTS_MESSAGE},
+        }
+        data["piper_available"] = piper_ok
+        data["edge_available"] = edge_ok
+        data["piper_hint"] = "" if piper_ok else tts_voices_mod.PIPER_MISSING_MESSAGE
+        data["edge_hint"] = "" if edge_ok else tts_voices_mod.MISSING_EDGE_TTS_MESSAGE
+    except Exception:
+        pass
+    try:
+        dict_service = ctx.get("dict_service")
+        if dict_service is None:
+            raise RuntimeError("dict probe unavailable")
+        path = str(inputs.get("dict_jmdict_path") or "") or None
+        snap = dict_service.diagnostics(jmdict_path=path)
+        if isinstance(snap, dict):
+            data["dict_status"] = snap
+            data["dict_caps"] = list(dict_service.capabilities_from_status(snap))
+    except Exception as exc:
+        data["dict_status"] = {
+            "source": inputs.get("dict_source") or "auto",
+            "jmdict": {"available": False, "entries": None, "error": str(exc)},
+            "yomitan": {"count": 0, "dictionaries": []},
+            "tokenizer": {"available": False, "error": str(exc), "hint": ""},
+        }
+        try:
+            dict_service = ctx.get("dict_service")
+            data["dict_caps"] = list(
+                dict_service.capabilities_from_status(data["dict_status"])
+                if dict_service is not None else [])
+        except Exception:
+            data["dict_caps"] = []
+    try:
+        read_ptrace_scope = ctx.get("read_ptrace_scope")
+        find_preload_library = ctx.get("find_preload_library")
+        data["preload_lib"] = (
+            find_preload_library() if callable(find_preload_library) else None)
+        data["frida_ok"] = _spec_installed("frida")
+        data["wine_bin"] = shutil.which("wine") or shutil.which("wine64")
+        data["cc"] = shutil.which("cc") or shutil.which("gcc")
+        data["ptrace"] = (
+            read_ptrace_scope() if callable(read_ptrace_scope) else None)
+    except Exception:
+        data.setdefault("preload_lib", None)
+        data.setdefault("frida_ok", False)
+        data.setdefault("wine_bin", None)
+        data.setdefault("cc", None)
+        data.setdefault("ptrace", None)
+    data["capabilities"] = _compose_capability_entries(data)
+    return data
 
 
 class AppController(QObject):
@@ -179,6 +657,7 @@ class AppController(QObject):
     ankiTestRequested = Signal(int, object)
     _hookSearchReady = Signal(object)
     _profileWatchReady = Signal(int, object)
+    _cacheStatsRefreshRequested = Signal()
 
     def __init__(self, headless: bool = False, parent=None):
         super().__init__(parent)
@@ -423,6 +902,10 @@ class AppController(QObject):
         self._compare_id = 0
         self._hook = None
         self._hook_last = ""
+        self._hook_poll_busy = False
+        self._hook_poll_gen = 0
+        self._hook_processes_token = 0
+        self._hook_processes_busy = False
         self._hook_processes: list[dict] = []
         self._hook_threads_model = HookThreadModel(self)
         self._hook_search_results: list[dict] = []
@@ -461,6 +944,13 @@ class AppController(QObject):
         self._blur_hooked = False
         self._auto_hide_seq = 0
         self._monitors_cache: list[dict] = []
+        self._portal_diagnosis: dict = {}
+        self._capability_probe_cache: dict = {}
+        self._capabilities_generation = 0
+        self._bg_seq = 0
+        self._bg_callbacks: dict[int, tuple] = {}
+        self._bg_shutdown = Event()
+        self._autosave_lock = Lock()
 
         # Worker thread ----------------------------------------------------
         self._thread = QThread(self)
@@ -551,17 +1041,120 @@ class AppController(QObject):
         self._timer.timeout.connect(self._tick)
         self._history_save_timer = QTimer(self)
         self._history_save_timer.setSingleShot(True)
-        self._history_save_timer.timeout.connect(self.history.save)
+        self._history_save_timer.timeout.connect(self._save_history_async)
         self._profile_watch_timer = QTimer(self)
         self._profile_watch_timer.setInterval(2000)
         self._profile_watch_timer.timeout.connect(self._trigger_profile_autoswitch)
         self._profileWatchReady.connect(self._on_profile_autoswitch_result)
+        self._bg_results: queue.Queue[tuple[int, str, bool, object]] = queue.Queue()
+        self._progress_changed = CoalescedEmitter(
+            self, "stateChanged", interval_ms=40)
+        self._argos_progress_changed = CoalescedEmitter(
+            self, "argosChanged", interval_ms=50)
+        self._piper_progress_changed = CoalescedEmitter(
+            self, "piperChanged", interval_ms=50)
+        self._cache_stats_emitter = CoalescedEmitter(
+            self, "_cacheStatsRefreshRequested", interval_ms=1000)
+        self._cacheStatsRefreshRequested.connect(self.refreshCacheStats)
 
+        # Seed the cheap baseline first so onboarding/capability UI is never
+        # empty, then probe the slow/optional stack off the GUI thread.
+        _warm_worker_imports()
+        self._hook_setup_report = _initial_hook_setup_report()
         self._refresh_capabilities()
         self._configure_worker()
         self.refreshPlugins()
         if self._argos_available:
             self.refreshArgosModels()
+
+    def _save_history_async(self) -> None:
+        """Flush history off the GUI thread without losing write ordering."""
+        if self._shutdown_done:
+            return
+        lock = self._autosave_lock
+        history = self.history
+
+        def _write() -> None:
+            try:
+                with lock:
+                    history.save()
+            except Exception:
+                pass
+
+        try:
+            Thread(target=_write,
+                   name="crescent-history-save", daemon=True).start()
+        except Exception:
+            _write()
+
+    # ==================================================================
+    # Background task helper (daemon thread -> queued GUI result)
+    # ==================================================================
+    def _run_background(self, kind: str, fn, *, on_ok=None, on_error=None,
+                        guard=None, name: str | None = None) -> int:
+        """Run blocking I/O/probing off the GUI thread.
+
+        ``fn`` executes on a daemon thread and must not touch QML/Qt widgets.
+        Its result is posted to a plain queue; the app-lifetime pump drains it
+        on the GUI thread and applies it only when ``guard`` still holds.
+        """
+        self._bg_seq += 1
+        token = self._bg_seq
+        self._bg_callbacks[token] = (guard, on_ok, on_error)
+        results = self._bg_results
+        shutdown = self._bg_shutdown
+
+        def _work() -> None:
+            try:
+                value = fn()
+                ok = True
+            except Exception as exc:
+                value = str(exc) or type(exc).__name__
+                ok = False
+            try:
+                # Plain queue only: the GUI-thread pump drains results, so
+                # daemon threads never touch Qt objects or retain the
+                # controller wrapper (destroying it off-thread crashes Qt).
+                if not shutdown.is_set():
+                    results.put((token, kind, ok, value))
+                    _notify_background_pump()
+            except Exception:
+                pass
+
+        try:
+            _register_background_controller(self)
+            Thread(target=_work,
+                   name=name or f"crescent-{kind}", daemon=True).start()
+        except Exception as exc:
+            self._bg_callbacks.pop(token, None)
+            if on_error is not None:
+                on_error(str(exc))
+        return token
+
+    def _drain_background_results(self) -> None:
+        while True:
+            try:
+                token, kind, ok, payload = self._bg_results.get_nowait()
+            except queue.Empty:
+                break
+            del kind
+            if self._shutdown_done:
+                self._bg_callbacks.pop(token, None)
+                continue
+            entry = self._bg_callbacks.pop(token, None)
+            if entry is None:
+                continue
+            guard, on_ok, on_error = entry
+            try:
+                if guard is not None and not guard():
+                    continue
+                if ok:
+                    if on_ok is not None:
+                        on_ok(payload)
+                elif on_error is not None:
+                    on_error(payload)
+            except Exception:
+                pass
 
     # ==================================================================
     # Properties: state
@@ -1579,6 +2172,31 @@ class AppController(QObject):
         self._timer.stop()
         self._history_save_timer.stop()
         self._profile_watch_timer.stop()
+        self._cache_stats_emitter.cancel()
+        _unregister_background_controller(self)
+        try:
+            self._stats.stop_timer()
+        except Exception:
+            pass
+        for model in (
+                self.history_model, self.history_filter, self.recent_history,
+                self._providers, self._hook_threads_model, self._stats):
+            cancel = getattr(model, "cancel_pending", None)
+            if callable(cancel):
+                try:
+                    cancel()
+                except Exception:
+                    pass
+        self._progress_changed.cancel()
+        self._argos_progress_changed.cancel()
+        self._piper_progress_changed.cancel()
+        self._hook_poll_gen += 1
+        self._hook_poll_busy = False
+        self._hook_processes_token += 1
+        self._hook_processes_busy = False
+        self._capabilities_generation += 1
+        self._bg_shutdown.set()
+        self._bg_callbacks.clear()
         self._profile_autoswitch_seq += 1
         self._profile_autoswitch_busy = False
         self._profile_autoswitch_last_sig = None
@@ -1943,7 +2561,9 @@ class AppController(QObject):
             overlay_fn=_overlay_capture_result,
             reused=bool(getattr(result, "reused", False)))
         self._update_overlay_overlap()
-        self.refreshCacheStats()
+        # Disk/cache stats are diagnostics, not hot-path work: coalesce the
+        # worker refresh after bursts of results.
+        self._schedule_cache_stats_refresh()
         self._maybe_pending()
 
     @Slot(int, str)
@@ -2416,13 +3036,14 @@ class AppController(QObject):
         except (TypeError, ValueError):
             pass
         self._argos_stage = str(message or "")
-        self.argosChanged.emit()
+        self._argos_progress_changed.schedule()
 
     def _finish_argos_operation(self, request_id: int, expected_id: int,
                                 kind: str, ok: bool, message: str,
                                 snapshot) -> None:
         if self._shutdown_done or request_id != expected_id:
             return
+        self._argos_progress_changed.cancel()
         self._argos_busy = False
         self._argos_operation = ""
         self._argos_stage = str(message or "")
@@ -2575,13 +3196,14 @@ class AppController(QObject):
         except (TypeError, ValueError):
             pass
         self._piper_stage = str(message or "")
-        self.piperChanged.emit()
+        self._piper_progress_changed.schedule()
 
     def _finish_piper_operation(self, request_id: int, expected_id: int,
                                 kind: str, ok: bool, message: str,
                                 snapshot) -> None:
         if self._shutdown_done or request_id != expected_id:
             return
+        self._piper_progress_changed.cancel()
         self._piper_busy = False
         self._piper_operation = ""
         self._piper_stage = str(message or "")
@@ -2655,6 +3277,11 @@ class AppController(QObject):
         self._diagnostics_report = self._build_report()
         self.selfTestStage.emit(stage, ok, ms, clean_detail)
         self.stateChanged.emit()
+
+    def _schedule_cache_stats_refresh(self) -> None:
+        if self._shutdown_done:
+            return
+        self._cache_stats_emitter.schedule()
 
     @Slot(int, object)
     def _on_compare(self, request_id: int, rows) -> None:
@@ -2732,6 +3359,7 @@ class AppController(QObject):
         self._hook_last_translated = ""
         self._stage = "idle"
         self._timer.stop()
+        self._progress_changed.cancel()
         self._stop_clipboard_watch()
         self._stats.reset_session()
         self._pause_portal()
@@ -4432,18 +5060,31 @@ class AppController(QObject):
     # -- misc ----------------------------------------------------------
     @Slot(str)
     def copyText(self, text: str) -> None:
-        self._ignore_clipboard_text(text or "")
+        payload = text or ""
+        self._ignore_clipboard_text(payload)
         try:
-            QGuiApplication.clipboard().setText(text or "")
+            QGuiApplication.clipboard().setText(payload)
             self.toastRequested.emit(tr("Copied", 'AppController'))
         except Exception:
             pass
         # Best-effort Wayland-native copy too (Qt clipboard can miss on wlr).
+        # The helper spawns wl-copy/xclip; never block the GUI thread on it.
         try:
             from ..textio.clipboard import write_clipboard
-            write_clipboard(text or "")
         except Exception:
-            pass
+            return
+
+        def _native_copy() -> None:
+            try:
+                write_clipboard(payload)
+            except Exception:
+                pass
+
+        try:
+            Thread(target=_native_copy,
+                   name="crescent-clipboard-write", daemon=True).start()
+        except Exception:
+            _native_copy()
 
     @Slot()
     def compareAllProviders(self) -> None:
@@ -4583,6 +5224,18 @@ class AppController(QObject):
         self.stateChanged.emit()
 
     def _clipboard_text(self) -> str:
+        # Prefer Qt's own clipboard first on real sessions: it is an in-process
+        # read on the GUI thread, while read_clipboard() may spawn
+        # wl-paste/xclip. Headless tests always exercise the helper path.
+        if not self.headless:
+            try:
+                clip = QGuiApplication.clipboard()
+                if clip is not None:
+                    text = (clip.text() or "").strip()
+                    if text:
+                        return text
+            except Exception:
+                pass
         try:
             from ..textio.clipboard import read_clipboard
             return (read_clipboard() or "").strip()
@@ -4933,6 +5586,9 @@ class AppController(QObject):
         except (TypeError, ValueError):
             total = 0
         stage = str(progress.get("stage") or "translating")
+        previous = self._quick_progress or {}
+        prev_stage = str(previous.get("stage") or "")
+        prev_total = int(previous.get("total", 0) or 0)
         self._quick_progress = {
             "completed": min(completed, total) if total > 0 else completed,
             "total": total,
@@ -4950,7 +5606,15 @@ class AppController(QObject):
                 prefix = (tr("Translating {name}", "AppController").format(name=name)
                           if name else tr("Translating", "AppController"))
                 self._quick_status = f"{prefix}… {completed}/{total}"
-        self.stateChanged.emit()
+        # Stage transitions and terminal milestones are visible immediately;
+        # per-line counter churn is throttled to one trailing update.
+        urgent = (completed == 0 or stage != prev_stage
+                  or total != prev_total
+                  or stage in ("writing", "done", "error"))
+        if urgent:
+            self._progress_changed.emit_now()
+        else:
+            self._progress_changed.schedule()
 
     @Slot(int, object)
     def _on_input_result(self, request_id: int, result) -> None:
@@ -4959,6 +5623,7 @@ class AppController(QObject):
             return
         if self._shutdown_done or request_id != self._request_id:
             return
+        self._progress_changed.cancel()
         is_quick = self._quick_job_id == request_id
         self._input_cancel = None
         self._busy = False
@@ -5114,14 +5779,27 @@ class AppController(QObject):
         """Append to cache/history/YYYY-MM-DD.txt when history_autosave is on."""
         if not bool(getattr(self.cfg, "history_autosave", True)):
             return
+        directory = config_dir() / "history"
+        stamp = time.strftime("%H:%M:%S")
+        day = time.strftime("%Y-%m-%d")
+        line = f"[{stamp}] [{provider}]\n{src}\n{dst}\n\n"
+        lock = self._autosave_lock
+
+        def _append() -> None:
+            try:
+                with lock:
+                    directory.mkdir(parents=True, exist_ok=True)
+                    with (directory / f"{day}.txt").open(
+                            "a", encoding="utf-8") as f:
+                        f.write(line)
+            except Exception:
+                pass
+
         try:
-            d = config_dir() / "history"
-            d.mkdir(parents=True, exist_ok=True)
-            day = time.strftime("%Y-%m-%d")
-            with (d / f"{day}.txt").open("a", encoding="utf-8") as f:
-                f.write(f"[{time.strftime('%H:%M:%S')}] [{provider}]\n{src}\n{dst}\n\n")
+            Thread(target=_append, name="crescent-autosave",
+                   daemon=True).start()
         except Exception:
-            pass
+            _append()
 
     def _auto_speak(self, src: str, dst: str) -> None:
         """Luna TTS auto-read: decoupled from history_autosave."""
@@ -5353,29 +6031,51 @@ class AppController(QObject):
 
     @Slot()
     def refreshHookProcesses(self) -> None:
+        """Scan running processes off the GUI thread (guarded latest-wins)."""
+        if self._shutdown_done:
+            return
         try:
             from ..hook.wine_env import list_processes
-            procs = list_processes()[:80]
-            rows = []
-            for p in procs:
-                if p.kind in ("proton64", "wine64"):
-                    badge = "Proton 64"
-                elif p.kind in ("proton32", "wine32"):
-                    badge = "Proton 32"
-                elif p.engine_hint:
-                    badge = f"Native · {p.engine_hint}"
-                else:
-                    badge = "Native"
-                d = p.to_dict()
-                d["badge"] = badge
-                rows.append(d)
-            self._hook_processes = rows
-            if not rows:
-                self.toastRequested.emit(tr("No attachable processes found", 'AppController'))
-        except Exception as e:
+        except Exception as exc:
             self._hook_processes = []
-            self.toastRequested.emit(tr('Process list failed: {arg0}', 'AppController').format(arg0=(e)))
+            self.toastRequested.emit(
+                tr('Process list failed: {arg0}', 'AppController').format(
+                    arg0=(exc,)))
+            self.stateChanged.emit()
+            return
+        self._hook_processes_token += 1
+        token = self._hook_processes_token
+        self._hook_processes_busy = True
         self.stateChanged.emit()
+
+        def _scan() -> list[dict]:
+            return _hook_process_rows(list_processes())
+
+        def _done(rows) -> None:
+            self._hook_processes_busy = False
+            self._hook_processes = list(rows or [])
+            if not self._hook_processes:
+                self.toastRequested.emit(
+                    tr("No attachable processes found", 'AppController'))
+            self.stateChanged.emit()
+
+        def _error(message) -> None:
+            self._hook_processes_busy = False
+            self._hook_processes = []
+            self.toastRequested.emit(
+                tr('Process list failed: {arg0}', 'AppController').format(
+                    arg0=(message,)))
+            self.stateChanged.emit()
+
+        self._run_background(
+            "hook_processes", _scan,
+            on_ok=_done, on_error=_error,
+            guard=lambda: token == self._hook_processes_token,
+            name="crescent-hook-processes")
+
+    @Property(bool, notify=stateChanged)
+    def hookProcessesBusy(self) -> bool:
+        return bool(self._hook_processes_busy)
 
     @Slot()
     def refreshHookSetup(self) -> None:
@@ -5388,20 +6088,42 @@ class AppController(QObject):
     @Slot()
     def installBundledHookBridge(self) -> None:
         """Copy bundled crescent-lunabridge{32,64}.exe into the user engine dir."""
+        custom = str(getattr(self.cfg, "hook_lunahook_dir", "") or "").strip()
         try:
             from ..hook.setup import install_bundled_bridge, user_engine_root
-            custom = str(getattr(self.cfg, "hook_lunahook_dir", "") or "").strip()
+        except Exception as exc:
+            self.toastRequested.emit(
+                tr('Bridge install failed: {arg0}', 'AppController').format(
+                    arg0=(exc,)))
+            return
+
+        def _install() -> tuple[list[str], str]:
             dest = Path(custom).expanduser() if custom else user_engine_root("lunahook")
             copied = install_bundled_bridge(dest)
+            return list(copied or []), str(dest)
+
+        def _done(result) -> None:
+            copied, dest = result
             if copied:
                 self.toastRequested.emit(
-                    tr('Installed bundled bridge ({arg0} file(s)) in {arg1}', 'AppController').format(arg0=(len(copied)), arg1=(dest)))
+                    tr('Installed bundled bridge ({arg0} file(s)) in {arg1}', 'AppController').format(
+                        arg0=(len(copied)), arg1=(dest)))
             else:
-                self.toastRequested.emit(tr("No bundled bridge files found to install", 'AppController'))
-        except Exception as e:
-            self.toastRequested.emit(tr('Bridge install failed: {arg0}', 'AppController').format(arg0=(e)))
-        self._refresh_capabilities()
-        self.stateChanged.emit()
+                self.toastRequested.emit(
+                    tr("No bundled bridge files found to install", 'AppController'))
+            self._refresh_capabilities()
+            self.stateChanged.emit()
+
+        def _error(message) -> None:
+            self.toastRequested.emit(
+                tr('Bridge install failed: {arg0}', 'AppController').format(
+                    arg0=(message,)))
+            self._refresh_capabilities()
+            self.stateChanged.emit()
+
+        self._run_background(
+            "install_hook_bridge", _install, on_ok=_done, on_error=_error,
+            name="crescent-hook-bridge")
 
     def _apply_profile_watch_timer(self) -> None:
         enabled = bool(getattr(self.cfg, "profile_auto_switch", True))
@@ -5581,6 +6303,8 @@ class AppController(QObject):
     @Slot()
     def hookDetach(self) -> None:
         try:
+            self._hook_poll_gen += 1
+            self._hook_poll_busy = False
             if self._hook is not None:
                 self._hook.stop()
             self._hook_threads_model.clear()
@@ -5675,7 +6399,24 @@ class AppController(QObject):
             backend = getattr(self._hook, "backend", None)
             poll_fn = getattr(backend, "poll", None) if backend is not None else None
             if callable(poll_fn) and self._running:
-                poll_fn()
+                # Process-memory scans block for milliseconds to seconds; run
+                # them off the GUI thread with an in-flight guard so timer
+                # ticks never pile up scans.
+                if self._hook_poll_busy:
+                    return
+                self._hook_poll_busy = True
+                self._hook_poll_gen += 1
+                gen = self._hook_poll_gen
+
+                def _done(_result) -> None:
+                    if gen == self._hook_poll_gen:
+                        self._hook_poll_busy = False
+
+                self._run_background(
+                    "hook_poll", poll_fn, on_ok=_done, on_error=_done,
+                    guard=lambda: gen == self._hook_poll_gen,
+                    name="crescent-hook-poll",
+                )
                 return
             if self._busy:
                 return
@@ -6575,11 +7316,21 @@ class AppController(QObject):
 
     @Slot()
     def refreshDiagnostics(self) -> None:
+        # Publish the cheap report immediately from cached state, then probe
+        # the slow diagnostics/capability checks off the GUI thread.
+        try:
+            self._diagnostics_report = self._build_report()
+        except Exception:
+            pass
         self._refresh_capabilities()
         self.stateChanged.emit()
 
     @Slot()
     def copyDiagnostics(self) -> None:
+        try:
+            self._diagnostics_report = self._build_report()
+        except Exception:
+            pass
         self._refresh_capabilities()
         self.stateChanged.emit()
         self.copyText(self._diagnostics_report)
@@ -6591,8 +7342,6 @@ class AppController(QObject):
 
         from PySide6.QtWidgets import QFileDialog
 
-        from ..logging_setup import export_diagnostics
-
         default_name = f"crescent-diagnostics-{datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
         path, _ = QFileDialog.getSaveFileName(
             None,
@@ -6603,14 +7352,39 @@ class AppController(QObject):
         if not path:
             return
         try:
-            self._refresh_capabilities()
-            zip_path = export_diagnostics(
-                zip_path=Path(path),
-                diagnostics_text=self._diagnostics_report,
-            )
-            self.toastRequested.emit(tr('Diagnostics exported → {arg0}', 'AppController').format(arg0=(zip_path.name)))
+            self._diagnostics_report = self._build_report()
+        except Exception:
+            pass
+        self._refresh_capabilities()
+        report_text = self._diagnostics_report
+        dest = Path(path)
+        try:
+            from ..logging_setup import export_diagnostics
         except Exception as exc:
-            self.toastRequested.emit(tr('Diagnostics export failed: {arg0}', 'AppController').format(arg0=(exc)))
+            self.toastRequested.emit(
+                tr('Diagnostics export failed: {arg0}', 'AppController').format(
+                    arg0=(exc,)))
+            return
+
+        def _export() -> str:
+            return export_diagnostics(
+                zip_path=dest,
+                diagnostics_text=report_text,
+            ).name
+
+        def _done(zip_name) -> None:
+            self.toastRequested.emit(
+                tr('Diagnostics exported → {arg0}', 'AppController').format(
+                    arg0=(zip_name,)))
+
+        def _error(message) -> None:
+            self.toastRequested.emit(
+                tr('Diagnostics export failed: {arg0}', 'AppController').format(
+                    arg0=(message,)))
+
+        self._run_background(
+            "export_diagnostics", _export, on_ok=_done, on_error=_error,
+            name="crescent-diagnostics-export")
 
     # -- onboarding wizard -------------------------------------------------
     def _save_onboarding_state(self) -> None:
@@ -7795,174 +8569,187 @@ class AppController(QObject):
     # ==================================================================
     # Diagnostics
     # ==================================================================
-    def _refresh_hook_setup_report(self) -> None:
+    def _capability_inputs(self) -> dict:
+        """Snapshot config/state scalars on the GUI thread for the worker."""
+        try:
+            qpa = str(QGuiApplication.platformName() or "").strip().lower()
+        except Exception:
+            qpa = str(os.environ.get("QT_QPA_PLATFORM") or "").split(";")[0].strip().lower()
+        data = {
+            "wayland": bool(self._wayland),
+            "has_display": bool(
+                qpa not in ("offscreen", "minimal", "vnc")
+                and (os.environ.get("DISPLAY")
+                     or os.environ.get("WAYLAND_DISPLAY"))),
+            "portal_available": bool(self._portal_available),
+            "screenshot_available": False,
+            "grim": None,
+            "slurp": None,
+            "layer_shell": bool(self._layer_shell),
+            "rapid_ok": False,
+            "manga_ok": False,
+            "tess_ok": False,
+            "onnx_detail": "Not available",
+            "monitors": [],
+            "monitor_labels": list(self._monitors_cache),
+            "mss_detail": "Not available",
+            "ocrspace_key": bool(getattr(self.cfg, "ocrspace_api_key", "")),
+            "gvision_key": bool(getattr(self.cfg, "gvision_api_key", "")),
+            "argos_available": bool(self._argos_available),
+            "argos_status": str(self._argos_status or ""),
+            "argos_error": str(self._argos_error or ""),
+            "argos_ok": bool(self._argos_available),
+            "argos_installed_count": len(self._argos_installed_pairs),
+            "tts_engines": list(self._tts_engines),
+            "tts_available_engines": list(self._tts_available_engines),
+            "tts_optional": dict(self._tts_optional or {}),
+            "piper_available": bool(self._piper_available),
+            "edge_available": bool(
+                "edge-tts" in (self._tts_available_engines or [])),
+            "piper_hint": str(
+                ((self._tts_optional or {}).get("piper") or {}).get("error")
+                or ""),
+            "edge_hint": str(
+                ((self._tts_optional or {}).get("edge-tts") or {}).get("error")
+                or ""),
+            "hook_lunahook_dir": str(getattr(self.cfg, "hook_lunahook_dir", "") or ""),
+            "hook_textractor_dir": str(getattr(self.cfg, "hook_textractor_dir", "") or ""),
+            "hook_setup_report": dict(self._hook_setup_report or {}),
+            "dict_jmdict_path": str(getattr(self.cfg, "dict_jmdict_path", "") or ""),
+            "dict_source": str(getattr(self.cfg, "dict_source", "auto") or "auto"),
+            "dict_status": dict(self._dict_status or {}),
+            "dict_caps": self._dict_capability_entries() if self._dict_status else [],
+            "preload_lib": None,
+            "frida_ok": False,
+            "wine_bin": None,
+            "cc": None,
+            "ptrace": None,
+        }
+        # Reuse the last off-thread probe results so the immediate snapshot
+        # does not flicker while the worker refresh is in flight.
+        for key in _CAPABILITY_PROBE_KEYS:
+            if key in self._capability_probe_cache:
+                data[key] = self._capability_probe_cache[key]
+        if not data.get("monitor_labels"):
+            data["monitor_labels"] = list(self._monitors_cache)
+        return data
+
+    def _capability_probe_context(self) -> dict:
+        """Resolve probe callables/modules on the GUI thread exactly once."""
+        ctx: dict = {}
         try:
             from ..hook.setup import build_hook_setup_report
-            report = build_hook_setup_report(
-                str(getattr(self.cfg, "hook_lunahook_dir", "") or ""),
-                str(getattr(self.cfg, "hook_textractor_dir", "") or ""),
-            )
-            self._hook_setup = report
-            self._hook_setup_report = report.to_dict()
-        except Exception as e:
-            self._hook_setup = None
-            self._hook_setup_report = {
-                "flatpak": False,
-                "sandboxed": False,
-                "lunahook": {"ok": False, "usable": False, "missing": [],
-                             "issues": [], "found": {}, "guidance_text": ""},
-                "textractor": {"ok": False, "usable": False, "missing": [],
-                               "issues": [], "found": {}, "guidance_text": ""},
-                "bundled_bridge": {},
-                "ready": False,
-                "summary": f"Hook setup check failed: {e}",
-                "flatpak_guidance": {},
-                "flatpak_guidance_text": "",
-                "guidance_text": "",
-            }
-
-    def _refresh_capabilities(self) -> None:
-        self._refresh_hook_setup_report()
-        from ..ocr.manga import MangaOcrEngine
-        from ..ocr.rapid import RapidOcrEngine, runtime_providers
-        try:
-            from .overlay_layer import available as layer_available
-            self._layer_shell = bool(layer_available())
+            ctx["build_hook_setup_report"] = build_hook_setup_report
         except Exception:
-            self._layer_shell = False
-        rapid_ok = RapidOcrEngine().available()
-        manga_ok = MangaOcrEngine().available()
+            pass
         try:
-            from ..ocr.tesseract import available as tess_available
-            tess_ok = bool(tess_available())
+            from ..capture.portal import find_typelib
+            ctx["find_typelib"] = find_typelib
         except Exception:
-            tess_ok = False
-        self._ocr_available = bool(rapid_ok or manga_ok or tess_ok)
-        monitors = list_mss_monitors()
-        monitor_labels: list[str] = []
-        for m in monitors:
-            label = str(m.get("name") or m.get("model") or "").strip()
-            if label and label not in monitor_labels:
-                monitor_labels.append(label)
-        if not monitor_labels:
-            try:
-                for s in QGuiApplication.screens() or []:
-                    label = str(s.model() or s.name() or "").strip()
-                    if label and label not in monitor_labels:
-                        monitor_labels.append(label)
-            except Exception:
-                pass
-        self._monitors_cache = monitor_labels
+            pass
         try:
-            import importlib.util
-
-            mss_installed = importlib.util.find_spec("mss") is not None
+            from ..capture.fallback import list_mss_monitors
+            ctx["list_mss_monitors"] = list_mss_monitors
         except Exception:
-            mss_installed = False
-        if monitors:
-            mss_detail = f"{max(0, len(monitors) - 1)} monitor(s)"
-        elif mss_installed and self._wayland:
-            mss_detail = "Not available on Wayland"
-        elif mss_installed:
-            mss_detail = "No X11 display"
-        else:
-            mss_detail = "Not installed"
+            pass
         try:
             from ..capture.portal import diagnose as portal_diagnose
-            portal_info = portal_diagnose()
-        except Exception as e:  # pragma: no cover - defensive
-            portal_info = {"error": f"diagnose failed: {e}"}
-        self._portal_diagnosis = portal_info
-        portal_detail = "PyGObject + GStreamer" if self._portal_available else "Not available"
-        self._capabilities = [
-            {"name": "ScreenCast portal", "ok": self._portal_available, "tier": "core",
-             "detail": portal_detail, "hint": ""},
-            {"name": "Screenshot portal", "ok": screenshot_available(), "tier": "core",
-             "detail": "Available" if screenshot_available() else "Not available", "hint": ""},
-            {"name": "grim", "ok": shutil.which("grim") is not None, "tier": "core",
-             "detail": shutil.which("grim") or "Not installed", "hint": ""},
-            {"name": "slurp", "ok": shutil.which("slurp") is not None, "tier": "core",
-             "detail": shutil.which("slurp") or "Not installed", "hint": ""},
-            {"name": "GTK layer-shell", "ok": self._layer_shell, "tier": "core",
-             "detail": "Overlay above fullscreen" if self._layer_shell else "Qt fallback", "hint": ""},
-            {"name": "RapidOCR", "ok": rapid_ok, "tier": "core",
-             "detail": "Primary engine" if rapid_ok else "Not installed", "hint": ""},
-            {"name": "onnxruntime", "ok": rapid_ok, "tier": "core",
-             "detail": ", ".join(runtime_providers()) if rapid_ok else "Not available", "hint": ""},
-            {"name": "MangaOCR", "ok": manga_ok, "tier": "optional",
-             "detail": "Fallback engine" if manga_ok else "Not installed", "hint": ""},
-            {"name": "Tesseract", "ok": tess_ok, "tier": "optional",
-             "detail": "Available" if tess_ok else "Not installed", "hint": ""},
-            {"name": "OCR.space", "ok": bool(getattr(self.cfg, "ocrspace_api_key", "")), "tier": "optional",
-             "detail": "API key set" if getattr(self.cfg, "ocrspace_api_key", "") else "No API key", "hint": ""},
-            {"name": "Google Vision", "ok": bool(getattr(self.cfg, "gvision_api_key", "")), "tier": "optional",
-             "detail": "API key set" if getattr(self.cfg, "gvision_api_key", "") else "No API key", "hint": ""},
-            {"name": "X11 monitors (mss)", "ok": bool(monitors),
-             "tier": "optional" if self._wayland else "core",
-             "detail": mss_detail, "hint": ""},
-        ]
+            ctx["portal_diagnose"] = portal_diagnose
+        except Exception:
+            pass
         try:
-            if self._argos_status in ("ready", "error"):
-                argos_ok = bool(self._argos_available)
-                argos_error = self._argos_error
-            else:
-                from ..translate.argos import diagnostics as argos_diag
-                argos_info = argos_diag(import_check=False)
-                argos_ok = bool(argos_info.get("available"))
-                argos_error = str(argos_info.get("error") or "")
-            if argos_ok:
-                count = len(self._argos_installed_pairs)
-                argos_detail = (f"Offline provider · {count} pair(s)"
-                                if count else "Offline provider installed")
-                argos_hint = ""
-            else:
-                argos_detail = "Not installed"
-                argos_hint = argos_error or (
-                    "Optional offline provider: enable the Argos extra or Nix withArgos variant")
-            self._capabilities.append({
-                "name": "Argos Translate", "ok": argos_ok, "tier": "optional",
-                "detail": argos_detail, "hint": argos_hint,
-            })
+            from ..capture.screenshot import screenshot_available
+            ctx["screenshot_available"] = screenshot_available
+        except Exception:
+            pass
+        try:
+            from ..translate.argos import diagnostics as argos_diag
+            ctx["argos_diag"] = argos_diag
         except Exception:
             pass
         try:
             import importlib
-            tts_speak_mod = importlib.import_module("crescent.tts.speak")
-            tts_voices_mod = importlib.import_module("crescent.tts.voices")
-            local_engines = tts_speak_mod.available_engines()
-            piper_ok = bool(tts_voices_mod.piper_available())
-            edge_ok = bool(tts_voices_mod.edge_tts_available())
-            self._tts_engines = list(local_engines)
-            self._tts_available_engines = list(local_engines) + (
-                ["edge-tts"] if edge_ok else [])
-            self._tts_optional = {
-                "piper": {
-                    "available": piper_ok,
-                    "error": "" if piper_ok else tts_voices_mod.PIPER_MISSING_MESSAGE,
-                },
-                "edge-tts": {
-                    "available": edge_ok,
-                    "error": "" if edge_ok else tts_voices_mod.MISSING_EDGE_TTS_MESSAGE,
-                },
-            }
-            self._piper_available = piper_ok
-            tts_detail = (
-                ", ".join(local_engines) if local_engines else "Not installed")
-            tts_hint = "" if local_engines else (
-                "Install espeak-ng, speech-dispatcher (spd-say), or Piper for "
-                "offline speech")
-            self._capabilities.extend([
-                {"name": "TTS", "ok": bool(local_engines), "tier": "optional",
-                 "detail": tts_detail, "hint": tts_hint},
-                {"name": "Piper TTS", "ok": piper_ok, "tier": "optional",
-                 "detail": "Installed" if piper_ok else "Not installed",
-                 "hint": "" if piper_ok else tts_voices_mod.PIPER_MISSING_MESSAGE},
-                {"name": "edge-tts", "ok": edge_ok, "tier": "optional",
-                 "detail": "Installed (online)" if edge_ok else "Not installed",
-                 "hint": "" if edge_ok else tts_voices_mod.MISSING_EDGE_TTS_MESSAGE},
-            ])
+            ctx["tts_speak_mod"] = importlib.import_module("crescent.tts.speak")
+            ctx["tts_voices_mod"] = importlib.import_module("crescent.tts.voices")
         except Exception:
             pass
+        try:
+            from ..dict import service as dict_service
+            ctx["dict_service"] = dict_service
+        except Exception:
+            pass
+        try:
+            from ..hook.frida_backend import read_ptrace_scope
+            ctx["read_ptrace_scope"] = read_ptrace_scope
+        except Exception:
+            pass
+        try:
+            from ..hook.preload_backend import find_preload_library
+            ctx["find_preload_library"] = find_preload_library
+        except Exception:
+            pass
+        return ctx
+
+    def _cached_capability_data(self) -> dict:
+        data = self._capability_inputs()
+        if not data["dict_caps"]:
+            try:
+                from ..dict import service as dict_service
+                data["dict_caps"] = list(dict_service.capabilities_from_status({
+                    "source": data["dict_source"],
+                    "jmdict": {"available": False, "entries": None},
+                    "yomitan": {"count": 0, "dictionaries": []},
+                    "tokenizer": {"available": False, "hint": ""},
+                }))
+            except Exception:
+                data["dict_caps"] = []
+        data["capabilities"] = _compose_capability_entries(data)
+        return data
+
+    def _apply_capability_data(self, data: dict) -> None:
+        data = dict(data or {})
+        if "portal_diagnosis" in data:
+            self._portal_diagnosis = dict(data.get("portal_diagnosis") or {})
+        self._layer_shell = bool(data.get("layer_shell"))
+        self._ocr_available = bool(
+            data.get("rapid_ok") or data.get("manga_ok") or data.get("tess_ok"))
+        labels = list(data.get("monitor_labels") or [])
+        if not labels:
+            try:
+                for s in QGuiApplication.screens() or []:
+                    label = str(s.model() or s.name() or "").strip()
+                    if label and label not in labels:
+                        labels.append(label)
+            except Exception:
+                pass
+        self._monitors_cache = labels
+        if "tts_engines" in data:
+            self._tts_engines = list(data.get("tts_engines") or [])
+            self._tts_available_engines = list(
+                data.get("tts_available_engines") or [])
+            self._tts_optional = dict(data.get("tts_optional") or {})
+            self._piper_available = bool(data.get("piper_available"))
+        if isinstance(data.get("hook_setup_report"), dict):
+            self._hook_setup_report = dict(data["hook_setup_report"])
+        if isinstance(data.get("dict_status"), dict) and data["dict_status"]:
+            self._dict_status = dict(data["dict_status"])
+        self._capabilities = list(data.get("capabilities") or [])
+        # Keep the Argos entry in sync with the latest live list/state rather
+        # than overwriting newer runtime state from a stale probe snapshot.
+        for idx, cap in enumerate(self._capabilities):
+            if isinstance(cap, dict) and cap.get("name") == "Argos Translate":
+                argos_ok = bool(self._argos_available)
+                count = len(self._argos_installed_pairs)
+                self._capabilities[idx] = {
+                    "name": "Argos Translate", "ok": argos_ok,
+                    "tier": "optional",
+                    "detail": ((f"Offline provider · {count} pair(s)" if count
+                                else "Offline provider installed") if argos_ok
+                               else "Not installed"),
+                    "hint": ("" if argos_ok else (str(self._argos_error or "") or
+                             "Optional offline provider: enable the Argos extra or Nix withArgos variant")),
+                }
+                break
         try:
             self._update_plugin_capability()
         except Exception:
@@ -7972,73 +8759,53 @@ class AppController(QObject):
         except Exception:
             pass
         try:
-            self._refresh_dict_status_sync()
-            self._capabilities.extend(self._dict_capability_entries())
+            self._replace_dict_capabilities()
         except Exception:
             pass
         try:
-            from ..hook.frida_backend import FridaBackend, read_ptrace_scope
-            from ..hook.preload_backend import find_preload_library
-
-            preload_lib = find_preload_library()
-            frida_ok = FridaBackend().available()
-            wine_bin = shutil.which("wine") or shutil.which("wine64")
-            setup = self._hook_setup_report or {}
-            flatpak = bool(setup.get("flatpak"))
-            flatpak_hint = str(setup.get("flatpak_guidance_text") or "")
-            luna = setup.get("lunahook") or {}
-            tr = setup.get("textractor") or {}
-            luna_files_ok = bool(luna.get("ok"))
-            tr_files_ok = bool(tr.get("ok"))
-            luna_ok = bool(luna.get("usable")) and not flatpak
-            tr_ok = bool(tr.get("usable")) and not flatpak
-            if flatpak:
-                luna_detail = "Blocked by Flatpak sandbox"
-                tr_detail = "Blocked by Flatpak sandbox"
-                proton_detail = "Blocked by Flatpak sandbox"
-                preload_detail = "Blocked by Flatpak sandbox"
-                frida_detail = "Blocked by Flatpak sandbox"
-                luna_hint = tr_hint = proton_hint = flatpak_hint
-            else:
-                if luna_ok:
-                    luna_detail = "Ready"
-                elif luna_files_ok and not wine_bin:
-                    luna_detail = "Files OK; Wine missing"
-                else:
-                    luna_detail = "Not configured"
-                if tr_ok:
-                    tr_detail = "Ready"
-                elif tr_files_ok and not wine_bin:
-                    tr_detail = "Files OK; Wine missing"
-                else:
-                    tr_detail = "Not configured"
-                proton_detail = wine_bin or "Not installed"
-                preload_detail = (
-                    str(preload_lib) if preload_lib
-                    else ("Available" if (shutil.which("cc") or shutil.which("gcc")) else "Not available"))
-                frida_detail = "Installed" if frida_ok else "Not installed"
-                luna_hint = str(luna.get("guidance_text") or "") if not luna_ok else ""
-                tr_hint = str(tr.get("guidance_text") or "") if not tr_ok else ""
-                proton_hint = ""
-            ptrace = read_ptrace_scope()
-            self._capabilities.extend([
-                {"name": "Hook: LD_PRELOAD", "ok": (not flatpak) and (preload_lib is not None or bool(shutil.which("cc") or shutil.which("gcc"))), "tier": "optional",
-                 "detail": preload_detail, "hint": flatpak_hint if flatpak else ""},
-                {"name": "Hook: Frida", "ok": (not flatpak) and frida_ok, "tier": "optional",
-                 "detail": frida_detail, "hint": flatpak_hint if flatpak else ""},
-                {"name": "Hook: Proton", "ok": (not flatpak) and bool(wine_bin), "tier": "optional",
-                 "detail": proton_detail, "hint": proton_hint},
-                {"name": "Hook: LunaHook", "ok": luna_ok, "tier": "optional",
-                 "detail": luna_detail, "hint": luna_hint},
-                {"name": "Hook: TextractorCLI", "ok": tr_ok, "tier": "optional",
-                 "detail": tr_detail, "hint": tr_hint},
-                {"name": "Linux ptrace_scope", "ok": ptrace in (None, 0), "tier": "optional",
-                 "detail": f"Restricted (ptrace_scope={ptrace})" if (ptrace is not None and ptrace >= 1) else "Unrestricted",
-                 "hint": ""},
-            ])
+            self._diagnostics_report = self._build_report()
         except Exception:
             pass
-        self._diagnostics_report = self._build_report()
+
+    def _refresh_capabilities(self) -> None:
+        """Refresh capabilities without blocking the GUI thread.
+
+        A cheap cached snapshot is applied immediately (so onboarding/QML
+        always has real entries synchronously), while slow optional probes
+        (portal GStreamer init, OCR availability, monitor scan, dictionary
+        files, process/hook tools) run on a daemon thread. Results are queued
+        back to the GUI thread and dropped when a newer refresh superseded
+        them or the controller shut down.
+        """
+        if self._shutdown_done:
+            return
+        self._capabilities_generation += 1
+        generation = self._capabilities_generation
+        try:
+            self._apply_capability_data(self._cached_capability_data())
+        except Exception:
+            pass
+        inputs = self._capability_inputs()
+        ctx = self._capability_probe_context()
+        self._run_background(
+            "capabilities", lambda: _probe_capabilities_worker(inputs, ctx),
+            on_ok=self._on_capabilities_probed,
+            on_error=lambda _msg: None,
+            guard=lambda: generation == self._capabilities_generation,
+            name="crescent-capabilities",
+        )
+
+    def _on_capabilities_probed(self, data: dict) -> None:
+        if self._shutdown_done:
+            return
+        if isinstance(data, dict):
+            self._capability_probe_cache = {
+                key: data[key]
+                for key in _CAPABILITY_PROBE_KEYS
+                if key in data
+            }
+        self._apply_capability_data(data)
+        self.stateChanged.emit()
 
     def _build_report(self) -> str:
         try:
@@ -8116,17 +8883,10 @@ class AppController(QObject):
         except Exception:
             pass
         try:
-            tts_engines = []
-            try:
-                import importlib
-                tts_speak_mod = importlib.import_module("crescent.tts.speak")
-                tts_voices_mod = importlib.import_module("crescent.tts.voices")
-                tts_engines = tts_speak_mod.available_engines()
-                piper_ok = tts_voices_mod.piper_available()
-                edge_ok = tts_voices_mod.edge_tts_available()
-            except Exception:
-                piper_ok = False
-                edge_ok = False
+            tts_engines = list(self._tts_engines or [])
+            optional = self._tts_optional or {}
+            piper_ok = bool((optional.get("piper") or {}).get("available"))
+            edge_ok = bool((optional.get("edge-tts") or {}).get("available"))
             lines.append(
                 "TTS: engines=" + (", ".join(tts_engines) or "none")
                 + f", piper={'ready' if piper_ok else 'missing'}"
@@ -8141,12 +8901,6 @@ class AppController(QObject):
             jm = dict_snap.get("jmdict") or {}
             ym = dict_snap.get("yomitan") or {}
             tk = dict_snap.get("tokenizer") or {}
-            if not dict_snap:
-                self._refresh_dict_status_sync()
-                dict_snap = self._dict_status or {}
-                jm = dict_snap.get("jmdict") or {}
-                ym = dict_snap.get("yomitan") or {}
-                tk = dict_snap.get("tokenizer") or {}
             jm_state = ("ready" if jm.get("available") else "not installed")
             if jm.get("entries") is not None:
                 jm_state += f" ({jm.get('entries')} entries)"

@@ -37,7 +37,10 @@ def available() -> bool:
 class LayerOverlay:
     """Parent-side handle: spawns the GTK helper and feeds it JSON lines."""
 
-    def __init__(self, opacity: float = 0.72, font_pt: int = 20):
+    def __init__(self, opacity: float = 0.72, font_pt: int = 20,
+                 async_updates: bool = False):
+        self._async_updates = bool(async_updates)
+        self._reader_thread = None
         self._plate_opacity = float(opacity)
         self._text_opacity = 1.0
         self._src_opacity = 0.85
@@ -98,6 +101,25 @@ class LayerOverlay:
             if reply != '{"ready": true}' or self._proc.poll() is not None:
                 raise RuntimeError("GTK overlay failed to become ready (see stderr)")
             self._started = True
+            if self._async_updates:
+                import threading
+                proc = self._proc
+
+                def _drain():
+                    try:
+                        stream = proc.stdout
+                        if stream is None:
+                            return
+                        for line in stream:
+                            if '"applied"' not in line and line.strip():
+                                self.last_error = "GTK overlay update was not acknowledged"
+                    except Exception:
+                        pass
+
+                t = threading.Thread(target=_drain,
+                                     name="crescent-overlay-acks", daemon=True)
+                t.start()
+                self._reader_thread = t
         except Exception as exc:
             self.last_error = str(exc)
             self.close()
@@ -117,6 +139,12 @@ class LayerOverlay:
         try:
             self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
             self._proc.stdin.flush()
+            if self._async_updates:
+                # The GUI thread never waits for the GTK child's synchronous
+                # acknowledgement; a reader thread drains acks/errors.
+                if not self.is_alive:
+                    raise OSError("child did not acknowledge the overlay update (see stderr)")
+                return
             ready, _, _ = select.select([self._proc.stdout], [], [], 2.0)
             reply = self._proc.stdout.readline().strip() if ready else ""
             if reply != '{"applied": true}' or not self.is_alive:
@@ -398,6 +426,7 @@ class LayerOverlay:
             if self._proc.stdout is not None:
                 self._proc.stdout.close()
         self._proc = None
+        self._reader_thread = None
         self._started = False
 
 

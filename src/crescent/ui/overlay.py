@@ -28,7 +28,8 @@ def make_overlay(opacity: float = 0.72, font_pt: int = 20):
         from .overlay_layer import LayerOverlay, available
         # wlr-layer-shell only exists on Wayland; on X11 the child would die.
         if is_wayland_session() and available():
-            ov = LayerOverlay(opacity=opacity, font_pt=font_pt)
+            ov = LayerOverlay(opacity=opacity, font_pt=font_pt,
+                              async_updates=True)
             if ov.start():
                 return ov
     except Exception:

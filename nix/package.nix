@@ -201,7 +201,8 @@ py.buildPythonApplication (finalAttrs: {
       "''${gappsWrapperArgs[@]}"
       "''${qtWrapperArgs[@]}"
       --set-default QT_QPA_PLATFORM "wayland;xcb"
-      --set-default QT_QUICK_BACKEND software
+      # GPU/RHI rendering is the GUI default (ui/app.py selects software only
+      # as an offscreen/CI/no-GPU fallback or via CRESCENT_RENDER_BACKEND).
       --set-default QT_QUICK_CONTROLS_STYLE Basic
       --set-default CRESCENT_HOOK_PRELOAD_LIB "$out/lib/crescent/libcrescent_hook.so"
       --set-default CRESCENT_LUNABRIDGE_DIR "$out/share/crescent/lunabridge"
