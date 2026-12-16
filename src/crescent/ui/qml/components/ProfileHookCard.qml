@@ -508,6 +508,19 @@ Card {
                                   : ""
                         }
                         Text {
+                            objectName: "hookSetupSandboxCapability"
+                            visible: !!(App.hookSetupReport.flatpak
+                                        && App.hookSetupReport.sandbox_capabilities)
+                            text: (App.hookSetupReport.sandbox_capabilities
+                                   && App.hookSetupReport.sandbox_capabilities.summary)
+                                  ? App.hookSetupReport.sandbox_capabilities.summary : ""
+                            color: Colors.colors.textSecondary
+                            font.family: Colors.fontFamily
+                            font.pixelSize: Colors.metrics.fontCaption
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
                             objectName: "hookSetupFlatpakGuidance"
                             visible: !!App.hookSetupReport.flatpak
                             text: App.hookSetupReport.flatpak_guidance_text || ""

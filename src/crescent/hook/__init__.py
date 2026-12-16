@@ -18,7 +18,10 @@ from .setup import (
     SetupReport,
     build_hook_setup_report,
     detect_flatpak,
+    find_host_helper,
     flatpak_guidance,
+    flatpak_sandbox_capabilities,
+    flatpak_spawn_path,
     install_bundled_bridge,
 )
 from .threads import ThreadRegistry, compute_signature, compute_thread_id
@@ -57,8 +60,11 @@ __all__ = [
     "detect_flatpak",
     "discover_wine_engines",
     "ensure_preload_library",
+    "find_host_helper",
     "find_preload_library",
     "flatpak_guidance",
+    "flatpak_sandbox_capabilities",
+    "flatpak_spawn_path",
     "inspect_process",
     "install_bundled_bridge",
     "launch_with_hook",

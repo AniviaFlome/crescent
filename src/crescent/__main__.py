@@ -304,6 +304,15 @@ def _engines() -> int:
             str(getattr(cfg, "hook_textractor_dir", "") or ""),
         )
         print(f"hook setup: {report.summary()} flatpak={report.flatpak}")
+        sandbox = report.sandbox_capabilities or {}
+        if report.flatpak:
+            print(f"sandbox: {sandbox.get('summary', '')}")
+            print(
+                "sandbox host helper: "
+                f"available={bool(sandbox.get('host_helper_available'))} "
+                f"ready={bool(sandbox.get('host_helper_ready'))} "
+                f"spawn={bool(sandbox.get('flatpak_spawn_available'))}")
+            print(f"sandbox nix fallback: {sandbox.get('nix_fallback_command', '')}")
         for label, item in (("lunahook", report.lunahook),
                             ("textractor", report.textractor)):
             if item.get("missing"):

@@ -220,14 +220,21 @@ def _empty_quick_progress(stage: str = "idle") -> dict:
 def _initial_hook_setup_report() -> dict:
     """Cheap baseline hook report; full file validation runs in worker."""
     try:
-        from ..hook.setup import detect_flatpak, flatpak_guidance, flatpak_guidance_text
+        from ..hook.setup import (
+            detect_flatpak,
+            flatpak_guidance,
+            flatpak_guidance_text,
+            flatpak_sandbox_capabilities,
+        )
         flatpak = bool(detect_flatpak())
         guidance = flatpak_guidance() if flatpak else {}
         guidance_text = flatpak_guidance_text() if flatpak else ""
+        sandbox_caps = flatpak_sandbox_capabilities()
     except Exception:
         flatpak = False
         guidance = {}
         guidance_text = ""
+        sandbox_caps = {}
     empty_backend = {
         "name": "", "ok": False, "usable": False, "roots": [],
         "preferred_root": "", "found": {}, "arch": {}, "missing": [],
@@ -237,6 +244,9 @@ def _initial_hook_setup_report() -> dict:
     return {
         "flatpak": flatpak,
         "sandboxed": flatpak,
+        "sandbox": sandbox_caps.get("sandbox", "flatpak" if flatpak else "none"),
+        "sandbox_capabilities": sandbox_caps,
+        "host_helper_ready": bool(sandbox_caps.get("host_helper_ready")),
         "wine_path": "",
         "wine_available": False,
         "bundled_bridge": {},
@@ -332,7 +342,10 @@ def _compose_capability_entries(data: dict) -> list[dict]:
     cc = data.get("cc")
     setup = hook_setup or {}
     flatpak = bool(setup.get("flatpak"))
+    sandbox_caps = setup.get("sandbox_capabilities") or {}
     flatpak_hint = str(setup.get("flatpak_guidance_text") or "")
+    if not flatpak_hint:
+        flatpak_hint = str(sandbox_caps.get("guidance_text") or "")
     luna = setup.get("lunahook") or {}
     tr = setup.get("textractor") or {}
     luna_files_ok = bool(luna.get("ok"))
@@ -386,6 +399,26 @@ def _compose_capability_entries(data: dict) -> list[dict]:
          "detail": f"Restricted (ptrace_scope={ptrace})" if (ptrace is not None and ptrace >= 1) else "Unrestricted",
          "hint": ""},
     ])
+    if flatpak:
+        helper_ready = bool(
+            sandbox_caps.get("host_helper_ready")
+            if sandbox_caps else setup.get("host_helper_ready"))
+        sandbox_summary = str(sandbox_caps.get("summary") or "")
+        if helper_ready:
+            sandbox_detail = "Host hook helper ready (flatpak-spawn --host)"
+        elif sandbox_caps.get("host_helper_available"):
+            sandbox_detail = "Host helper present; flatpak-spawn unavailable"
+        else:
+            sandbox_detail = "OCR-first sandbox; use host helper or Nix fallback for hooks"
+        if sandbox_summary:
+            sandbox_detail = f"{sandbox_detail} — {sandbox_summary}"
+        caps.append({
+            "name": "Flatpak sandbox",
+            "ok": helper_ready,
+            "tier": "optional",
+            "detail": sandbox_detail,
+            "hint": flatpak_hint or str(sandbox_caps.get("guidance_text") or ""),
+        })
     caps.extend(list(data.get("dict_caps") or []))
     return caps
 
@@ -418,7 +451,8 @@ def _probe_capabilities_worker(inputs: dict, ctx: dict | None = None) -> dict:
         data["hook_setup_report"] = report.to_dict()
     except Exception as exc:
         data["hook_setup_report"] = {
-            "flatpak": False, "sandboxed": False,
+            "flatpak": False, "sandboxed": False, "sandbox": "none",
+            "sandbox_capabilities": {}, "host_helper_ready": False,
             "lunahook": {"ok": False, "usable": False, "missing": [],
                          "issues": [], "found": {}, "guidance_text": ""},
             "textractor": {"ok": False, "usable": False, "missing": [],
@@ -8839,7 +8873,29 @@ class AppController(QObject):
             lines.append("Hook setup:")
             lines.append(
                 f"  Flatpak sandbox: {'yes' if hook_setup.get('flatpak') else 'no'}")
+            sandbox_caps = hook_setup.get("sandbox_capabilities") or {}
             if hook_setup.get("flatpak"):
+                helper_ready = bool(sandbox_caps.get("host_helper_ready"))
+                helper_available = bool(sandbox_caps.get("host_helper_available"))
+                if helper_ready:
+                    lines.append("  Host hook helper: ready via flatpak-spawn --host")
+                elif helper_available:
+                    lines.append(
+                        "  Host hook helper: present (flatpak-spawn unavailable)")
+                else:
+                    lines.append("  Host hook helper: unavailable (use host/Nix fallback)")
+                if sandbox_caps.get("host_helper_path"):
+                    lines.append(
+                        f"  Host helper path: {sandbox_caps.get('host_helper_path')}")
+                if sandbox_caps.get("host_helper_command"):
+                    lines.append(
+                        f"  Host helper command: {sandbox_caps.get('host_helper_command')}")
+                nix_fallback = sandbox_caps.get("nix_fallback") or {}
+                if nix_fallback:
+                    lines.append(
+                        "  Nix fallback: "
+                        f"{nix_fallback.get('run', '')} · "
+                        f"{nix_fallback.get('install', '')}")
                 for guidance_line in str(
                         hook_setup.get("flatpak_guidance_text") or "").splitlines():
                     lines.append(f"  {guidance_line}")

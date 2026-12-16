@@ -113,8 +113,12 @@ py.buildPythonApplication (finalAttrs: {
       ../csrc/crescent_lunabridge.c
       ../assets
       ../tests
+      ../packaging
       ../scripts/benchmark.py
+      ../scripts/build-appimage.sh
+      ../scripts/build-flatpak.sh
       ../scripts/build-translations.sh
+      ../.github
     ];
   };
 
@@ -222,6 +226,7 @@ py.buildPythonApplication (finalAttrs: {
       doCheck = true;
       nativeCheckInputs = [
         py.pytestCheckHook
+        py.pyyaml
         noto-fonts-cjk-sans
       ];
       preCheck = ''

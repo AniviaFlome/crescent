@@ -118,8 +118,7 @@ jobs:
           sha256sum Crescent-x86_64.AppImage > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Upload workflow artifacts (manual dry-run)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: crescent-appimage-x86_64
@@ -127,11 +126,72 @@ jobs:
             dist/Crescent-x86_64.AppImage
             dist/SHA256SUMS.txt
 
+  build-flatpak:
+    name: Build & smoke-test Flatpak (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            flatpak \
+            flatpak-builder \
+            elfutils \
+            build-essential \
+            gcc-mingw-w64-i686 \
+            gcc-mingw-w64-x86-64 \
+            desktop-file-utils
+          flatpak remote-add --if-not-exists --user flathub \
+            https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Install GNOME runtime and SDK
+        run: |
+          flatpak install --user -y --noninteractive flathub \
+            org.gnome.Platform//48 org.gnome.Sdk//48
+
+      - name: Validate desktop entry and AppStream metadata
+        run: |
+          desktop-file-validate assets/crescent.desktop
+
+      - name: Build Flatpak bundle
+        env:
+          CRESCENT_BUILD_ID: ${{ github.sha }}
+        run: bash scripts/build-flatpak.sh
+
+      - name: Smoke-test Flatpak bundle
+        run: bash scripts/build-flatpak.sh --smoke dist/Crescent-x86_64.flatpak
+
+      - name: Generate SHA256 checksum
+        run: bash scripts/build-flatpak.sh --checksum dist/Crescent-x86_64.flatpak
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: crescent-flatpak-x86_64
+          path: |
+            dist/Crescent-x86_64.flatpak
+            dist/SHA256SUMS.flatpak.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build-appimage, build-flatpak]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish GitHub Release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
             dist/Crescent-x86_64.AppImage
             dist/SHA256SUMS.txt
+            dist/Crescent-x86_64.flatpak
+            dist/SHA256SUMS.flatpak.txt

@@ -1,0 +1,191 @@
+# Flagship Flatpak build for Crescent.
+#
+# OCR-first core bundle:
+#   - PySide6 + Qt/QML (QtQuick Controls Basic, Wayland/X11 platform plugins)
+#   - PyGObject/pycairo + GTK layer-shell for the override-redirect GTK overlay
+#   - GStreamer 1.x + PipeWire (xdg-desktop-portal ScreenCast/pipewiresrc)
+#   - RapidOCR/ONNXRuntime/OpenCV CPU runtime
+#   - Crescent itself, its translations, desktop entry, AppStream metadata,
+#     the LD_PRELOAD hook library and the host hook helper
+#
+# On-demand extras are intentionally NOT bundled into the base image.  Heavy or
+# optional stacks are layered per-user on demand (or by a local rebuild with an
+# extra module fragment) rather than bloating the OCR-first download:
+#   - manga-ocr / torch + transformers  (optional MangaOCR engine, ~2 GB)
+#   - argostranslate                   (offline provider; models downloaded on demand)
+#   - fugashi + unidic-lite            (optional Japanese tokenizer/furigana)
+#   - edge-tts                         (optional online TTS)
+#   - frida                            (native hooking backend; host-only effectively)
+#   - tesseract                        (optional system OCR engine)
+# Placeholders for local opt-in fragments:
+#   extra-manga-ocr:
+#     enabled: false
+#     note: "Enable via CRESCENT_FLATPAK_EXTRAS=manga and rebuild"
+#   extra-argos:
+#     enabled: false
+#     note: "Enable via CRESCENT_FLATPAK_EXTRAS=argos and rebuild"
+#   extra-dict:
+#     enabled: false
+#     note: "Enable via CRESCENT_FLATPAK_EXTRAS=dict and rebuild"
+#   extra-tts:
+#     enabled: false
+#     note: "Enable via CRESCENT_FLATPAK_EXTRAS=tts and rebuild"
+
+app-id: io.github.aniviaflome.Crescent
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+command: crescent
+separate-locales: false
+
+finish-args:
+  # OCR-first capture/overlay and online translation/API access.
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=home
+  - --filesystem=xdg-run/pipewire-0
+  # Desktop portals (ScreenCast/Screenshot/GlobalShortcuts) and notifications.
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.portal.Flatpak
+  - --talk-name=org.freedesktop.Notifications
+  # Host hook helper entry point via `flatpak-spawn --host`.
+  - --talk-name=org.freedesktop.Flatpak
+  - --own-name=io.github.aniviaflome.Crescent
+  - --env=QT_QPA_PLATFORM=wayland;xcb
+  - --env=QT_QUICK_CONTROLS_STYLE=Basic
+  - --env=CRESCENT_FLATPAK=1
+  - --env=CRESCENT_HOST_HELPER=/app/bin/crescent-host-helper.sh
+  - --env=CRESCENT_LUNABRIDGE_DIR=/app/share/crescent/lunabridge
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/doc
+  - /share/man
+  - "*.a"
+  - "*.la"
+
+modules:
+  - name: gtk-layer-shell
+    buildsystem: meson
+    config-opts:
+      - -Dexamples=false
+      - -Dtests=false
+      - -Ddocs=false
+      - -Dvapi=false
+    sources:
+      - type: git
+        url: https://github.com/wmww/gtk-layer-shell.git
+        tag: v0.9.0
+
+  - name: gstreamer-pipewire
+    buildsystem: simple
+    build-commands:
+      - |
+        set -eu
+        # org.gnome.Platform supplies GStreamer 1.x (with the PipeWire source
+        # plugin) and the PipeWire client libraries. Fail early if the runtime
+        # stack is incomplete so portal capture cannot silently fall back.
+        find /usr/lib -name Gst-1.0.typelib -print -quit | grep -q .
+        python3 - <<'PY'
+        import gi
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+        Gst.init(None)
+        if Gst.ElementFactory.find("pipewiresrc") is None:
+            raise SystemExit("GStreamer pipewiresrc plugin missing from runtime")
+        PY
+    sources: []
+
+  - name: pygobject
+    buildsystem: meson
+    config-opts:
+      - -Dtests=false
+      - -Dpython=python3
+    sources:
+      - type: git
+        url: https://gitlab.gnome.org/GNOME/pygobject.git
+        tag: "3.50.0"
+
+  - name: pycairo
+    buildsystem: meson
+    config-opts:
+      - -Dtests=false
+    sources:
+      - type: git
+        url: https://github.com/pygobject/pycairo.git
+        tag: v1.27.0
+
+  - name: pyside6-qt-qml
+    buildsystem: simple
+    build-commands:
+      - |
+        set -eu
+        python3 -m pip install --prefix=/app --no-cache-dir --no-deps \
+          "PySide6==6.8.3" "PySide6-Essentials==6.8.3" \
+          "PySide6-Addons==6.8.3" "shiboken6==6.8.3"
+        # Qt/QML modules and platform plugins ship inside PySide6; verify the
+        # Wayland/X11 + QtQuick Controls stack needed by the UI.
+        PY_SITE="$(python3 -c 'import site; print(site.getsitepackages()[0])')"
+        test -d "/app${PY_SITE#/usr}/PySide6/Qt/qml/QtQuick"
+        test -d "/app${PY_SITE#/usr}/PySide6/Qt/plugins/platforms"
+    sources: []
+
+  - name: python-ocr-runtime
+    buildsystem: simple
+    build-commands:
+      - |
+        set -eu
+        python3 -m pip install --prefix=/app --no-cache-dir --no-deps \
+          "rapidocr-onnxruntime==1.4.4" \
+          "onnxruntime>=1.17" \
+          "opencv-python-headless>=4.8" \
+          "numpy>=1.26" \
+          "Pillow>=10" \
+          "mss>=9" \
+          "cryptography>=42"
+    sources: []
+
+  - name: lunabridge
+    buildsystem: simple
+    build-commands:
+      - install -d /app/share/crescent/lunabridge
+      - |
+        for exe in *.exe; do
+          [ -f "$exe" ] || continue
+          install -m644 "$exe" /app/share/crescent/lunabridge/
+        done
+    sources:
+      - type: dir
+        path: lunabridge
+
+  - name: crescent
+    buildsystem: simple
+    build-commands:
+      - bash scripts/build-translations.sh || true
+      - cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o libcrescent_hook.so
+      - python3 -m pip install --prefix=/app --no-build-isolation --no-deps .
+      - install -Dm755 libcrescent_hook.so /app/lib/crescent/libcrescent_hook.so
+      - install -Dm755 packaging/flatpak/crescent-host-helper.sh /app/bin/crescent-host-helper.sh
+      - install -Dm644 assets/crescent.svg /app/share/icons/hicolor/scalable/apps/crescent.svg
+      - install -Dm644 assets/crescent.desktop /app/share/applications/io.github.aniviaflome.Crescent.desktop
+      - install -Dm644 assets/io.github.aniviaflome.Crescent.metainfo.xml /app/share/metainfo/io.github.aniviaflome.Crescent.metainfo.xml
+      - install -d /app/share/crescent/translations
+      - install -m644 src/crescent/translations/*.qm /app/share/crescent/translations/
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .venv
+          - node_modules
+          - dist
+          - result
+          - .pytest_cache
+          - .ruff_cache
+          - .swarm
+          - .swarm-worktrees

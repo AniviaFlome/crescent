@@ -58,9 +58,19 @@ _FLATPAK_SUMMARY = (
     "game processes, host Wine/Proton prefixes, or attach LunaHook/Textractor "
     "to games running on the host."
 )
+_NIX_FALLBACK_RUN = "nix run github:AniviaFlome/crescent"
+_NIX_FALLBACK_INSTALL = "nix profile install github:AniviaFlome/crescent#with-hook"
+_HOST_HELPER_NAME = "crescent-host-helper.sh"
 _FLATPAK_STEPS = (
     ("Run Crescent from the host instead (Nix package/profile, distro package, "
      "or the AppImage) so /proc and Wine/Proton prefixes are visible."),
+    ("Host hook helper: run crescent-host-helper.sh status|install-bridge|"
+     "launch-native|launch-wine; it invokes flatpak-spawn --host so native/"
+     "Wine hook setup and launches run in the host namespace instead of the "
+     "sandbox."),
+    ("Nix fallback for full native/Wine hooking on the host: "
+     "nix run github:AniviaFlome/crescent or "
+     "nix profile install github:AniviaFlome/crescent#with-hook."),
     ("Or run the host-side setup helper outside the sandbox to install "
      "LunaHook/Textractor and crescent-lunabridge{32,64}.exe into the host's "
      "~/.local/share/crescent/hook-engines/ directory."),
@@ -86,11 +96,137 @@ def detect_flatpak(
     env = os.environ if environ is None else environ
     if str(env.get("FLATPAK_ID") or "").strip():
         return True
+    if str(env.get("CRESCENT_FLATPAK") or "").strip().lower() in (
+        "1", "true", "yes", "on",
+    ):
+        return True
     path = Path("/.flatpak-info") if info_path is None else Path(info_path)
     try:
         return path.is_file()
     except OSError:
         return False
+
+
+def _is_file(path: Path | str | None) -> bool:
+    if not path:
+        return False
+    try:
+        return Path(path).is_file()
+    except OSError:
+        return False
+
+
+def find_host_helper(
+    *,
+    environ: dict[str, str] | None = None,
+    which=None,
+) -> str:
+    """Locate the bundled host hook helper (env/packaged/PATH)."""
+    env = os.environ if environ is None else environ
+    lookup = shutil.which if which is None else which
+    candidates: list[str] = []
+    env_helper = str(env.get("CRESCENT_HOST_HELPER") or "").strip()
+    if env_helper:
+        candidates.append(env_helper)
+    candidates.append(f"/app/bin/{_HOST_HELPER_NAME}")
+    try:
+        found = lookup(_HOST_HELPER_NAME)
+    except Exception:
+        found = None
+    if found:
+        candidates.append(str(found))
+    for candidate in candidates:
+        if _is_file(candidate):
+            return candidate
+    return ""
+
+
+def flatpak_spawn_path(
+    *,
+    environ: dict[str, str] | None = None,
+    which=None,
+) -> str:
+    """Return the flatpak-spawn executable path when available."""
+    env = os.environ if environ is None else environ
+    lookup = shutil.which if which is None else which
+    override = str(env.get("CRESCENT_FLATPAK_SPAWN") or "").strip()
+    if override:
+        if _is_file(override):
+            return override
+        try:
+            found = lookup(override)
+        except Exception:
+            found = None
+        return str(found or "")
+    try:
+        return str(lookup("flatpak-spawn") or "")
+    except Exception:
+        return ""
+
+
+def flatpak_sandbox_capabilities(
+    *,
+    environ: dict[str, str] | None = None,
+    info_path: Path | str | None = None,
+    which=None,
+) -> dict:
+    """Runtime sandbox capability report for the UI and diagnostics.
+
+    Distinguishes OCR-first Flatpak use from host-only native/Wine hooking and
+    reports whether the bundled host helper + ``flatpak-spawn --host`` are
+    available, plus the Nix fallback commands.
+    """
+    env = os.environ if environ is None else environ
+    flatpak = detect_flatpak(info_path=info_path, environ=env)
+    helper_path = find_host_helper(environ=env, which=which)
+    spawn_path = flatpak_spawn_path(environ=env, which=which)
+    host_helper_ready = bool(flatpak and helper_path and spawn_path)
+    if not flatpak:
+        summary = "Host session: native and Wine hooking run without a sandbox."
+    elif host_helper_ready:
+        summary = (
+            "Flatpak sandbox: OCR-first active; host hook helper ready through "
+            "flatpak-spawn --host."
+        )
+    elif helper_path:
+        summary = (
+            "Flatpak sandbox: OCR-first active; host helper present but "
+            "flatpak-spawn is unavailable — use the host/Nix fallback for hooks."
+        )
+    else:
+        summary = (
+            "Flatpak sandbox: OCR-first active; native/Wine hooks require the "
+            "host hook helper or a host/Nix install."
+        )
+    helper_command = (
+        f"{_HOST_HELPER_NAME} status"
+        if helper_path
+        else f"flatpak-spawn --host {_HOST_HELPER_NAME} status"
+    )
+    nix_guidance = (
+        f"Nix fallback: {_NIX_FALLBACK_RUN} or {_NIX_FALLBACK_INSTALL} "
+        "on the host for full native/Wine hooking."
+    )
+    return {
+        "flatpak": bool(flatpak),
+        "sandbox": "flatpak" if flatpak else "none",
+        "ocr_first_available": True,
+        "host_hook_requires_helper": bool(flatpak),
+        "host_helper_path": helper_path,
+        "host_helper_available": bool(helper_path),
+        "host_helper_command": helper_command,
+        "flatpak_spawn_path": spawn_path,
+        "flatpak_spawn_available": bool(spawn_path),
+        "host_helper_ready": host_helper_ready,
+        "nix_fallback": {
+            "run": _NIX_FALLBACK_RUN,
+            "install": _NIX_FALLBACK_INSTALL,
+            "guidance": nix_guidance,
+        },
+        "nix_fallback_command": _NIX_FALLBACK_INSTALL,
+        "guidance_text": nix_guidance,
+        "summary": summary,
+    }
 
 
 def flatpak_guidance() -> dict:
@@ -99,6 +235,20 @@ def flatpak_guidance() -> dict:
         "summary": _FLATPAK_SUMMARY,
         "steps": list(_FLATPAK_STEPS),
         "limitations": list(_FLATPAK_LIMITATIONS),
+        "host_helper": {
+            "script": _HOST_HELPER_NAME,
+            "spawn": "flatpak-spawn --host",
+            "commands": [
+                f"{_HOST_HELPER_NAME} status",
+                f"{_HOST_HELPER_NAME} install-bridge",
+                f"{_HOST_HELPER_NAME} launch-native -- <game-command>",
+                f"{_HOST_HELPER_NAME} launch-wine --prefix <prefix> -- <wine-command>",
+            ],
+        },
+        "nix_fallback": {
+            "run": _NIX_FALLBACK_RUN,
+            "install": _NIX_FALLBACK_INSTALL,
+        },
     }
 
 
@@ -346,6 +496,7 @@ class SetupReport:
     lunahook: dict
     textractor: dict
     flatpak_guidance: dict = field(default_factory=flatpak_guidance)
+    sandbox_capabilities: dict = field(default_factory=dict)
 
     @property
     def ready(self) -> bool:
@@ -372,9 +523,13 @@ class SetupReport:
         return " · ".join(parts)
 
     def to_dict(self) -> dict:
+        sandbox = dict(self.sandbox_capabilities or {})
         return {
             "flatpak": bool(self.flatpak),
             "sandboxed": bool(self.flatpak),
+            "sandbox": sandbox.get("sandbox", "flatpak" if self.flatpak else "none"),
+            "sandbox_capabilities": sandbox,
+            "host_helper_ready": bool(sandbox.get("host_helper_ready")),
             "wine_path": self.wine_path,
             "wine_available": bool(self.wine_path),
             "bundled_bridge": dict(self.bundled_bridge),
@@ -382,7 +537,7 @@ class SetupReport:
             "textractor": self.textractor,
             "ready": self.ready,
             "summary": self.summary(),
-            "flatpak_guidance": flatpak_guidance() if self.flatpak else {},
+            "flatpak_guidance": self.flatpak_guidance if self.flatpak else {},
             "flatpak_guidance_text": self.flatpak_guidance_text,
             "guidance_text": (
                 flatpak_guidance_text() if self.flatpak
@@ -438,7 +593,9 @@ def build_hook_setup_report(
 ) -> SetupReport:
     """Validate configured/user/bundled engine layouts and return a report."""
     env = os.environ if environ is None else environ
-    flatpak = detect_flatpak(info_path=flatpak_info_path, environ=env)
+    sandbox_caps = flatpak_sandbox_capabilities(
+        environ=env, info_path=flatpak_info_path)
+    flatpak = bool(sandbox_caps.get("flatpak"))
     wine_path = str(shutil.which("wine") or shutil.which("wine64") or "")
     bundled = find_bundled_bridge(environ=environ)
     lunahook = _backend_report(
@@ -466,6 +623,7 @@ def build_hook_setup_report(
         lunahook=lunahook,
         textractor=textractor,
         flatpak_guidance=flatpak_guidance(),
+        sandbox_capabilities=sandbox_caps,
     )
 
 
@@ -499,8 +657,11 @@ __all__ = [
     "build_hook_setup_report",
     "detect_flatpak",
     "find_bundled_bridge",
+    "find_host_helper",
     "flatpak_guidance",
     "flatpak_guidance_text",
+    "flatpak_sandbox_capabilities",
+    "flatpak_spawn_path",
     "install_bundled_bridge",
     "user_engine_root",
 ]
