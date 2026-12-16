@@ -127,7 +127,7 @@ def test_pipeline_run_oneshot_isolates_live_dedup_state():
     assert len(chain.calls) == 1
     assert pipe._last is None, "one-shot must not seed the live dedup memory"
 
-    # A normal capture of the same text still translates (not skipped).
+    # A normal capture of the same text still translates.
     r2 = pipe.run(png)
     assert r2.dst == "Aynı satır" and not r2.skipped
     assert len(chain.calls) == 2

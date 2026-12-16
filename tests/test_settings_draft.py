@@ -260,7 +260,7 @@ def test_profile_dirty_indicators_track_save_discard_reset_and_switch(controller
     assert not dirty_row("default")
     assert controller.profileEditor.values["dst_lang"] == "French"
 
-    # Reset overrides clears the whole draft override set (keeping identity),
+    # Reset overrides clears the whole draft override set,
     # marks dirty relative to the saved profile, and can be saved/discarded.
     controller.profileEditor.setValue("overlay_max_lines", 6)
     controller.profileEditor.setValue("game_context", "saved context")

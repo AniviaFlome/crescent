@@ -1,4 +1,4 @@
-"""AnkiConnect client (Anki must run with AnkiConnect add-on). Stdlib urllib."""
+"""AnkiConnect client. Stdlib urllib."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ DEFAULT_FRONT_FIELD = "Front"
 DEFAULT_BACK_FIELD = "Back"
 DEFAULT_TAGS = ("crescent",)
 ANKICONNECT_HINT = (
-    "Start Anki and install/enable the AnkiConnect add-on (code 2055492159)."
+    "Start Anki and install or enable the AnkiConnect add-on, code 2055492159."
 )
 
 
@@ -128,7 +128,7 @@ def invoke(action: str, params: dict | None = None,
 
 
 def version(host: str = DEFAULT_HOST, timeout: float = 10.0) -> int:
-    """Return the AnkiConnect API version (also validates connectivity)."""
+    """Return the AnkiConnect API version."""
     out = invoke("version", host=host, timeout=timeout)
     return int(out.get("result"))
 

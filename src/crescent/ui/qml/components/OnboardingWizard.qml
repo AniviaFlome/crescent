@@ -245,7 +245,7 @@ Item {
                             }
                             Badge {
                                 text: App.enabledProviderNames.length > 0
-                                      ? (App.enabledProviderNames.length + qsTr(" provider(s)"))
+                                      ? (App.enabledProviderNames.length + (App.enabledProviderNames.length === 1 ? qsTr(" provider") : qsTr(" providers")))
                                       : qsTr("No provider")
                                 tone: App.enabledProviderNames.length > 0 ? "success" : "warning"
                             }
@@ -562,8 +562,8 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: qsTr("Applied to the active profile (") + App.activeProfile
-                                  + qsTr(") and used by the worker immediately.")
+                            text: qsTr("Applied to the active profile ") + App.activeProfile
+                                  + qsTr(" and used by the worker immediately.")
                             color: Colors.colors.textMuted
                             font.family: Colors.fontFamily
                             font.pixelSize: Colors.metrics.fontCaption

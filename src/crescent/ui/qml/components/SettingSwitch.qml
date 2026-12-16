@@ -2,7 +2,7 @@ import QtQuick
 import Crescent 1.0
 
 // Settings-bound switch that re-syncs when App.settings emits valuesChanged
-// (Revert, Reset defaults, row reset), preventing Qt's imperative toggle from
+//, preventing Qt's imperative toggle from
 // leaving stale UI state.
 AppSwitch {
     id: root

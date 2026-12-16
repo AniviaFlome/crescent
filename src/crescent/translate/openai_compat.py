@@ -1,8 +1,7 @@
-"""OpenAI-compatible LLM translator (covers DeepSeek/Gemini/Claude/Qwen/etc).
+"""OpenAI-compatible LLM translator.
 
-Luna parity: endpoint presets, multi-key rotation, streaming-capable
-(non-streaming used here), context lines, custom prompt template.
-Stdlib urllib only.
+Endpoint presets, multi-key rotation, streaming-capable non-streaming calls,
+context lines, and custom prompt template. Stdlib urllib only.
 """
 from __future__ import annotations
 

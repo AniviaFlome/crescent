@@ -1,4 +1,4 @@
-"""TDD regression tests for audit round 2 state fixes (BUG-009/005/012/013)."""
+"""TDD regression tests for audit round 2 state fixes."""
 from __future__ import annotations
 
 import json

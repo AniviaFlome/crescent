@@ -5,7 +5,7 @@ from __future__ import annotations
 def is_wayland_session() -> bool:
     """True only when this process actually draws on a Wayland compositor.
 
-    Env vars lie under XWayland (WAYLAND_DISPLAY is inherited), so ask Qt
+    Env vars lie under XWayland, so ask Qt
     which platform plugin is really in use. Falls back to env heuristics when
     no QGuiApplication exists yet.
     """

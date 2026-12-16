@@ -161,7 +161,7 @@ Item {
                     }
                     AppMenuItem { text: qsTr("Add capture region…"); onTriggered: App.addExtraRegion() }
                     AppMenuItem {
-                        text: qsTr("Clear extra regions (") + App.extraRegionCount + ")"
+                        text: qsTr("Clear extra regions: ") + App.extraRegionCount
                         enabled: App.extraRegionCount > 0
                         onTriggered: App.clearExtraRegions()
                     }
@@ -177,7 +177,7 @@ Item {
                     Layout.rightMargin: 2
                 }
 
-                // Segmented input mode selector (OCR | Hook | Clipboard)
+ // Segmented input mode selector
                 Rectangle {
                     implicitWidth: modeRow.implicitWidth + 4
                     implicitHeight: 28
@@ -274,7 +274,7 @@ Item {
             }
         }
 
-        // -- alerts (one gutter block) -------------------------------------
+ // -- alerts -------------------------------------
         ColumnLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 16
@@ -676,7 +676,7 @@ Item {
                         }
                         IconButton {
                             objectName: "liveEditTranslationButton"
-                            tooltip: qsTr("Edit translation (saves TM override)")
+                            tooltip: qsTr("Edit translation and save TM override")
                             iconName: "settings"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -704,7 +704,7 @@ Item {
                             onClicked: App.compareAllProviders()
                         }
                         IconButton {
-                            tooltip: qsTr("Look up selected word or source (Jisho)")
+                            tooltip: qsTr("Look up selected word or source in Jisho")
                             iconName: "search"
                             implicitWidth: 28
                             implicitHeight: 28
@@ -896,7 +896,7 @@ Item {
                                 }
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 350
-                                ToolTip.text: (model.src ? model.src + qsTr("\n") : "") + model.dst + qsTr("\n(Click to copy)")
+                                ToolTip.text: (model.src ? model.src + qsTr("\n") : "") + model.dst + qsTr("\nClick to copy")
 
                                 contentItem: RowLayout {
                                     spacing: 10
@@ -1047,7 +1047,7 @@ Item {
                         AppButton {
                             id: liveThreadsButton
                             visible: App.hookAttached && App.hookThreadCount > 0
-                            text: qsTr("Threads (") + App.hookThreadCount + ")"
+                            text: qsTr("Threads: ") + App.hookThreadCount
                             variant: "secondary"
                             compact: true
                             onClicked: liveThreadsPopup.open()
@@ -1078,7 +1078,7 @@ Item {
                             contentItem: ColumnLayout {
                                 spacing: 6
                                 Text {
-                                    text: qsTr("Select hook thread (click ●/○ to multi-select)")
+                                    text: qsTr("Select hook thread; click ●/○ to multi-select")
                                     color: Colors.colors.textSecondary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption
@@ -1190,7 +1190,7 @@ Item {
                     }
                 }
 
-                // Applied provider chain (never unsaved draft values/secrets)
+ // Applied provider chain
                 Card {
                     objectName: "activeChainCard"
                     Layout.fillWidth: true

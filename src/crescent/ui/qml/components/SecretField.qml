@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Crescent 1.0
 
 // Masked API-key input with an explicit reveal toggle. The value is written
-// to the settings draft on every keystroke (see SettingTextField).
+// to the settings draft on every keystroke.
 RowLayout {
     id: root
 
@@ -24,7 +24,7 @@ RowLayout {
     }
 
     // Reveal toggle sits left of the field so the field itself stays flush
-    // with the card's right edge (same rule as SettingRow's reset slot).
+ // with the card's right edge.
     IconButton {
         iconName: root.revealed ? "eye-off" : "eye"
         tooltip: (root.label !== "" ? root.label + ": " : "")

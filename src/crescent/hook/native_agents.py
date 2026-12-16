@@ -1,14 +1,14 @@
-"""Multi-engine Frida JS agent for native Linux (and 64-bit Unity) games.
+"""Multi-engine Frida JS agent for native Linux games.
 
 Auto-probes loaded modules via Process.enumerateModules() and hooks:
-- Unity IL2CPP (GameAssembly.so / libil2cpp.so / GameAssembly.dll)
-- Unity Mono (libmonosgen-2.0.so / libmonobdwgc-2.0.so / mono-2.0-bdwgc.dll)
-- Pango (libpango-1.0.so*)
-- HarfBuzz (libharfbuzz.so*)
-- SDL2_ttf / SDL3_ttf (libSDL2_ttf*.so* / libSDL3_ttf*.so*)
-- Optional FreeType (libfreetype.so*)
+- Unity IL2CPP
+- Unity Mono
+- Pango
+- HarfBuzz
+- SDL2_ttf / SDL3_ttf
+- Optional FreeType
 
-Every hook emits caller returnAddress (`ctx`) so dialogue call sites separate
+Every hook emits caller returnAddress so dialogue call sites separate
 into clean Textractor-style threads instead of mixing with UI/asset noise.
 Also exposes rpc.exports.insertHook, removeHook, and searchText.
 """

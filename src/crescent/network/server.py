@@ -1,9 +1,9 @@
-"""Tiny HTTP API (Luna apiservice parity, subset). Stdlib http.server.
+"""Tiny HTTP API. Stdlib http.server.
 
 Routes:
 - GET /health -> {"ok": true}
 - GET /api/list/translator -> {"translators": [...]}
-- GET /api/translate?text=&src=&dst= -> {"src","dst","provider"} (first success)
+- GET /api/translate?text=&src=&dst= -> {"src","dst","provider"}
 - GET /api/dictionary?word=&source=&lang= -> {"word","results": [...]}
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ class _Handler(BaseHTTPRequestHandler):
         return getattr(self.server, "chain_factory", None)
 
     def _dict_lookup(self):
-        # Optional per-instance override (tests/custom deployments) falling
+        # Optional per-instance override falling
         # back to the thread-safe unified dictionary service.
         override = getattr(self.server, "dict_lookup", None)
         if callable(override):

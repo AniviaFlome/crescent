@@ -1,4 +1,4 @@
-"""TDD regression tests for Wave 3 C interposer & hook fixes (BUG-12 to BUG-20)."""
+"""TDD regression tests for Wave 3 C interposer & hook fixes."""
 from __future__ import annotations
 
 import io
@@ -37,7 +37,7 @@ def test_wine_lunahook_converts_posix_dll_path_to_z_drive():
     assert _to_wine_path(r"Z:\already\win.dll") == r"Z:\already\win.dll"
 
 
-# ── BUG-16: Textractor UTF-16LE chars with low byte 0x0A (e.g. 上, 《) ──────
+# ── BUG-16: Textractor UTF-16LE chars with low byte 0x0A ──────
 def test_textractor_utf16le_preserves_chars_with_0x0a_low_byte():
     from crescent.hook.wine_textractor import TextractorCliBackend
 
@@ -58,11 +58,11 @@ def test_textractor_utf16le_preserves_chars_with_0x0a_low_byte():
 def test_ws_server_reassembles_fragmented_frames_and_handles_ping():
     from crescent.hook.passive import _decode_ws_frames
 
-    # Frame 1: FIN=0, opcode=1 (text), payload=b"Hel"
+    # Frame 1: FIN=0, opcode=1, payload=b"Hel"
     f1 = bytes([0x01, 0x03]) + b"Hel"
-    # Frame 2: FIN=1, opcode=0 (continuation), payload=b"lo"
+    # Frame 2: FIN=1, opcode=0, payload=b"lo"
     f2 = bytes([0x80, 0x02]) + b"lo"
-    # Frame 3: FIN=1, opcode=9 (ping), payload=b"ping"
+    # Frame 3: FIN=1, opcode=9, payload=b"ping"
     f3 = bytes([0x89, 0x04]) + b"ping"
 
     buf = bytearray(f1 + f2 + f3)

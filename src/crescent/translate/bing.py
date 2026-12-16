@@ -1,4 +1,4 @@
-"""Bing web translator (no key). Stdlib urllib + session cookie jar."""
+"""Bing web translator. Stdlib urllib + session cookie jar."""
 from __future__ import annotations
 
 import http.cookiejar

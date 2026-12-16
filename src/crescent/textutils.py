@@ -5,7 +5,7 @@ import hashlib
 import re
 import unicodedata
 
-# Furigana in parentheses often survives OCR: 漢字(かんじ) -> 漢字
+# Furigana in parentheses often survives OCR: 漢字 -> 漢字
 _FURIGANA_PAREN = re.compile(r"([\u4e00-\u9fff\u3400-\u4dbf]+)\(([\u3040-\u309f]+)\)")
 _REPEAT_LINE = re.compile(r"(.+?)\1{2,}")
 _WHITESPACE = re.compile(r"[ \t\u3000]+")
@@ -84,7 +84,7 @@ def text_similarity(a: str, b: str) -> float:
         return 1.0 if a == b else 0.0
     if a == b:
         return 1.0
-    # Lengths far apart can never reach a high threshold; skip the O(n*m).
+    # Lengths far apart can never reach a high threshold; skip the O.
     longest = max(len(a), len(b))
     if abs(len(a) - len(b)) > longest // 2:
         return 0.0
@@ -93,7 +93,7 @@ def text_similarity(a: str, b: str) -> float:
 
 
 def looks_japanese(text: str) -> bool:
-    """True when text contains Japanese kana (hiragana/katakana)."""
+    """True when text contains Japanese kana."""
     return any(0x3040 <= ord(c) <= 0x30FF for c in text)
 
 
@@ -132,7 +132,7 @@ _LATIN_HINTS: dict[str, set[str]] = {
     "Vietnamese": {"xin", "chào", "bạn", "khỏe", "không", "là", "của", "và", "có", "một", "những", "được", "tôi", "anh", "em", "này", "đó", "rất", "cảm", "ơn"},
 }
 
-# Low-false-positive diacritics used as an extra signal (2 points each).
+# Low-false-positive diacritics used as an extra signal.
 _STRONG_MARKS: dict[str, str] = {
     "Turkish": "ıİşŞğĞ",
     "Vietnamese": "ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ",
@@ -220,7 +220,7 @@ _URL_LIKE = re.compile(r"https?://|www\.|@\w+\.\w+|/[A-Za-z0-9_.\-~]+/")
 def looks_spaceless_english(text: str) -> bool:
     """True when Latin text is suspiciously missing word spaces.
 
-    Returns False for CJK text (spaces not expected), short strings,
+    Returns False for CJK text, short strings,
     normally-spaced prose, and URL/path-like strings a retry could not
     improve either.
     """
@@ -251,11 +251,11 @@ def looks_spaceless_english(text: str) -> bool:
 
 
 def levenshtein_distance(a: str, b: str) -> int:
-    """Levenshtein edit distance between two strings (Luna's ocr_text_diff).
+    """Levenshtein edit distance between two strings.
 
     Used by the OCR text gate: a new result within N edits of the last
     committed line is OCR jitter, not new dialogue. Common affices are
-    trimmed first (exact and cheap), and absurdly long remainders return
+    trimmed first, and absurdly long remainders return
     a conservative upper bound so the gate can never hang.
     """
     a = a or ""

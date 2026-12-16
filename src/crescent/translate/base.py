@@ -10,7 +10,7 @@ from email.utils import parsedate_to_datetime
 class TranslateError(RuntimeError):
     """Translation failure with optional retry/circuit metadata.
 
-    Existing adapters may keep raising ``TranslateError("message")``; the
+    Existing adapters may keep raising ``TranslateError``; the
     chain classifies unannotated errors from their status text.  HTTP-aware
     adapters can pass ``retryable``/``status``/``retry_after`` explicitly.
     """
@@ -24,7 +24,7 @@ class TranslateError(RuntimeError):
 
 
 def parse_retry_after(value) -> float | None:
-    """Parse an HTTP Retry-After value (seconds or HTTP-date) to seconds."""
+    """Parse an HTTP Retry-After value to seconds."""
     if value is None:
         return None
     try:
@@ -71,7 +71,7 @@ def error_from_http(exc: Exception, label: str, message: str | None = None) -> T
 
 
 def validate_http_url(url: str, *, label: str = "URL") -> str:
-    """Reject non-HTTP(S) URLs (e.g. file://) before passing to urllib.request.urlopen."""
+    """Reject non-HTTP URLs before passing to urllib.request.urlopen."""
     raw = str(url or "").strip()
     parsed = urllib.parse.urlparse(raw)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:

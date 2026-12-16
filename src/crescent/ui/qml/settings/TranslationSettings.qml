@@ -71,7 +71,7 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: qsTr("In-Place (In-Game) Display")
+            title: qsTr("In-Place Display")
             subtitle: qsTr("Render translations directly over game text, matching font, color, and background")
 
             SettingRow {
@@ -162,7 +162,7 @@ AppScrollView {
                 AppTextField {
                     id: addProviderNameField
                     width: Math.min(200, parent.width)
-                    placeholderText: qsTr("Name (optional)")
+                    placeholderText: qsTr("Name, optional")
                     Accessible.name: qsTr("Provider name")
                     Accessible.description: qsTr("Optional unique name for the new provider; press Enter to add")
                     onAccepted: root.submitAddProvider()
@@ -382,7 +382,7 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "argosManagerCard"
-            title: qsTr("Argos Translate (offline)")
+            title: qsTr("Argos Translate offline")
             subtitle: qsTr("Optional local translation models. Installs and removals run in the background.")
 
             RowLayout {
@@ -704,7 +704,7 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             title: qsTr("Context & glossary")
-            subtitle: qsTr("Sent to LLM translators (global fallback for all LLM instances)")
+            subtitle: qsTr("Sent to LLM translators as a global fallback for all LLM instances")
 
             SettingRow {
                 resetKey: "game_context_enabled"

@@ -1,4 +1,4 @@
-"""Optional Japanese tokenizer/furigana helper (fugashi + unidic-lite).
+"""Optional Japanese tokenizer/furigana helper.
 
 ``fugashi`` is never imported at module import time. When it is absent or no
 UniDic dictionary can be found, tokenization degrades to empty results and
@@ -12,7 +12,7 @@ import threading
 from typing import Any
 
 MISSING_DEPENDENCY_MESSAGE = (
-    "Japanese tokenizer is not installed (optional fugashi/unidic-lite)")
+    "Japanese tokenizer is not installed; install optional fugashi and unidic-lite")
 MISSING_HINT = (
     "Optional: enable the dict extra or Nix withDict variant for "
     "Japanese tokens and furigana")
@@ -78,7 +78,7 @@ def _load_tagger():
 
 
 def reset() -> None:
-    """Clear the cached tagger (tests or after environment changes)."""
+    """Clear the cached tagger."""
     global _tagger, _tagger_loaded, _tagger_error
     with _lock:
         _tagger = None
@@ -87,7 +87,7 @@ def reset() -> None:
 
 
 def available(*, import_check: bool = True) -> bool:
-    """Whether the optional tokenizer is usable (does not install anything)."""
+    """Whether the optional tokenizer is usable."""
     if _tagger is not None:
         return True
     if import_check:
@@ -185,7 +185,7 @@ def _has_kanji(text: str) -> bool:
 
 
 def furigana(text: str) -> str:
-    """Render lightweight ``kanji(reading)`` furigana; empty if unavailable."""
+    """Render lightweight ``kanji`` furigana; empty if unavailable."""
     tokens = tokenize(text)
     if not tokens:
         return ""

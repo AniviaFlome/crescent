@@ -15,10 +15,6 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      placeholder: |
-        1. Open Crescent
-        2. Pick region / start capture
-        3. ...
     validations:
       required: true
 
@@ -28,9 +24,8 @@ body:
       label: Install method
       options:
         - AppImage
-        - Nix flake (packages.default)
-        - Nix flake (packages.with-manga)
-        - From source (pip / pipx / nix develop)
+        - Nix flake
+        - From source
     validations:
       required: true
 
@@ -39,7 +34,6 @@ body:
     attributes:
       label: Crescent version
       description: Output of `crescent --version`
-      placeholder: "0.2.0"
     validations:
       required: true
 

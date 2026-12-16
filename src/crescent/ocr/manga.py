@@ -1,4 +1,4 @@
-"""MangaOCR wrapper (Japanese-only fallback). Lazy import."""
+"""MangaOCR wrapper. Lazy import."""
 from __future__ import annotations
 
 

@@ -1,4 +1,4 @@
-"""TDD regression tests for Wave 5 misc fixes (BUG-27 to BUG-30, BUG-19b)."""
+"""TDD regression tests for Wave 5 misc fixes."""
 from __future__ import annotations
 
 import json
@@ -57,7 +57,7 @@ def test_engine_stdio_pending_is_fifo_and_bounded():
     assert EngineStdio._drain_pending(eng) is None
 
 
-# ── BUG-30: Edge cases (Profile, Anki, Jisho, Clipboard, OcrPipeline) ──────
+# ── BUG-30: Edge cases ──────
 def test_profile_load_and_from_dict_handle_malformed_and_none(tmp_path, monkeypatch):
     from crescent.config import Profile
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run Crescent's OCR + translation benchmark inside the Nix dev shell.
 # Examples:
-#   ./scripts/benchmark.sh                         # OCR (most-used) + translation
+#   ./scripts/benchmark.sh                         # OCR + translation
 #   ./scripts/benchmark.sh --no-translate          # offline OCR only
 #   ./scripts/benchmark.sh --suite translate       # translation only
 #   ./scripts/benchmark.sh --suite all --verbose   # full suite + breakdowns

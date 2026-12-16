@@ -1,7 +1,7 @@
 """QML-friendly editors for AppConfig and Profile.
 
 QML binds ``App.settings.values.theme`` and writes through
-``App.settings.setValue("theme", ...)``. A single ``valuesChanged`` signal
+``App.settings.setValue``. A single ``valuesChanged`` signal
 re-evaluates the bindings, which keeps the QML side small.
 """
 from __future__ import annotations
@@ -264,7 +264,7 @@ class SettingsEditor(QObject):
         Pending flat-field edits are reconciled into matching instances before
         projecting, so mixed legacy/provider edits never silently cancel each
         other. Deleted provider types also clear their stale flat projection
-        (including secrets) so removed credentials are never persisted.
+         so removed credentials are never persisted.
         """
         normalized = self._reconcile_draft_flat_into_providers(providers)
         values = copy.deepcopy(self._values)
@@ -666,7 +666,7 @@ class ProfileEditor(QObject):
 
         Unrelated unsaved draft edits stay untouched and dirty; only the
         specified fields move across live profile, draft, values, and
-        baseline (mirrors SettingsEditor.commitValues).
+        baseline.
         """
         if not isinstance(updates, dict) or not updates:
             return
@@ -745,7 +745,7 @@ class ProfileEditor(QObject):
     def resetAllOverrides(self) -> None:
         """Reset every per-profile override to inherit-global in the draft.
 
-        Name and region (identity/capture geometry) are preserved. The draft
+        Name and region are preserved. The draft
         stays dirty until Save, and Discard restores the saved profile.
         """
         for key in self._KEYS:

@@ -1,6 +1,6 @@
 """xdg-desktop-portal ScreenCast via Gio/GStreamer.
 
-Compositor-agnostic (niri/Hyprland/Sway/KDE/GNOME). The user picks a
+Compositor-agnostic. The user picks a
 window/monitor in the portal dialog. We keep the PipeWire session open
 and pull BGRx frames from appsink.
 
@@ -21,14 +21,14 @@ class PortalError(RuntimeError):
 class _FatalStreamError(PortalError):
     """Bus-level ERROR/EOS or sink EOS: the stream is dead for good.
 
-    Buffer-level glitches (map failure, renegotiation hiccup) raise plain
+    Buffer-level glitches raise plain
     PortalErrors instead: one bad buffer must not permanently silence a
     pinned session, which surfaced as "Start translated exactly once".
     """
 
 
 def portal_available() -> bool:
-    """True when the ScreenCast stack (PyGObject + GStreamer) imports."""
+    """True when the ScreenCast stack imports."""
     try:
         import gi
         gi.require_version("Gst", "1.0")
@@ -44,7 +44,7 @@ def _typelib_path_entries() -> list[str]:
 
 
 def find_typelib(name: str = "Gst-1.0.typelib") -> list[str]:
-    """Absolute paths where a typelib resolves (empty when unresolvable)."""
+    """Absolute paths where a typelib resolves."""
     import os
     found = []
     for d in _typelib_path_entries() + [
@@ -96,7 +96,7 @@ def diagnose() -> dict:
         factory = Gst.Registry.get().find_feature("pipewiresrc", Gst.ElementFactory)
         info["pipewiresrc"] = factory is not None
         if not info["pipewiresrc"]:
-            info["error"] = "Gst works but pipewiresrc element is missing (check GST_PLUGIN_SYSTEM_PATH)"
+            info["error"] = "Gst works but pipewiresrc element is missing; check GST_PLUGIN_SYSTEM_PATH"
     except Exception as e:
         info["error"] = f"plugin scan failed: {e}"
     return info
@@ -118,10 +118,10 @@ def _pipeline_description(fd: int, node_id: int) -> str:
     """Gst-launch pipeline for a portal PipeWire stream.
 
     Deliberately no ``videorate``: pipewiresrc can emit buffers without a
-    valid PTS (stream start, renegotiation after a window resize), and
-    videorate answers that with ``g_assert (GST_BUFFER_PTS_IS_VALID)`` —
+    valid PTS, and
+    videorate answers that with ``g_assert`` —
     a SIGABRT that kills the whole app. The appsink already keeps only the
-    latest buffer (``max-buffers=1 drop=true``) and frames are pulled on
+    latest buffer and frames are pulled on
     demand, so rate-capping buys nothing here.
     """
     return (f"pipewiresrc fd={fd} path={node_id} ! videoconvert ! "
@@ -420,7 +420,7 @@ class PortalCapture:
             raise PortalError("portal pipeline failed to start")
 
     def pause(self) -> None:
-        """Pause the stream (no frames flow). Safe to call anytime."""
+        """Pause the stream. Safe to call anytime."""
         try:
             if self._pipe is not None:
                 from gi.repository import Gst  # type: ignore
@@ -441,11 +441,11 @@ class PortalCapture:
         """Return tightly packed BGRx, reusing the latest frame while idle.
 
         Never wait for a sample on the GUI thread. The mapped GStreamer
-        buffer is copied out before unmapping (``bytes``), so the cached
+        buffer is copied out before unmapping, so the cached
         frame stays valid when the compositor reuses its backing storage.
-        Fatal stream end (bus ERROR/EOS, sink EOS) invalidates the cache
+        Fatal stream end invalidates the cache
         permanently; a new selection is required to recover. Buffer-level
-        glitches (map failure, short data after a renegotiation) raise
+        glitches raise
         without poisoning: the caller skips that tick and the next good
         frame recovers, instead of the session dying after one bad buffer.
         """
@@ -508,7 +508,7 @@ class PortalCapture:
             raise PortalError(f"portal frame unavailable: {e}") from e
 
     def frame_raw(self):
-        """Return the latest frame as a structured raw ``RawFrame`` (no PNG)."""
+        """Return the latest frame as a structured raw ``RawFrame``."""
         frame = self.frame()
         if frame is None:
             return None

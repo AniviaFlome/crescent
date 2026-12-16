@@ -1,11 +1,11 @@
 """Basic Yomitan dictionary ZIP import, storage and lookup.
 
 A Yomitan dictionary archive contains an ``index.json`` metadata document and
-one or more term banks (``term_bank_N.json`` or JSONL). This module reads the
+one or more term banks. This module reads the
 archive without extracting member paths to disk, enforces path-traversal,
 entry-count and uncompressed-size limits, converts term rows into Crescent's
 compatible dictionary row shape and stores a normalized 0600 JSON copy under
-the XDG data directory. All failures are fail-soft (``{"ok": False, ...}``).
+the XDG data directory. All failures are fail-soft.
 """
 from __future__ import annotations
 
@@ -437,7 +437,7 @@ def _load_meta_file(path: Path) -> dict | None:
 
 
 def list_dictionaries(target_dir: Path | str | None = None) -> list[dict]:
-    """List imported dictionaries from metadata sidecars (cheap, no parsing)."""
+    """List imported dictionaries from metadata sidecars."""
     base = Path(target_dir).expanduser() if target_dir else store_dir()
     out: list[dict] = []
     try:

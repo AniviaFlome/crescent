@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Crescent 1.0
 
 // Borderless metric cell: the console wraps four of these in one bordered
-// strip with hairline dividers (reference structure), so the cell itself
+// strip with hairline dividers, so the cell itself
 // carries no chrome.
 Item {
     id: root

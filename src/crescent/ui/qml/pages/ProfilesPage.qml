@@ -413,7 +413,7 @@ Item {
                 }
             }
 
-                // Sticky bottom unsaved changes bar (persists across profile tabs)
+ // Sticky bottom unsaved changes bar
                 Rectangle {
                     objectName: "profileUnsavedBar"
                     Layout.fillWidth: true

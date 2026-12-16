@@ -48,7 +48,7 @@ let
       py;
 
   # Point fontconfig at the version-matched nix conf.d plus host font dirs
-  # instead of parsing host /etc/fonts/conf.d (newer syntax spams warnings).
+  # instead of parsing host /etc/fonts/conf.d, whose newer syntax spams warnings.
   fontsConf = writeText "crescent-fonts.conf" ''
     <?xml version="1.0"?>
     <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
@@ -144,12 +144,11 @@ py.buildPythonApplication (finalAttrs: {
     pipewire
   ];
 
-  # Core runtime: Qt/QML desktop UI, OCR (RapidOCR + ONNX Runtime/OpenCV CPU),
-  # portal capture/GTK layer-shell overlay bindings, and translations.  The
-  # optional feature stacks below are selected by the flake variants
-  # (#with-argos offline, #with-dict tokenizer/furigana, #with-tts online TTS,
-  # #with-hook Frida, #with-manga, #with-tesseract, #with-cuda) or included
-  # together by #full.
+  # Core runtime: Qt/QML desktop UI, RapidOCR with ONNX Runtime and OpenCV,
+  # portal capture, GTK layer-shell overlay bindings, and translations. The
+  # optional feature stacks below are selected by flake variants such as
+  # #with-argos, #with-dict, #with-tts, #with-hook, #with-manga,
+  # #with-tesseract, and #with-cuda, or included together by #full.
   dependencies =
     [
       py.pyside6
@@ -216,8 +215,8 @@ py.buildPythonApplication (finalAttrs: {
       "''${gappsWrapperArgs[@]}"
       "''${qtWrapperArgs[@]}"
       --set-default QT_QPA_PLATFORM "wayland;xcb"
-      # GPU/RHI rendering is the GUI default (ui/app.py selects software only
-      # as an offscreen/CI/no-GPU fallback or via CRESCENT_RENDER_BACKEND).
+      # GPU/RHI rendering is the GUI default; ui/app.py selects software only
+      # for offscreen, CI, or no-GPU fallback, or via CRESCENT_RENDER_BACKEND.
       --set-default QT_QUICK_CONTROLS_STYLE Basic
       --set-default CRESCENT_HOOK_PRELOAD_LIB "$out/lib/crescent/libcrescent_hook.so"
       --set-default CRESCENT_LUNABRIDGE_DIR "$out/share/crescent/lunabridge"

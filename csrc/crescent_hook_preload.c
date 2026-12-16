@@ -3,10 +3,10 @@
  *
  * Launch any native Linux game with:
  *   crescent --launch-hook -- ./game
- *   (or Steam Launch Options: crescent --launch-hook %command%)
+ *   or Steam Launch Options: crescent --launch-hook %command%
  *
  * Pure C99, zero external link dependencies beyond -ldl -pthread.
- * Every target symbol is resolved lazily via dlsym(RTLD_NEXT, ...).
+ * Every target symbol is resolved lazily via dlsym.
  * If CRESCENT_HOOK_SOCK is unset or Crescent disconnects, every hook
  * degenerates to a single-branch passthrough without stalling the game.
  */
@@ -224,7 +224,7 @@ void pango_layout_set_markup(void *layout, const char *markup, int length) {
     if (fn) fn(layout, markup, length);
 }
 
-/* --- HarfBuzz (Ren'Py, Godot, GTK, Chromium, Qt, modern SDL) ------------ */
+/* --- HarfBuzz ------------------------------------------------------------ */
 static int hb_slice_len(int text_length, unsigned int item_offset, int item_length) {
     if (text_length >= 0) {
         if (item_offset >= (unsigned int)text_length) return 0;
@@ -307,7 +307,7 @@ void hb_buffer_add_utf32(void *buf, const uint32_t *text, int text_length,
     if (fn) fn(buf, text, text_length, item_offset, item_length);
 }
 
-/* --- SDL2_ttf (SDL3_ttf uses 4-arg TTF_RenderText_Blended, so omit it) -- */
+/* --- SDL2_ttf ------------------------------------------------------------ */
 typedef struct { uint8_t r, g, b, a; } CrescentSdlColor;
 
 void *TTF_RenderUTF8_Solid(void *font, const char *text, CrescentSdlColor fg) {
@@ -355,7 +355,7 @@ void *TTF_RenderUNICODE_Blended(void *font, const uint16_t *text, CrescentSdlCol
     return fn ? fn(font, text, fg) : NULL;
 }
 
-/* --- FreeType (opt-in via CRESCENT_HOOK_FREETYPE=1) --------------------- */
+/* --- FreeType opt-in via CRESCENT_HOOK_FREETYPE=1 ----------------------- */
 int FT_Load_Char(void *face, unsigned long char_code, int32_t load_flags) {
     typedef int (*fn_t)(void *, unsigned long, int32_t);
     static fn_t real_fn = NULL;

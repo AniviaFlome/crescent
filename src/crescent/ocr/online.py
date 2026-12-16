@@ -1,14 +1,11 @@
-"""Online OCR engines (OCR.space, Google Cloud Vision).
+"""Online OCR engines.
 
 Crescent is local-first: these exist for stubborn cases the local models
-cannot read (blurry captures, exotic fonts), not for the poll loop. Every
-capture is a network round trip, and free tiers rate-limit fast
-(OCR.space: 500 requests/day) — pair them with manual OCR or a slow
-interval.
+cannot read, not for the poll loop. Every capture is a network round trip,
+and free tiers rate-limit fast; pair them with manual OCR or a slow interval.
 
-Both engines return ([], [], 0.0) on any failure (missing key, HTTP
-error, error payload) so the pipeline treats a failed call like an empty
-read instead of crashing the worker.
+Both engines return an empty result on any failure so the pipeline treats a
+failed call like an empty read instead of crashing the worker.
 """
 from __future__ import annotations
 

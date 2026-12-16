@@ -50,7 +50,7 @@ _XDG_MODS = {
 
 
 def qt_to_xdg_trigger(sequence: str) -> str:
-    """Convert a Qt shortcut sequence ('Ctrl+Shift+T') to XDG shortcuts spec."""
+    """Convert a Qt shortcut sequence to XDG shortcuts spec."""
     raw = (sequence or "").strip()
     if not raw:
         return ""
@@ -184,7 +184,7 @@ class GlobalShortcutsPortal:
         ctx.push_thread_default()
         try:
             # GlobalShortcuts emits Activated on /org/freedesktop/portal/desktop
-            # (with the session path as the first argument), not on the session
+            #, not on the session
             # object path. Gio.DBusSignalFlags.NONE adds the D-Bus match rule.
             self._sub = bus.signal_subscribe(
                 "org.freedesktop.portal.Desktop",
@@ -299,15 +299,15 @@ class GlobalShortcutsPortal:
 
 
 # ---------------------------------------------------------------------------
-# X11 global hotkeys (XGrabKey via libX11 ctypes)
+# X11 global hotkeys
 # ---------------------------------------------------------------------------
 
 class X11GlobalHotkeys:
     """Grab system-wide hotkeys on X11 via ``XGrabKey``.
 
-    Uses libX11 through ctypes (no extra Python package).  Bindings are
+    Uses libX11 through ctypes. Bindings are
     server-side grabs on the root window and stay active while the game has
-    focus.  Conflicts (BadAccess) are reported as GlobalShortcutError.
+    focus. Conflicts are reported as GlobalShortcutError.
     """
 
     _MODS: ClassVar[dict[str, int]] = {
@@ -402,7 +402,7 @@ class X11GlobalHotkeys:
             self._xlib = self._load_xlib()
         display = self._xlib.XOpenDisplay(None)
         if not display:
-            raise GlobalShortcutError("cannot open X11 display (check DISPLAY)")
+            raise GlobalShortcutError("cannot open X11 display; check DISPLAY")
         return display
 
     def _install_error_handler(self):

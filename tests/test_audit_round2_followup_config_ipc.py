@@ -1,4 +1,4 @@
-"""TDD regression tests for audit round 2 follow-up fixes (config/ipc/app)."""
+"""TDD regression tests for audit round 2 follow-up fixes."""
 from __future__ import annotations
 
 import fcntl
@@ -179,7 +179,7 @@ def test_new_invalid_profile_names_still_refused_on_save(cfg_root):
     assert not (profiles / "a..b.json").exists()
 
 
-# ── Finding 7: UTF-8 filename byte budget (Linux NAME_MAX safety) ──────────
+# ── Finding 7: UTF-8 filename byte budget ──────────
 
 def test_profile_name_utf8_byte_limit_and_boundary(cfg_root):
     from crescent.config import (

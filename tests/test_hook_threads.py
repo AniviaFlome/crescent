@@ -68,7 +68,7 @@ def test_coalescing_progressive_and_glyph_fragments():
         reg.flush_now()
         assert lines == ["ありがとう"]
 
-        # Single-glyph fragment mode (e.g. FT_Load_Char) on the selected thread
+        # Single-glyph fragment mode on the selected thread
         for ch in ("お", "は", "よ", "う"):
             reg.offer(HookEvent(text=ch, address="0x1", ctx=1, thread_name="dlg", pid=1, fragment=True))
         time.sleep(0.16)

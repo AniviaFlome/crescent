@@ -147,7 +147,7 @@ def test_run_translation_summary_and_json(tmp_path, capsys):
     )
     out = capsys.readouterr().out
     assert "== Translation Summary" in out
-    assert "-- Translation detail (by category) --" in out
+    assert "-- Translation detail: by category --" in out
     assert "error: offline" in out
     assert len(report["translation_summary"]) == 2
     by_name = {r["provider"]: r for r in report["translation_summary"]}

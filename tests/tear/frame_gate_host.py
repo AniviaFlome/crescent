@@ -1,11 +1,11 @@
-"""Tear host bridge for FrameGate (tests/tear/frame_gate.tear.ts).
+"""Tear host bridge for FrameGate.
 
 Tear has no Python host helper, so the TypeScript local host in the
 ``*.tear.ts`` file spawns this process and forwards actions to it over
 JSON lines on stdin/stdout. This shim only translates transport: every
 decision is made by the real ``crescent.frame_gate.FrameGate``.
 
-Requests (one JSON object per line):
+Requests:
   {"op": "open", "stableTicks": 2, "bug": null}
   {"op": "open", "stableTicks": 1, "stabilityThreshold": 0.98,
    "consistencyThreshold": 0.97, "bug": null}
@@ -70,7 +70,7 @@ def _serve() -> None:
             op = req.get("op")
             if op == "open":
                 bug = req.get("bug")
-                # Planted bug (--plant-bug): the consistency check in
+                # Planted bug: the consistency check in
                 # FrameGate.offer compares against change_similarity();
                 # pinning it to 0.0 disables that guard in the real code
                 # path, so a settled frame re-OCRs every tick. Restore the

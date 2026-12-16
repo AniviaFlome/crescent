@@ -1,4 +1,4 @@
-"""TDD regression tests for audit round 2 config fixes (BUG-002/004/010)."""
+"""TDD regression tests for audit round 2 config fixes."""
 from __future__ import annotations
 
 import json
@@ -310,7 +310,7 @@ def test_profile_valid_fields_still_roundtrip(cfg_root):
         assert result.created_at == 123.5
 
 
-# ── Profile name validation helper (for follow-up sanitizer integration) ───
+# ── Profile name validation helper ───
 
 def test_profile_name_validator_matches_canonical_safe_names():
     from crescent.config import profile_name_is_valid

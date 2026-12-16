@@ -2,7 +2,7 @@
 # Build, checksum, smoke-test and optionally install the flagship Flatpak bundle.
 #
 # Works inside `nix develop` or a normal Linux host with flatpak + flatpak-builder.
-# Helper modes (`--help`, `--check-manifest`, `--checksum`) are safe to run when
+# Helper modes --help, --check-manifest, and --checksum are safe to run when
 # flatpak/flatpak-builder are not installed; build/smoke/install fail with
 # actionable install guidance instead of crashing halfway through.
 set -euo pipefail
@@ -79,7 +79,7 @@ check_manifest() {
   grep -q "crescent-host-helper.sh" "$MANIFEST" || die "manifest does not install host helper"
   grep -q "io.github.aniviaflome.Crescent.desktop" "$MANIFEST" || die "manifest desktop entry missing"
   grep -q "io.github.aniviaflome.Crescent.metainfo.xml" "$MANIFEST" || die "manifest metainfo missing"
-  # Optional deeper YAML validation when PyYAML is present (e.g. dev shell/CI).
+  # Optional deeper YAML validation when PyYAML is present.
   if have python3; then
     python3 - "$MANIFEST" <<'PY' || die "manifest YAML validation failed"
 import sys

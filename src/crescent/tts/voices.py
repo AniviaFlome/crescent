@@ -25,7 +25,7 @@ from typing import Any
 
 MISSING_EDGE_TTS_MESSAGE = (
     "edge-tts is not installed — enable the optional edge-tts extra "
-    "(Crescent 'tts' extra or the Nix package variant withTts), then retry."
+    "via Crescent 'tts' extra or Nix variant withTts, then retry."
 )
 PIPER_MISSING_MESSAGE = (
     "Piper is not installed — install Piper to use Piper voice models, or "
@@ -109,7 +109,7 @@ def _which(name: str) -> str | None:
 
 
 def edge_tts_available(*, import_check: bool = False) -> bool:
-    """Cheap probe for the optional edge_tts package (never imports by default)."""
+    """Cheap probe for the optional edge_tts package."""
     try:
         if importlib_find_spec("edge_tts") is None:
             return False
@@ -279,7 +279,7 @@ def espeak_voices(
 
 
 def parse_spd_say_voices(output: str) -> list[dict]:
-    """Parse ``spd-say -L`` (NAME LANGUAGE VARIANT) synthesis voice table."""
+    """Parse ``spd-say -L`` synthesis voice table."""
     out: list[dict] = []
     seen: set[str] = set()
     for raw_line in str(output or "").splitlines():
@@ -719,7 +719,7 @@ def _piper_model_relpath(voice_id: str) -> str:
 
 
 def piper_voice_urls(voice_id: str, base_url: str = "") -> tuple[str, str]:
-    """Return (model_url, config_url) for a Piper voice id."""
+    """Return for a Piper voice id."""
     vid = normalize_piper_voice_id(voice_id)
     base = str(base_url or "").strip() or (
         os.environ.get("CRESCENT_PIPER_BASE_URL") or ""
@@ -764,7 +764,7 @@ def _download_bytes_from_url(
     progress: Callable[[int, int | None], None] | None = None,
     cancel=None,
 ) -> tuple[int, str]:
-    """Stream a URL into temp_path; return (bytes_written, sha256)."""
+    """Stream a URL into temp_path; return."""
     _check_cancel(cancel)
     req = urllib.request.Request(
         url, headers={"User-Agent": "Crescent/0.2 (TTS voice manager)"})

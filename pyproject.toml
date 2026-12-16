@@ -97,6 +97,7 @@ crescent = [
   "ui/assets/fonts/*",
   "translations/*.qm",
   "translations/*.ts",
+  "context_templates/*.md",
 ]
 
 [tool.ruff]

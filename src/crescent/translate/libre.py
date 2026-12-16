@@ -1,4 +1,4 @@
-"""LibreTranslate (self-hostable) translator. Works with public or local hosts."""
+"""LibreTranslate translator. Works with public or local hosts."""
 from __future__ import annotations
 
 import json

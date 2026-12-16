@@ -148,10 +148,10 @@ def test_profile_list_names(cfg_dir):
     assert Profile.list_names() == ["alpha", "beta"]
 
 
-# -- OCR trigger modes (Luna parity: period | analysis | trigger) ------------
+# -- OCR trigger modes ------------
 
 def test_ocr_trigger_defaults_match_luna(cfg_dir):
-    """New installs start in analysis (automatic change detection) with Luna's thresholds."""
+    """New installs start in analysis with Luna's thresholds."""
     cfg = AppConfig()
     p = Profile(name="default")
     assert cfg.auto_mode_for(p) == "analysis"

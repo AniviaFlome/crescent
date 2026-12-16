@@ -43,7 +43,7 @@ def test_reset_allows_reocr():
     assert g.offer("z") is True
 
 
-# -- fuzzy mode (Luna "analyze image update") ------------------------------
+# -- fuzzy mode ------------------------------
 
 def _sig(value: int, side: int = 32) -> bytes:
     return bytes([value]) * (side * side)
@@ -238,7 +238,7 @@ def test_worker_trigger_mode_waits_for_a_settled_frame(qapp):
         poll()
     assert results == [] and len(skipped) == 3
 
-    # The next poll settles (60 vs 60): exactly one OCR, memory cleared.
+    # The next poll settles: exactly one OCR, memory cleared.
     poll()
     assert len(results) == 1 and w.pipeline.runs == 1
     assert w._trigger_last is None, "settled burst clears the settle memory"
@@ -247,7 +247,7 @@ def test_worker_trigger_mode_waits_for_a_settled_frame(qapp):
     w.process(2, None, [], True)
     assert len(results) == 2 and w.pipeline.runs == 2
 
-    # A fresh burst starts over (memory cleared by resetTriggerState).
+    # A fresh burst starts over.
     w.resetTriggerState()
     poll()
     assert len(results) == 2 and len(skipped) == 4
@@ -372,7 +372,7 @@ def test_worker_periodic_mode_ocrs_every_real_change(qapp):
 
 
 def test_reset_translation_state_clears_periodic_hash(qapp):
-    """Start (resume) must re-OCR even a byte-identical static frame."""
+    """Start must re-OCR even a byte-identical static frame."""
     from crescent.ui.worker import PipelineWorker
 
     class Pipeline:
@@ -458,7 +458,7 @@ def test_frame_gray_garbage_returns_none():
 
 def test_frame_gate_accepts_luna_analysis_thresholds():
     """Arrays + Luna's numbers: settled-vs-previous > 0.5, changed-vs-last-OCR
-    < 0.95 (i.e. similarity >= 0.95 means unchanged -> skip)."""
+    < 0.95."""
     from crescent.frame_gate import frame_gray
     g = FrameGate(stable_ticks=1, stability_threshold=0.5,
                   consistency_threshold=0.95)
@@ -473,7 +473,7 @@ def test_frame_gate_accepts_luna_analysis_thresholds():
 
 
 def _dialogue_box_png(text: str, bg: int = 24) -> bytes:
-    """Synthetic Ace Attorney–sized dark dialogue box (987x197) with white text."""
+    """Synthetic Ace Attorney–sized dark dialogue box with white text."""
     import io
 
     from PIL import Image, ImageDraw
@@ -550,7 +550,7 @@ def test_frame_gate_seed_prevents_duplicate_ocr_after_forced_start(qapp):
     w.process(1, None, [], True)
     assert len(results) == 1 and w.pipeline.runs == 1
 
-    # Subsequent unforced polls on the same frame must skip (no duplicate OCR).
+    # Subsequent unforced polls on the same frame must skip.
     w.process(2, None, [], False)
     w.process(3, None, [], False)
     assert len(results) == 1 and w.pipeline.runs == 1

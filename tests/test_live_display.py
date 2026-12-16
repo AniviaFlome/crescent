@@ -103,7 +103,7 @@ class _FakeOverlay:
 def test_capture_image_decoded_only_where_the_preview_is_visible(
         qapp, tmp_path, monkeypatch):
     """The Live page no longer shows screenshots; only the Profiles preview
-    (or a paused capture) should pay the GUI-thread PNG decode."""
+     should pay the GUI-thread PNG decode."""
     import io
 
     from PIL import Image

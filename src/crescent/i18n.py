@@ -1,17 +1,15 @@
 """Runtime Qt localization helpers.
 
-Locale preference is stored in ``AppConfig.locale`` as ``"system"`` (follow the
-desktop locale) or an explicit supported locale code (currently ``"en"`` and
-``"tr"``).  The module is import-safe without a running Qt application and for
-CLI-only code paths: :func:`tr` and the translator loading helpers fail soft
-back to the English source strings when Qt or a compiled ``.qm`` catalog is
-unavailable.
+Locale preference is stored in ``AppConfig.locale`` as ``"system"`` or an
+explicit supported locale code. The module is import-safe without a running Qt
+application and for CLI-only code paths: :func:`tr` and the translator loading
+helpers fail soft back to English source strings when Qt or a compiled
+``.qm`` catalog is unavailable.
 
 Translation catalogs live in ``src/crescent/translations`` as
 ``crescent_<locale>.ts`` sources and compiled ``crescent_<locale>.qm`` files.
-QML components use ``qsTr()`` (context = QML file base name, including
-``Labels.js``) and Python UI messages call :func:`tr` with the
-``"AppController"`` context.
+QML components use ``qsTr()`` and Python UI messages call :func:`tr` with
+the ``"AppController"`` context.
 """
 from __future__ import annotations
 
@@ -65,7 +63,7 @@ def _locale_code(raw) -> str:
 
 
 def normalize_locale_preference(value) -> str:
-    """Return a valid stored locale preference (``system``/``en``/``tr``).
+    """Return a valid stored locale preference.
 
     Unknown values intentionally collapse to ``system`` so hand-edited or
     stale configs never break startup.
@@ -128,7 +126,7 @@ def detect_system_locale(env: dict | None = None) -> str:
 
 
 def resolve_locale(preference="system", env: dict | None = None) -> str:
-    """Return the concrete translation locale (``en`` or ``tr``)."""
+    """Return the concrete translation locale."""
     pref = normalize_locale_preference(preference)
     if pref == "system":
         return detect_system_locale(env)
@@ -199,7 +197,7 @@ def find_translation_file(locale: str, search_paths=None) -> Path | None:
 
 
 def translation_file(locale: str, search_paths=None) -> Path:
-    """Return the catalog path for a locale (searching, else bundled path)."""
+    """Return the catalog path for a locale."""
     found = find_translation_file(locale, search_paths=search_paths)
     if found is not None:
         return found
@@ -252,7 +250,7 @@ def load_translator(locale: str, search_paths=None):
 
 
 def uninstall_translator(app=None) -> None:
-    """Remove any previously installed Crescent translator (fail-soft)."""
+    """Remove any previously installed Crescent translator."""
     global _translator, _installed_locale, _installed_preference
     translator = _translator
     _translator = None
@@ -279,7 +277,7 @@ def install_translator(preference="system", app=None,
     """Install the QTranslator for *preference* and return the concrete locale.
 
     Installing a new translator replaces any previous Crescent translator.
-    English (or a missing catalog) installs no translator so QML ``qsTr()`` and
+    English installs no translator so QML ``qsTr()`` and
     :func:`tr` fall back to source strings.
     """
     global _translator, _installed_locale, _installed_preference
@@ -359,7 +357,7 @@ def retranslate(app=None, engine=None) -> None:
 
 def apply_locale(preference="system", app=None, engine=None,
                  search_paths=None) -> str:
-    """Resolve, install (or clear) the translator, then retranslate the UI."""
+    """Resolve, install the translator, then retranslate the UI."""
     resolved = install_translator(preference, app=app,
                                   search_paths=search_paths)
     retranslate(app=app, engine=engine)
@@ -376,7 +374,7 @@ def installed_preference() -> str | None:
 
 
 def current_locale() -> str:
-    """Best-effort active locale (installed, else system resolution)."""
+    """Best-effort active locale."""
     return _installed_locale or resolve_locale("system")
 
 

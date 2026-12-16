@@ -187,7 +187,7 @@ Item {
                                     Layout.fillWidth: true
                                     text: modelData.type
                                           + (modelData.model ? " · " + modelData.model : "")
-                                          + (modelData.keyCount > 0 ? " · " + modelData.keyCount + qsTr(" key(s)") : "")
+                                          + (modelData.keyCount > 0 ? " · " + modelData.keyCount + (modelData.keyCount === 1 ? qsTr(" key") : qsTr(" keys")) : "")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.monoFamily
                                     font.pixelSize: Colors.metrics.fontMicro
@@ -391,7 +391,7 @@ Item {
                     Layout.fillWidth: true
                     title: qsTr("Providers")
                     subtitle: App.providers.count > 0
-                              ? qsTr("Draft provider instances (including disabled) — testing uses the current settings draft.")
+                              ? qsTr("Draft provider instances including disabled — testing uses the current settings draft.")
                               : qsTr("No providers configured. Add one in Settings → Translation.")
                     Repeater {
                         model: App.providers

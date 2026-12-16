@@ -1,6 +1,6 @@
-"""RapidOCR wrapper (lazy import, JP rec model override supported).
+"""RapidOCR wrapper.
 
-Speed defaults (LunaTranslator-style): the direction classifier is off —
+Speed defaults: the direction classifier is off —
 game text is horizontal, so the classifier only burns a full model pass per
 frame — and onnxruntime gets a few worker threads instead of its
 single-threaded default. The cap matters: PP-OCR mobile models are small
@@ -73,7 +73,7 @@ class RapidOcrEngine:
         self.use_cuda = bool(use_cuda) and _cuda_available()
         self.intra_op_num_threads = intra_op_num_threads or _default_threads()
         self.inter_op_num_threads = max(1, int(inter_op_num_threads or 1))
-        # Detection geometry: limit_type="max" (PaddleOCR/Luna default)
+        # Detection geometry: limit_type="max"
         # scales the long side to det_limit_side_len instead of blowing the
         # short side up to 736. ~10x fewer detector pixels, and small text
         # still resolves because recognition re-normalizes every crop.
@@ -137,7 +137,7 @@ class RapidOcrEngine:
         """Load models + run one tiny inference so first OCR isn't cold.
 
         Call once from the worker thread after configure. Returns False
-        (never raises) when the engine is unavailable.
+         when the engine is unavailable.
         """
         try:
             if not self.available():
@@ -162,9 +162,8 @@ class RapidOcrEngine:
     def recognize_with_boxes(self, image) -> tuple[list[str], list[tuple], float, dict]:
         """Accept PNG bytes, raw frame, PIL image or a numpy array.
 
-        Returns (lines, boxes, conf, stage_ms). ``stage_ms`` maps
-        detector/classifier/recognizer seconds->ms as reported by the engine
-        (``{"ocr": ms}`` fallback when the engine does not break them out).
+        Returns ``lines, boxes, conf, stage_ms``. ``stage_ms`` maps detector,
+        classifier, and recognizer seconds to ms as reported by the engine.
         Boxes are in input-image coordinates.
         """
         try:
@@ -208,7 +207,7 @@ class RapidOcrEngine:
         into overlapping chunks taken from the full-resolution capture, so
         each chunk fits the recognizer's width cap. Chunk texts are stitched
         back by word overlap and the reported boxes stay whole lines.
-        Falls back to the plain path on any surprise (caller-safe).
+        Falls back to the plain path on any surprise.
         """
         engine = _engine if _engine is not None else self._ensure()
         raw_h, raw_w = arr.shape[0], arr.shape[1]
@@ -291,7 +290,7 @@ class RapidOcrEngine:
             t0 = time.perf_counter()
             # Stacked grayscale is channel-symmetric, so the old explicit
             # RGB->BGR flip is unnecessary; keep it for true-color inputs
-            # (PaddleOCR models train on BGR).
+            #.
             arr = _maybe_bgr(arr)
             result, elapses = engine(arr)
             total_ms = (time.perf_counter() - t0) * 1000.0
@@ -322,7 +321,7 @@ class RapidOcrEngine:
 
 
 def _stage_ms(elapses, total_ms: float) -> dict:
-    """Map the engine's elapse list to named stage timings (ms)."""
+    """Map the engine's elapse list to named stage timings."""
     try:
         parts = [float(e) * 1000.0 for e in (elapses or [])]
     except (TypeError, ValueError):
@@ -339,7 +338,7 @@ def _stage_ms(elapses, total_ms: float) -> dict:
 
 
 def _maybe_bgr(crop):
-    """BGR-flip color crops (PaddleOCR trains on BGR); gray is symmetric."""
+    """BGR-flip color crops; gray is symmetric."""
     try:
         import numpy as _np
         if (
@@ -358,14 +357,13 @@ def _maybe_bgr(crop):
 
 def _plan_chunks(x0: int, x1: int, height: int, ratio: float,
                  overlap: float, ink: object = None) -> list[tuple[int, int]]:
-    """Split ``[x0, x1)`` into overlapping ``(cx0, cx1)`` chunk spans.
+    """Split ``[x0, x1)`` into overlapping chunk spans.
 
-    Wide boxes are cut so each chunk's aspect stays near ``ratio`` (the
-    recognizer's width cap). Interior boundaries snap to whitespace gaps in
-    the column-ink ``ink`` profile when one is given, so chunks never start
-    or end mid-glyph (cut glyphs make the recognizer hallucinate). Chunks
-    overlap by ``overlap`` fraction so the shared words stitch cleanly.
-    Narrow boxes pass through untouched.
+    Wide boxes are cut so each chunk matches ``ratio``. Interior boundaries
+    snap to whitespace gaps in the column-ink ``ink`` profile when given, so
+    chunks never start or end mid-glyph. Chunks overlap by the ``overlap``
+    fraction so shared words stitch cleanly. Narrow boxes pass through
+    untouched.
     """
     width = max(1, x1 - x0)
     height = max(1, int(height))
@@ -378,7 +376,7 @@ def _plan_chunks(x0: int, x1: int, height: int, ratio: float,
         bounds = _snap_bounds(bounds, ink, x0, step)
     # Snapping can bunch boundaries into slivers with no context to read;
     # drop any boundary that would leave a chunk narrower than ~3 line
-    # heights (merged back into its neighbour).
+    # heights.
     min_w = max(3.0 * height, step * 0.6)
     bounds = _drop_slivers(bounds, min_w)
     ov = step * overlap
@@ -441,7 +439,7 @@ def _snap_bounds(bounds: list[float], ink, x0: int, step: float) -> list[float]:
             if not cands:
                 out.append(b)
                 continue
-            # Widest gap wins (word spaces beat glyph counters); ties go
+            # Widest gap wins; ties go
             # to the run nearest the ideal grid point.
             cands.sort(key=lambda run: (-(run[1] - run[0]),
                                         abs((run[0] + run[1]) / 2 - center)))
@@ -464,13 +462,10 @@ def _word_overlap(L: list[str], R: list[str]) -> list[str] | None:
 def _stitch_text(left: str, right: str) -> str:
     """Join two overlapping fragments, de-duplicating the shared part.
 
-    Chunk edges often cut words, leaving ghost fragments (``"b has"``) or
-    truncated words (``"go"`` + ``"s good"``) on either side. Matching runs
-    from strict to lenient: exact word overlap, then fragment-aware trims
-    (a head word duplicating the previous chunk's tail, a tail word that is
-    a corrupt fragment of the next chunk's head), then ghost-stripped and
-    plain character overlap anchored at the seam. Anchors keep coincidental
-    matches from gluing unrelated text.
+    Chunk edges often cut words, leaving ghost fragments or truncated words on
+    either side. Matching runs from strict to lenient: exact word overlap, then
+    fragment-aware trims, ghost stripping, and plain character overlap anchored
+    at the seam. Anchors keep coincidental matches from gluing unrelated text.
     """
     left, right = (left or "").strip(), (right or "").strip()
     if not left:
@@ -483,7 +478,7 @@ def _stitch_text(left: str, right: str) -> str:
         return " ".join(hit)
     L, R = lw[:], rw[:]
     r_trimmed = False
-    # B's head word duplicates (a fragment of) A's second-to-last word.
+    # B's head word duplicates A's second-to-last word.
     if len(L) >= 2 and R and len(R[0]) >= 2 and (R[0] == L[-2] or L[-2].endswith(R[0])):
         R = R[1:]
         r_trimmed = True
@@ -507,7 +502,7 @@ def _stitch_text(left: str, right: str) -> str:
     if r_trimmed and l_trimmed:
         return " ".join(L + R)
     spaced = " " in left and " " in right
-    # Ghost fragment (1-3 chars from a cut glyph) at the head of right.
+    # Ghost fragment at the head of right.
     for drop in (1, 2, 3):
         if drop < len(right):
             hit = _char_overlap(left, right[drop:], minimum=3)
@@ -528,9 +523,9 @@ def _char_overlap(left: str, right: str, minimum: int,
                   word_boundary: bool = False) -> str | None:
     """Merge when a suffix of ``left`` equals a prefix of ``right``.
 
-    With ``word_boundary`` (spaced text on both sides), the match must end
+    With ``word_boundary``, the match must end
     at a word boundary on the right, so a complete word like "the" is never
-    swallowed into "then". Mid-word reconstruction ("go" + "od") still works
+    swallowed into "then". Mid-word reconstruction still works
     through the ghost-drop path, which implies edge damage.
     """
     top = min(len(left), len(right))

@@ -1,9 +1,9 @@
 """Floating overlay.
 
 Two backends:
-* LayerOverlay (GTK layer-shell) - renders above fullscreen on niri/Hyprland/
+* LayerOverlay - renders above fullscreen on niri/Hyprland/
   Sway with no compositor config. Preferred on Wayland.
-* OverlayWindow (Qt) - plain always-on-top window, used on X11 or when
+* OverlayWindow - plain always-on-top window, used on X11 or when
   gtk-layer-shell is unavailable.
 
 Wayland note: Qt's `setWindowOpacity` is a no-op there, so opacity is applied

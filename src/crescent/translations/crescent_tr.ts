@@ -114,10 +114,6 @@
         <translation>Varsayılan giriş modu</translation>
     </message>
     <message>
-        <source>Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)</source>
-        <translation>WebSocket arka ucu için uç nokta (örn. ws://127.0.0.1:6677)</translation>
-    </message>
-    <message>
         <source>Folder containing LunaHost32/64.dll and crescent-lunabridge32/64.exe</source>
         <translation>LunaHost32/64.dll ve crescent-lunabridge32/64.exe içeren klasör</translation>
     </message>
@@ -154,10 +150,6 @@
         <translation>Kurulum sihirbazını aç</translation>
     </message>
     <message>
-        <source>Pause automatic screen OCR when a game hook is active (F8 still works)</source>
-        <translation>Oyun kancası etkinken otomatik ekran OCR'ını duraklat (F8 yine çalışır)</translation>
-    </message>
-    <message>
         <source>Reopen the guided setup wizard for capabilities, capture, languages, test translation, and hotkeys.</source>
         <translation>Yetenekler, yakalama, diller, test çevirisi ve kısayollar için kılavuzlu kurulum sihirbazını yeniden açın.</translation>
     </message>
@@ -168,10 +160,6 @@
     <message>
         <source>Text flush delay</source>
         <translation>Metin boşaltma gecikmesi</translation>
-    </message>
-    <message>
-        <source>Text hooking (Proton &amp; Native)</source>
-        <translation>Metin kancalama (Proton ve Yerel)</translation>
     </message>
     <message>
         <source>Textractor / LunaHook behavior for offline single-player games. Configure per-game attach &amp; threads in Profiles → Game &amp; hooks.</source>
@@ -190,10 +178,6 @@
         <translation>WebSocket kanca modu</translation>
     </message>
     <message>
-        <source>Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)</source>
-        <translation>Yerel Linux oyunları için sıfır-ptrace LD_PRELOAD kancası (Pango / HarfBuzz / SDL_ttf / Unity)</translation>
-    </message>
-    <message>
         <source>ws://127.0.0.1:6677</source>
         <translation type="unfinished"></translation>
     </message>
@@ -204,6 +188,22 @@
     <message>
         <source>~/.local/share/crescent/hook-engines/textractor</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Text hooking for Proton and Native</source>
+        <translation>Metin kancalama</translation>
+    </message>
+    <message>
+        <source>Pause automatic screen OCR when a game hook is active. F8 still works.</source>
+        <translation>Oyun kancası etkinken otomatik ekran OCR'ını duraklat</translation>
+    </message>
+    <message>
+        <source>Endpoint for WebSocket backend, e.g. ws://127.0.0.1:6677</source>
+        <translation>WebSocket arka ucu için uç nokta</translation>
+    </message>
+    <message>
+        <source>Zero-ptrace LD_PRELOAD hook for native Linux games using Pango, HarfBuzz, SDL_ttf, or Unity</source>
+        <translation>Yerel Linux oyunları için sıfır-ptrace LD_PRELOAD kancası</translation>
     </message>
 </context>
 <context>
@@ -256,8 +256,8 @@
 <context>
     <name>AppButton</name>
     <message>
-        <source> (disabled)</source>
-        <translation> (devre dışı)</translation>
+        <source>, disabled</source>
+        <translation>, devre dışı</translation>
     </message>
 </context>
 <context>
@@ -370,12 +370,12 @@
         <translation>Otomatik okuma başarısız: {arg0}</translation>
     </message>
     <message>
-        <source>Auto-switched profile: {arg0} ({arg1})</source>
-        <translation>Profil otomatik değiştirildi: {arg0} ({arg1})</translation>
+        <source>Auto-switched profile: {arg0} for {arg1}</source>
+        <translation>Profil otomatik değiştirildi: {arg0}, {arg1}</translation>
     </message>
     <message>
-        <source>Bound ({arg0})</source>
-        <translation>Bağlandı ({arg0})</translation>
+        <source>Bound: {arg0}</source>
+        <translation>Bağlandı: {arg0}</translation>
     </message>
     <message>
         <source>Bridge install failed: {arg0}</source>
@@ -434,8 +434,8 @@
         <translation>Bağlam zaten boş</translation>
     </message>
     <message>
-        <source>Context cleared ({arg0} line{arg1})</source>
-        <translation>Bağlam temizlendi ({arg0} satır)</translation>
+        <source>Context cleared: {arg0} line{arg1}</source>
+        <translation>Bağlam temizlendi: {arg0} satır{arg1}</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -542,7 +542,7 @@
         <translation>Dosya iletişim kutusu başarısız: {arg0}</translation>
     </message>
     <message>
-        <source>Found {arg0} hook candidate(s)</source>
+        <source>Found hook candidates: {arg0}</source>
         <translation>{arg0} kanca adayı bulundu</translation>
     </message>
     <message>
@@ -552,10 +552,6 @@
     <message>
         <source>Global shortcuts need PyGObject — the in-app trigger still works</source>
         <translation>Genel kısayollar PyGObject gerektirir — uygulama içi tetikleyici hâlâ çalışır</translation>
-    </message>
-    <message>
-        <source>Global shortcuts unavailable (needs PyGObject)</source>
-        <translation>Genel kısayollar kullanılamıyor (PyGObject gerekir)</translation>
     </message>
     <message>
         <source>Global shortcuts unavailable: {arg0}</source>
@@ -610,8 +606,8 @@
         <translation>Giriş modu: Metin Kancası</translation>
     </message>
     <message>
-        <source>Installed bundled bridge ({arg0} file(s)) in {arg1}</source>
-        <translation>Paketli köprü {arg1} konumuna yüklendi ({arg0} dosya)</translation>
+        <source>Installed bundled bridge with {arg0} files in {arg1}</source>
+        <translation>Paketli köprü {arg0} dosyayla {arg1} konumuna yüklendi</translation>
     </message>
     <message>
         <source>Invalid Piper voice URL</source>
@@ -898,8 +894,8 @@
         <translation>Kendi kendine test çalışıyor…</translation>
     </message>
     <message>
-        <source>Saved hook code (live insert unsupported on {arg0})</source>
-        <translation>Kanca kodu kaydedildi (canlı ekleme {arg0} üzerinde desteklenmiyor)</translation>
+        <source>Saved hook code; live insert unsupported on {arg0}</source>
+        <translation>Kanca kodu kaydedildi; canlı ekleme {arg0} üzerinde desteklenmiyor</translation>
     </message>
     <message>
         <source>Saved hook code: {arg0}</source>
@@ -1062,8 +1058,8 @@
         <translation>Desteklenmeyen dil: {arg0}</translation>
     </message>
     <message>
-        <source>Waiting for portal confirmation ({arg0})…</source>
-        <translation>Portal onayı bekleniyor ({arg0})…</translation>
+        <source>Waiting for portal confirmation: {arg0}…</source>
+        <translation>Portal onayı bekleniyor: {arg0}…</translation>
     </message>
     <message>
         <source>Window capture failed: {arg0}</source>
@@ -1078,8 +1074,8 @@
         <translation>Çıktı yazılıyor… {completed}/{total}</translation>
     </message>
     <message>
-        <source>X11 global hotkeys bound ({arg0})</source>
-        <translation>X11 genel kısayolları bağlandı ({arg0})</translation>
+        <source>X11 global hotkeys bound: {arg0}</source>
+        <translation>X11 genel kısayolları bağlandı: {arg0}</translation>
     </message>
     <message>
         <source>X11 hotkeys failed: {arg0}</source>
@@ -1117,6 +1113,10 @@
         <source>{label}: {error}</source>
         <translation>{label}: {error}</translation>
     </message>
+    <message>
+        <source>Global shortcuts unavailable, needs PyGObject</source>
+        <translation>Genel kısayollar kullanılamıyor; PyGObject gerekli</translation>
+    </message>
 </context>
 <context>
     <name>AppSlider</name>
@@ -1136,12 +1136,12 @@
         <translation>Sayısal değer</translation>
     </message>
     <message>
-        <source>Numeric value (</source>
-        <translation>Sayısal değer (</translation>
-    </message>
-    <message>
         <source>Use up and down arrow keys to adjust the value</source>
         <translation>Değeri ayarlamak için yukarı ve aşağı ok tuşlarını kullanın</translation>
+    </message>
+    <message>
+        <source>Numeric value </source>
+        <translation>Sayısal değer </translation>
     </message>
 </context>
 <context>
@@ -1229,10 +1229,6 @@
 <context>
     <name>CaptureSettings</name>
     <message>
-        <source>Auto tries portal, then grim, then mss (X11 only)</source>
-        <translation>Otomatik önce portal, sonra grim, sonra mss dener (yalnızca X11)</translation>
-    </message>
-    <message>
         <source>Backend</source>
         <translation>Arka uç</translation>
     </message>
@@ -1265,24 +1261,12 @@
         <translation>Crescent oyun karesini nasıl alır</translation>
     </message>
     <message>
-        <source>How alike two frames must be to count as settled (typewriter text)</source>
-        <translation>İki karenin sabitlenmiş sayılması için ne kadar benzer olması gerekir (daktilo metni)</translation>
-    </message>
-    <message>
         <source>How alike two frames must be to count as stopped changing</source>
         <translation>İki karenin değişmeyi bırakmış sayılması için ne kadar benzer olması gerekir</translation>
     </message>
     <message>
         <source>How different a frame must be from the last OCR to re-translate</source>
         <translation>Bir karenin yeniden çevrilmek için son OCR'dan ne kadar farklı olması gerekir</translation>
-    </message>
-    <message>
-        <source>Manual hotkey only (F8 / crescent --trigger) — no automatic polling</source>
-        <translation>Yalnızca elle kısayol (F8 / crescent --trigger) — otomatik yoklama yok</translation>
-    </message>
-    <message>
-        <source>Milliseconds between captures in Periodic mode (0.1–100 s)</source>
-        <translation>Periyodik modda yakalamalar arası milisaniye (0,1–100 sn)</translation>
     </message>
     <message>
         <source>Milliseconds between frame checks; OCR runs only on a settled change</source>
@@ -1299,10 +1283,6 @@
     <message>
         <source>Never fall back to desktop capture when pinned</source>
         <translation>Sabitlenmişken asla masaüstü yakalamaya dönme</translation>
-    </message>
-    <message>
-        <source>Nothing pinned — analysis mode captures the desktop region at 250 ms+ (pin a window for zero-copy PipeWire polling).</source>
-        <translation>Sabitlenen yok — analiz modu masaüstü bölgesini 250 ms+ ile yakalar (sıfır kopya PipeWire yoklaması için bir pencere sabitleyin).</translation>
     </message>
     <message>
         <source>Nothing pinned — capture reads the desktop region.</source>
@@ -1389,10 +1369,6 @@
         <translation>OCR kutularını göster</translation>
     </message>
     <message>
-        <source>Skip results within this edit distance of the last line (0 = off)</source>
-        <translation>Son satıra bu düzenleme mesafesindeki sonuçları atla (0 = kapalı)</translation>
-    </message>
-    <message>
         <source>Stable threshold</source>
         <translation>Kararlılık eşiği</translation>
     </message>
@@ -1411,6 +1387,30 @@
     <message>
         <source>window</source>
         <translation>pencere</translation>
+    </message>
+    <message>
+        <source>Auto tries portal, then grim, then mss on X11</source>
+        <translation>Otomatik önce portal, sonra grim, sonra mss dener</translation>
+    </message>
+    <message>
+        <source>Milliseconds between captures in Periodic mode, 0.1–100 s</source>
+        <translation>Periyodik modda yakalamalar arası milisaniye</translation>
+    </message>
+    <message>
+        <source>Manual hotkey only: F8 or crescent --trigger. No automatic polling.</source>
+        <translation>Yalnızca elle kısayol — otomatik yoklama yok</translation>
+    </message>
+    <message>
+        <source>How alike two frames must be to count as settled</source>
+        <translation>İki karenin sabitlenmiş sayılması için ne kadar benzer olması gerekir</translation>
+    </message>
+    <message>
+        <source>Skip results within this edit distance of the last line; 0 disables</source>
+        <translation>Son satıra bu düzenleme mesafesindeki sonuçları atla</translation>
+    </message>
+    <message>
+        <source>Nothing pinned — analysis mode captures the desktop region at 250 ms or slower. Pin a window for zero-copy PipeWire polling.</source>
+        <translation>Sabitlenen yok — analiz modu masaüstü bölgesini 250 ms+ ile yakalar.</translation>
     </message>
 </context>
 <context>
@@ -1489,10 +1489,6 @@
     <message>
         <source>Listen for --launch-hook games</source>
         <translation>--launch-hook oyunlarını dinle</translation>
-    </message>
-    <message>
-        <source>Look up word (dictionary)</source>
-        <translation>Kelime ara (sözlük)</translation>
     </message>
     <message>
         <source>Minimize window</source>
@@ -1626,17 +1622,16 @@
         <source>↑↓ / Tab navigate  ·  ↵ run  ·  PgUp/PgDn jump  ·  Esc close</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Look up word</source>
+        <translation>Kelime ara</translation>
+    </message>
 </context>
 <context>
     <name>ConsolePage</name>
     <message>
         <source>
 </source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>
-(Click to copy)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1708,10 +1703,6 @@
         <translation>Temizle</translation>
     </message>
     <message>
-        <source>Clear extra regions (</source>
-        <translation>Ek bölgeleri temizle (</translation>
-    </message>
-    <message>
         <source>Clears the session log and resets LLM dialogue context</source>
         <translation>Oturum günlüğünü temizler ve LLM diyalog bağlamını sıfırlar</translation>
     </message>
@@ -1772,10 +1763,6 @@
         <translation>Geçerli çeviriyi düzenle</translation>
     </message>
     <message>
-        <source>Edit translation (saves TM override)</source>
-        <translation>Çeviriyi düzenle (TM geçersiz kılması kaydeder)</translation>
-    </message>
-    <message>
         <source>Edit translation…</source>
         <translation>Çeviriyi düzenle…</translation>
     </message>
@@ -1830,10 +1817,6 @@
     <message>
         <source>Live translation</source>
         <translation>Canlı çeviri</translation>
-    </message>
-    <message>
-        <source>Look up selected word or source (Jisho)</source>
-        <translation>Seçili kelimeyi veya kaynağı ara (Jisho)</translation>
     </message>
     <message>
         <source>Manual · </source>
@@ -1960,10 +1943,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Select hook thread (click ●/○ to multi-select)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Selected input mode</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2022,10 +2001,6 @@
     <message>
         <source>The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again.</source>
         <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Threads (</source>
-        <translation>İş parçacıkları (</translation>
     </message>
     <message>
         <source>Total</source>
@@ -2091,6 +2066,31 @@
         <source>window</source>
         <translation>pencere</translation>
     </message>
+    <message>
+        <source>Clear extra regions: </source>
+        <translation>Ek bölgeleri temizle: </translation>
+    </message>
+    <message>
+        <source>Edit translation and save TM override</source>
+        <translation>Çeviriyi düzenle</translation>
+    </message>
+    <message>
+        <source>Look up selected word or source in Jisho</source>
+        <translation>Seçili kelimeyi veya kaynağı ara</translation>
+    </message>
+    <message>
+        <source>
+Click to copy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Threads: </source>
+        <translation>İş parçacıkları: </translation>
+    </message>
+    <message>
+        <source>Select hook thread; click ●/○ to multi-select</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DiagnosticsPage</name>
@@ -2108,10 +2108,6 @@
     </message>
     <message>
         <source> hits / </source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source> key(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2181,10 +2177,6 @@
     <message>
         <source>Disabled</source>
         <translation>Devre dışı</translation>
-    </message>
-    <message>
-        <source>Draft provider instances (including disabled) — testing uses the current settings draft.</source>
-        <translation>Taslak sağlayıcı örnekleri (devre dışı olanlar dahil) — test etme geçerli ayar taslağını kullanır.</translation>
     </message>
     <message>
         <source>Draft unsaved</source>
@@ -2302,13 +2294,21 @@
         <source>Unavailable</source>
         <translation>Kullanılamıyor</translation>
     </message>
+    <message>
+        <source> key</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draft provider instances including disabled — testing uses the current settings draft.</source>
+        <translation>Taslak sağlayıcı örnekleri — test etme geçerli ayar taslağını kullanır.</translation>
+    </message>
 </context>
 <context>
     <name>DictionaryPanel</name>
-    <message>
-        <source> Yomitan dictionary file(s)</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message>
         <source> entries</source>
         <translation type="unfinished"></translation>
@@ -2378,10 +2378,6 @@
         <translation>Japonca belirteçler ve furigana</translation>
     </message>
     <message>
-        <source>Jisho (online)</source>
-        <translation>Jisho (çevrimiçi)</translation>
-    </message>
-    <message>
         <source>Look up</source>
         <translation>Ara</translation>
     </message>
@@ -2441,6 +2437,14 @@
         <source>Yomitan</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Jisho online</source>
+        <translation>Jisho</translation>
+    </message>
+    <message>
+        <source> Yomitan dictionary files</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>GeneralSettings</name>
@@ -2450,10 +2454,6 @@
     </message>
     <message>
         <source> found</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source> imported dictionary file(s)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2515,10 +2515,6 @@
     <message>
         <source>Anki note type</source>
         <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Anki note type (model) name</source>
-        <translation>Anki not türü (model) adı</translation>
     </message>
     <message>
         <source>Anki tags</source>
@@ -2641,10 +2637,6 @@
         <translation>İndir</translation>
     </message>
     <message>
-        <source>Download, import, or remove local Piper .onnx voices (XDG data folder)</source>
-        <translation>Yerel Piper .onnx seslerini indir, içe aktar veya kaldır (XDG veri klasörü)</translation>
-    </message>
-    <message>
         <source>Downloading…</source>
         <translation>İndiriliyor…</translation>
     </message>
@@ -2745,10 +2737,6 @@
         <translation>Japonca belirteçler ve furigana</translation>
     </message>
     <message>
-        <source>Jisho (online)</source>
-        <translation>Jisho (çevrimiçi)</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>Dil</translation>
     </message>
@@ -2827,10 +2815,6 @@
     <message>
         <source>Open in the background</source>
         <translation>Arka planda aç</translation>
-    </message>
-    <message>
-        <source>Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)</source>
-        <translation>İsteğe bağlı özel EDICT/JMdict dosyası veya veri dizini (boşsa XDG veri klasörü kullanılır)</translation>
     </message>
     <message>
         <source>Optional fugashi tokenizer not installed; tokens are disabled</source>
@@ -2945,10 +2929,6 @@
         <translation>Konuşuyor…</translation>
     </message>
     <message>
-        <source>Speech (TTS)</source>
-        <translation>Konuşma (TTS)</translation>
-    </message>
-    <message>
         <source>Speech rate</source>
         <translation>Konuşma hızı</translation>
     </message>
@@ -3021,16 +3001,8 @@
         <translation>Ses</translation>
     </message>
     <message>
-        <source>Voice id or .onnx URL (e.g. en_US-lessac-medium)</source>
-        <translation>Ses kimliği veya .onnx URL'si (örn. en_US-lessac-medium)</translation>
-    </message>
-    <message>
         <source>What the extra field receives</source>
         <translation>Ekstra alanın alacağı içerik</translation>
-    </message>
-    <message>
-        <source>Words per minute (eSpeak / Piper · edge-tts percent)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Yomitan imported</source>
@@ -3047,6 +3019,38 @@
     <message>
         <source>eSpeak voice, spd-say voice, Piper ONNX path, or edge-tts voice</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Jisho online</source>
+        <translation>Jisho</translation>
+    </message>
+    <message>
+        <source>Custom EDICT/JMdict file or data directory. Empty uses the XDG data folder.</source>
+        <translation>İsteğe bağlı özel EDICT/JMdict dosyası veya veri dizini</translation>
+    </message>
+    <message>
+        <source> imported dictionary files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speech TTS</source>
+        <translation>Konuşma</translation>
+    </message>
+    <message>
+        <source>Words per minute for eSpeak and Piper; percent for edge-tts</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Download, import, or remove local Piper .onnx voices in the XDG data folder</source>
+        <translation>Yerel Piper .onnx seslerini indir, içe aktar veya kaldır</translation>
+    </message>
+    <message>
+        <source>Voice id or .onnx URL, e.g. en_US-lessac-medium</source>
+        <translation>Ses kimliği veya .onnx URL'si</translation>
+    </message>
+    <message>
+        <source>Anki note type name</source>
+        <translation>Anki not türü adı</translation>
     </message>
 </context>
 <context>
@@ -3326,10 +3330,6 @@
         <translation>Geçmişte ara</translation>
     </message>
     <message>
-        <source>Search source or translation… (Ctrl+F)</source>
-        <translation>Kaynak veya çeviride ara… (Ctrl+F)</translation>
-    </message>
-    <message>
         <source>Search the transcript or select a line to copy it.</source>
         <translation>Dökümde arayın veya kopyalamak için bir satır seçin.</translation>
     </message>
@@ -3373,6 +3373,10 @@
         <source>ocr</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Search source or translation… Ctrl+F</source>
+        <translation>Kaynak veya çeviride ara…</translation>
+    </message>
 </context>
 <context>
     <name>HotkeyField</name>
@@ -3396,16 +3400,8 @@
 <context>
     <name>HotkeySettings</name>
     <message>
-        <source>) system-wide · shows a compositor dialog the first time</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Adjust the live overlay font size and position without leaving the game view. Also available in Console → More actions and the command palette.</source>
         <translation>Oyun görünümünden ayrılmadan canlı kaplama yazı boyutunu ve konumunu ayarlayın. Konsol → Daha fazla eylem ve komut paletinde de bulunur.</translation>
-    </message>
-    <message>
-        <source>Binds the Capture / trigger shortcut (</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Capture / trigger</source>
@@ -3450,10 +3446,6 @@
     <message>
         <source>Minimize window</source>
         <translation>Pencereyi simge durumuna getir</translation>
-    </message>
-    <message>
-        <source>OCR the selected region (also bound globally when portal shortcut is enabled)</source>
-        <translation>Seçilen bölgeyi OCR'la (portal kısayolu etkinken genel olarak da bağlanır)</translation>
     </message>
     <message>
         <source>Overlay quick controls</source>
@@ -3518,6 +3510,18 @@
     <message>
         <source>none</source>
         <translation>yok</translation>
+    </message>
+    <message>
+        <source>OCR the selected region. Also bound globally when portal shortcut is enabled.</source>
+        <translation>Seçilen bölgeyi OCR'la</translation>
+    </message>
+    <message>
+        <source>Binds the Capture / trigger shortcut </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> system-wide · shows a compositor dialog the first time</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -3837,10 +3841,6 @@
 <context>
     <name>LanguageChip</name>
     <message>
-        <source>Change languages (</source>
-        <translation>Dilleri değiştir (</translation>
-    </message>
-    <message>
         <source>Change languages: </source>
         <translation>Dilleri değiştir: </translation>
     </message>
@@ -3874,14 +3874,6 @@
 <context>
     <name>OcrSettings</name>
     <message>
-        <source>Auto picks by source language: v5 multilingual for Japanese/Chinese (reads kana the bundled model drops), korean for Korean (no other model in the family reads hangul), english keeps word spaces. v6-small / v6-medium / v5-server are high-precision tiers; or set a custom .onnx path</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines (ocrspace, gvision) send captures over the network — pair them with manual OCR or a slow interval, not the fast poll loop (OCR.space free tier allows 500/day)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Availability</source>
         <translation>Kullanılabilirlik</translation>
     </message>
@@ -3896,10 +3888,6 @@
     <message>
         <source>Cloud Vision enabled; stored in config.json</source>
         <translation>Cloud Vision etkin; config.json içinde saklanır</translation>
-    </message>
-    <message>
-        <source>Collapses repeated substrings (keeps numbers like 1000 and ellipses intact)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Color filter</source>
@@ -3934,10 +3922,6 @@
         <translation>Özel .onnx tanıma modelinin tam yolu</translation>
     </message>
     <message>
-        <source>GPU inference (CUDA)</source>
-        <translation>GPU çıkarımı (CUDA)</translation>
-    </message>
-    <message>
         <source>Google Cloud Vision key</source>
         <translation>Google Cloud Vision anahtarı</translation>
     </message>
@@ -3962,10 +3946,6 @@
         <translation>Unicode'u normalleştir</translation>
     </message>
     <message>
-        <source>Normalize Unicode (NFKC)</source>
-        <translation>Unicode'u normalleştir (NFKC)</translation>
-    </message>
-    <message>
         <source>Normalizes full-width Latin and collapses extra spaces</source>
         <translation>Tam genişlikli Latin harflerini normalleştirir ve fazla boşlukları daraltır</translation>
     </message>
@@ -3984,10 +3964,6 @@
     <message>
         <source>Pre-translation replace rules</source>
         <translation>Çeviri öncesi değiştirme kuralları</translation>
-    </message>
-    <message>
-        <source>Pre-translation replace rules (one 'find =&gt; replace' per line, prefix 're:' for regex)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>RapidOCR is the primary engine; MangaOCR is a Japanese fallback</source>
@@ -4038,11 +4014,35 @@
         <translation>RapidOCR ve MangaOCR için CUDA kullanır; kullanılamadığında otomatik CPU'ya döner</translation>
     </message>
     <message>
-        <source>Vertical text (RTL)</source>
-        <translation>Dikey metin (sağdan sola)</translation>
+        <source>e.g.  l'm =&gt; I'm</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>e.g.  l'm =&gt; I'm</source>
+        <source>Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines ocrspace and gvision send captures over the network; use manual OCR or a slow interval. OCR.space free tier allows 500/day</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>GPU inference CUDA</source>
+        <translation>GPU çıkarımı</translation>
+    </message>
+    <message>
+        <source>Auto picks by source language: v5 multilingual for Japanese and Chinese, korean for Korean, english keeps word spaces. v6-small, v6-medium, and v5-server are high-precision tiers; or set a custom .onnx path</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical text RTL</source>
+        <translation>Dikey metin</translation>
+    </message>
+    <message>
+        <source>Normalize Unicode NFKC</source>
+        <translation>Unicode'u normalleştir</translation>
+    </message>
+    <message>
+        <source>Collapses repeated substrings while keeping numbers like 1000 and ellipses intact</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pre-translation replace rules: one find =&gt; replace per line; prefix re: for regex</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4051,10 +4051,6 @@
     <message>
         <source> of </source>
         <translation> / </translation>
-    </message>
-    <message>
-        <source> provider(s)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source> through the GlobalShortcuts portal or X11 so it works while the game has focus.</source>
@@ -4066,14 +4062,6 @@
     </message>
     <message>
         <source> · required</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>) and used by the worker immediately.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Applied to the active profile (</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -4364,6 +4352,22 @@
         <source>the capture shortcut</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source> provider</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> providers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Applied to the active profile </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> and used by the worker immediately.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>OverlayQuickControls</name>
@@ -4551,10 +4555,6 @@
         <translation>Tüm plakayı sürükleyin; sayılar eşit kalır</translation>
     </message>
     <message>
-        <source>Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)</source>
-        <translation>Yakalama bölgesinin çevresine kenarlar çiz (yalnızca ekran bölgeleri — sabitlenmiş pencerenin ekranda konumu yoktur)</translation>
-    </message>
-    <message>
         <source>Draw translations directly over original game text instead of a subtitle bar</source>
         <translation>Çevirileri altyazı çubuğu yerine doğrudan orijinal oyun metninin üzerine çiz</translation>
     </message>
@@ -4573,10 +4573,6 @@
     <message>
         <source>Empty means #cba6f7</source>
         <translation>Boşsa #cba6f7 anlamına gelir</translation>
-    </message>
-    <message>
-        <source>Empty uses dark Mocha subtitle defaults (#RRGGBB)</source>
-        <translation>Boşsa koyu Mocha altyazı varsayılanlarını kullanır (#RRGGBB)</translation>
     </message>
     <message>
         <source>Empty uses the UI font</source>
@@ -4645,10 +4641,6 @@
     <message>
         <source>Horizontal × vertical</source>
         <translation>Yatay × dikey</translation>
-    </message>
-    <message>
-        <source>In-Place (In-Game)</source>
-        <translation>Yerinde (Oyun İçi)</translation>
     </message>
     <message>
         <source>In-place</source>
@@ -4721,10 +4713,6 @@
     <message>
         <source>Offset Y</source>
         <translation>Y kayması</translation>
-    </message>
-    <message>
-        <source>Only used with Manual anchor (other anchors center horizontally)</source>
-        <translation>Yalnızca Elle bağlantı noktasıyla kullanılır (diğer bağlantılar yatayda ortalar)</translation>
     </message>
     <message>
         <source>Original line in bilingual mode</source>
@@ -4906,13 +4894,25 @@
         <source>Where the subtitle sits relative to the region</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>In-Place</source>
+        <translation>Yerinde</translation>
+    </message>
+    <message>
+        <source>Only used with Manual anchor; other anchors center horizontally</source>
+        <translation>Yalnızca Elle bağlantı noktasıyla kullanılır</translation>
+    </message>
+    <message>
+        <source>Empty uses dark Mocha subtitle defaults as #RRGGBB</source>
+        <translation>Boşsa koyu Mocha altyazı varsayılanlarını kullanır</translation>
+    </message>
+    <message>
+        <source>Draw edges around the capture region. Screen regions only; a pinned window has no on-screen position.</source>
+        <translation>Yakalama bölgesinin çevresine kenarlar çiz</translation>
+    </message>
 </context>
 <context>
     <name>ProfileBasicsCard</name>
-    <message>
-        <source> (px)</source>
-        <translation type="unfinished"></translation>
-    </message>
     <message>
         <source> extra</source>
         <translation type="unfinished"></translation>
@@ -4948,10 +4948,6 @@
     <message>
         <source>Language shown on the overlay</source>
         <translation>Kaplamada gösterilen dil</translation>
-    </message>
-    <message>
-        <source>Milliseconds between captures (Periodic mode, or Analysis without pinned portal)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Milliseconds between frame checks in analysis and trigger modes</source>
@@ -5002,10 +4998,6 @@
         <translation>Sabitlenme yoklaması</translation>
     </message>
     <message>
-        <source>Skip results within this edit distance of the last line (0 = off)</source>
-        <translation>Son satıra bu düzenleme mesafesindeki sonuçları atla (0 = kapalı)</translation>
-    </message>
-    <message>
         <source>Source language</source>
         <translation>Kaynak dil</translation>
     </message>
@@ -5049,23 +5041,23 @@
         <source>Y</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source> px</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Milliseconds between captures in periodic mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skip results within this edit distance of the last line; 0 disables</source>
+        <translation>Son satıra bu düzenleme mesafesindeki sonuçları atla</translation>
+    </message>
 </context>
 <context>
     <name>ProfileHookCard</name>
     <message>
         <source> threads</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>(no text yet)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>) — click to fill Game exe</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Add H/R/E code live (e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5137,10 +5129,6 @@
         <translation>Kanca motoru kurulumu</translation>
     </message>
     <message>
-        <source>Hook threads (</source>
-        <translation>Kanca iş parçacıkları (</translation>
-    </message>
-    <message>
         <source>Hook: </source>
         <translation>Kanca: </translation>
     </message>
@@ -5151,10 +5139,6 @@
     <message>
         <source>Install bundled bridge</source>
         <translation>Paketli köprüyü yükle</translation>
-    </message>
-    <message>
-        <source>Listen (LD_PRELOAD)</source>
-        <translation>Dinle (LD_PRELOAD)</translation>
     </message>
     <message>
         <source>LunaHook missing:
@@ -5188,10 +5172,6 @@
     <message>
         <source>Revalidate</source>
         <translation>Yeniden doğrula</translation>
-    </message>
-    <message>
-        <source>Running processes (</source>
-        <translation>Çalışan süreçler (</translation>
     </message>
     <message>
         <source>Save game info</source>
@@ -5235,12 +5215,36 @@
         <translation>Oyundan diyalog metni bekleniyor…</translation>
     </message>
     <message>
-        <source>Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits).</source>
-        <translation>Süreçleri izle ve Game exe eşleşen bir profile geç (bu profilde kaydedilmemiş değişiklikler varken atlar).</translation>
-    </message>
-    <message>
         <source>game.exe, binary name, or PID</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Listen LD_PRELOAD</source>
+        <translation>Dinle</translation>
+    </message>
+    <message>
+        <source>Running processes: </source>
+        <translation>Çalışan süreçler: </translation>
+    </message>
+    <message>
+        <source> — click to fill Game exe</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hook threads: </source>
+        <translation>Kanca iş parçacıkları: </translation>
+    </message>
+    <message>
+        <source>No text yet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add H/R/E code live, e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Watch processes and switch to a matching profile. Skips while this profile has unsaved edits.</source>
+        <translation>Süreçleri izle ve Game exe eşleşen bir profile geç.</translation>
     </message>
 </context>
 <context>
@@ -5298,8 +5302,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Vertical text (RTL)</source>
-        <translation>Dikey metin (sağdan sola)</translation>
+        <source>Vertical text RTL</source>
+        <translation>Dikey metin</translation>
     </message>
 </context>
 <context>
@@ -5555,10 +5559,6 @@
         <translation>API anahtarı</translation>
     </message>
     <message>
-        <source>API keys (rotated in order)</source>
-        <translation>API anahtarları (sırayla döndürülür)</translation>
-    </message>
-    <message>
         <source>Add key</source>
         <translation>Anahtar ekle</translation>
     </message>
@@ -5643,10 +5643,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Optional fallback when Auto (e.g. Japanese)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Optional model passed to the plugin</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5706,6 +5702,14 @@
         <source>num_predict</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Optional fallback for Auto, e.g. Japanese</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>API keys, rotated in order</source>
+        <translation>API anahtarları</translation>
+    </message>
 </context>
 <context>
     <name>QuickTranslatePanel</name>
@@ -5728,10 +5732,6 @@
     <message>
         <source>Ctrl+Enter translate · Esc close</source>
         <translation>Ctrl+Enter çevir · Esc kapat</translation>
-    </message>
-    <message>
-        <source>Drop a text/subtitle file (.txt .md .json .lrc .srt .vtt .ass) or image here</source>
-        <translation>Buraya bir metin/altyazı dosyası (.txt .md .json .lrc .srt .vtt .ass) veya görsel bırakın</translation>
     </message>
     <message>
         <source>File…</source>
@@ -5802,8 +5802,12 @@
         <translation>Çeviri sonucu</translation>
     </message>
     <message>
-        <source>Type or paste text (or select a passage and press Translate)…</source>
-        <translation>Metin yazın veya yapıştırın (ya da bir parça seçip Çevir'e basın)…</translation>
+        <source>Type or paste text, or select a passage and press Translate…</source>
+        <translation>Metin yazın veya yapıştırın…</translation>
+    </message>
+    <message>
+        <source>Drop a text/subtitle file or image here</source>
+        <translation>Buraya bir metin/altyazı dosyası veya görsel bırakın</translation>
     </message>
 </context>
 <context>
@@ -6025,10 +6029,6 @@
         <translation>Uygula</translation>
     </message>
     <message>
-        <source>Argos Translate (offline)</source>
-        <translation>Argos Translate (çevrimdışı)</translation>
-    </message>
-    <message>
         <source>Argos Translate is an optional offline provider.</source>
         <translation>Argos Translate isteğe bağlı bir çevrimdışı sağlayıcıdır.</translation>
     </message>
@@ -6161,10 +6161,6 @@
         <translation>Kaynak dili OCR metninden tahmin et</translation>
     </message>
     <message>
-        <source>In-Place (In-Game) Display</source>
-        <translation>Yerinde (Oyun İçi) Görüntü</translation>
-    </message>
-    <message>
         <source>In-place blending &amp; font matching</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6203,10 +6199,6 @@
     <message>
         <source>Memory </source>
         <translation>Bellek </translation>
-    </message>
-    <message>
-        <source>Name (optional)</source>
-        <translation>Ad (isteğe bağlı)</translation>
     </message>
     <message>
         <source>No Argos language pairs installed yet. Pick a source and target language and install a pair.</source>
@@ -6313,10 +6305,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Sent to LLM translators (global fallback for all LLM instances)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Source = Target</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6354,6 +6342,22 @@
     </message>
     <message>
         <source>Working…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>In-Place Display</source>
+        <translation>Yerinde Görüntü</translation>
+    </message>
+    <message>
+        <source>Name, optional</source>
+        <translation>Ad</translation>
+    </message>
+    <message>
+        <source>Argos Translate offline</source>
+        <translation>Argos Translate</translation>
+    </message>
+    <message>
+        <source>Sent to LLM translators as a global fallback for all LLM instances</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

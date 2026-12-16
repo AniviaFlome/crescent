@@ -212,7 +212,7 @@ def test_provider_instance_draft_save_revert_and_secrets(
         assert "local-ollama" in ctrl.activeChainText
 
         diagnostics = ctrl.diagnosticsReport
-        assert "Active chain (applied)" in diagnostics
+        assert "Active chain" in diagnostics
         assert "work-llm" in diagnostics
         assert "Translation cache:" in diagnostics
         for secret in ("backup-secret", "key-one", "key-two"):
@@ -720,7 +720,7 @@ def test_active_chain_and_provider_warnings_in_controller_diagnostics(
         assert "work-llm" in ctrl.activeChainText
 
         diag = ctrl.diagnosticsReport
-        assert "Active chain (applied)" in diag
+        assert "Active chain" in diag
         assert "1. google" in diag
         assert "2. work-llm" in diag
         assert "Provider migration/fallback warnings" in diag
@@ -738,7 +738,7 @@ def test_active_chain_and_provider_warnings_in_controller_diagnostics(
         assert ctrl.settings.dirty
         assert ctrl.activeChain[1]["model"] == "gpt-x"
         ctrl.refreshDiagnostics()
-        assert "Settings draft: unsaved changes (not applied)" in ctrl.diagnosticsReport
+        assert "Settings draft: unsaved changes; not applied" in ctrl.diagnosticsReport
         assert "draft-model" not in ctrl.activeChainText
 
         ctrl.providerCheckRequested.disconnect()

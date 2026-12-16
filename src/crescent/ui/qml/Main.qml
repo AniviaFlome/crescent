@@ -53,10 +53,10 @@ ApplicationWindow {
             Layout.fillWidth: true
         }
 
-        // Pages are loaded lazily on first visit and then kept alive (cached)
+ // Pages are loaded lazily on first visit and then kept alive
         // so high-frequency state/model updates never re-create or reload QML
         // page subtrees. The initial page still loads synchronously.
-        // `active` is driven imperatively (not bound to Loader.status) to
+ // `active` is driven imperatively to
         // avoid a QML binding loop warning.
         component CachedPageLoader: Loader {
             property int page: 0
@@ -141,7 +141,7 @@ ApplicationWindow {
         target: App
         function onToastRequested(message) { toastHost.show(message) }
         function onMinimizeRequested() {
-            // Tray hide is compositor-independent. showMinimized() is only
+ // Tray hide is compositor-independent. showMinimized is only
             // the fallback when no StatusNotifierWatcher is running.
             if (App.trayAvailable)
                 window.hide()

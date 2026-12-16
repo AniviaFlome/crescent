@@ -1,15 +1,14 @@
-"""Frida JS agents for Unity (il2cpp/mono) string capture.
+"""Frida JS agents for Unity string capture.
 
 Attach-only: no game files are patched. Target the Proton process
-(e.g. the Ace Attorney Trilogy Unity player) by PID or name.
+ by PID or name.
 
 These are starting templates, not per-game signatures:
-- il2cpp: intercepts il2cpp_string_new (UTF-16 payload pointer)
-- mono: intercepts mono_string_new (MonoString payload)
-- tmp: placeholder pattern for TextMeshPro-style SetText(string)
+- il2cpp: intercepts il2cpp_string_new
+- mono: intercepts mono_string_new
+- tmp: placeholder pattern for TextMeshPro-style SetText
 
-Payloads are length-capped and filtered (CJK/latin heuristic happens
-in Python, see frida_backend).
+Payloads are length-capped and filtered.
 """
 from __future__ import annotations
 

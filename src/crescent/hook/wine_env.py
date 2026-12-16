@@ -1,10 +1,10 @@
 """Linux /proc inspector and Wine/Proton prefix bridge helper. Stdlib only.
 
 Inspects running processes via /proc/<pid>/{comm,cmdline,exe,environ,maps} to:
-- Classify native ELF vs Wine (32/64) vs Steam Proton (32/64) processes
+- Classify native ELF vs Wine vs Steam Proton processes
 - Detect PE32 vs PE32+ bitness directly from the game's .exe COFF header
-- Detect game engine hints (Unity IL2CPP/Mono, Ren'Py, RPG Maker/NW.js, Godot, Pango, SDL_ttf)
-- Discover Steam pressure-vessel containers (steam-runtime-launch-client)
+- Detect game engine hints
+- Discover Steam pressure-vessel containers
 - Build in-prefix launch commands for LunaHook / TextractorCLI
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ _ENGINE_MAP_HINTS: tuple[tuple[str, str], ...] = (
 
 
 def parse_pe_arch(path: Path | str) -> int | None:
-    """Return 32 for PE32 (x86), 64 for PE32+ (x86_64), or None if not a PE file."""
+    """Return 32 for PE32, 64 for PE32+, or None if not a PE file."""
     try:
         p = Path(path)
         with p.open("rb") as f:
@@ -61,7 +61,7 @@ def parse_pe_arch(path: Path | str) -> int | None:
 
 
 def resolve_wine_path(win_path: str, wine_prefix: str = "") -> Path | None:
-    """Resolve a Windows path (Z:\\... or C:\\...) to a Linux path."""
+    """Resolve a Windows path to a Linux path."""
     raw = (win_path or "").strip().strip('"').strip("'")
     if not raw:
         return None
@@ -329,7 +329,7 @@ def build_in_prefix_command(
     env_override: dict[str, str] | None = None,
     use_pressure_vessel: bool | None = None,
 ) -> tuple[list[str], dict[str, str]]:
-    """Build (argv, env) to run a Windows .exe inside `proc`'s Wine/Proton prefix."""
+    """Build to run a Windows.exe inside `proc`'s Wine/Proton prefix."""
     env = dict(os.environ)
     env["WINEDEBUG"] = "-all"
     prefix = (wine_prefix_override or proc.wine_prefix or "").strip()
@@ -411,7 +411,7 @@ def _find_first(roots: list[Path], rel_paths: tuple[str, ...]) -> str:
 
 
 def discover_wine_engines(lunahook_dir: str = "", textractor_dir: str = "") -> dict:
-    """Locate LunaHook (Host/Hook DLLs + bridge) and TextractorCLI binaries."""
+    """Locate LunaHook and TextractorCLI binaries."""
     luna_roots = _engine_search_roots(lunahook_dir, "lunahook")
     tr_roots = _engine_search_roots(textractor_dir, "textractor")
     return {

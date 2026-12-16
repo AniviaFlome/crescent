@@ -37,10 +37,10 @@ Card {
                         SettingRow {
                             resetKey: "ocr_vertical_text"
                             resetTarget: "profile"
-                            label: qsTr("Vertical text (RTL)")
+                            label: qsTr("Vertical text RTL")
                             AppSwitch {
                                 id: profileVertSwitch
-                                Accessible.name: qsTr("Vertical text (RTL)")
+                                Accessible.name: qsTr("Vertical text RTL")
                                 function syncChecked() { checked = !!App.profileEditor.effectiveValues.ocr_vertical_text }
                                 Component.onCompleted: syncChecked()
                                 Connections {

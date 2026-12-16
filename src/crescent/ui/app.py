@@ -31,10 +31,9 @@ def _qpa_platforms(env) -> list[str]:
 def _wayland_socket_ready(env) -> bool:
     """True when WAYLAND_DISPLAY points at a live, listening Wayland socket.
 
-    A missing or stale socket file (e.g. a crashed compositor or leaked
-    WAYLAND_DISPLAY from another session) must not make the app believe it is
-    running on Wayland.  A filesystem socket inode alone is not enough: we
-    attempt a short non-destructive connect-and-close probe.  If no runtime
+    A missing or stale socket file must not make the app believe it is
+    running on Wayland. A filesystem socket inode alone is not enough: we
+    attempt a short non-destructive connect-and-close probe. If no runtime
     dir is present we cannot inspect the path, so preserve the historical
     heuristic and trust the variable.
     """
@@ -62,7 +61,7 @@ def _wayland_socket_ready(env) -> bool:
 
 
 def _x11_extension_flags(display: str) -> tuple[bool, bool, bool] | None:
-    """Return (glx, dri2, dri3) advertised by an X display, or None."""
+    """Return advertised by an X display, or None."""
     try:
         import ctypes
         import ctypes.util
@@ -118,16 +117,16 @@ def _x11_extensions_are_software_only(
     glx, dri2, dri3 = flags
     if not glx:
         return True
-    # Xvfb/Xdummy advertise GLX (often software-only GLX) but do not expose
+    # Xvfb/Xdummy advertise GLX but do not expose
     # DRI2/DRI3 kernel-backed acceleration.
     return not (dri2 or dri3)
 
 
 def _x11_display_is_software_only(env=None) -> bool:
-    """Detect virtual/no-GPU X11 displays (Xvfb/Xdummy, no DRI acceleration).
+    """Detect virtual/no-GPU X11 displays.
 
     Qt 6.10's GLX integration aborts the process when an X server has GLX but
-    no matching FBConfig (a common Xvfb workspace setup).  On such displays
+    no matching FBConfig. On such displays
     the software Qt Quick backend is the only safe choice.  Returns False for
     real hardware X11/Wayland sessions and for unreadable/absent displays so
     normal GPU/RHI behavior is unchanged.
@@ -174,10 +173,9 @@ def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
     """Choose the Qt Quick scene-graph backend for the current environment.
 
     Returns ``"software"`` when software rendering should be used, or ``None``
-    to leave Qt's GPU/RHI default untouched.  Hardware RHI is the default for
+    to leave Qt's GPU/RHI default untouched. Hardware RHI is the default for
     normal GUI sessions; offscreen/CI/headless sessions stay deterministic
-    with software rendering.  An explicit ``CRESCENT_RENDER_BACKEND`` (or an
-    already-exported ``QT_QUICK_BACKEND``) wins over every heuristic.
+    with software rendering. An explicit ``CRESCENT_RENDER_BACKEND`` wins over every heuristic.
     """
     env = os.environ if env is None else env
     override = str(env.get(RENDER_BACKEND_ENV) or "").strip().lower()
@@ -212,8 +210,7 @@ def apply_render_environment(env=None, *, headless: bool = False) -> str | None:
     """Apply :func:`select_quick_backend` to the process environment.
 
     Only sets ``QT_QUICK_BACKEND`` when software rendering is selected and no
-    explicit value was already provided.  Returns the selected backend
-    (``"software"`` or ``None`` for Qt's GPU/RHI default).
+    explicit value was already provided. Returns the selected backend or None.
     """
     env = os.environ if env is None else env
     platforms = _qpa_platforms(env)
@@ -257,7 +254,7 @@ def _desktop_exec() -> str:
     which = shutil.which("crescent")
     if which:
         return f'"{which}"' if " " in which else which
-    # Nix/installed wrapper invoked directly (e.g. ./result/bin/crescent).
+    # Nix/installed wrapper invoked directly.
     argv0 = (sys.argv[0] if sys.argv else "").strip()
     if argv0 and not argv0.endswith(".py"):
         cand = Path(argv0)
@@ -281,7 +278,7 @@ def _desktop_entry_text(exec_cmd: str | None = None) -> str:
         "Type=Application\n"
         "Name=Crescent\n"
         "GenericName=Game Translator\n"
-        "Comment=Linux LunaTranslator alternative (OCR-first)\n"
+        "Comment=Linux LunaTranslator alternative\n"
         f"Exec={exe}\n"
         "Icon=crescent\n"
         "Terminal=false\n"
@@ -324,7 +321,7 @@ def _ensure_user_desktop_file() -> None:
     """Install a user desktop entry only when no packaged entry exists.
 
     xdg-desktop-portal resolves app ids through a host-visible .desktop file.
-    Package installs (Nix, Flatpak, distro packages) already ship the shared
+    Package installs already ship the shared
     entry; in that case we must not shadow it with a hand-written user file.
     Dev checkouts and loose launches still get an owned entry so portal
     registration works. Foreign user entries are never clobbered.
@@ -395,8 +392,7 @@ def _install_quit_signals(app) -> None:
     the C-level handler write a byte that a QSocketNotifier picks up, so the
     signal wakes the loop and Python code runs for real.
 
-    A second signal force-exits (a hung worker/portal teardown must not trap
-    the user), and a watchdog does the same if the graceful path stalls.
+    A second signal force-exits, and a watchdog does the same if the graceful path stalls.
     """
     import signal
     try:
@@ -460,7 +456,7 @@ def _install_quit_signals(app) -> None:
 
 
 # A first GUI instance binds its IPC socket before controller.start(), which
-# can take seconds (overlay startup, portal waits).  A second launch finding
+# can take seconds. A second launch finding
 # that live socket should retry activation through this bounded grace instead
 # of taking over the path or launching a duplicate GUI.
 IPC_ACTIVATE_GRACE_SECONDS = 5.0
@@ -513,16 +509,11 @@ def _report_ipc_startup_failure() -> None:
 
 
 def _start_ipc_for_gui(controller, app) -> tuple[object | None, bool | int]:
-    """Bind GUI single-instance IPC; return ``(ipc_server, should_exit)``.
+    """Bind GUI single-instance IPC and return ``ipc_server, should_exit``.
 
-    A live peer (including a first instance still inside ``controller.start()``
-    and therefore not yet serving its Qt event loop) gets a bounded activation
-    retry and ``should_exit=True`` (exit 0) instead of launching a duplicate
-    GUI. If activation fails, the socket is re-probed by retrying startup once:
-    a dead peer's stale/gone socket is reclaimed and startup continues, while
-    a still-live but unresponsive peer returns an explicit nonzero exit status
-    rather than silently exiting success. Other startup failures (foreign path,
-    permissions) keep the prior fallback.
+    A live peer gets a bounded activation retry and ``should_exit=True``
+    instead of launching a duplicate GUI. A dead peer's socket is reclaimed;
+    an unresponsive peer returns a nonzero exit status.
     """
     from ..ipc import IpcServer, send_command
 
@@ -598,7 +589,7 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
     apply_render_environment(headless=not gui_mode)
 
-    # Structured rotating file logging (task 1.2)
+    # Structured rotating file logging
     try:
         setup_logging()
         install_exception_hooks()

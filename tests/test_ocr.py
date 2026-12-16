@@ -96,7 +96,7 @@ def test_rapid_engine_defaults_skip_classifier():
     eng = RapidOcrEngine()
     assert eng.use_cls is False
     # Capped by default: ORT's spinning pool loses to contention past a
-    # few cores (measured 2-4x slower pinned at all 16 cores).
+    # few cores.
     assert 1 <= eng.intra_op_num_threads <= 4
     assert eng.det_limit_type == "max"
     assert eng.det_limit_side_len == 960
@@ -211,7 +211,7 @@ def test_select_preset_mapping():
     assert select_preset("", "Japanese") == "v5"
     assert select_preset("", "Chinese (Simplified)") == "v5"
     assert select_preset("", "Chinese (Traditional)") == "v5"
-    # Only the dedicated korean model reads hangul (v5/v6 measure ~0).
+    # Only the dedicated korean model reads hangul.
     assert select_preset("", "Korean") == "korean"
     assert select_preset("bundled", "English") == "bundled"
     assert select_preset("bundled", "Japanese") == "bundled"

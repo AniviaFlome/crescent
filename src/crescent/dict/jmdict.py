@@ -1,18 +1,16 @@
 """Offline JMdict / EDICT dictionary cache, parser and search index.
 
-The dictionary is downloaded once into an XDG data directory (or a custom
-path), validated, then converted into a compact JSON index. Every failure —
+The dictionary is downloaded once into an XDG data directory, validated, then converted into a compact JSON index. Every failure —
 offline, truncated download, checksum mismatch, malformed XML/JSON — is
 fail-soft and never raises at the API boundary.
 
 Supported inputs:
-* EDICT / EDICT2 text (``word [reading] /meaning/.../``)
-* JMdict XML (plain or gzip-compressed; safe stdlib ``ElementTree`` parsing
-  with a tolerant fallback for malformed/entity-heavy documents)
-* JMdict simplified JSON (``{"words": [...]}`` or a bare entry list)
+* EDICT / EDICT2 text
+* JMdict XML
+* JMdict simplified JSON
 
 Downloads and parsing are blocking file/network operations. Callers on the
-GUI thread must run them on a worker thread (the UI worker does).
+GUI thread must run them on a worker thread.
 """
 from __future__ import annotations
 
@@ -73,7 +71,7 @@ def data_dir() -> Path:
 
 
 def cache_dir() -> Path:
-    """XDG cache directory (kept distinct for callers that want raw cache)."""
+    """XDG cache directory."""
     override = (os.environ.get("CRESCENT_DICT_CACHE_DIR") or "").strip()
     if override:
         return Path(override).expanduser()
@@ -134,9 +132,8 @@ _EDICT_HEAD = re.compile(r"^(?P<surface>.*?)\s*\[(?P<reading>[^\]]+)\]\s*$")
 def parse_edict(text: str | bytes) -> list[dict]:
     """Parse standard EDICT / EDICT2 lines into row dictionaries.
 
-    Malformed lines are skipped; Unicode, BOM, CRLF and ``(P)`` priority
-    markers are handled. Output is capped like the online Jisho rows
-    (meanings <= 3, parts <= 2).
+    Malformed lines are skipped; Unicode, BOM, CRLF, and priority markers are
+    handled. Output is capped at three meanings and two parts.
     """
     if isinstance(text, bytes):
         text = text.decode("utf-8", errors="replace")
@@ -172,7 +169,7 @@ def parse_edict(text: str | bytes) -> list[dict]:
             meaning = segment.strip()
             if not meaning:
                 continue
-            # Leading part-of-speech markers like "(n)" or "(v1,vt)".
+            # Leading part-of-speech markers like "" or "".
             while True:
                 pos_match = _EDICT_POS.match(meaning)
                 if not pos_match:
@@ -265,7 +262,7 @@ def parse_jmdict_xml(data: bytes | str) -> list[dict]:
 
     External entities are never fetched. ``IterParse`` returns any complete
     entries parsed before a malformed tail; a tolerant regex fallback covers
-    documents ElementTree rejects outright (e.g. unknown entity references).
+    documents ElementTree rejects outright.
     """
     if isinstance(data, str):
         raw_bytes = data.encode("utf-8", errors="replace")
@@ -275,7 +272,7 @@ def parse_jmdict_xml(data: bytes | str) -> list[dict]:
         text = raw_bytes.decode("utf-8", errors="replace")
     if not raw_bytes or len(raw_bytes) > _SAFE_XML_LIMIT:
         return []
-    # Reject external entity declarations outright (XXE/network fetch).
+    # Reject external entity declarations outright.
     lower = text[:65536].lower()
     if "<!entity" in lower and ("system" in lower or "public" in lower):
         return []
@@ -304,7 +301,7 @@ def parse_jmdict_xml(data: bytes | str) -> list[dict]:
 
 
 def parse_jmdict_json(data: bytes | str | dict | list) -> list[dict]:
-    """Parse simplified JMdict JSON (or a Jisho-like variant). Fail-soft."""
+    """Parse simplified JMdict JSON. Fail-soft."""
     try:
         if isinstance(data, (bytes, bytearray)):
             obj = json.loads(bytes(data).decode("utf-8", errors="replace"))
@@ -546,9 +543,8 @@ class JmdictIndex:
                limit: int = 10) -> list[dict]:
         """Search entries bounded by ``limit``.
 
-        Modes: ``exact`` (word or reading), ``reading`` (reading match),
-        ``prefix`` (word/reading prefix) and ``auto`` (exact word/reading
-        first, then prefixes).
+        Modes: ``exact``, ``reading``,
+        ``prefix`` and ``auto``.
         """
         q = str(query or "").strip()
         if not q:
@@ -670,7 +666,7 @@ class JmdictManager:
             return {}
 
     def status(self, source: str | None = None) -> dict:
-        """Cheap status snapshot (no decompression or parsing)."""
+        """Cheap status snapshot."""
         src = normalize_source(source or self.source)
         raw_path = self.raw_path(src)
         index_path = self.index_path(src)
@@ -884,7 +880,7 @@ class JmdictManager:
                     if not parsed:
                         return {
                             "ok": False,
-                            "error": "Dictionary validation failed (no valid entries)",
+                            "error": "Dictionary validation failed: no valid entries",
                             "entries": 0,
                             "status": self.status(src),
                         }
@@ -984,7 +980,7 @@ class JmdictManager:
                 str(index_path), stat_sig(index_path))
 
     def load(self, source: str | None = None) -> JmdictIndex:
-        """Lazily load the parsed index (or parse raw data) under a lock."""
+        """Lazily load the parsed index under a lock."""
         src = normalize_source(source or self.source)
         with self._lock:
             if self.local_file is not None:
@@ -1072,7 +1068,7 @@ def _chmod_0600(path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Module-level convenience API (lazy, thread-safe cached manager)
+# Module-level convenience API
 # ---------------------------------------------------------------------------
 
 _managers_lock = threading.RLock()
@@ -1095,7 +1091,7 @@ def get_manager(data_dir_path: Path | str | None = None, *,
 
 
 def reset() -> None:
-    """Drop cached managers/indexes (used after tests or path changes)."""
+    """Drop cached managers/indexes."""
     with _managers_lock:
         _managers.clear()
 

@@ -1,4 +1,4 @@
-"""Clipboard text source (Linux: wl-paste / xclip / xsel). Stdlib only."""
+"""Clipboard text source. Stdlib only."""
 from __future__ import annotations
 
 import shutil

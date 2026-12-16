@@ -1,6 +1,6 @@
 """Ollama translators — background-only, never manages install/pull.
 
-Only calls GET /api/tags (probe) and POST /api/generate.
+Only calls GET /api/tags and POST /api/generate.
 Errors are surfaced as TranslateError with actionable text.
 """
 from __future__ import annotations
@@ -59,8 +59,7 @@ def build_translategemma_prompt(text: str, src: str = "Japanese",
     """TranslateGemma's official prompt template.
 
     The model is SFT/RL-tuned on exactly this shape; the two blank lines
-    before the text are part of the spec (wrong formats fall back into
-    chat behavior: multiple candidates, commentary). No context slot
+    before the text are part of the spec. No context slot
     exists in the official template, so previous lines are not supported
     here — unlike the milmmt/generic prompts. Auto source detection is not
     supported by the official template; callers fall back to another engine.
@@ -86,8 +85,7 @@ def build_translategemma_prompt(text: str, src: str = "Japanese",
 
 
 def is_translategemma(model: str) -> bool:
-    """True when an Ollama model name is a TranslateGemma release
-    (translategemma, translategemma:4b/12b/27b, hf.co/... variants)."""
+    """True when an Ollama model name is a TranslateGemma release."""
     return "translategemma" in str(model or "").lower()
 
 
@@ -95,7 +93,7 @@ def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout
     if not model:
         raise TranslateError(
             "no ollama model selected — pick one in Settings → Translation → "
-            "Ollama (or `ollama pull <model>`)")
+            "Ollama or `ollama pull <model>`")
     safe_host = validate_http_url(host, label="ollama host").rstrip("/")
     url = safe_host + "/api/generate"
     body = json.dumps({"model": model, "prompt": prompt, "stream": False,
@@ -162,7 +160,7 @@ class OllamaMilmmtTranslator(Translator):
 
 
 class OllamaGenericTranslator(Translator):
-    """Any other Ollama chat model (qwen, llama, sugoi...)."""
+    """Any other Ollama chat model."""
     name = "ollama-generic"
 
     def __init__(self, host: str = "http://127.0.0.1:11434",

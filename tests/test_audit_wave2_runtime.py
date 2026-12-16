@@ -1,4 +1,4 @@
-"""TDD regression tests for Wave 2 runtime, leak, and concurrency fixes (BUG-06 to BUG-11)."""
+"""TDD regression tests for Wave 2 runtime, leak, and concurrency fixes."""
 from __future__ import annotations
 
 import threading
@@ -6,7 +6,7 @@ import time
 import urllib.request
 
 
-# ── BUG-06: searchHookText must not crash with Q_ARG(object, ...) ──────────
+# ── BUG-06: searchHookText must not crash with Q_ARG ──────────
 def test_search_hook_text_uses_signal_not_q_arg(qapp, tmp_path, monkeypatch):
     from PySide6.QtTest import QTest
 
@@ -132,7 +132,7 @@ def test_duck_audio_concurrent_refcount_restores_original_volume(monkeypatch):
     time.sleep(0.05)
     t_b.start()
     assert entered_b.wait(timeout=2.0)
-    # Volume must not be double-ducked (stays 30, not 9)
+    # Volume must not be double-ducked
     assert vol[42] == 30
     # A exits first -> B is still active, so volume stays 30
     exit_a.set()

@@ -1,7 +1,7 @@
 """Region selection.
 
 Wayland: `slurp` draws on the compositor's overlay layer, so it needs no
-window and no compositor config (niri would tile a normal toplevel).
+window and no compositor config.
 X11 / no slurp: fall back to the in-process Qt rubber-band picker.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ _SLURP_RE = re.compile(r"\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)\s*")
 
 
 def parse_slurp(text: str) -> tuple[int, int, int, int] | None:
-    """Parse slurp's `x,y wxh` output into (x, y, w, h)."""
+    """Parse slurp's `x,y wxh` output into."""
     m = _SLURP_RE.match(text or "")
     if not m:
         return None
@@ -48,7 +48,7 @@ def image_rect_to_pixels(display_rect: tuple[int, int, int, int],
     """Map a rubber-band rect in scaled-display coords to image pixels.
 
     Pure helper so the scale math is unit-testable without a QApplication.
-    Returns None for degenerate inputs or tiny (<10px) results.
+    Returns None for degenerate inputs or tiny results.
     """
     try:
         dx, dy, dw, dh = (int(v) for v in display_rect)
@@ -73,7 +73,7 @@ def image_rect_to_pixels(display_rect: tuple[int, int, int, int],
 
 def clamp_overlay_rect(rect: tuple[int, int, int, int],
                        bounds: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    """Clamp an overlay plate rect inside container bounds (x, y, w, h)."""
+    """Clamp an overlay plate rect inside container bounds."""
     rx, ry, rw, rh = (int(v) for v in rect)
     bx, by, bw, bh = (int(v) for v in bounds)
     bw = max(1, bw)
@@ -166,7 +166,7 @@ def pick_overlay_position(initial: tuple[int, int, int, int] | None = None) -> t
                 self._drag_off = e.pos() - self._plate_rect.topLeft()
                 self.setCursor(Qt.ClosedHandCursor)
             elif e.button() == Qt.LeftButton:
-                # Click outside jumps the whole rect there (centered), clamped on-screen.
+                # Click outside jumps the whole rect there, clamped on-screen.
                 self._plate_rect.moveCenter(e.pos())
                 cx, cy, cw, ch = clamp_overlay_rect(
                     (self._plate_rect.x(), self._plate_rect.y(),
@@ -238,16 +238,16 @@ class RegionDialog:
 
         if _is_wayland_session() and slurp_available():
             # slurp is available: a non-zero exit means the user cancelled
-            # (Esc) or the portal denied it. Do not pop a second picker.
+            # or the portal denied it. Do not pop a second picker.
             return pick_with_slurp()
         return self._pick_qt()
 
     def pick_from_image(self, png: bytes, title: str = "Drag a box over the text area — Esc cancels",
                         ) -> tuple[int, int, int, int] | None:
-        """Pick a sub-rect of a captured frame (window-local coordinates).
+        """Pick a sub-rect of a captured frame.
 
         Used after pinning a portal window: screen-space slurp boxes cannot
-        be mapped onto window buffers (no window position on Wayland), so
+        be mapped onto window buffers, so
         the user draws directly on the window's own pixels. Returns the box
         in original image pixels, or None if cancelled/tiny.
         """
@@ -323,7 +323,7 @@ class RegionDialog:
             else:
                 origin.clear()
                 band.hide()
-                hint_bar.setText("Selection too small (<10 px) — drag a larger box · Esc cancels")
+                hint_bar.setText("Selection too small, under 10 px — drag a larger box · Esc cancels")
 
         label.mousePressEvent = press
         label.mouseMoveEvent = move

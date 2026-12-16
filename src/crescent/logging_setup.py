@@ -1,10 +1,8 @@
 """Structured rotating logging and redacted diagnostics export.
 
-Logs live under ``$XDG_STATE_HOME/crescent/logs`` (falling back to
-``~/.local/state/crescent/logs`` and then a temp directory when the primary
-location is unusable).  The diagnostics archive contains only whitelisted,
+Logs live under ``$XDG_STATE_HOME/crescent/logs``. The diagnostics archive contains only whitelisted,
 redacted data: capability text, versions, a safe config summary, and capped
-recent logs.  It never includes API keys, clipboard contents, history/capture
+recent logs. It never includes API keys, clipboard contents, history/capture
 text, screenshots, raw environment dumps, or window titles.
 """
 from __future__ import annotations
@@ -100,7 +98,7 @@ _SECRET_PATTERNS = (
 # ---------------------------------------------------------------------------
 
 def state_log_dir() -> Path:
-    """Return the primary log directory (before writability checks)."""
+    """Return the primary log directory."""
     xdg = (os.environ.get("XDG_STATE_HOME") or "").strip()
     if xdg:
         return Path(xdg) / "crescent" / "logs"
@@ -238,7 +236,7 @@ def _collect_secret_values(cfg=None) -> list[str]:
         if isinstance(value, dict):
             for k, v in value.items():
                 if _is_provider_secret_key(k):
-                    # Secret-named containers (e.g. api_key={"value": "..."})
+                    # Secret-named containers
                     # contribute every leaf literal for redaction.
                     collect_leaves(v)
                 else:
@@ -431,7 +429,7 @@ def _json_bytes(obj) -> bytes:
 
 
 def _read_recent_logs(log_dir: Path, budget: int, secrets: list[str]) -> bytes:
-    """Read the newest log tail (current file plus rotated backups) up to budget."""
+    """Read the newest log tail up to budget."""
     if budget <= 0:
         return b""
     names = []
@@ -492,7 +490,7 @@ def export_diagnostics(
 ) -> Path:
     """Write a redacted diagnostics ZIP capped at ``max_total_bytes``.
 
-    Archive entries (uncompressed sizes summed) never exceed the cap:
+    Archive entries never exceed the cap:
     ``diagnostics.txt``, ``environment.json``, ``config.json`` and, when
     available, ``crescent.log``.
     """

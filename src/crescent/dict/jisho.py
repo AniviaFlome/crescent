@@ -1,4 +1,4 @@
-"""Jisho.org dictionary lookup (no key). Stdlib urllib."""
+"""Jisho.org dictionary lookup. Stdlib urllib."""
 from __future__ import annotations
 
 import json

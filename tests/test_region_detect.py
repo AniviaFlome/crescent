@@ -17,7 +17,7 @@ def _png(img: Image.Image) -> bytes:
 
 def _draw_glyphs(draw, x0, y0, *, rows=2, cols=14, fg=30, gw=14, gh=18,
                  gap=8, row_gap=14):
-    """Simple word-like glyph blocks (text-density without a dark plate)."""
+    """Simple word-like glyph blocks."""
     for r in range(rows):
         for c in range(cols):
             x = x0 + c * (gw + gap)
@@ -60,7 +60,7 @@ def test_detect_light_background_text_without_plate():
 
 
 def test_detect_low_contrast_scene():
-    # Light gray panel + slightly darker text (contrast ~22/255).
+    # Light gray panel + slightly darker text.
     img = Image.new("L", (840, 520), 190)
     draw = ImageDraw.Draw(img)
     draw.rectangle((60, 310, 780, 450), fill=176)
@@ -97,7 +97,7 @@ def test_detect_bright_text_on_mid_gray():
 
 def test_detect_edge_text_density_in_upper_area_with_real_glyphs():
     # Actual text-like edges are allowed outside the lower half; a flat solid
-    # block in the upper half is still rejected (see test_textbox / below).
+    # block in the upper half is still rejected.
     img = Image.new("L", (820, 500), 236)
     draw = ImageDraw.Draw(img)
     glyphs = _draw_glyphs(draw, 100, 90, rows=1, cols=20, fg=32)

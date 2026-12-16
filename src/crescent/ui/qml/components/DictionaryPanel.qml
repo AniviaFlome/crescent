@@ -149,7 +149,7 @@ ColumnLayout {
                 if (name === "offline") return qsTr("Offline only")
                 if (name === "jmdict") return qsTr("JMdict/EDICT")
                 if (name === "yomitan") return qsTr("Yomitan")
-                if (name === "jisho") return qsTr("Jisho (online)")
+                if (name === "jisho") return qsTr("Jisho online")
                 return qsTr("Auto")
             }
             Accessible.name: qsTr("Dictionary source")
@@ -220,7 +220,7 @@ ColumnLayout {
             Layout.fillWidth: true
             text: App.yomitanDictionaries.length === 0
                   ? qsTr("No Yomitan dictionaries imported yet.")
-                  : App.yomitanDictionaries.length + qsTr(" Yomitan dictionary file(s)")
+                  : App.yomitanDictionaries.length + qsTr(" Yomitan dictionary files")
             color: Colors.colors.textMuted
             font.family: Colors.fontFamily
             font.pixelSize: Colors.metrics.fontCaption

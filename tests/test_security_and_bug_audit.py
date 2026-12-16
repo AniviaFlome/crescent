@@ -1,4 +1,4 @@
-"""Regression tests for the comprehensive security & bug audit (BUG-01..BUG-25)."""
+"""Regression tests for the comprehensive security & bug audit."""
 from __future__ import annotations
 
 import io
@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 
 # ---------------------------------------------------------------------------
-# Tier 1 — Security Vulnerabilities (BUG-01 .. BUG-08)
+# Tier 1 — Security Vulnerabilities
 # ---------------------------------------------------------------------------
 
 
@@ -59,7 +59,7 @@ def test_bug03_preload_c_harfbuzz_slice_bounds():
     c_src = (
         Path(__file__).resolve().parents[1] / "csrc" / "crescent_hook_preload.c"
     ).read_text(encoding="utf-8")
-    # Must clamp item_offset / item_length against text_length (no naive `item_length >= 0 ? item_length : text_length`).
+    # Must clamp item_offset / item_length against text_length.
     assert "int slice_len = (item_length >= 0) ? item_length : text_length;" not in c_src
     assert "hb_slice_len" in c_src
 
@@ -94,7 +94,7 @@ def test_bug05_websocket_server_survives_non_ascii_key_and_caps_buffer():
             time.sleep(0.15)
         assert be._thread is not None and be._thread.is_alive()
 
-        # Oversized frame length (>1 MiB) must signal close rather than buffer forever.
+        # Oversized frame length must signal close rather than buffer forever.
         huge_hdr = bytearray(b"\x81\x7f" + (10 * 1024 * 1024).to_bytes(8, "big"))
         texts, closed = _decode_ws_frames(huge_hdr)
         assert closed is True
@@ -190,7 +190,7 @@ def test_bug08_gvision_header_and_recmodels_cache_and_cleanup(tmp_path, monkeypa
     assert recmodels.cache_dir().is_absolute()
     assert recmodels.cache_dir() == Path.home() / ".cache" / "crescent" / "models"
 
-    # 3. _fetch() cleans up .part file on error and rejects oversized streams.
+    # 3. _fetch() cleans up.part file on error and rejects oversized streams.
     dest = tmp_path / "model.onnx"
     part = dest.with_suffix(".onnx.part")
 
@@ -218,7 +218,7 @@ def test_bug08_gvision_header_and_recmodels_cache_and_cleanup(tmp_path, monkeypa
 
 
 # ---------------------------------------------------------------------------
-# Tier 2 — High Functional, Concurrency, Deadlock & Packaging Bugs (BUG-09 .. BUG-16)
+# Tier 2 — High Functional, Concurrency, Deadlock & Packaging Bugs
 # ---------------------------------------------------------------------------
 
 
@@ -377,7 +377,7 @@ def test_bug16_lunabridge_c_unescapes_unicode():
 
 
 # ---------------------------------------------------------------------------
-# Tier 3 — Medium Functional, Resource Leak & Edge-Case Bugs (BUG-17 .. BUG-24)
+# Tier 3 — Medium Functional, Resource Leak & Edge-Case Bugs
 # ---------------------------------------------------------------------------
 
 
@@ -387,7 +387,7 @@ def test_bug17_png_from_array_preserves_color_channels():
 
     from crescent.ocr.pipeline import _png_from_array
 
-    # Pure blue image (R=0, G=0, B=255) — old code took arr[:, :, 0] (all zeros!)
+    # Pure blue image — old code took arr[:,:, 0]
     arr = np.zeros((16, 16, 3), dtype=np.uint8)
     arr[:, :, 2] = 255
     png = _png_from_array(arr)
@@ -402,13 +402,13 @@ def test_bug18_rapid_maybe_bgr_flips_blue_and_bordered_color_images():
 
     from crescent.ocr.rapid import _maybe_bgr
 
-    # 1. Pure blue (0, 0, 255) has R==G==0, so old R==G check missed flipping it to BGR (255, 0, 0)
+    # 1. Pure blue has R==G==0, so old R==G check missed flipping it to BGR
     blue = np.zeros((10, 10, 3), dtype=np.uint8)
     blue[:, :, 2] = 255
     flipped = _maybe_bgr(blue)
     assert tuple(flipped[0, 0]) == (255, 0, 0)
 
-    # 2. Dark 4-row top border + red text below (outside first 256 pixels)
+    # 2. Dark 4-row top border + red text below
     bordered = np.zeros((20, 100, 3), dtype=np.uint8)
     bordered[10:15, 10:20, 0] = 255  # red in RGB
     flipped2 = _maybe_bgr(bordered)
@@ -468,7 +468,7 @@ def test_bug20_empty_google_fallback_deepl_auto_and_ollama_generic_model(monkeyp
     out = TranslatorChain([_EmptyStub(), _OkStub()], use_cache=False).translate("hi")
     assert out.result is not None and out.result.text == "world"
 
-    # 2. DeepL omits source_lang for Auto and uses ZH-HANT for Chinese (Traditional)
+    # 2. DeepL omits source_lang for Auto and uses ZH-HANT for Chinese
     sent_bodies: list[bytes] = []
 
     class _DeepLResp:
@@ -646,7 +646,7 @@ def test_bug24_engine_stdio_short_write_and_negative_pid(monkeypatch):
             pass
 
     eng = EngineStdio(_StubCtrl(), in_fd=0, out_fd=1, wire_io=False)
-    # 1. Negative pid must not be stored for os.kill(pid, 0)
+    # 1. Negative pid must not be stored for os.kill
     eng.handle_line(json.dumps({"v": 1, "type": "hello", "id": "1", "pid": -1}))
     assert eng._client_pid == 0
 
@@ -664,7 +664,7 @@ def test_bug24_engine_stdio_short_write_and_negative_pid(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Tier 4 — Low Severity / Polish & Edge Cases (BUG-25)
+# Tier 4 — Low Severity / Polish & Edge Cases
 # ---------------------------------------------------------------------------
 
 
@@ -674,12 +674,12 @@ def test_bug25_tier4_polish_and_edge_cases(tmp_path, monkeypatch):
     from crescent.textprocess import TextProcessor, _dedup_repeat_lines
     from crescent.ui.editors import ProfileEditor
 
-    # 1. ProfileEditor.isInherited handles _ZERO_INHERIT_KEYS (interval_ms, fast_tick_ms)
+    # 1. ProfileEditor.isInherited handles _ZERO_INHERIT_KEYS
     ed = ProfileEditor(Profile(name="p"), AppConfig())
     assert ed.isInherited("interval_ms") is True
     assert ed.isInherited("fast_tick_ms") is True
 
-    # 2. scripts/benchmark.py uses libre_host (not nonexistent libre_url)
+    # 2. scripts/benchmark.py uses libre_host
     bench_src = (
         Path(__file__).resolve().parents[1] / "scripts" / "benchmark.py"
     ).read_text(encoding="utf-8")
@@ -705,7 +705,7 @@ def test_bug25_tier4_polish_and_edge_cases(tmp_path, monkeypatch):
     assert TesseractEngine().recognize(b"\x89PNG") == ([], [], 0.0)
     assert created and all(not p.exists() for p in created)
 
-    # 4. screenshot.py uses unique handle_token (not static "crescent_shot1")
+    # 4. screenshot.py uses unique handle_token
     shot_src = (
         Path(__file__).resolve().parents[1] / "src" / "crescent" / "capture" / "screenshot.py"
     ).read_text(encoding="utf-8")

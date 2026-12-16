@@ -1,7 +1,7 @@
 """LD_PRELOAD Unix-socket hook backend for native Linux games. Stdlib only.
 
 Zero Frida, zero ptrace_scope issues: works with Steam Launch Options
-(`crescent --launch-hook %command%`) by setting LD_PRELOAD=libcrescent_hook.so
+ by setting LD_PRELOAD=libcrescent_hook.so
 and CRESCENT_HOOK_SOCK=<socket_path>.
 """
 from __future__ import annotations
@@ -308,7 +308,7 @@ def launch_with_hook(
     freetype: bool = False,
     cdp_port: int = 9222,
 ) -> int:
-    """Launch a native Linux game with LD_PRELOAD (or CDP for NW.js/RPG Maker)."""
+    """Launch a native Linux game with LD_PRELOAD."""
     if not argv:
         raise ValueError("launch_with_hook requires a command to run")
     cmd = list(argv)
@@ -322,7 +322,7 @@ def launch_with_hook(
         lib = ensure_preload_library(compile_if_missing=True)
         if lib is None:
             raise RuntimeError(
-                "libcrescent_hook.so unavailable (no prebuilt library and no C compiler found)"
+                "libcrescent_hook.so unavailable; no prebuilt library and no C compiler found"
             )
         prev = env.get("LD_PRELOAD", "").strip()
         env["LD_PRELOAD"] = f"{lib}:{prev}" if prev else str(lib)

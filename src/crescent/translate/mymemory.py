@@ -1,4 +1,4 @@
-"""MyMemory free quota translator (no key). Stdlib only."""
+"""MyMemory free quota translator. Stdlib only."""
 from __future__ import annotations
 
 import json

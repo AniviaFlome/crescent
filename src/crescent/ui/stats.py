@@ -1,12 +1,11 @@
 """Dense-console telemetry: rolling per-stage timings and session counters.
 
-The redesigned Console page shows operator-style metrics (signal chain
-p50s, a 60 s latency sparkline, readability). This module keeps all of
+The redesigned Console page shows operator-style metrics. This module keeps all of
 that in one place so the controller only has to forward pipeline
 results into it.
 
 All numbers are in-memory only: nothing here is persisted, and a
-session reset (pause) clears them, mirroring the "paused means off"
+session reset clears them, mirroring the "paused means off"
 live-display semantics.
 """
 from __future__ import annotations
@@ -75,7 +74,7 @@ class StatsTracker(QObject):
         self._errors = 0
         self._running = False
         self._session_start = 0.0
-        # Coalesce bursts of pipeline results (and progress updates) into at
+        # Coalesce bursts of pipeline results into at
         # most a few QML notifications per second while always publishing the
         # final state promptly.
         self._emit = CoalescedEmitter(self, "changed", interval_ms=50)
@@ -124,7 +123,7 @@ class StatsTracker(QObject):
         self._emit.schedule()
 
     def record_failure(self) -> None:
-        """A dispatched pass that produced no line (pipeline/OCR error)."""
+        """A dispatched pass that produced no line."""
         self._dropped += 1
         self._errors += 1
         self._emit.schedule()

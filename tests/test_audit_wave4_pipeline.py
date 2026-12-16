@@ -1,4 +1,4 @@
-"""TDD regression tests for Wave 4 OCR, text processing & pipeline fixes (BUG-21 to BUG-26)."""
+"""TDD regression tests for Wave 4 OCR, text processing & pipeline fixes."""
 from __future__ import annotations
 
 import pytest

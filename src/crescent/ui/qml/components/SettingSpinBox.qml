@@ -2,7 +2,7 @@ import QtQuick
 import Crescent 1.0
 
 // Settings-bound numeric SpinBox that stays synced across Revert/Reset and
-// supports optional scaling (e.g. scaleFactor: 100 for 0..1 floats).
+// supports optional scaling.
 AppSpinBox {
     id: root
     property string configKey: ""

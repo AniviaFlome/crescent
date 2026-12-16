@@ -14,23 +14,23 @@ def main(argv: list[str] | None = None) -> int:
             cmd = cmd[1:]
         return _launch_hook(cmd)
 
-    ap = argparse.ArgumentParser(prog="crescent", description="Linux LunaTranslator alternative (OCR-first)")
+    ap = argparse.ArgumentParser(prog="crescent", description="Linux LunaTranslator alternative")
     ap.add_argument("--help-engines", action="store_true", help="list OCR/translator availability")
     ap.add_argument("--hook-list", action="store_true", help="list attachable Proton and native processes")
-    ap.add_argument("--hook-attach", metavar="TARGET", help="headless CLI texthooker (PID or process name)")
+    ap.add_argument("--hook-attach", metavar="TARGET", help="headless CLI texthooker for PID or process name")
     ap.add_argument("--hook-backend", default="auto", help="hook backend: auto|lunahook|textractor|frida|ldpreload|cdp|procmem")
-    ap.add_argument("--hook-code", action="append", default=[], help="H/R/E hook code to insert (repeatable)")
+    ap.add_argument("--hook-code", action="append", default=[], help="H/R/E hook code to insert, repeatable")
     ap.add_argument("--hook-json", action="store_true", help="emit JSON lines in --hook-attach mode")
-    ap.add_argument("--launch-hook", nargs=argparse.REMAINDER, help="launch a native game with LD_PRELOAD hook (e.g. Steam: crescent --launch-hook %%command%%)")
-    ap.add_argument("--hook-scan", metavar="PID", help="one-shot procmem UTF-16LE scan of a process (no injection)")
-    ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR+translate (triggers running GUI if open, else headless)")
-    ap.add_argument("--trigger", action="store_true", help="trigger capture/settle on running Crescent GUI (for compositor keybinds)")
+    ap.add_argument("--launch-hook", nargs=argparse.REMAINDER, help="launch a native game with LD_PRELOAD hook; e.g. Steam: crescent --launch-hook %%command%%")
+    ap.add_argument("--hook-scan", metavar="PID", help="one-shot procmem UTF-16LE scan of a process, no injection")
+    ap.add_argument("--ocr-once", action="store_true", help="one-shot OCR and translate; triggers running GUI if open, else headless")
+    ap.add_argument("--trigger", action="store_true", help="trigger capture and settle on running Crescent GUI for compositor keybinds")
     ap.add_argument("--toggle-pause", action="store_true", help="pause or resume the running Crescent GUI")
     ap.add_argument("--toggle-overlay", action="store_true", help="show or hide the running Crescent overlay")
     ap.add_argument("--headless", action="store_true", help="with --ocr-once/--trigger, force standalone headless pass even if GUI is running")
-    ap.add_argument("--ui-smoke", action="store_true", help="load the QML UI offscreen and exit (CI)")
+    ap.add_argument("--ui-smoke", action="store_true", help="load the QML UI offscreen and exit for CI")
     ap.add_argument("--engine-stdio", action="store_true",
-                    help="run the translation engine as a JSON-lines protocol on stdin/stdout (frontend hedge)")
+                    help="run the translation engine as a JSON-lines protocol on stdin/stdout")
     ap.add_argument("--ui-shot", metavar="PATH", help=argparse.SUPPRESS)
     ap.add_argument("--ui-dump", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--ui-page", type=int, default=None, help=argparse.SUPPRESS)
@@ -208,7 +208,7 @@ def _ipc_only(cmd: str) -> int:
 def _ocr_once() -> int:
     """Headless single pass: capture -> OCR -> translate -> print/notify.
 
-    Designed for compositor keybinds (no window, never steals focus).
+    Designed for compositor keybinds.
     """
     import shutil
     import subprocess
@@ -222,14 +222,14 @@ def _ocr_once() -> int:
     if getattr(profile, "region_window_local", False):
         print(
             "crescent: active profile uses a window-local region — run the GUI "
-            "(with the window pinned) or pick a screen region for standalone --ocr-once",
+            "with the window pinned or pick a screen region for standalone --ocr-once",
             file=sys.stderr,
         )
         return 1
 
     cap = CaptureService(backend=cfg.capture_backend).grab(profile)
     if cap is None:
-        print("crescent: capture failed (grim/portal/mss unavailable)", file=sys.stderr)
+        print("crescent: capture failed; grim, portal, or mss unavailable", file=sys.stderr)
         return 1
 
     pipeline = TranslationPipeline(cfg, profile)
@@ -265,7 +265,7 @@ def _engines() -> int:
     except Exception:
         tess_ok, tess_langs = False, []
     print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()} tesseract available={tess_ok} {tess_langs[:8]}")
-    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, openai-compat/llm:<model>, argos (offline; optional) (ollama background-only; translategemma models auto-use their official prompt)")
+    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, openai-compat/llm:<model>, argos offline optional; ollama background-only; translategemma models auto-use their official prompt")
     try:
         from .translate.argos import diagnostics as argos_diag
         argos_info = argos_diag(import_check=False)

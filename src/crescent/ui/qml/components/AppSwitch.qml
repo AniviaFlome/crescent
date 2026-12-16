@@ -45,7 +45,7 @@ Switch {
     // Label-less switches are used as bare toggles in SettingRow. The default
     // style still reserves a label box on the left, which pushed the pill
     // ~20 px left of the control column. Only reserve text space when a label
-    // exists (the indicator itself sits at the control's left edge).
+ // exists.
     padding: 0
     spacing: 0
 

@@ -1,7 +1,6 @@
 """Atomic, permission-safe file writes. Stdlib only.
 
-Every persisted store (config.json — which carries API keys — profiles,
-history) is written to a sibling temp file, fsynced, then renamed over
+Every persisted store is written to a sibling temp file, fsynced, then renamed over
 the destination: a crash mid-write can never leave a truncated or
 half-written JSON store behind, and ``os.replace`` swaps the directory
 entry atomically. Temp files are created by ``mkstemp`` with 0600

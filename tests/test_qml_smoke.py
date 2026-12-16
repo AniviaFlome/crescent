@@ -385,7 +385,7 @@ def test_main_qml_loads_and_switches(qapp, tmp_path, monkeypatch):
         value, undefined = expression.evaluate()
         assert not undefined and value == 0  # PlainText
 
-        # OCR boxes reach the remaining (Profiles) capture preview and follow
+        # OCR boxes reach the remaining capture preview and follow
         # the toggle. The Live page no longer shows captured screenshots.
         import io as _io
 

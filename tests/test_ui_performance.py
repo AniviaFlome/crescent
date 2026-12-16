@@ -48,7 +48,7 @@ def controller(qapp, tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Render backend selection (GPU/RHI default, deterministic offscreen/CI)
+# Render backend selection
 # ---------------------------------------------------------------------------
 
 def test_render_backend_defaults_to_gpu_rhi_when_available():
@@ -202,7 +202,7 @@ def test_hook_thread_model_dedupes_and_coalesces_resets(qapp):
 
     model.sync([thread("one")])
     assert len(resets) == 1
-    # Identical snapshot is a no-op (no model reset at all).
+    # Identical snapshot is a no-op.
     model.sync([thread("one")])
     assert len(resets) == 1
     for i in range(30):

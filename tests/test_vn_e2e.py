@@ -13,12 +13,12 @@ Two layers keep CI deterministic while still exercising reality:
   is pinned without network or model inference.
 * Gated fixtures run the *real* RapidOCR engine on a Japanese frame (the
   auto v5 multilingual rec, falling back to the bundled model offline),
-  an English frame (the english preset rec, likewise), and a Korean
+  an English frame, and a Korean
   frame (the korean preset — the only model in the family that reads
   hangul), checking text quality, latency budgets, and the overlay
   payload. The English one also pins the EN -> Turkish translation
   wiring. All need a CJK font
-  to render with: ``CRESCENT_TEST_CJK_FONT`` (set by the nix check env),
+  to render with: ``CRESCENT_TEST_CJK_FONT``,
   then ``fc-match`` / ``fc-list``, then common system paths. Skips when
   neither font nor rapidocr is available.
 """
@@ -58,7 +58,7 @@ from tests.vn_frames import (
 class ScriptedOcr:
     """OCR stand-in: exact frame bytes -> the line that was drawn in them.
 
-    Registration can be overwritten (last wins) to simulate OCR jitter
+    Registration can be overwritten to simulate OCR jitter
     reading the same static frame slightly differently.
     """
 
@@ -167,7 +167,7 @@ def test_vn_clickthrough_translate_and_reuse(vn_font):
     assert chain.calls == [(LINE1, "Japanese", "English", [])]
 
     # OCR misreads one character of the same static textbox: Luna's text
-    # gate (edit distance < ocr_text_diff) skips the result, no network.
+    # gate skips the result, no network.
     ocr.register(f1, LINE1.replace("良", "し"))
     r2 = pipe.run(f1)
     assert r2.skipped is True
@@ -240,7 +240,7 @@ def test_vn_frame_gate_typewriter(vn_font):
         assert gate.offer(frame_signature(png)) is False
         ocr_runs += gate.offer(frame_signature(png))
     # Frame settles: first tick is a new sighting, then two stable ticks
-    # are required before the gate lets it through (stable_ticks=2).
+    # are required before the gate lets it through.
     final = frame_signature(_vn_frame(LINE1, font_path=vn_font))
     assert gate.offer(final) is False
     assert gate.offer(final) is False
@@ -327,7 +327,7 @@ def test_vn_capture_crop_latency():
     """Portal crop of a 1280x720 frame stays far below one poll interval.
 
     This is the regression class _crop_bgrx exists for: the old path
-    re-encoded the whole frame to PNG per capture (hundreds of ms).
+    re-encoded the whole frame to PNG per capture.
     """
     full = _vn_frame(LINE1)
     envelope = _window_envelope(full)
@@ -338,7 +338,7 @@ def test_vn_capture_crop_latency():
     assert _image_size(cap.png) == TEXTBOX[2:]
 
 
-# -- real RapidOCR (gated on font + engine) -----------------------------------
+# -- real RapidOCR -----------------------------------
 
 @pytest.fixture(scope="module")
 def real_vn_pipeline(vn_font_required):
@@ -417,7 +417,7 @@ def test_real_ocr_feeds_overlay_payload(real_vn_pipeline, monkeypatch):
 
 @pytest.fixture(scope="module")
 def real_vn_english_pipeline(vn_font_required):
-    """English VN frame: detect -> crop -> real OCR (english preset rec)
+    """English VN frame: detect -> crop -> real OCR
     -> stub chain translating English to Turkish."""
     pytest.importorskip("rapidocr_onnxruntime")
     full = _vn_frame(EN_LINE, font_path=vn_font_required, name="Alice")
@@ -441,7 +441,7 @@ def test_real_ocr_english_line_to_turkish(real_vn_english_pipeline):
     result, chain = real_vn_english_pipeline
     assert result.error == ""
     assert result.ocr_engine.startswith("rapid")
-    # Letters survive on both the english preset (spaced read) and the
+    # Letters survive on both the english preset and the
     # offline bundled fallback; the nameplate adds an "Alice" line to the
     # crop, which the letters-only comparison tolerates.
     assert text_similarity(_letters(result.src), _letters(EN_LINE)) >= 0.8, \

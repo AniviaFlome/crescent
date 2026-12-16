@@ -1,4 +1,4 @@
-"""Fallback capture: mss (XWayland) and grim (one-shot Wayland stills)."""
+"""Fallback capture: mss and grim."""
 from __future__ import annotations
 
 import shutil
@@ -18,7 +18,7 @@ def list_mss_monitors() -> list[dict]:
 
 
 def grab_region_mss(x: int, y: int, w: int, h: int) -> bytes | None:
-    """Return PNG bytes of region via mss. None if unavailable (native Wayland)."""
+    """Return PNG bytes of region via mss. None if unavailable."""
     try:
         import mss
     except Exception:
@@ -32,7 +32,7 @@ def grab_region_mss(x: int, y: int, w: int, h: int) -> bytes | None:
 
 
 def grab_region_grim(x: int, y: int, w: int, h: int) -> bytes | None:
-    """One-shot via grim (wlroots/niri). Returns PNG bytes or None."""
+    """One-shot via grim. Returns PNG bytes or None."""
     if shutil.which("grim") is None:
         return None
     geom = f"{int(x)},{int(y)} {int(w)}x{int(h)}"

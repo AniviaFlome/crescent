@@ -11,7 +11,7 @@
 #   install-bridge [--dest DIR]    Copy bundled crescent-lunabridge*.exe into
 #                                  the host user hook-engines directory.
 #   launch-native -- CMD [ARG...]  Launch a native game via the host Crescent
-#                                  preload hook (or host LD_PRELOAD library).
+#                                  preload hook or host LD_PRELOAD library.
 #   launch-wine [--prefix DIR] -- CMD [ARG...]
 #                                  Launch a Wine/Proton command on the host
 #                                  with the host hook environment.

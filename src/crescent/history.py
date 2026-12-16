@@ -1,4 +1,4 @@
-"""Translation history store (in-memory + JSONL persistence). Stdlib only."""
+"""Translation history store. Stdlib only."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ class HistoryEntry:
     dst: str
     provider: str
     ocr_engine: str = ""
-    # Total pipeline ms for this line (0 = unknown, e.g. clipboard input).
+    # Total pipeline ms for this line.
     latency_ms: int = 0
     t: float = field(default_factory=time.time)
     # Languages let history edits write a correctly-scoped TM override.

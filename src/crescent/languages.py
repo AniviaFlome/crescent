@@ -88,7 +88,7 @@ def is_supported(provider: str, language: str) -> bool:
 
 
 def provider_code(provider: str, language: str) -> str | None:
-    """Explicit code for a language, or None (Auto/unknown/unsupported)."""
+    """Explicit code for a language, or None."""
     if (language or "").strip().lower() in ("", "auto"):
         return None
     row = _BY_NAME.get(language)

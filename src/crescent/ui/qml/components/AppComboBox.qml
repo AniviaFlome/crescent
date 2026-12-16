@@ -6,7 +6,7 @@ ComboBox {
     id: root
 
     // Optional value -> label mapping for models whose ids are not
-    // user-facing (e.g. "graphite" -> "Graphite").
+ // user-facing.
     property var displayFor: null
 
     implicitHeight: 36

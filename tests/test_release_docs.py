@@ -1,4 +1,4 @@
-"""Release documentation checks for 0.2.0 (task 7.3).
+"""Release documentation checks for 0.2.0.
 
 Pins required install guides, the capability matrix, complete CLI/changelog
 coverage, plugin/performance consistency, current screenshots, and internal

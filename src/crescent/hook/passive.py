@@ -1,11 +1,10 @@
 """Zero-injection passive text sources: Clipboard Watch and WebSocket Receiver.
 
-Stdlib-only (no external WebSocket packages required):
-- ClipboardWatchBackend: continuous clipboard monitoring (Luna Clipboard mode)
+Stdlib-only:
+- ClipboardWatchBackend: continuous clipboard monitoring
   with a self-copy loop guard so Crescent's own `copyText` / `clipboard_auto_output`
   never triggers an infinite re-translation loop.
-- WebSocketHookBackend: RFC 6455 WebSocket client or server (default
-  ws://127.0.0.1:6677), compatible with textractor-websocket, 0xDC00/agent,
+- WebSocketHookBackend: RFC 6455 WebSocket client or server, compatible with textractor-websocket, 0xDC00/agent,
   and browser/engine plugins.
 """
 from __future__ import annotations
@@ -134,7 +133,7 @@ class ClipboardWatchBackend(HookBackend):
 
 
 def _parse_ws_payload(raw: str) -> tuple[str, str]:
-    """Extract (thread_name, text) from plain text or JSON WebSocket payload."""
+    """Extract from plain text or JSON WebSocket payload."""
     s = (raw or "").strip()
     if not s:
         return "WebSocket", ""
@@ -226,7 +225,7 @@ def _decode_ws_frames(
 
 
 class WebSocketHookBackend(HookBackend):
-    """RFC 6455 WebSocket texthooker backend (client or server mode)."""
+    """RFC 6455 WebSocket texthooker backend."""
 
     name = "websocket"
 

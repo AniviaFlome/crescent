@@ -42,7 +42,7 @@ def _parse_offset_pair(part: str, label: str) -> tuple[int, int | None]:
 
 
 def parse_hook_code(raw: str) -> ParsedHookCode:
-    """Parse a Textractor / LunaHook H, R, or E code (plus native @lib!sym syntax)."""
+    """Parse a Textractor / LunaHook H, R, or E code."""
     raw_s = raw or ""
     if "\n" in raw_s or "\r" in raw_s or "\x00" in raw_s:
         raise ValueError("hook code cannot contain newlines or NUL bytes")
@@ -197,7 +197,7 @@ def parse_hook_code(raw: str) -> ParsedHookCode:
 
 
 def validate_hook_code(raw: str) -> tuple[bool, str]:
-    """Return (valid, error_message) for UI/CLI hook-code validation."""
+    """Return for UI/CLI hook-code validation."""
     try:
         parse_hook_code(raw)
         return True, ""

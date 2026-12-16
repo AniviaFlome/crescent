@@ -1,7 +1,7 @@
 .pragma library
 
 // User-facing labels for enum-ish config values. Stored ids stay lowercase
-// (and profile-compatible); only what the combo shows changes.
+//; only what the combo shows changes.
 function options() {
     return {
         "auto": qsTr("Auto"),

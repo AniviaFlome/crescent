@@ -217,7 +217,7 @@ def test_provider_model_display_names(qapp):
     model = ProviderModel(["google", "deepl", "ollama", "ollama:qwen", "custom"])
     displays = [model.data(model.index(i, 0), ProviderModel.DisplayRole)
                 for i in range(model.count)]
-    assert displays == ["Google (free)", "DeepL", "Ollama",
+    assert displays == ["Google", "DeepL", "Ollama",
                         "Ollama · qwen", "custom"]
     assert ProviderModel._display("ollama-milmmt") == "Ollama · milmmt"  # legacy alias
 
@@ -227,7 +227,7 @@ def _local_stamp(year, month, day, hour, minute):
 
 
 def test_history_time_is_english_and_stable_across_locales():
-    """The UI is English: month names must not follow LC_TIME (e.g. "Kas")."""
+    """The UI is English: month names must not follow LC_TIME."""
     from crescent.ui.models import format_history_time
 
     now = _local_stamp(2026, 11, 19, 12, 0)

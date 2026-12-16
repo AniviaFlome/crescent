@@ -244,7 +244,7 @@ class LunaHookBridgeBackend(HookBackend):
             ready = self._ready_msg
         if ready is None:
             self.detach()
-            raise RuntimeError("LunaHook bridge failed to start (no ready handshake)")
+            raise RuntimeError("LunaHook bridge failed to start; no ready handshake")
         if not ready.get("dll_loaded", False):
             self.detach()
             raise RuntimeError(f"LunaHook bridge could not load {host_dll}")

@@ -1,9 +1,8 @@
-"""Editable translation memory / user corrections. Stdlib only.
+"""Editable translation memory and user corrections. Stdlib only.
 
-Entries are keyed by normalized ``(src_lang, dst_lang, source_text)`` and
-persisted as a 0600 atomic JSON store under the Crescent config directory.
-The store is thread-safe so concurrent file-translation workers can consult
-it while the GUI thread edits or imports entries.
+Entries are keyed by normalized source and target language plus source text
+and persisted as a 0600 atomic JSON store under the Crescent config directory.
+The store is thread-safe.
 """
 from __future__ import annotations
 
@@ -45,7 +44,7 @@ class TranslationMemoryError(ValueError):
 
 
 def translation_memory_path() -> Path:
-    """Default persisted store path (XDG config dir, 0600 on write)."""
+    """Default persisted store path."""
     resolver = config_dir
     if resolver is _ORIGINAL_CONFIG_DIR:
         # Honor monkeypatched crescent.config.config_dir as well as XDG env.
@@ -318,7 +317,7 @@ def _check_xml_depth(root: ET.Element) -> None:
 
 
 def parse_tmx_text(text: str) -> list[TranslationMemoryEntry]:
-    """Parse TMX safely (no DTD/entities, bounded size/depth)."""
+    """Parse TMX safely."""
     raw = str(text or "")
     if "\ufeff" in raw[:1]:
         raw = raw[1:]
@@ -396,7 +395,7 @@ def parse_tmx_text(text: str) -> list[TranslationMemoryEntry]:
 
 
 def export_tmx_text(entries) -> str:
-    """Serialize entries as valid TMX 1.4 XML (ElementTree escapes text)."""
+    """Serialize entries as valid TMX 1.4 XML."""
     entries = list(entries or [])
     root = ET.Element("tmx", {"version": "1.4"})
     srclang = "und"

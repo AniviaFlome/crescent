@@ -597,7 +597,7 @@ def test_turkish_locale_translates_real_qml_and_controller_messages(tmp_path):
         [sys.executable, "-c", _TURKISH_UI_PROBE, str(QML_DIR)],
         capture_output=True, text=True, timeout=120, env=env, check=False)
     assert res.returncode == 0, res.stderr
-    # Real app startup (`run_app(headless=True)`) loads Turkish at startup and
+    # Real app startup loads Turkish at startup and
     # exits cleanly without QML warnings.
     smoke = subprocess.run(
         [sys.executable, "-m", "crescent", "--ui-smoke"],

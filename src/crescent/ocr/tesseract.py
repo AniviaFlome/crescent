@@ -1,7 +1,7 @@
-"""Tesseract OCR backend (CLI subprocess, no new python dep).
+"""Tesseract OCR backend.
 
-Uses the `tesseract` binary if present (nixos: tesseract package).
-Latin + CJK traineddata handled via `lang` arg (jpn/eng/chi_sim/...).
+Uses the `tesseract` binary if present.
+Latin + CJK traineddata handled via `lang` arg.
 Returns boxes in image coords when TSV output is parseable.
 """
 from __future__ import annotations
@@ -40,7 +40,7 @@ class TesseractEngine:
         self.timeout = timeout
 
     def recognize(self, image) -> tuple[list[str], list, float]:
-        """Return (lines, boxes[x,y,w,h], confidence).
+        """Return.
 
         Accepts PNG bytes or a raw/ndarray/PIL frame; raw inputs are encoded
         to PNG lazily only when the tesseract subprocess is actually run.

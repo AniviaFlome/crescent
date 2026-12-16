@@ -197,7 +197,7 @@ def test_controller_uses_x11_backend_and_binds_all_actions(qapp, tmp_path, monke
         backend = created[0]
         assert backend.bound == ["capture", "pause", "overlay", "region"]
         assert ctrl.globalHotkeyBound is True
-        assert ctrl.globalHotkeyStatus == "Bound (F8, F9, F10, F7)"
+        assert ctrl.globalHotkeyStatus == "Bound: F8, F9, F10, F7"
         assert any("X11 global hotkeys bound" in t for t in toasts)
         # Same config does not rebind.
         ctrl._apply_global_hotkeys()

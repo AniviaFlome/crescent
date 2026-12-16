@@ -26,7 +26,7 @@ ColumnLayout {
 
     function colorOr(fallback, custom) {
         var c = (custom || "").toString().trim()
-        // Matches overlay_layer.py / overlay.py (#RRGGBB) so preview stays truthful.
+ // Matches overlay_layer.py / overlay.py so preview stays truthful.
         return /^#[0-9a-f]{6}$/i.test(c) ? c : fallback
     }
 
@@ -215,7 +215,7 @@ ColumnLayout {
 
         Card {
             Layout.fillWidth: true
-            title: qsTr("In-Place (In-Game)")
+            title: qsTr("In-Place")
             subtitle: qsTr("Replaces game text directly, matching font, color, and background")
 
             SettingRow {
@@ -357,7 +357,7 @@ ColumnLayout {
                 label: qsTr("Offset X")
                 description: App.settings.values.overlay_anchor === "manual"
                              ? qsTr("Horizontal position from left edge in pixels")
-                             : qsTr("Only used with Manual anchor (other anchors center horizontally)")
+                             : qsTr("Only used with Manual anchor; other anchors center horizontally")
                 SettingSpinBox {
                     configKey: "overlay_offset_x"
                     enabled: App.settings.values.overlay_anchor === "manual"
@@ -585,7 +585,7 @@ ColumnLayout {
         Card {
             Layout.fillWidth: true
             title: qsTr("Colors")
-            subtitle: qsTr("Empty uses dark Mocha subtitle defaults (#RRGGBB)")
+            subtitle: qsTr("Empty uses dark Mocha subtitle defaults as #RRGGBB")
 
             SettingRow {
                 resetKey: "overlay_text_color"
@@ -718,7 +718,7 @@ ColumnLayout {
             SettingRow {
                 resetKey: "overlay_show_region_edges"
                 label: qsTr("Show picked area")
-                description: qsTr("Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)")
+                description: qsTr("Draw edges around the capture region. Screen regions only; a pinned window has no on-screen position.")
                 SettingSwitch {
                     configKey: "overlay_show_region_edges"
                     Accessible.name: qsTr("Show picked capture area")

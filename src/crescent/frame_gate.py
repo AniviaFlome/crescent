@@ -5,14 +5,14 @@ sits still. This gate only lets a frame through when it is *new* and has
 settled for `stable_ticks` consecutive polls, and never OCRs the same frame
 twice. Idle scenes cost one comparison per tick and nothing else.
 
-Two comparison modes (LunaTranslator "periodic" vs "analyze image update"):
+Two comparison modes:
 
-* Exact (default): callers feed a hash string; only byte-identical frames
+* Exact: callers feed a hash string; only byte-identical frames
   count as stable/same. Cheap, but any 1px jitter on a live2D background
   re-triggers OCR + translate.
-* Fuzzy: callers feed a `frame_signature()` (downscaled grayscale bytes) and
+* Fuzzy: callers feed a `frame_signature()` and
   set the thresholds below 1.0. A frame counts as *stable* once consecutive
-  screenshots are similar enough (typewriter text has settled) and as
+  screenshots are similar enough and as
   *changed* once it differs enough from the last OCR'd frame. That lets the
   poll run fast without OCR running on every tick.
 """
@@ -27,7 +27,7 @@ def frame_signature(png: bytes) -> bytes | None:
     """Downscale a PNG to a small grayscale signature for fuzzy comparison.
 
     Never raises: on any decode failure the caller can fall back to exact
-    hashing (returns None).
+    hashing.
     """
     if not png:
         return None
@@ -95,7 +95,7 @@ def mssim(a, b) -> float:
     """Mean block SSIM in 0..1 — Luna's frame comparison metric.
 
     Uniform 8x8 blocks with the standard C1/C2 stabilization, so Luna's
-    thresholds (0.5 settled, 0.95 changed) carry the same meaning.
+    thresholds carry the same meaning.
     Never raises; mismatched shapes or missing numpy score 0.0.
     """
     score = _block_ssim(a, b)
@@ -138,7 +138,7 @@ def change_similarity(a, b) -> float:
 def frame_similarity(a, b) -> float:
     """Similarity of two signatures in 0..1, whatever form they take.
 
-    MSSIM arrays (Luna's metric) win; byte signatures fall back to the old
+    MSSIM arrays win; byte signatures fall back to the old
     mean-absolute-difference; anything else is equality.
     """
     if a is None or b is None:
@@ -174,7 +174,7 @@ class FrameGate:
                  stability_threshold: float = 1.0,
                  consistency_threshold: float = 1.0):
         self.stable_ticks = max(1, int(stable_ticks))
-        # 1.0 means "must be identical" (exact hash mode).
+        # 1.0 means "must be identical".
         self.stability_threshold = _clamp01(stability_threshold, 1.0)
         self.consistency_threshold = _clamp01(consistency_threshold, 1.0)
         self._last: object | None = None
@@ -190,7 +190,7 @@ class FrameGate:
         return frame_similarity(a, b)
 
     def offer(self, frame) -> bool:
-        """Feed a frame hash (exact mode) or signature (fuzzy). True = OCR it."""
+        """Feed a frame hash or signature. True = OCR it."""
         if frame is None:
             return False
         if self._last is None:

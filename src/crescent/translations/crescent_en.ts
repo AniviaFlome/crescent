@@ -117,10 +117,6 @@
         <translation>Default input mode</translation>
     </message>
     <message>
-        <source>Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)</source>
-        <translation>Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)</translation>
-    </message>
-    <message>
         <source>Folder containing LunaHost32/64.dll and crescent-lunabridge32/64.exe</source>
         <translation>Folder containing LunaHost32/64.dll and crescent-lunabridge32/64.exe</translation>
     </message>
@@ -157,10 +153,6 @@
         <translation>Open setup wizard</translation>
     </message>
     <message>
-        <source>Pause automatic screen OCR when a game hook is active (F8 still works)</source>
-        <translation>Pause automatic screen OCR when a game hook is active (F8 still works)</translation>
-    </message>
-    <message>
         <source>Reopen the guided setup wizard for capabilities, capture, languages, test translation, and hotkeys.</source>
         <translation>Reopen the guided setup wizard for capabilities, capture, languages, test translation, and hotkeys.</translation>
     </message>
@@ -171,10 +163,6 @@
     <message>
         <source>Text flush delay</source>
         <translation>Text flush delay</translation>
-    </message>
-    <message>
-        <source>Text hooking (Proton &amp; Native)</source>
-        <translation>Text hooking (Proton &amp; Native)</translation>
     </message>
     <message>
         <source>Textractor / LunaHook behavior for offline single-player games. Configure per-game attach &amp; threads in Profiles → Game &amp; hooks.</source>
@@ -193,10 +181,6 @@
         <translation>WebSocket hook mode</translation>
     </message>
     <message>
-        <source>Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)</source>
-        <translation>Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)</translation>
-    </message>
-    <message>
         <source>ws://127.0.0.1:6677</source>
         <translation>ws://127.0.0.1:6677</translation>
     </message>
@@ -207,6 +191,22 @@
     <message>
         <source>~/.local/share/crescent/hook-engines/textractor</source>
         <translation>~/.local/share/crescent/hook-engines/textractor</translation>
+    </message>
+    <message>
+        <source>Text hooking for Proton and Native</source>
+        <translation>Text hooking for Proton and Native</translation>
+    </message>
+    <message>
+        <source>Pause automatic screen OCR when a game hook is active. F8 still works.</source>
+        <translation>Pause automatic screen OCR when a game hook is active. F8 still works.</translation>
+    </message>
+    <message>
+        <source>Endpoint for WebSocket backend, e.g. ws://127.0.0.1:6677</source>
+        <translation>Endpoint for WebSocket backend, e.g. ws://127.0.0.1:6677</translation>
+    </message>
+    <message>
+        <source>Zero-ptrace LD_PRELOAD hook for native Linux games using Pango, HarfBuzz, SDL_ttf, or Unity</source>
+        <translation>Zero-ptrace LD_PRELOAD hook for native Linux games using Pango, HarfBuzz, SDL_ttf, or Unity</translation>
     </message>
 </context>
 <context>
@@ -259,8 +259,8 @@
 <context>
     <name>AppButton</name>
     <message>
-        <source> (disabled)</source>
-        <translation> (disabled)</translation>
+        <source>, disabled</source>
+        <translation>, disabled</translation>
     </message>
 </context>
 <context>
@@ -373,12 +373,12 @@
         <translation>Auto-read failed: {arg0}</translation>
     </message>
     <message>
-        <source>Auto-switched profile: {arg0} ({arg1})</source>
-        <translation>Auto-switched profile: {arg0} ({arg1})</translation>
+        <source>Auto-switched profile: {arg0} for {arg1}</source>
+        <translation>Auto-switched profile: {arg0} for {arg1}</translation>
     </message>
     <message>
-        <source>Bound ({arg0})</source>
-        <translation>Bound ({arg0})</translation>
+        <source>Bound: {arg0}</source>
+        <translation>Bound: {arg0}</translation>
     </message>
     <message>
         <source>Bridge install failed: {arg0}</source>
@@ -437,8 +437,8 @@
         <translation>Context already empty</translation>
     </message>
     <message>
-        <source>Context cleared ({arg0} line{arg1})</source>
-        <translation>Context cleared ({arg0} line{arg1})</translation>
+        <source>Context cleared: {arg0} line{arg1}</source>
+        <translation>Context cleared: {arg0} line{arg1}</translation>
     </message>
     <message>
         <source>Copied</source>
@@ -545,8 +545,8 @@
         <translation>File dialog failed: {arg0}</translation>
     </message>
     <message>
-        <source>Found {arg0} hook candidate(s)</source>
-        <translation>Found {arg0} hook candidate(s)</translation>
+        <source>Found hook candidates: {arg0}</source>
+        <translation>Found hook candidates: {arg0}</translation>
     </message>
     <message>
         <source>Game info saved</source>
@@ -555,10 +555,6 @@
     <message>
         <source>Global shortcuts need PyGObject — the in-app trigger still works</source>
         <translation>Global shortcuts need PyGObject — the in-app trigger still works</translation>
-    </message>
-    <message>
-        <source>Global shortcuts unavailable (needs PyGObject)</source>
-        <translation>Global shortcuts unavailable (needs PyGObject)</translation>
     </message>
     <message>
         <source>Global shortcuts unavailable: {arg0}</source>
@@ -613,8 +609,8 @@
         <translation>Input mode: Text Hook</translation>
     </message>
     <message>
-        <source>Installed bundled bridge ({arg0} file(s)) in {arg1}</source>
-        <translation>Installed bundled bridge ({arg0} file(s)) in {arg1}</translation>
+        <source>Installed bundled bridge with {arg0} files in {arg1}</source>
+        <translation>Installed bundled bridge with {arg0} files in {arg1}</translation>
     </message>
     <message>
         <source>Invalid Piper voice URL</source>
@@ -901,8 +897,8 @@
         <translation>Running self-test…</translation>
     </message>
     <message>
-        <source>Saved hook code (live insert unsupported on {arg0})</source>
-        <translation>Saved hook code (live insert unsupported on {arg0})</translation>
+        <source>Saved hook code; live insert unsupported on {arg0}</source>
+        <translation>Saved hook code; live insert unsupported on {arg0}</translation>
     </message>
     <message>
         <source>Saved hook code: {arg0}</source>
@@ -1065,8 +1061,8 @@
         <translation>Unsupported language: {arg0}</translation>
     </message>
     <message>
-        <source>Waiting for portal confirmation ({arg0})…</source>
-        <translation>Waiting for portal confirmation ({arg0})…</translation>
+        <source>Waiting for portal confirmation: {arg0}…</source>
+        <translation>Waiting for portal confirmation: {arg0}…</translation>
     </message>
     <message>
         <source>Window capture failed: {arg0}</source>
@@ -1081,8 +1077,8 @@
         <translation>Writing output… {completed}/{total}</translation>
     </message>
     <message>
-        <source>X11 global hotkeys bound ({arg0})</source>
-        <translation>X11 global hotkeys bound ({arg0})</translation>
+        <source>X11 global hotkeys bound: {arg0}</source>
+        <translation>X11 global hotkeys bound: {arg0}</translation>
     </message>
     <message>
         <source>X11 hotkeys failed: {arg0}</source>
@@ -1120,6 +1116,10 @@
         <source>{label}: {error}</source>
         <translation>{label}: {error}</translation>
     </message>
+    <message>
+        <source>Global shortcuts unavailable, needs PyGObject</source>
+        <translation>Global shortcuts unavailable, needs PyGObject</translation>
+    </message>
 </context>
 <context>
     <name>AppSlider</name>
@@ -1139,12 +1139,12 @@
         <translation>Numeric value</translation>
     </message>
     <message>
-        <source>Numeric value (</source>
-        <translation>Numeric value (</translation>
-    </message>
-    <message>
         <source>Use up and down arrow keys to adjust the value</source>
         <translation>Use up and down arrow keys to adjust the value</translation>
+    </message>
+    <message>
+        <source>Numeric value </source>
+        <translation>Numeric value </translation>
     </message>
 </context>
 <context>
@@ -1232,10 +1232,6 @@
 <context>
     <name>CaptureSettings</name>
     <message>
-        <source>Auto tries portal, then grim, then mss (X11 only)</source>
-        <translation>Auto tries portal, then grim, then mss (X11 only)</translation>
-    </message>
-    <message>
         <source>Backend</source>
         <translation>Backend</translation>
     </message>
@@ -1268,24 +1264,12 @@
         <translation>How Crescent grabs the game frame</translation>
     </message>
     <message>
-        <source>How alike two frames must be to count as settled (typewriter text)</source>
-        <translation>How alike two frames must be to count as settled (typewriter text)</translation>
-    </message>
-    <message>
         <source>How alike two frames must be to count as stopped changing</source>
         <translation>How alike two frames must be to count as stopped changing</translation>
     </message>
     <message>
         <source>How different a frame must be from the last OCR to re-translate</source>
         <translation>How different a frame must be from the last OCR to re-translate</translation>
-    </message>
-    <message>
-        <source>Manual hotkey only (F8 / crescent --trigger) — no automatic polling</source>
-        <translation>Manual hotkey only (F8 / crescent --trigger) — no automatic polling</translation>
-    </message>
-    <message>
-        <source>Milliseconds between captures in Periodic mode (0.1–100 s)</source>
-        <translation>Milliseconds between captures in Periodic mode (0.1–100 s)</translation>
     </message>
     <message>
         <source>Milliseconds between frame checks; OCR runs only on a settled change</source>
@@ -1302,10 +1286,6 @@
     <message>
         <source>Never fall back to desktop capture when pinned</source>
         <translation>Never fall back to desktop capture when pinned</translation>
-    </message>
-    <message>
-        <source>Nothing pinned — analysis mode captures the desktop region at 250 ms+ (pin a window for zero-copy PipeWire polling).</source>
-        <translation>Nothing pinned — analysis mode captures the desktop region at 250 ms+ (pin a window for zero-copy PipeWire polling).</translation>
     </message>
     <message>
         <source>Nothing pinned — capture reads the desktop region.</source>
@@ -1392,10 +1372,6 @@
         <translation>Show OCR boxes</translation>
     </message>
     <message>
-        <source>Skip results within this edit distance of the last line (0 = off)</source>
-        <translation>Skip results within this edit distance of the last line (0 = off)</translation>
-    </message>
-    <message>
         <source>Stable threshold</source>
         <translation>Stable threshold</translation>
     </message>
@@ -1414,6 +1390,30 @@
     <message>
         <source>window</source>
         <translation>window</translation>
+    </message>
+    <message>
+        <source>Auto tries portal, then grim, then mss on X11</source>
+        <translation>Auto tries portal, then grim, then mss on X11</translation>
+    </message>
+    <message>
+        <source>Milliseconds between captures in Periodic mode, 0.1–100 s</source>
+        <translation>Milliseconds between captures in Periodic mode, 0.1–100 s</translation>
+    </message>
+    <message>
+        <source>Manual hotkey only: F8 or crescent --trigger. No automatic polling.</source>
+        <translation>Manual hotkey only: F8 or crescent --trigger. No automatic polling.</translation>
+    </message>
+    <message>
+        <source>How alike two frames must be to count as settled</source>
+        <translation>How alike two frames must be to count as settled</translation>
+    </message>
+    <message>
+        <source>Skip results within this edit distance of the last line; 0 disables</source>
+        <translation>Skip results within this edit distance of the last line; 0 disables</translation>
+    </message>
+    <message>
+        <source>Nothing pinned — analysis mode captures the desktop region at 250 ms or slower. Pin a window for zero-copy PipeWire polling.</source>
+        <translation>Nothing pinned — analysis mode captures the desktop region at 250 ms or slower. Pin a window for zero-copy PipeWire polling.</translation>
     </message>
 </context>
 <context>
@@ -1492,10 +1492,6 @@
     <message>
         <source>Listen for --launch-hook games</source>
         <translation>Listen for --launch-hook games</translation>
-    </message>
-    <message>
-        <source>Look up word (dictionary)</source>
-        <translation>Look up word (dictionary)</translation>
     </message>
     <message>
         <source>Minimize window</source>
@@ -1629,6 +1625,10 @@
         <source>↑↓ / Tab navigate  ·  ↵ run  ·  PgUp/PgDn jump  ·  Esc close</source>
         <translation>↑↓ / Tab navigate  ·  ↵ run  ·  PgUp/PgDn jump  ·  Esc close</translation>
     </message>
+    <message>
+        <source>Look up word</source>
+        <translation>Look up word</translation>
+    </message>
 </context>
 <context>
     <name>ConsolePage</name>
@@ -1637,12 +1637,6 @@
 </source>
         <translation>
 </translation>
-    </message>
-    <message>
-        <source>
-(Click to copy)</source>
-        <translation>
-(Click to copy)</translation>
     </message>
     <message>
         <source> lines</source>
@@ -1713,10 +1707,6 @@
         <translation>Clear</translation>
     </message>
     <message>
-        <source>Clear extra regions (</source>
-        <translation>Clear extra regions (</translation>
-    </message>
-    <message>
         <source>Clears the session log and resets LLM dialogue context</source>
         <translation>Clears the session log and resets LLM dialogue context</translation>
     </message>
@@ -1777,10 +1767,6 @@
         <translation>Edit current translation</translation>
     </message>
     <message>
-        <source>Edit translation (saves TM override)</source>
-        <translation>Edit translation (saves TM override)</translation>
-    </message>
-    <message>
         <source>Edit translation…</source>
         <translation>Edit translation…</translation>
     </message>
@@ -1835,10 +1821,6 @@
     <message>
         <source>Live translation</source>
         <translation>Live translation</translation>
-    </message>
-    <message>
-        <source>Look up selected word or source (Jisho)</source>
-        <translation>Look up selected word or source (Jisho)</translation>
     </message>
     <message>
         <source>Manual · </source>
@@ -1965,10 +1947,6 @@
         <translation>Select a thread to attach; activate the circle to multi-select</translation>
     </message>
     <message>
-        <source>Select hook thread (click ●/○ to multi-select)</source>
-        <translation>Select hook thread (click ●/○ to multi-select)</translation>
-    </message>
-    <message>
         <source>Selected input mode</source>
         <translation>Selected input mode</translation>
     </message>
@@ -2027,10 +2005,6 @@
     <message>
         <source>The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again.</source>
         <translation>The saved region is screen-based, but the pinned window expects window-local coordinates. Pick the window part again.</translation>
-    </message>
-    <message>
-        <source>Threads (</source>
-        <translation>Threads (</translation>
     </message>
     <message>
         <source>Total</source>
@@ -2096,6 +2070,32 @@
         <source>window</source>
         <translation>window</translation>
     </message>
+    <message>
+        <source>Clear extra regions: </source>
+        <translation>Clear extra regions: </translation>
+    </message>
+    <message>
+        <source>Edit translation and save TM override</source>
+        <translation>Edit translation and save TM override</translation>
+    </message>
+    <message>
+        <source>Look up selected word or source in Jisho</source>
+        <translation>Look up selected word or source in Jisho</translation>
+    </message>
+    <message>
+        <source>
+Click to copy</source>
+        <translation>
+Click to copy</translation>
+    </message>
+    <message>
+        <source>Threads: </source>
+        <translation>Threads: </translation>
+    </message>
+    <message>
+        <source>Select hook thread; click ●/○ to multi-select</source>
+        <translation>Select hook thread; click ●/○ to multi-select</translation>
+    </message>
 </context>
 <context>
     <name>DiagnosticsPage</name>
@@ -2114,10 +2114,6 @@
     <message>
         <source> hits / </source>
         <translation> hits / </translation>
-    </message>
-    <message>
-        <source> key(s)</source>
-        <translation> key(s)</translation>
     </message>
     <message>
         <source> misses</source>
@@ -2186,10 +2182,6 @@
     <message>
         <source>Disabled</source>
         <translation>Disabled</translation>
-    </message>
-    <message>
-        <source>Draft provider instances (including disabled) — testing uses the current settings draft.</source>
-        <translation>Draft provider instances (including disabled) — testing uses the current settings draft.</translation>
     </message>
     <message>
         <source>Draft unsaved</source>
@@ -2307,13 +2299,21 @@
         <source>Unavailable</source>
         <translation>Unavailable</translation>
     </message>
+    <message>
+        <source> key</source>
+        <translation> key</translation>
+    </message>
+    <message>
+        <source> keys</source>
+        <translation> keys</translation>
+    </message>
+    <message>
+        <source>Draft provider instances including disabled — testing uses the current settings draft.</source>
+        <translation>Draft provider instances including disabled — testing uses the current settings draft.</translation>
+    </message>
 </context>
 <context>
     <name>DictionaryPanel</name>
-    <message>
-        <source> Yomitan dictionary file(s)</source>
-        <translation> Yomitan dictionary file(s)</translation>
-    </message>
     <message>
         <source> entries</source>
         <translation> entries</translation>
@@ -2383,10 +2383,6 @@
         <translation>Japanese tokens and furigana</translation>
     </message>
     <message>
-        <source>Jisho (online)</source>
-        <translation>Jisho (online)</translation>
-    </message>
-    <message>
         <source>Look up</source>
         <translation>Look up</translation>
     </message>
@@ -2446,6 +2442,14 @@
         <source>Yomitan</source>
         <translation>Yomitan</translation>
     </message>
+    <message>
+        <source>Jisho online</source>
+        <translation>Jisho online</translation>
+    </message>
+    <message>
+        <source> Yomitan dictionary files</source>
+        <translation> Yomitan dictionary files</translation>
+    </message>
 </context>
 <context>
     <name>GeneralSettings</name>
@@ -2456,10 +2460,6 @@
     <message>
         <source> found</source>
         <translation> found</translation>
-    </message>
-    <message>
-        <source> imported dictionary file(s)</source>
-        <translation> imported dictionary file(s)</translation>
     </message>
     <message>
         <source> installed</source>
@@ -2520,10 +2520,6 @@
     <message>
         <source>Anki note type</source>
         <translation>Anki note type</translation>
-    </message>
-    <message>
-        <source>Anki note type (model) name</source>
-        <translation>Anki note type (model) name</translation>
     </message>
     <message>
         <source>Anki tags</source>
@@ -2646,10 +2642,6 @@
         <translation>Download</translation>
     </message>
     <message>
-        <source>Download, import, or remove local Piper .onnx voices (XDG data folder)</source>
-        <translation>Download, import, or remove local Piper .onnx voices (XDG data folder)</translation>
-    </message>
-    <message>
         <source>Downloading…</source>
         <translation>Downloading…</translation>
     </message>
@@ -2750,10 +2742,6 @@
         <translation>Japanese tokens &amp; furigana</translation>
     </message>
     <message>
-        <source>Jisho (online)</source>
-        <translation>Jisho (online)</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>Language</translation>
     </message>
@@ -2832,10 +2820,6 @@
     <message>
         <source>Open in the background</source>
         <translation>Open in the background</translation>
-    </message>
-    <message>
-        <source>Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)</source>
-        <translation>Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)</translation>
     </message>
     <message>
         <source>Optional fugashi tokenizer not installed; tokens are disabled</source>
@@ -2950,10 +2934,6 @@
         <translation>Speaking…</translation>
     </message>
     <message>
-        <source>Speech (TTS)</source>
-        <translation>Speech (TTS)</translation>
-    </message>
-    <message>
         <source>Speech rate</source>
         <translation>Speech rate</translation>
     </message>
@@ -3026,16 +3006,8 @@
         <translation>Voice</translation>
     </message>
     <message>
-        <source>Voice id or .onnx URL (e.g. en_US-lessac-medium)</source>
-        <translation>Voice id or .onnx URL (e.g. en_US-lessac-medium)</translation>
-    </message>
-    <message>
         <source>What the extra field receives</source>
         <translation>What the extra field receives</translation>
-    </message>
-    <message>
-        <source>Words per minute (eSpeak / Piper · edge-tts percent)</source>
-        <translation>Words per minute (eSpeak / Piper · edge-tts percent)</translation>
     </message>
     <message>
         <source>Yomitan imported</source>
@@ -3052,6 +3024,38 @@
     <message>
         <source>eSpeak voice, spd-say voice, Piper ONNX path, or edge-tts voice</source>
         <translation>eSpeak voice, spd-say voice, Piper ONNX path, or edge-tts voice</translation>
+    </message>
+    <message>
+        <source>Jisho online</source>
+        <translation>Jisho online</translation>
+    </message>
+    <message>
+        <source>Custom EDICT/JMdict file or data directory. Empty uses the XDG data folder.</source>
+        <translation>Custom EDICT/JMdict file or data directory. Empty uses the XDG data folder.</translation>
+    </message>
+    <message>
+        <source> imported dictionary files</source>
+        <translation> imported dictionary files</translation>
+    </message>
+    <message>
+        <source>Speech TTS</source>
+        <translation>Speech TTS</translation>
+    </message>
+    <message>
+        <source>Words per minute for eSpeak and Piper; percent for edge-tts</source>
+        <translation>Words per minute for eSpeak and Piper; percent for edge-tts</translation>
+    </message>
+    <message>
+        <source>Download, import, or remove local Piper .onnx voices in the XDG data folder</source>
+        <translation>Download, import, or remove local Piper .onnx voices in the XDG data folder</translation>
+    </message>
+    <message>
+        <source>Voice id or .onnx URL, e.g. en_US-lessac-medium</source>
+        <translation>Voice id or .onnx URL, e.g. en_US-lessac-medium</translation>
+    </message>
+    <message>
+        <source>Anki note type name</source>
+        <translation>Anki note type name</translation>
     </message>
 </context>
 <context>
@@ -3331,10 +3335,6 @@
         <translation>Search history</translation>
     </message>
     <message>
-        <source>Search source or translation… (Ctrl+F)</source>
-        <translation>Search source or translation… (Ctrl+F)</translation>
-    </message>
-    <message>
         <source>Search the transcript or select a line to copy it.</source>
         <translation>Search the transcript or select a line to copy it.</translation>
     </message>
@@ -3378,6 +3378,10 @@
         <source>ocr</source>
         <translation>ocr</translation>
     </message>
+    <message>
+        <source>Search source or translation… Ctrl+F</source>
+        <translation>Search source or translation… Ctrl+F</translation>
+    </message>
 </context>
 <context>
     <name>HotkeyField</name>
@@ -3401,16 +3405,8 @@
 <context>
     <name>HotkeySettings</name>
     <message>
-        <source>) system-wide · shows a compositor dialog the first time</source>
-        <translation>) system-wide · shows a compositor dialog the first time</translation>
-    </message>
-    <message>
         <source>Adjust the live overlay font size and position without leaving the game view. Also available in Console → More actions and the command palette.</source>
         <translation>Adjust the live overlay font size and position without leaving the game view. Also available in Console → More actions and the command palette.</translation>
-    </message>
-    <message>
-        <source>Binds the Capture / trigger shortcut (</source>
-        <translation>Binds the Capture / trigger shortcut (</translation>
     </message>
     <message>
         <source>Capture / trigger</source>
@@ -3455,10 +3451,6 @@
     <message>
         <source>Minimize window</source>
         <translation>Minimize window</translation>
-    </message>
-    <message>
-        <source>OCR the selected region (also bound globally when portal shortcut is enabled)</source>
-        <translation>OCR the selected region (also bound globally when portal shortcut is enabled)</translation>
     </message>
     <message>
         <source>Overlay quick controls</source>
@@ -3523,6 +3515,18 @@
     <message>
         <source>none</source>
         <translation>none</translation>
+    </message>
+    <message>
+        <source>OCR the selected region. Also bound globally when portal shortcut is enabled.</source>
+        <translation>OCR the selected region. Also bound globally when portal shortcut is enabled.</translation>
+    </message>
+    <message>
+        <source>Binds the Capture / trigger shortcut </source>
+        <translation>Binds the Capture / trigger shortcut </translation>
+    </message>
+    <message>
+        <source> system-wide · shows a compositor dialog the first time</source>
+        <translation> system-wide · shows a compositor dialog the first time</translation>
     </message>
 </context>
 <context>
@@ -3842,10 +3846,6 @@
 <context>
     <name>LanguageChip</name>
     <message>
-        <source>Change languages (</source>
-        <translation>Change languages (</translation>
-    </message>
-    <message>
         <source>Change languages: </source>
         <translation>Change languages: </translation>
     </message>
@@ -3879,14 +3879,6 @@
 <context>
     <name>OcrSettings</name>
     <message>
-        <source>Auto picks by source language: v5 multilingual for Japanese/Chinese (reads kana the bundled model drops), korean for Korean (no other model in the family reads hangul), english keeps word spaces. v6-small / v6-medium / v5-server are high-precision tiers; or set a custom .onnx path</source>
-        <translation>Auto picks by source language: v5 multilingual for Japanese/Chinese (reads kana the bundled model drops), korean for Korean (no other model in the family reads hangul), english keeps word spaces. v6-small / v6-medium / v5-server are high-precision tiers; or set a custom .onnx path</translation>
-    </message>
-    <message>
-        <source>Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines (ocrspace, gvision) send captures over the network — pair them with manual OCR or a slow interval, not the fast poll loop (OCR.space free tier allows 500/day)</source>
-        <translation>Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines (ocrspace, gvision) send captures over the network — pair them with manual OCR or a slow interval, not the fast poll loop (OCR.space free tier allows 500/day)</translation>
-    </message>
-    <message>
         <source>Availability</source>
         <translation>Availability</translation>
     </message>
@@ -3901,10 +3893,6 @@
     <message>
         <source>Cloud Vision enabled; stored in config.json</source>
         <translation>Cloud Vision enabled; stored in config.json</translation>
-    </message>
-    <message>
-        <source>Collapses repeated substrings (keeps numbers like 1000 and ellipses intact)</source>
-        <translation>Collapses repeated substrings (keeps numbers like 1000 and ellipses intact)</translation>
     </message>
     <message>
         <source>Color filter</source>
@@ -3939,10 +3927,6 @@
         <translation>Full path to a custom .onnx rec model</translation>
     </message>
     <message>
-        <source>GPU inference (CUDA)</source>
-        <translation>GPU inference (CUDA)</translation>
-    </message>
-    <message>
         <source>Google Cloud Vision key</source>
         <translation>Google Cloud Vision key</translation>
     </message>
@@ -3967,10 +3951,6 @@
         <translation>Normalize Unicode</translation>
     </message>
     <message>
-        <source>Normalize Unicode (NFKC)</source>
-        <translation>Normalize Unicode (NFKC)</translation>
-    </message>
-    <message>
         <source>Normalizes full-width Latin and collapses extra spaces</source>
         <translation>Normalizes full-width Latin and collapses extra spaces</translation>
     </message>
@@ -3989,10 +3969,6 @@
     <message>
         <source>Pre-translation replace rules</source>
         <translation>Pre-translation replace rules</translation>
-    </message>
-    <message>
-        <source>Pre-translation replace rules (one 'find =&gt; replace' per line, prefix 're:' for regex)</source>
-        <translation>Pre-translation replace rules (one 'find =&gt; replace' per line, prefix 're:' for regex)</translation>
     </message>
     <message>
         <source>RapidOCR is the primary engine; MangaOCR is a Japanese fallback</source>
@@ -4043,12 +4019,36 @@
         <translation>Uses CUDA for RapidOCR and MangaOCR; falls back to CPU automatically when unavailable</translation>
     </message>
     <message>
-        <source>Vertical text (RTL)</source>
-        <translation>Vertical text (RTL)</translation>
-    </message>
-    <message>
         <source>e.g.  l'm =&gt; I'm</source>
         <translation>e.g.  l'm =&gt; I'm</translation>
+    </message>
+    <message>
+        <source>Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines ocrspace and gvision send captures over the network; use manual OCR or a slow interval. OCR.space free tier allows 500/day</source>
+        <translation>Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines ocrspace and gvision send captures over the network; use manual OCR or a slow interval. OCR.space free tier allows 500/day</translation>
+    </message>
+    <message>
+        <source>GPU inference CUDA</source>
+        <translation>GPU inference CUDA</translation>
+    </message>
+    <message>
+        <source>Auto picks by source language: v5 multilingual for Japanese and Chinese, korean for Korean, english keeps word spaces. v6-small, v6-medium, and v5-server are high-precision tiers; or set a custom .onnx path</source>
+        <translation>Auto picks by source language: v5 multilingual for Japanese and Chinese, korean for Korean, english keeps word spaces. v6-small, v6-medium, and v5-server are high-precision tiers; or set a custom .onnx path</translation>
+    </message>
+    <message>
+        <source>Vertical text RTL</source>
+        <translation>Vertical text RTL</translation>
+    </message>
+    <message>
+        <source>Normalize Unicode NFKC</source>
+        <translation>Normalize Unicode NFKC</translation>
+    </message>
+    <message>
+        <source>Collapses repeated substrings while keeping numbers like 1000 and ellipses intact</source>
+        <translation>Collapses repeated substrings while keeping numbers like 1000 and ellipses intact</translation>
+    </message>
+    <message>
+        <source>Pre-translation replace rules: one find =&gt; replace per line; prefix re: for regex</source>
+        <translation>Pre-translation replace rules: one find =&gt; replace per line; prefix re: for regex</translation>
     </message>
 </context>
 <context>
@@ -4056,10 +4056,6 @@
     <message>
         <source> of </source>
         <translation> of </translation>
-    </message>
-    <message>
-        <source> provider(s)</source>
-        <translation> provider(s)</translation>
     </message>
     <message>
         <source> through the GlobalShortcuts portal or X11 so it works while the game has focus.</source>
@@ -4072,14 +4068,6 @@
     <message>
         <source> · required</source>
         <translation> · required</translation>
-    </message>
-    <message>
-        <source>) and used by the worker immediately.</source>
-        <translation>) and used by the worker immediately.</translation>
-    </message>
-    <message>
-        <source>Applied to the active profile (</source>
-        <translation>Applied to the active profile (</translation>
     </message>
     <message>
         <source>Apply shortcuts</source>
@@ -4369,6 +4357,22 @@
         <source>the capture shortcut</source>
         <translation>the capture shortcut</translation>
     </message>
+    <message>
+        <source> provider</source>
+        <translation> provider</translation>
+    </message>
+    <message>
+        <source> providers</source>
+        <translation> providers</translation>
+    </message>
+    <message>
+        <source>Applied to the active profile </source>
+        <translation>Applied to the active profile </translation>
+    </message>
+    <message>
+        <source> and used by the worker immediately.</source>
+        <translation> and used by the worker immediately.</translation>
+    </message>
 </context>
 <context>
     <name>OverlayQuickControls</name>
@@ -4556,10 +4560,6 @@
         <translation>Drag the whole plate; numbers stay in sync</translation>
     </message>
     <message>
-        <source>Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)</source>
-        <translation>Draw edges around the capture region (screen regions only — a pinned window has no on-screen position)</translation>
-    </message>
-    <message>
         <source>Draw translations directly over original game text instead of a subtitle bar</source>
         <translation>Draw translations directly over original game text instead of a subtitle bar</translation>
     </message>
@@ -4578,10 +4578,6 @@
     <message>
         <source>Empty means #cba6f7</source>
         <translation>Empty means #cba6f7</translation>
-    </message>
-    <message>
-        <source>Empty uses dark Mocha subtitle defaults (#RRGGBB)</source>
-        <translation>Empty uses dark Mocha subtitle defaults (#RRGGBB)</translation>
     </message>
     <message>
         <source>Empty uses the UI font</source>
@@ -4650,10 +4646,6 @@
     <message>
         <source>Horizontal × vertical</source>
         <translation>Horizontal × vertical</translation>
-    </message>
-    <message>
-        <source>In-Place (In-Game)</source>
-        <translation>In-Place (In-Game)</translation>
     </message>
     <message>
         <source>In-place</source>
@@ -4726,10 +4718,6 @@
     <message>
         <source>Offset Y</source>
         <translation>Offset Y</translation>
-    </message>
-    <message>
-        <source>Only used with Manual anchor (other anchors center horizontally)</source>
-        <translation>Only used with Manual anchor (other anchors center horizontally)</translation>
     </message>
     <message>
         <source>Original line in bilingual mode</source>
@@ -4911,13 +4899,25 @@
         <source>Where the subtitle sits relative to the region</source>
         <translation>Where the subtitle sits relative to the region</translation>
     </message>
+    <message>
+        <source>In-Place</source>
+        <translation>In-Place</translation>
+    </message>
+    <message>
+        <source>Only used with Manual anchor; other anchors center horizontally</source>
+        <translation>Only used with Manual anchor; other anchors center horizontally</translation>
+    </message>
+    <message>
+        <source>Empty uses dark Mocha subtitle defaults as #RRGGBB</source>
+        <translation>Empty uses dark Mocha subtitle defaults as #RRGGBB</translation>
+    </message>
+    <message>
+        <source>Draw edges around the capture region. Screen regions only; a pinned window has no on-screen position.</source>
+        <translation>Draw edges around the capture region. Screen regions only; a pinned window has no on-screen position.</translation>
+    </message>
 </context>
 <context>
     <name>ProfileBasicsCard</name>
-    <message>
-        <source> (px)</source>
-        <translation> (px)</translation>
-    </message>
     <message>
         <source> extra</source>
         <translation> extra</translation>
@@ -4953,10 +4953,6 @@
     <message>
         <source>Language shown on the overlay</source>
         <translation>Language shown on the overlay</translation>
-    </message>
-    <message>
-        <source>Milliseconds between captures (Periodic mode, or Analysis without pinned portal)</source>
-        <translation>Milliseconds between captures (Periodic mode, or Analysis without pinned portal)</translation>
     </message>
     <message>
         <source>Milliseconds between frame checks in analysis and trigger modes</source>
@@ -5007,10 +5003,6 @@
         <translation>Settle poll</translation>
     </message>
     <message>
-        <source>Skip results within this edit distance of the last line (0 = off)</source>
-        <translation>Skip results within this edit distance of the last line (0 = off)</translation>
-    </message>
-    <message>
         <source>Source language</source>
         <translation>Source language</translation>
     </message>
@@ -5054,24 +5046,24 @@
         <source>Y</source>
         <translation>Y</translation>
     </message>
+    <message>
+        <source> px</source>
+        <translation> px</translation>
+    </message>
+    <message>
+        <source>Milliseconds between captures in periodic mode</source>
+        <translation>Milliseconds between captures in periodic mode</translation>
+    </message>
+    <message>
+        <source>Skip results within this edit distance of the last line; 0 disables</source>
+        <translation>Skip results within this edit distance of the last line; 0 disables</translation>
+    </message>
 </context>
 <context>
     <name>ProfileHookCard</name>
     <message>
         <source> threads</source>
         <translation> threads</translation>
-    </message>
-    <message>
-        <source>(no text yet)</source>
-        <translation>(no text yet)</translation>
-    </message>
-    <message>
-        <source>) — click to fill Game exe</source>
-        <translation>) — click to fill Game exe</translation>
-    </message>
-    <message>
-        <source>Add H/R/E code live (e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text)</source>
-        <translation>Add H/R/E code live (e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text)</translation>
     </message>
     <message>
         <source>Add code</source>
@@ -5142,10 +5134,6 @@
         <translation>Hook engine setup</translation>
     </message>
     <message>
-        <source>Hook threads (</source>
-        <translation>Hook threads (</translation>
-    </message>
-    <message>
         <source>Hook: </source>
         <translation>Hook: </translation>
     </message>
@@ -5156,10 +5144,6 @@
     <message>
         <source>Install bundled bridge</source>
         <translation>Install bundled bridge</translation>
-    </message>
-    <message>
-        <source>Listen (LD_PRELOAD)</source>
-        <translation>Listen (LD_PRELOAD)</translation>
     </message>
     <message>
         <source>LunaHook missing:
@@ -5194,10 +5178,6 @@
     <message>
         <source>Revalidate</source>
         <translation>Revalidate</translation>
-    </message>
-    <message>
-        <source>Running processes (</source>
-        <translation>Running processes (</translation>
     </message>
     <message>
         <source>Save game info</source>
@@ -5242,12 +5222,36 @@
         <translation>Waiting for dialogue text from game…</translation>
     </message>
     <message>
-        <source>Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits).</source>
-        <translation>Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits).</translation>
-    </message>
-    <message>
         <source>game.exe, binary name, or PID</source>
         <translation>game.exe, binary name, or PID</translation>
+    </message>
+    <message>
+        <source>Listen LD_PRELOAD</source>
+        <translation>Listen LD_PRELOAD</translation>
+    </message>
+    <message>
+        <source>Running processes: </source>
+        <translation>Running processes: </translation>
+    </message>
+    <message>
+        <source> — click to fill Game exe</source>
+        <translation> — click to fill Game exe</translation>
+    </message>
+    <message>
+        <source>Hook threads: </source>
+        <translation>Hook threads: </translation>
+    </message>
+    <message>
+        <source>No text yet</source>
+        <translation>No text yet</translation>
+    </message>
+    <message>
+        <source>Add H/R/E code live, e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text</source>
+        <translation>Add H/R/E code live, e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text</translation>
+    </message>
+    <message>
+        <source>Watch processes and switch to a matching profile. Skips while this profile has unsaved edits.</source>
+        <translation>Watch processes and switch to a matching profile. Skips while this profile has unsaved edits.</translation>
     </message>
 </context>
 <context>
@@ -5305,8 +5309,8 @@
         <translation>Source = Target</translation>
     </message>
     <message>
-        <source>Vertical text (RTL)</source>
-        <translation>Vertical text (RTL)</translation>
+        <source>Vertical text RTL</source>
+        <translation>Vertical text RTL</translation>
     </message>
 </context>
 <context>
@@ -5562,10 +5566,6 @@
         <translation>API key</translation>
     </message>
     <message>
-        <source>API keys (rotated in order)</source>
-        <translation>API keys (rotated in order)</translation>
-    </message>
-    <message>
         <source>Add key</source>
         <translation>Add key</translation>
     </message>
@@ -5650,10 +5650,6 @@
         <translation>Optional endpoint passed to the plugin</translation>
     </message>
     <message>
-        <source>Optional fallback when Auto (e.g. Japanese)</source>
-        <translation>Optional fallback when Auto (e.g. Japanese)</translation>
-    </message>
-    <message>
         <source>Optional model passed to the plugin</source>
         <translation>Optional model passed to the plugin</translation>
     </message>
@@ -5713,6 +5709,14 @@
         <source>num_predict</source>
         <translation>num_predict</translation>
     </message>
+    <message>
+        <source>Optional fallback for Auto, e.g. Japanese</source>
+        <translation>Optional fallback for Auto, e.g. Japanese</translation>
+    </message>
+    <message>
+        <source>API keys, rotated in order</source>
+        <translation>API keys, rotated in order</translation>
+    </message>
 </context>
 <context>
     <name>QuickTranslatePanel</name>
@@ -5735,10 +5739,6 @@
     <message>
         <source>Ctrl+Enter translate · Esc close</source>
         <translation>Ctrl+Enter translate · Esc close</translation>
-    </message>
-    <message>
-        <source>Drop a text/subtitle file (.txt .md .json .lrc .srt .vtt .ass) or image here</source>
-        <translation>Drop a text/subtitle file (.txt .md .json .lrc .srt .vtt .ass) or image here</translation>
     </message>
     <message>
         <source>File…</source>
@@ -5809,8 +5809,12 @@
         <translation>Translation result</translation>
     </message>
     <message>
-        <source>Type or paste text (or select a passage and press Translate)…</source>
-        <translation>Type or paste text (or select a passage and press Translate)…</translation>
+        <source>Type or paste text, or select a passage and press Translate…</source>
+        <translation>Type or paste text, or select a passage and press Translate…</translation>
+    </message>
+    <message>
+        <source>Drop a text/subtitle file or image here</source>
+        <translation>Drop a text/subtitle file or image here</translation>
     </message>
 </context>
 <context>
@@ -6032,10 +6036,6 @@
         <translation>Apply</translation>
     </message>
     <message>
-        <source>Argos Translate (offline)</source>
-        <translation>Argos Translate (offline)</translation>
-    </message>
-    <message>
         <source>Argos Translate is an optional offline provider.</source>
         <translation>Argos Translate is an optional offline provider.</translation>
     </message>
@@ -6168,10 +6168,6 @@
         <translation>Guess the source language from the OCR text</translation>
     </message>
     <message>
-        <source>In-Place (In-Game) Display</source>
-        <translation>In-Place (In-Game) Display</translation>
-    </message>
-    <message>
         <source>In-place blending &amp; font matching</source>
         <translation>In-place blending &amp; font matching</translation>
     </message>
@@ -6210,10 +6206,6 @@
     <message>
         <source>Memory </source>
         <translation>Memory </translation>
-    </message>
-    <message>
-        <source>Name (optional)</source>
-        <translation>Name (optional)</translation>
     </message>
     <message>
         <source>No Argos language pairs installed yet. Pick a source and target language and install a pair.</source>
@@ -6320,10 +6312,6 @@
         <translation>Send context and glossary to Ollama and OpenAI-compatible models</translation>
     </message>
     <message>
-        <source>Sent to LLM translators (global fallback for all LLM instances)</source>
-        <translation>Sent to LLM translators (global fallback for all LLM instances)</translation>
-    </message>
-    <message>
         <source>Source = Target</source>
         <translation>Source = Target</translation>
     </message>
@@ -6362,6 +6350,22 @@
     <message>
         <source>Working…</source>
         <translation>Working…</translation>
+    </message>
+    <message>
+        <source>In-Place Display</source>
+        <translation>In-Place Display</translation>
+    </message>
+    <message>
+        <source>Name, optional</source>
+        <translation>Name, optional</translation>
+    </message>
+    <message>
+        <source>Argos Translate offline</source>
+        <translation>Argos Translate offline</translation>
+    </message>
+    <message>
+        <source>Sent to LLM translators as a global fallback for all LLM instances</source>
+        <translation>Sent to LLM translators as a global fallback for all LLM instances</translation>
     </message>
 </context>
 </TS>

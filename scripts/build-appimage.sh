@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Build the Crescent Lite portable AppDir + AppImage via linuxdeploy + pip wheels.
-# Run inside `nix develop` (needs python + pip) on x86_64 Linux.
+# Run inside `nix develop` on x86_64 Linux.
 #
-# Crescent Lite limits (intentional, not a bug):
+# Crescent Lite limits:
 #   - Capture: X11 mss or Wayland *wlroots* grim/slurp only; no xdg-desktop-portal
 #     ScreenCast/PipeWire capture stack is bundled.
 #   - Overlay: frameless always-on-top Qt fallback only; no GTK layer-shell
-#     click-through overlay (no PyGObject/pycairo GTK bindings).
+#     click-through overlay; no PyGObject/pycairo GTK bindings.
 #   - CPU-only OCR: RapidOCR/ONNXRuntime/OpenCV headless; no CUDA/torch.
 #   - Bundles Qt Quick/QML, compiled translations, native preload hook, and the
 #     LunaHook crescent-lunabridge32.exe/64.exe Windows bridge executables.
@@ -20,9 +20,9 @@ if [ "${SKIP_PIP:-0}" != 1 ]; then
   rm -rf "$APPDIR"
   mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons"
   # Crescent Lite is CPU-only by default: install only Crescent + RapidOCR
-  # (onnxruntime CPU + opencv-python-headless), avoiding CUDA/nvidia/torch/manga-ocr
+  # using onnxruntime CPU and opencv-python-headless, avoiding CUDA, torch, and manga-ocr
   # and the portal/layer-shell GTK stack.
-  # Opt in to MangaOCR with WITH_MANGA=1 (still uses CPU-only torch wheels).
+  # Opt in to MangaOCR with WITH_MANGA=1 using CPU-only torch wheels.
   if [ "${WITH_MANGA:-0}" = 1 ]; then
     python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
       '.[ocr]' --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
@@ -33,17 +33,17 @@ if [ "${SKIP_PIP:-0}" != 1 ]; then
       'opencv-python-headless>=4.8' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
   fi
-  # Optional offline Argos Translate provider (large; opt-in via WITH_ARGOS=1).
+  # Optional offline Argos Translate provider; opt in via WITH_ARGOS=1.
   if [ "${WITH_ARGOS:-0}" = 1 ]; then
     python -m pip install 'argostranslate>=1.9' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
   fi
-  # Optional Japanese tokenizer/furigana (fugashi + unidic-lite; opt-in via WITH_DICT=1).
+  # Optional Japanese tokenizer and furigana; opt in via WITH_DICT=1.
   if [ "${WITH_DICT:-0}" = 1 ]; then
     python -m pip install 'fugashi>=1.3' 'unidic-lite>=1.0' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
   fi
-  # Optional online TTS engine (edge-tts; opt-in via WITH_TTS=1; never default).
+  # Optional online TTS engine; opt in via WITH_TTS=1, never default.
   if [ "${WITH_TTS:-0}" = 1 ]; then
     python -m pip install 'edge-tts>=6.1' \
       --target "$APPDIR/usr/lib/crescent" 2>&1 | tail -n3
@@ -61,7 +61,7 @@ cp -r src/crescent "$APPDIR/usr/lib/crescent/" 2>/dev/null || true
 if command -v cc >/dev/null 2>&1 && [ -f csrc/crescent_hook_preload.c ]; then
   cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o "$APPDIR/usr/lib/crescent/libcrescent_hook.so" || true
 fi
-# Bundle the Windows LunaHook JSON-lines bridge executables (32/64-bit).
+# Bundle the Windows LunaHook JSON-lines bridge executables.
 BRIDGE_DIR="$APPDIR/usr/share/crescent/lunabridge"
 mkdir -p "$BRIDGE_DIR"
 if [ -f csrc/crescent_lunabridge.c ] \
@@ -93,7 +93,7 @@ fi
 mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 cp assets/crescent.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/crescent.svg"
 cp assets/crescent.svg "$APPDIR/crescent.svg"
-# Crescent Lite: drop GPU blobs + WebEngine (they break linuxdeploy with
+# Crescent Lite: drop GPU blobs and WebEngine that break linuxdeploy with
 # missing RDMA deps like libmlx5 and bloat the image by GBs).
 rm -rf "$APPDIR/usr/lib/crescent/nvidia" "$APPDIR/usr/lib/crescent/triton" \
   "$APPDIR/usr/lib/crescent/cuda_pathfinder" "$APPDIR/usr/lib/crescent/cuda_bindings" \
@@ -110,8 +110,8 @@ rm -rf "$APPDIR/usr/lib/crescent/nvidia" "$APPDIR/usr/lib/crescent/triton" \
   "$APPDIR/usr/lib/crescent/PySide6/Qt/plugins/qmltooling"
 
 # --- Slim the bundle -------------------------------------------------------
-# Crescent uses QtCore/QtGui/QtWidgets + QtQuick/QML (Basic style) + platform
-# plugins. Everything else (WebEngine, 3D, Charts, Multimedia, Pdf, Sql, ...)
+# Crescent uses QtCore, QtGui, QtWidgets, and QtQuick/QML Basic style plus platform
+# plugins. Everything else is dead weight.
 # is dead weight measured in hundreds of MB.
 SL="$APPDIR/usr/lib/crescent"
 rm -rf "$SL"/PySide6/QtWebEngine*.abi3.so "$SL"/PySide6/QtQuick3D*.abi3.so \
@@ -203,8 +203,8 @@ rm -rf "$SL"/gi "$SL"/PyGObject* "$SL"/pygobject* "$SL"/cairo \
 rm -rf "$SL"/opencv_python.libs "$SL"/opencv_python-*.dist-info "$SL"/cv2/qt 2>/dev/null || true
 # PDF image plugin depends on the pruned QtPdf module.
 rm -f "$SL"/PySide6/Qt/plugins/imageformats/libqpdf.so 2>/dev/null || true
-# MangaOCR (torch + transformers), Argos Translate (torch/stanza) and the
-# optional Japanese tokenizer (fugashi + unidic-lite) are optional in the
+# MangaOCR, Argos Translate, and the
+# optional Japanese tokenizer are optional in the
 # AppImage: RapidOCR is the primary engine. Build with WITH_MANGA=1,
 # WITH_ARGOS=1 or WITH_DICT=1 to keep those runtime stacks.
 if [ "${WITH_MANGA:-0}" != 1 ] && [ "${WITH_ARGOS:-0}" != 1 ]; then
@@ -220,7 +220,7 @@ if [ "${WITH_MANGA:-0}" != 1 ] && [ "${WITH_ARGOS:-0}" != 1 ] && [ "${WITH_DICT:
     "$SL"/jaconv-*.dist-info "$SL"/sentencepiece-*.dist-info 2>/dev/null || true
 fi
 
-# Bundle CPython so the AppImage is self-contained (no host python needed).
+# Bundle CPython so the AppImage is self-contained without host Python.
 PYBIN="$(readlink -f "$(command -v python3)")"
 PYHOME="$(dirname "$(dirname "$PYBIN")")"
 cp -f "$PYBIN" "$APPDIR/usr/bin/python3.12"
@@ -238,7 +238,7 @@ rm -rf "$APPDIR/usr/lib/python3.12/site-packages" "$APPDIR/usr/lib/python3.12/te
 find "$APPDIR/usr/lib/python3.12" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
 # Remove /nix/store dependence: bundle the glibc loader + core libs and
 # rewrite rpaths to $ORIGIN-relative paths. The wrapper execs the bundled
-# loader explicitly (interpreter paths cannot contain $ORIGIN).
+# loader explicitly; interpreter paths cannot contain $ORIGIN.
 LOADER="$(patchelf --print-interpreter "$PYBIN" 2>/dev/null || true)"
 if [ -n "$LOADER" ] && [ -e "$LOADER" ]; then
   REAL_LOADER="$(readlink -f "$LOADER")"
@@ -271,7 +271,7 @@ rm -f "$APPDIR/usr/share/applications/crescent.desktop" "$APPDIR/crescent.deskto
 mkdir -p "$APPDIR/usr/share/applications" "$APPDIR/usr/share/metainfo"
 # Explicit Crescent Lite desktop identity: keep the shared app id/actions from
 # assets/crescent.desktop, but name the artifact and state its X11/grim/wlroots
-# limits (no portal capture, no GTK layer-shell overlay) in Name/Comment.
+# limits in Name/Comment.
 LITE_DESKTOP="$APPDIR/usr/share/applications/io.github.aniviaflome.Crescent.desktop"
 sed \
   -e 's/^Name=Crescent$/Name=Crescent Lite/' \

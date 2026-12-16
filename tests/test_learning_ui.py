@@ -44,7 +44,7 @@ def test_dictionary_panel_source_lookup_guards_and_tokenizer(controller):
     controller.openDictionaryPanel()
     assert controller.dictPanelVisible is True
 
-    # Source and tokenizer apply immediately (no save step) and configure the
+    # Source and tokenizer apply immediately and configure the
     # worker.
     controller.setDictSource("offline")
     assert controller.dictSource == "offline"
@@ -146,7 +146,7 @@ def test_anki_send_test_controls_busy_status_and_errors(controller):
     assert controller.ankiSendOk is False
     assert "Sending" in controller.ankiSendStatus
 
-    # A newer send supersedes the old one (existing contract); stale results
+    # A newer send supersedes the old one; stale results
     # never clear the in-flight state or overwrite status.
     controller.sendLineToAnki("line", "updated")
     new_id, payload2 = sends[-1]

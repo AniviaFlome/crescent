@@ -25,7 +25,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "ocr_engine"
                 label: qsTr("Engine")
-                description: qsTr("Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines (ocrspace, gvision) send captures over the network — pair them with manual OCR or a slow interval, not the fast poll loop (OCR.space free tier allows 500/day)")
+                description: qsTr("Auto uses RapidOCR and falls back to MangaOCR when it finds nothing. Online engines ocrspace and gvision send captures over the network; use manual OCR or a slow interval. OCR.space free tier allows 500/day")
                 SettingComboBox {
                     Layout.preferredWidth: 160
                     configKey: "ocr_engine"
@@ -122,17 +122,17 @@ AppScrollView {
             }
             SettingRow {
                 resetKey: "ocr_use_cuda"
-                label: qsTr("GPU inference (CUDA)")
+                label: qsTr("GPU inference CUDA")
                 description: qsTr("Uses CUDA for RapidOCR and MangaOCR; falls back to CPU automatically when unavailable")
                 SettingSwitch {
                     configKey: "ocr_use_cuda"
-                    Accessible.name: qsTr("GPU inference (CUDA)")
+                    Accessible.name: qsTr("GPU inference CUDA")
                 }
             }
             SettingRow {
                 resetKey: "ocr_rec_model"
                 label: qsTr("Recognition model")
-                description: qsTr("Auto picks by source language: v5 multilingual for Japanese/Chinese (reads kana the bundled model drops), korean for Korean (no other model in the family reads hangul), english keeps word spaces. v6-small / v6-medium / v5-server are high-precision tiers; or set a custom .onnx path")
+                description: qsTr("Auto picks by source language: v5 multilingual for Japanese and Chinese, korean for Korean, english keeps word spaces. v6-small, v6-medium, and v5-server are high-precision tiers; or set a custom .onnx path")
                 AppComboBox {
                     id: recModelCombo
                     Layout.preferredWidth: 240
@@ -198,11 +198,11 @@ AppScrollView {
             }
             SettingRow {
                 resetKey: "ocr_vertical_text"
-                label: qsTr("Vertical text (RTL)")
+                label: qsTr("Vertical text RTL")
                 description: qsTr("Sort columns right-to-left for vertical Japanese textboxes")
                 SettingSwitch {
                     configKey: "ocr_vertical_text"
-                    Accessible.name: qsTr("Vertical text (RTL)")
+                    Accessible.name: qsTr("Vertical text RTL")
                 }
             }
         }
@@ -219,7 +219,7 @@ AppScrollView {
             }
             SettingRow {
                 resetKey: "tp_normalize_unicode"
-                label: qsTr("Normalize Unicode (NFKC)")
+                label: qsTr("Normalize Unicode NFKC")
                 description: qsTr("Normalizes full-width Latin and collapses extra spaces")
                 SettingSwitch { configKey: "tp_normalize_unicode"; Accessible.name: qsTr("Normalize Unicode") }
             }
@@ -242,11 +242,11 @@ AppScrollView {
             SettingRow {
                 resetKey: "tp_dedup"
                 label: qsTr("Deduplicate repeated streams")
-                description: qsTr("Collapses repeated substrings (keeps numbers like 1000 and ellipses intact)")
+                description: qsTr("Collapses repeated substrings while keeping numbers like 1000 and ellipses intact")
                 SettingSwitch { configKey: "tp_dedup"; Accessible.name: qsTr("Deduplicate repeated streams") }
             }
             Text {
-                text: qsTr("Pre-translation replace rules (one 'find => replace' per line, prefix 're:' for regex)")
+                text: qsTr("Pre-translation replace rules: one find => replace per line; prefix re: for regex")
                 color: Colors.colors.textSecondary
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption

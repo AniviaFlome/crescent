@@ -30,8 +30,8 @@ from .coalesce import CoalescedEmitter
 _ROOT = QModelIndex()
 
 
-# English month names: the UI is English, but strftime("%b") follows LC_TIME,
-# which PyGObject's gi import sets from the environment (e.g. "Kas" on tr_TR).
+# English month names: the UI is English, but strftime follows LC_TIME,
+# which PyGObject's gi import sets from the environment.
 _MONTHS = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -271,7 +271,7 @@ class HistoryModel(QAbstractListModel):
 
 
 def _provider_matches(entry_provider: str, wanted: str) -> bool:
-    """Match configured chain names (e.g. 'ollama') to stored provider labels."""
+    """Match configured chain names to stored provider labels."""
     if wanted == "all":
         return True
     ep = (entry_provider or "").lower()
@@ -720,15 +720,15 @@ class ProviderModel(QAbstractListModel):
     def _display(name: str) -> str:
         nl = name.lower()
         if nl == "google":
-            return "Google (free)"
+            return "Google"
         if nl == "deepl":
             return "DeepL"
         if nl == "bing":
-            return "Bing (free)"
+            return "Bing"
         if nl == "mymemory":
-            return "MyMemory (free)"
+            return "MyMemory"
         if nl == "lingva":
-            return "Lingva (free)"
+            return "Lingva"
         if nl == "libre":
             return "LibreTranslate"
         if nl == "argos":
@@ -885,7 +885,7 @@ class ProviderModel(QAbstractListModel):
         self._changed_emitter.emit_now()
 
     def setInstances(self, providers, *, preserve_status: bool = True) -> None:
-        """Replace rows with named provider instances (including disabled)."""
+        """Replace rows with named provider instances."""
         previous = {
             r["name"]: (r["status"], r["detail"])
             for r in self._rows

@@ -35,7 +35,7 @@ def test_duck_audio_lowers_and_restores_non_tts_streams(monkeypatch):
     monkeypatch.setattr(duck.subprocess, "run", fake_run)
 
     with duck.duck_audio(30):
-        # Game stream #42 should be ducked to 24% (30% of 80%), TTS stream #99 untouched
+        # Game stream #42 should be ducked to 24%, TTS stream #99 untouched
         assert ["pactl", "set-sink-input-volume", "42", "24%"] in calls
         assert not any("99" in c for c in calls if "set-sink-input-volume" in c)
 

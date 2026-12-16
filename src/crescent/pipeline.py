@@ -49,7 +49,7 @@ class CaptureResult:
     """Captured image plus metadata.
 
     ``raw_frame`` carries a PNG-free frame for portal ticks; ``png`` remains
-    available for callers (preview/history/legacy paths) and is encoded lazily
+    available for callers and is encoded lazily
     from the raw frame only when actually accessed.
     """
 
@@ -167,7 +167,7 @@ class PipelineResult:
 
 def _png_from_bgrx(raw: bytes, w: int, h: int) -> bytes:
     from PIL import Image
-    # Portal frames are BGRx (the 4th byte is padding, not alpha). Pillow's
+    # Portal frames are BGRx. Pillow's
     # raw "BGRX" decoder only exists for RGB targets; RGBA rejects it.
     img = Image.frombytes("RGB", (w, h), raw, "raw", "BGRX")
     buf = io.BytesIO()
@@ -186,7 +186,7 @@ class CaptureService:
         self.wayland = wayland
         self.backend = (backend or "auto").strip().lower()
         # Per-frame crop/signature memo for portal ticks. Cleared on close or
-        # whenever the frame object changes (a new PipeWire buffer).
+        # whenever the frame object changes.
         self._portal_cache_frame = None
         self._portal_cache_frame_set = False
         self._portal_crops: dict = {}
@@ -242,7 +242,7 @@ class CaptureService:
             except Exception:
                 pass
             # Raw-frame conversion/crop failed: automatically fall back to the
-            # legacy PNG path (PIL crop + PNG encode), keeping fail-closed
+            # legacy PNG path, keeping fail-closed
             # behavior for required envelopes.
             try:
                 png = self._portal_png(portal_frame, profile)
@@ -260,7 +260,7 @@ class CaptureService:
         return None
 
     def grab_all(self, profile: Profile, portal_frame=None) -> list:
-        """Main region + extra_regions (Luna multi-region)."""
+        """Main region + extra_regions."""
         out = []
         try:
             main_valid = bool(profile.region.valid())
@@ -475,7 +475,7 @@ class CaptureService:
     @staticmethod
     def _crop_bgrx_gray(raw: bytes, fw: int, fh: int,
                         x: int, y: int, w: int, h: int, side: int = 48):
-        """Downscaled grayscale MSSIM array straight from raw BGRx (no PNG roundtrip)."""
+        """Downscaled grayscale MSSIM array straight from raw BGRx."""
         sliced = CaptureService._crop_bgrx_rows(raw, fw, fh, x, y, w, h)
         if sliced is None:
             return None
@@ -492,7 +492,7 @@ class CaptureService:
     def portal_gray_signatures(self, profile: Profile, portal_frame):
         """Compute combined 48x48 grayscale MSSIM array directly from raw frames.
 
-        Reuses the same cropped ``RawFrame``s (and their cached PIL decode)
+        Reuses the same cropped ``RawFrame``s
         that ``grab_all`` will hand to OCR, so a portal tick decodes and crops
         each region once. Returns None when portal_frame cannot be used
         directly so callers fall back to grab_all()/the legacy PNG path.
@@ -601,7 +601,7 @@ class CaptureService:
         png = CaptureService._crop_bgrx(raw, fw, fh, x, y, w, h)
         if png is not None:
             return png
-        # Window source may legitimately crop to nothing (unpicked region):
+        # Window source may legitimately crop to nothing:
         # fall back to the whole window, never a different source. Legacy
         # tuples and monitors fail closed rather than OCR the wrong pixels.
         if metadata is not None and source == "window":
@@ -768,7 +768,7 @@ class TranslationPipeline:
         self.ocr = ocr or self._build_ocr()
         self.chain = chain or self._build_chain()
         self._english_ocr: OcrPipeline | None = None  # lazy retry engine
-        self._last: tuple[str, str, str] | None = None  # (src, dst, provider)
+        self._last: tuple[str, str, str] | None = None
         self._ocr_key = self.ocr_config_key(cfg, profile)
         self._chain_key = self.chain_config_key(cfg, profile)
 
@@ -934,7 +934,7 @@ class TranslationPipeline:
         """Lazy English rec-model pipeline for the spaceless retry.
 
         Returns None when the primary engine already handles spaces
-        (english/custom) or the preset cannot be fetched (offline) —
+         or the preset cannot be fetched —
         the caller then keeps the original result. Never raises.
         """
         try:
@@ -964,7 +964,7 @@ class TranslationPipeline:
             return None
 
     def _maybe_retry_english(self, image, res):
-        """Re-OCR spaceless Latin with the English model (never raises)."""
+        """Re-OCR spaceless Latin with the English model."""
         try:
             from .textutils import looks_spaceless_english
             if not looks_spaceless_english(getattr(res, "text", "")):
@@ -985,7 +985,7 @@ class TranslationPipeline:
             old_letters = len(re.sub(r"[^A-Za-z]", "", getattr(res, "text", "")))
             new_letters = len(re.sub(r"[^A-Za-z]", "", new_text))
             # Accept when the retry restores spaces without losing content:
-            # same letter substance (within 30%), strictly more spaces.
+            # same letter substance, strictly more spaces.
             if (new_text.count(" ") > getattr(res, "text", "").count(" ")
                     and old_letters > 0
                     and abs(new_letters - old_letters) <= 0.3 * old_letters):
@@ -1029,7 +1029,7 @@ class TranslationPipeline:
                            on_stage=None) -> PipelineResult:
         # Luna's ocr_text_diff gate: OCR jitter within N edits of the last
         # committed line is not new dialogue — skip the result entirely
-        # instead of re-emitting it (Luna does the same).
+        # instead of re-emitting it.
         if self._duplicate_text(src_text):
             base.skipped = True
             base.timings["total"] = _ms(t0)
@@ -1269,7 +1269,7 @@ class TranslationPipeline:
             base.timings["total"] = _ms(t0)
             return base
         # Check the edit-distance gate ONCE on the combined multi-region text
-        # (never per-region, which compared region 2 against region 1).
+        #.
         if self._duplicate_text(joined_src):
             base.skipped = True
             base.timings["total"] = _ms(t0)
@@ -1332,7 +1332,7 @@ class TranslationPipeline:
 
     def _duplicate_text(self, text: str) -> bool:
         """True when `text` is within ocr_text_diff edits of the last
-        committed line (Luna's OCR text gate). 0 disables; a fresh Start
+        committed line. 0 disables; a fresh Start
         clears `_last` via resetTranslationState so the first line always
         commits."""
         try:

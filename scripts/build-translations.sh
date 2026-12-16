@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compile Qt .ts translation sources into runtime .qm catalogs.
 #
-# lrelease comes from Qt tools (available in `nix develop`, CI images with
-# qttools, or PySide6). When it is unavailable the script keeps the committed
+# lrelease comes from Qt tools in `nix develop`, CI images with qttools, or
+# PySide6. When it is unavailable the script keeps the committed
 # .qm catalogs packaged in src/crescent/translations so builds/tests still work
 # offline; set LRELEASE=/path/to/lrelease to force a specific binary.
 set -euo pipefail

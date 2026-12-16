@@ -2,13 +2,13 @@
 
 This is a hedge seam, not a product feature: the GUI keeps running
 in-process today, but this mode proves the controller can be driven
-as an engine by any future frontend (webview spike, Slint, anything)
+as an engine by any future frontend
 without re-architecting the pipeline. It mirrors the overlay child's
 proven framing rules — one JSON object per line, a ``ready``
-handshake, exit on stdin EOF (the LSP rule), and a client-PID
+handshake, exit on stdin EOF, and a client-PID
 watchdog so the engine never outlives its GUI.
 
-Protocol (v1)
+Protocol
 -------------
 Every message is a single JSON object per line with an envelope:
 
@@ -18,22 +18,21 @@ Engine -> client on startup::
 
     {"v":1,"type":"ready","protocol":1,"pid":123,"version":"0.2.0"}
 
-Requests (client -> engine), each carrying a client-chosen ``id``
+Requests, each carrying a client-chosen ``id``
 that is echoed on every response:
 
-    hello    {"pid": 1234}          handshake; engine watchdogs the pid
-    ping     {}                      -> pong
-    status   {}                      -> snapshot
-    ocr_once {}                      -> ack, then a "result" event
-    pause / resume / toggle_pause     -> ack, then "state" events
-    switch_profile {"name": "..."}   -> ack, or error
+    hello {"pid": 1234} handshake; engine watchdogs the pid
+    ping {} -> pong
+    status {} -> snapshot
+    ocr_once {} -> ack, then a "result" event
+    pause / resume / toggle_pause -> ack, then "state" events
+    switch_profile {"name": "..."} -> ack, or error
 
-Responses/events (engine -> client): pong, snapshot, ack, state,
+Responses/events: pong, snapshot, ack, state,
 result, error, bye.
 
-Additive v1 snapshot fields (task 3.1): ``provider_details`` (secret-free
-name/type/enabled/model/key_count for configured provider instances) and
-``provider_warnings`` (migration/fallback diagnostics). The existing
+Additive v1 snapshot fields: ``provider_details`` and
+``provider_warnings``. The existing
 ``providers`` field remains the ordered QStringList of enabled provider
 instance names.
 
@@ -41,13 +40,13 @@ Wire rules, enforced in code:
 
 * **No pixel data.** Any request containing a png/frame/image/pixels
   key anywhere is rejected with a protocol error — frames stay in the
-  engine; only derived results (text, timings, boxes-as-numbers) cross.
+  engine; only derived results cross.
 * Unknown types and bad envelopes get an ``error`` response, never a
   crash or silence.
 * The engine exits on stdin EOF, on SIGTERM, or when the client pid
   from ``hello`` disappears.
 
-Run standalone:  crescent --engine-stdio
+Run standalone: crescent --engine-stdio
 """
 from __future__ import annotations
 
@@ -95,7 +94,7 @@ def _extra_region_is_valid(region) -> bool:
 
 
 def _capture_region_available(controller) -> bool:
-    """Main region valid OR any valid extra region (matches worker logic)."""
+    """Main region valid OR any valid extra region."""
     marker = object()
     value = marker
     try:
@@ -199,7 +198,7 @@ class EngineStdio(QObject):
         controller.translationReady.connect(self._on_translation_ready)
         controller.errorRaised.connect(self._on_error_raised)
         controller.stateChanged.connect(self._on_state_changed)
-        # Controllers expose captureSkipped (new contract); also accept the
+        # Controllers expose captureSkipped; also accept the
         # translationSkipped alias from lightweight stubs/frontends.
         for signal_name in ("captureSkipped", "translationSkipped"):
             skip_signal = getattr(controller, signal_name, None)

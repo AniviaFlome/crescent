@@ -1,7 +1,7 @@
 """Ctrl-C must quit the GUI even while the Qt event loop is idle.
 
 Regression: Qt blocks inside C++, so a plain Python signal handler never ran
-and the app ignored SIGINT (only SIGKILL worked). The fix uses
+and the app ignored SIGINT. The fix uses
 signal.set_wakeup_fd + a QSocketNotifier, which this test exercises for real
 in a subprocess so the test runner's own signal state is never touched.
 """

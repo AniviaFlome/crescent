@@ -3,7 +3,7 @@ import QtQuick.Controls
 import Crescent 1.0
 
 // Profile text override that writes into the profile draft while typing
-// (the profile Save button must not depend on focus leaving the field).
+//.
 AppTextField {
     id: root
 

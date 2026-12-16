@@ -1,22 +1,22 @@
 # Flagship Flatpak build for Crescent.
 #
 # OCR-first core bundle:
-#   - PySide6 + Qt/QML (QtQuick Controls Basic, Wayland/X11 platform plugins)
+#   - PySide6 + Qt/QML with QtQuick Controls Basic and Wayland/X11 plugins
 #   - PyGObject/pycairo + GTK layer-shell for the override-redirect GTK overlay
-#   - GStreamer 1.x + PipeWire (xdg-desktop-portal ScreenCast/pipewiresrc)
+#   - GStreamer 1.x + PipeWire for xdg-desktop-portal ScreenCast
 #   - RapidOCR/ONNXRuntime/OpenCV CPU runtime
 #   - Crescent itself, its translations, desktop entry, AppStream metadata,
 #     the LD_PRELOAD hook library and the host hook helper
 #
 # On-demand extras are intentionally NOT bundled into the base image.  Heavy or
-# optional stacks are layered per-user on demand (or by a local rebuild with an
-# extra module fragment) rather than bloating the OCR-first download:
-#   - manga-ocr / torch + transformers  (optional MangaOCR engine, ~2 GB)
-#   - argostranslate                   (offline provider; models downloaded on demand)
-#   - fugashi + unidic-lite            (optional Japanese tokenizer/furigana)
-#   - edge-tts                         (optional online TTS)
-#   - frida                            (native hooking backend; host-only effectively)
-#   - tesseract                        (optional system OCR engine)
+# optional stacks are layered per-user on demand or by a local rebuild with an
+# extra module fragment instead of bloating the OCR-first download:
+#   - manga-ocr / torch + transformers  optional MangaOCR engine, ~2 GB
+#   - argostranslate                   offline provider; models downloaded on demand
+#   - fugashi + unidic-lite            optional Japanese tokenizer and furigana
+#   - edge-tts                         optional online TTS
+#   - frida                            native hooking backend; host-only effectively
+#   - tesseract                        optional system OCR engine
 # Placeholders for local opt-in fragments:
 #   extra-manga-ocr:
 #     enabled: false
@@ -48,7 +48,7 @@ finish-args:
   - --device=dri
   - --filesystem=home
   - --filesystem=xdg-run/pipewire-0
-  # Desktop portals (ScreenCast/Screenshot/GlobalShortcuts) and notifications.
+  # Desktop portals for ScreenCast, Screenshot, and GlobalShortcuts, plus notifications.
   - --talk-name=org.freedesktop.portal.Desktop
   - --talk-name=org.freedesktop.portal.Flatpak
   - --talk-name=org.freedesktop.Notifications
@@ -87,8 +87,8 @@ modules:
     build-commands:
       - |
         set -eu
-        # org.gnome.Platform supplies GStreamer 1.x (with the PipeWire source
-        # plugin) and the PipeWire client libraries. Fail early if the runtime
+        # org.gnome.Platform supplies GStreamer 1.x with the PipeWire source
+        # plugin and the PipeWire client libraries. Fail early if the runtime
         # stack is incomplete so portal capture cannot silently fall back.
         find /usr/lib -name Gst-1.0.typelib -print -quit | grep -q .
         python3 - <<'PY'

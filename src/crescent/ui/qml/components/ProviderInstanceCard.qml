@@ -129,7 +129,7 @@ Rectangle {
     }
 
     // Use the scalar controller slots rather than passing a JS array through
-    // setProviderKeys(row, QVariant): Qt 6.10's QML bridge drops JS-array
+ // setProviderKeys: Qt 6.10's QML bridge drops JS-array
     // arguments to that slot, which left Add/Remove key as a no-op there.
     function addKey() {
         var next = (root.localKeys || []).slice()
@@ -452,7 +452,7 @@ Rectangle {
                 id: argosSourceField
                 visible: root.isArgos
                 Layout.fillWidth: true
-                placeholderText: qsTr("Optional fallback when Auto (e.g. Japanese)")
+                placeholderText: qsTr("Optional fallback for Auto, e.g. Japanese")
                 onTextEdited: {
                     if (!App.setProviderOption(root.rowIndex, "source_lang", text))
                         root.syncOptionFields()
@@ -481,7 +481,7 @@ Rectangle {
                 spacing: 8
                 Text {
                     Layout.fillWidth: true
-                    text: root.isOpenAI ? qsTr("API keys (rotated in order)")
+                    text: root.isOpenAI ? qsTr("API keys, rotated in order")
                                         : qsTr("API key")
                     color: Colors.colors.textSecondary
                     font.family: Colors.fontFamily

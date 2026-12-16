@@ -2,9 +2,9 @@
 
 Analyzes the original RGB capture around each OCR text block to match:
 - Background color / vertical gradient, or OpenCV Telea inpaint patch on textured scenes
-- Foreground text color (works for light-on-dark, dark-on-light, and colored text)
+- Foreground text color
 - Text outline and drop-shadow
-- Ink cap-height (font_px), stroke-width (font_weight), and 5-archetype font class
+- Ink cap-height, stroke-width, and 5-archetype font class
 """
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def extract_line_fg_colors(png_bytes: bytes, boxes: list[tuple]) -> list[tuple[i
 
 
 def _classify_archetype(fg_mask, line_h: float) -> str:
-    """Lightweight geometric font archetype classifier (<2 ms)."""
+    """Lightweight geometric font archetype classifier."""
     try:
         import cv2
         import numpy as np
@@ -208,7 +208,7 @@ def _make_inpaint_patch(rgb, fg_mask, x0: int, y0: int, x1: int, y1: int) -> str
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         dilated = cv2.dilate(full_mask, kernel, iterations=1)
 
-        # Downscale wide crops 2x for fast CPU inpainting (<8 ms)
+        # Downscale wide crops 2x for fast CPU inpainting
         scale = 1.0
         if max(cw, ch) > 400:
             scale = 0.5
@@ -318,12 +318,12 @@ def extract_block_styles(
                         + 0.0722 * ring_px[:, 2]
                     )
                 )
-                # Dark outline around bright text (classic game subtitle)
+                # Dark outline around bright text
                 if fg_lum > 140.0 and ring_lum < min(fg_lum - 70.0, bg_lum - 25.0) or fg_lum < 90.0 and ring_lum > max(fg_lum + 70.0, bg_lum + 25.0):
                     outline_color = _rgb_to_hex(np.median(ring_px, axis=0))
                     outline_width = 1.5
                 elif fg_lum > 140.0 and crop.shape[0] > 4 and crop.shape[1] > 4:
-                    # Check directional drop shadow (bottom-right darker than top-left)
+                    # Check directional drop shadow
                     br = np.roll(np.roll(fg_mask, 2, axis=0), 2, axis=1)
                     tl = np.roll(np.roll(fg_mask, -2, axis=0), -2, axis=1)
                     br_only = (br > 0) & (fg_mask == 0)

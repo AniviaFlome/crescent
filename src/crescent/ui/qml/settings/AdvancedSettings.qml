@@ -65,7 +65,7 @@ AppScrollView {
 
         Card {
             Layout.fillWidth: true
-            title: qsTr("Text hooking (Proton & Native)")
+            title: qsTr("Text hooking for Proton and Native")
             subtitle: qsTr("Textractor / LunaHook behavior for offline single-player games. Configure per-game attach & threads in Profiles → Game & hooks.")
 
             SettingRow {
@@ -106,7 +106,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "hook_skip_ocr_when_attached"
                 label: qsTr("Skip OCR while hook attached")
-                description: qsTr("Pause automatic screen OCR when a game hook is active (F8 still works)")
+                description: qsTr("Pause automatic screen OCR when a game hook is active. F8 still works.")
                 SettingSwitch {
                     configKey: "hook_skip_ocr_when_attached"
                     Accessible.name: qsTr("Skip OCR while hook attached")
@@ -158,7 +158,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "hook_ws_url"
                 label: qsTr("WebSocket hook URL")
-                description: qsTr("Endpoint for WebSocket backend (e.g. ws://127.0.0.1:6677)")
+                description: qsTr("Endpoint for WebSocket backend, e.g. ws://127.0.0.1:6677")
                 SettingTextField {
                     Layout.preferredWidth: 240
                     configKey: "hook_ws_url"
@@ -168,7 +168,7 @@ AppScrollView {
             }
             SettingRow {
                 label: qsTr("Native Steam launch option")
-                description: qsTr("Zero-ptrace LD_PRELOAD hook for native Linux games (Pango / HarfBuzz / SDL_ttf / Unity)")
+                description: qsTr("Zero-ptrace LD_PRELOAD hook for native Linux games using Pango, HarfBuzz, SDL_ttf, or Unity")
                 AppButton {
                     text: qsTr("Copy: crescent --launch-hook %command%")
                     iconName: "copy"

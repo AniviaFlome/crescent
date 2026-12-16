@@ -373,7 +373,7 @@ def test_adapters_accept_raw_frames_without_png_roundtrip(monkeypatch):
     assert lines == ["rapid"]
     assert seen == [(h, w, 3)]
 
-    # Manga adapter receives a PIL image (no PNG bytes encoded/decoded).
+    # Manga adapter receives a PIL image.
     saves = []
     orig_save = Image.Image.save
 

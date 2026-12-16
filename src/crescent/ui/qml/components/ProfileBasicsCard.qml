@@ -68,7 +68,7 @@ Card {
                                     Layout.fillWidth: true
                                     spacing: 4
                                     Text {
-                                        text: modelData.label + qsTr(" (px)")
+                                        text: modelData.label + qsTr(" px")
                                         color: Colors.colors.textSecondary
                                         font.family: Colors.fontFamily
                                         font.pixelSize: Colors.metrics.fontCaption
@@ -177,7 +177,7 @@ Card {
                             resetKey: "interval_ms"
                             resetTarget: "profile"
                             label: qsTr("Poll interval")
-                            description: qsTr("Milliseconds between captures (Periodic mode, or Analysis without pinned portal)")
+                            description: qsTr("Milliseconds between captures in periodic mode")
                             visible: App.profileEditor.effectiveValues.ocr_auto_mode === "period"
                                      || (App.profileEditor.effectiveValues.ocr_auto_mode === "analysis" && !App.portalPinned)
                             AppSpinBox {
@@ -287,7 +287,7 @@ Card {
                             resetKey: "ocr_text_diff"
                             resetTarget: "profile"
                             label: qsTr("Text difference")
-                            description: qsTr("Skip results within this edit distance of the last line (0 = off)")
+                            description: qsTr("Skip results within this edit distance of the last line; 0 disables")
                             AppSpinBox {
                                 id: profileTextDiffSpin
                                 editable: true

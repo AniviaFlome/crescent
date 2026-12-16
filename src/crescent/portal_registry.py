@@ -3,7 +3,7 @@
 xdg-desktop-portal >= 1.20 requires non-sandboxed applications to register a
 valid reverse-DNS application ID on their D-Bus session connection via
 ``org.freedesktop.host.portal.Registry.Register`` *before* invoking any other
-portal interface (notably ``GlobalShortcuts``).
+portal interface.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ _registered_buses: set[str] = set()
 
 
 def _reset_registry_cache() -> None:
-    """Clear the per-bus registration cache (for tests)."""
+    """Clear the per-bus registration cache."""
     with _lock:
         _registered_buses.clear()
 

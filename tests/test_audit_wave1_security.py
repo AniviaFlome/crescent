@@ -1,4 +1,4 @@
-"""TDD regression tests for Wave 1 security & isolation fixes (BUG-01 to BUG-05)."""
+"""TDD regression tests for Wave 1 security & isolation fixes."""
 from __future__ import annotations
 
 import os
@@ -16,7 +16,7 @@ def test_ipc_socket_path_uses_private_user_dir_when_xdg_unset(monkeypatch):
 
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     p = socket_path()
-    # Must NOT be directly in /tmp (must be inside a 0o700 user-owned subdir)
+    # Must NOT be directly in /tmp
     assert p.parent != Path("/tmp")
     st = os.lstat(p.parent)
     assert stat.S_ISDIR(st.st_mode)

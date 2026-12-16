@@ -279,7 +279,7 @@ def test_stop_invokes_on_stop_once_and_fires_on_eof_and_dead_client(qapp):
     emitted = []
     eng._emit = lambda msg: emitted.append(msg)
     try:
-        # Close write end so _on_readable sees EOF (b"") -> stop + on_stop once.
+        # Close write end so _on_readable sees EOF -> stop + on_stop once.
         os.close(w_fd)
         eng._on_readable()
         assert eng.finished()

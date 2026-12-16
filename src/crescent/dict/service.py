@@ -4,13 +4,11 @@ Selection is language-aware and offline-first:
 
 * Japanese: JMdict/EDICT offline index and imported Yomitan dictionaries are
   queried first; Jisho.org is the online fallback when neither yields rows.
-* Other languages: imported Yomitan dictionaries (which may be monolingual or
-  bilingual) are tried first; Jisho is only used as an online fallback for
+* Other languages: imported Yomitan dictionaries are tried first; Jisho is only used as an online fallback for
   Japanese/English queries. Unknown languages fail soft to an empty list.
 
 Rows always keep the legacy Jisho keys ``word``, ``reading``, ``meanings`` and
-``parts`` and add ``source`` plus tokenizer metadata (``tokens`` and
-``furigana``) where available. Duplicate rows are merged and bounded.
+``parts`` and add ``source`` plus tokenizer metadata where available. Duplicate rows are merged and bounded.
 """
 from __future__ import annotations
 
@@ -585,7 +583,7 @@ def reset_default_service() -> None:
 
 
 def lookup(word: str, **kwargs) -> list[dict]:
-    """Module-level unified lookup (used by legacy dict.lookup and API)."""
+    """Module-level unified lookup."""
     return get_service().lookup(word, **kwargs)
 
 

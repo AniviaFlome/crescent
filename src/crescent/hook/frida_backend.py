@@ -1,7 +1,7 @@
-"""Frida attach backend (lazy import, attach-only, multi-thread).
+"""Frida attach backend.
 
 Never spawns/kills the game and never manages Frida installation:
-- frida Python package must already be installed (pip extra `hook`)
+- frida Python package must already be installed
 - attach by PID or exact process name
 - JS agent chosen by kind: auto | il2cpp | mono | scanner
 - caller returnAddress splits noisy string hooks into Textractor threads

@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 class _IpcLifecycleLock:
     """Cross-process flock serializing socket probe/bind/listen/unlink.
 
-    The lock file is a sibling of the socket (``<socket>.lock``) so every
+    The lock file is a sibling of the socket so every
     process targeting the same socket path serializes on the same inode. It is
     opened without following symlinks, must be a regular file owned by the
     current user, and is kept at 0600.
@@ -88,7 +88,7 @@ class _IpcLifecycleLock:
 
 
 def _private_tmp_socket_dir(prefix: str, uid: int) -> Path:
-    """Return a 0o700 user-owned directory under /tmp (never a symlink)."""
+    """Return a 0o700 user-owned directory under /tmp."""
     d = Path("/tmp") / f"{prefix}-{uid}"
     try:
         d.mkdir(mode=0o700, exist_ok=True)
@@ -129,10 +129,8 @@ def socket_path() -> Path:
 def _probe_socket_status(sock_path: Path, timeout: float = 0.3) -> str:
     """Classify an existing socket path via a non-destructive connect probe.
 
-    Returns ``"live"`` when a listener accepted the connection (even if it
-    never answers a command), ``"busy"`` when connect timed out (a listener is
-    present but its accept backlog did not drain in time), ``"stale"`` when the
-    kernel definitely refused the connection (bound file with no listener),
+    Returns ``"live"`` when a listener accepted the connection, ``"busy"`` when connect timed out, ``"stale"`` when the
+    kernel definitely refused the connection,
     ``"missing"`` when the path vanished, and ``"unknown"`` for anything else.
     Only ``"stale"``/``"missing"`` may be treated as safe to replace.
     """
@@ -157,7 +155,7 @@ def _probe_socket_status(sock_path: Path, timeout: float = 0.3) -> str:
 
 def send_command(cmd: str, *, path: Path | None = None,
                  timeout: float = 2.0) -> tuple[bool, str]:
-    """Send one command to a running Crescent GUI. Returns (delivered, detail)."""
+    """Send one command to a running Crescent GUI. Returns."""
     sock_path = path or socket_path()
     if not os.path.lexists(sock_path) or not _is_owned_non_symlink(sock_path):
         return False, ""
@@ -178,7 +176,7 @@ def send_command(cmd: str, *, path: Path | None = None,
 
 
 def _capture_region_available(ctrl) -> bool:
-    """Prefer the controller's captureRegionAvailable (includes extra regions).
+    """Prefer the controller's captureRegionAvailable.
 
     Falls back to regionValid for lightweight controller stubs.
     """
@@ -204,7 +202,7 @@ class IpcServer:
         self._notifier = None
         self._bound_identity: tuple[int, int] | None = None
         # True when start() refused to take over because a listener already
-        # owns the socket path (including a live peer that is still starting).
+        # owns the socket path.
         self.existing_instance = False
         self.peer_detail = ""
 

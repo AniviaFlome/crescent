@@ -139,7 +139,7 @@ Popup {
             { label: qsTr("Compare all providers"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.compareAllProviders() } },
             { label: qsTr("Re-translate current line"), category: qsTr("Translate"), shortcut: "", run: function() { App.retranslateText(App.lastSrc) } },
             { label: qsTr("Speak current line"), category: qsTr("Translate"), shortcut: "", run: function() { App.speakCurrent() } },
-            { label: qsTr("Look up word (dictionary)"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel(); App.lookupWord(App.lastSrc) } },
+            { label: qsTr("Look up word"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel(); App.lookupWord(App.lastSrc) } },
             { label: qsTr("Open dictionary & offline dictionaries"), category: qsTr("Translate"), shortcut: "", run: function() { App.setCurrentPage(0); App.openDictionaryPanel() } },
             { label: qsTr("Send to Anki"), category: qsTr("Translate"), shortcut: "", run: function() { App.sendToAnki() } },
             { label: qsTr("Test Anki connection"), category: qsTr("Translate"), shortcut: "", run: function() { App.testAnkiConnection() } },

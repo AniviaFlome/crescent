@@ -5,7 +5,7 @@ from crescent.pipeline import PipelineResult
 
 
 def _wait_qt(predicate, timeout_ms: int = 2000) -> bool:
-    """Poll Qt events for deferred singleShot(0) dispatches under load."""
+    """Poll Qt events for deferred singleShot dispatches under load."""
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
@@ -154,7 +154,7 @@ def test_configuration_changes_drop_inflight_results(controller, monkeypatch, ac
     assert controller.errorText == ""
     assert controller.historyModel.count == 0
     assert controller.contextCount == 0
-    # Region pick while paused stores without dispatching (no translate when off).
+    # Region pick while paused stores without dispatching.
     assert controller.busy is False
 
 
@@ -635,7 +635,7 @@ def test_portal_diagnose_reports_first_failure(monkeypatch):
 
 
 def test_portal_pipeline_has_no_videorate():
-    # videorate aborts the process (SIGABRT) on PTS-less pipewiresrc
+    # videorate aborts the process on PTS-less pipewiresrc
     # buffers; the appsink already keeps only the latest frame.
     from crescent.capture.portal import _pipeline_description
     desc = _pipeline_description(fd=42, node_id=7)
@@ -1021,7 +1021,7 @@ def test_global_hotkey_binding_routes_the_capture_trigger(
     controller._apply_global_hotkeys()
 
     # The portal fires Activated on its pump thread: the handler marshals
-    # the trigger to the GUI thread, which (not running) falls back to a
+    # the trigger to the GUI thread, which falls back to a
     # plain manual capture.
     controller._on_global_shortcut("capture")
     for _ in range(50):
@@ -1100,7 +1100,7 @@ def test_move_overlay_persists_globally_and_reopens_at_saved_position(controller
     assert recorded["set_anchor"][-1] == ("manual",)
     assert recorded["set_offsets"][-1] == (400, 500)
 
-    # Opening Move overlay a second time must start at (500, 700), not the top.
+    # Opening Move overlay a second time must start at, not the top.
     controller.pickOverlayPosition()
     assert len(seen_initial) == 2
     assert seen_initial[1][:2] == (500, 700)
@@ -1354,7 +1354,7 @@ def test_analysis_poll_interval_is_fast_even_without_portal_pin(controller):
     controller.cfg.interval_ms = 1500
     controller.cfg.fast_tick_ms = 200
     assert controller.ocrAutoMode == "analysis"
-    # Unpinned desktop capture uses fast settle polling (min 250 ms), not 1500 ms.
+    # Unpinned desktop capture uses fast settle polling, not 1500 ms.
     assert controller._poll_interval() == 250
 
     controller.cfg.fast_tick_ms = 350

@@ -1,4 +1,4 @@
-"""TDD regression tests for round-2 pipeline audit fixes (BUG-014, BUG-015)."""
+"""TDD regression tests for round-2 pipeline audit fixes."""
 from __future__ import annotations
 
 import pytest
@@ -67,7 +67,7 @@ def test_portal_gray_signatures_skip_invalid_main():
     service = CaptureService(wayland=True)
     sig = service.portal_gray_signatures(profile, _window_envelope())
     assert sig is not None
-    # Only the extra region: a single signature array, not a (main, extra) tuple.
+    # Only the extra region: a single signature array, not a tuple.
     assert not isinstance(sig, tuple)
     assert getattr(sig, "shape", None) == (48, 48)
 

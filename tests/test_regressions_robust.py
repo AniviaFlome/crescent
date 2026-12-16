@@ -70,7 +70,7 @@ def test_pipeline_reconfigure_reuses_warm_ocr_and_chain_when_unchanged(qapp, mon
     assert w.pipeline.chain is chain0
     assert built == {"ocr": 1, "chain": 1, "warmup": 1}
 
-    # Changing translator config rebuilds chain ONLY (OCR stays warm).
+    # Changing translator config rebuilds chain ONLY.
     cfg.ollama_model = "translategemma:4b"
     w.configure(asdict(cfg), asdict(prof))
     assert w.pipeline.ocr is ocr0
@@ -127,14 +127,14 @@ def test_pipeline_worker_portal_fast_gate_uses_raw_frames_without_png(qapp, monk
 
     env1 = {"frame": (_solid_bgrx(48, 48, 120), 48, 48), "source_type": "window",
             "position": None, "required": True}
-    # Tick 1 (first sighting): skipped without any PNG encode!
+    # Tick 1: skipped without any PNG encode!
     w.process(1, env1, [], False)
     assert skipped == [1] and crop_calls == []
-    # Tick 2 (settled): OCRs the raw frame directly, still no PNG encode.
+    # Tick 2: OCRs the raw frame directly, still no PNG encode.
     w.process(2, env1, [], False)
     assert len(results) == 1 and crop_calls == []
     assert isinstance(runs[-1], RawFrame)
-    # Tick 3 (same frame): skipped without any PNG encode!
+    # Tick 3: skipped without any PNG encode!
     w.process(3, env1, [], False)
     assert skipped == [1, 3] and crop_calls == []
 
@@ -204,7 +204,7 @@ def test_pipeline_worker_multiregion_detects_change_in_extra_region(qapp):
     w.process(2, None, [], False)
     assert len(results) == 1 and runs == [2]
 
-    # Only region 1 changes (checkerboard); region 0 is still solid 120.
+    # Only region 1 changes; region 0 is still solid 120.
     w.capture.p1 = _checker_png(48, 48, 120)
     w.process(3, None, [], False)  # new extra region seen
     w.process(4, None, [], False)  # settled -> must re-OCR!

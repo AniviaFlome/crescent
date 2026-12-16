@@ -39,7 +39,7 @@ def test_cache_sqlite_roundtrip(tmp_path):
     c = TranslationCache(tmp_path)
     c.put("bing", "Japanese", "English", "test", "TEST")
     c2 = TranslationCache(tmp_path)
-    # New instance reads from disk (memory empty).
+    # New instance reads from disk.
     assert c2.get("bing", "Japanese", "English", "test") == "TEST"
     c.close()
     c2.close()
@@ -98,7 +98,7 @@ def test_textprocessor_pipeline():
 
 def test_textprocessor_embed_mode_keeps_markup():
     # Embed mode mirrors Luna's restriction: in-game markup must survive
-    # so the engine can render it (stripping is for plain reads only).
+    # so the engine can render it.
     tp = TextProcessor(embed_mode=True)
     assert tp.process("<b>hello</b>") == "<b>hello</b>"
     # Non-embed mode keeps stripping tags.

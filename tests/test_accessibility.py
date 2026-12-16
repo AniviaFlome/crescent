@@ -154,7 +154,7 @@ def test_custom_controls_handle_enter_without_relying_on_space_only(filename):
 def test_focus_rings_use_theme_accent_and_do_not_show_at_rest(filename):
     source = _text(f"components/{filename}")
     # Focus-only borders are conditioned on visualFocus/activeFocus so the
-    # unfocused default look (and goldens) stays unchanged.
+    # unfocused default look stays unchanged.
     assert re.search(r"visualFocus|activeFocus", source), filename
     assert re.search(r"border\.(width|color)[^\n]*(visualFocus|activeFocus)", source) \
         or re.search(r"border\.color:[^\n]*\n?[^\n]*visualFocus", source), filename
@@ -314,7 +314,7 @@ def test_settings_files_label_controls_and_reduce_motion_setting():
             assert token in source, (rel, token)
 
     # All enumerated settings files must at least be valid, present surfaces
-    # (settings controls inherit AppButton/AppSwitch/AppComboBox roles).
+    #.
     for rel in ENUMERATED_FILES:
         if rel.startswith("settings/"):
             assert "Accessible" in _text(rel) or "AppButton" in _text(rel), rel

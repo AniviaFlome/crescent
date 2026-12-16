@@ -124,7 +124,7 @@ Card {
                                 onClicked: App.hookAttach(gameExeField.text)
                             }
                             AppButton {
-                                text: qsTr("Listen (LD_PRELOAD)")
+                                text: qsTr("Listen LD_PRELOAD")
                                 variant: "ghost"
                                 onClicked: App.hookListenPreload()
                             }
@@ -156,7 +156,7 @@ Card {
                                 spacing: 6
                                 Text {
                                     text: App.hookProcesses.length > 0
-                                          ? (qsTr("Running processes (") + App.hookProcesses.length + qsTr(") — click to fill Game exe"))
+                                          ? (qsTr("Running processes: ") + App.hookProcesses.length + qsTr(" — click to fill Game exe"))
                                           : qsTr("No running processes found")
                                     color: Colors.colors.textSecondary
                                     font.family: Colors.fontFamily
@@ -236,7 +236,7 @@ Card {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Text {
-                                    text: qsTr("Hook threads (") + App.hookThreads.count + ")"
+                                    text: qsTr("Hook threads: ") + App.hookThreads.count
                                     color: Colors.colors.textPrimary
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontSmall
@@ -339,7 +339,7 @@ Card {
                                                 }
                                             }
                                             Text {
-                                                text: model.preview || qsTr("(no text yet)")
+                                                text: model.preview || qsTr("No text yet")
                                                 color: Colors.colors.textSecondary
                                                 font.family: Colors.fontFamily
                                                 font.pixelSize: Colors.metrics.fontCaption
@@ -359,7 +359,7 @@ Card {
                             AppTextField {
                                 id: quickHookCodeField
                                 Layout.fillWidth: true
-                                placeholderText: qsTr("Add H/R/E code live (e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text)")
+                                placeholderText: qsTr("Add H/R/E code live, e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text")
                                 font.family: Colors.monoFamily
                                 onAccepted: {
                                     if (text.trim().length > 0) {
@@ -631,7 +631,7 @@ Card {
                                     Layout.fillWidth: true
                                 }
                                 Text {
-                                    text: qsTr("Watch processes and switch to a profile whose Game exe matches (skips while this profile has unsaved edits).")
+                                    text: qsTr("Watch processes and switch to a matching profile. Skips while this profile has unsaved edits.")
                                     color: Colors.colors.textMuted
                                     font.family: Colors.fontFamily
                                     font.pixelSize: Colors.metrics.fontCaption

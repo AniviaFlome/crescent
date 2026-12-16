@@ -1,4 +1,4 @@
-"""PipeWire/PulseAudio audio ducking during TTS playback (stdlib + pactl)."""
+"""PipeWire/PulseAudio audio ducking during TTS playback."""
 from __future__ import annotations
 
 import json
@@ -26,7 +26,7 @@ _TTS_STREAM_NAMES = frozenset({
 })
 
 _DUCK_LOCK = threading.Lock()
-_DUCKED: dict[int, tuple[int, int]] = {}  # sink_input_id -> (original_volume_pct, refcount)
+_DUCKED: dict[int, tuple[int, int]] = {}  # sink_input_id ->
 
 
 def _is_tts_stream(props: dict) -> bool:
@@ -49,10 +49,10 @@ def _parse_volume_pct(vol_obj) -> int | None:
 
 
 def _list_sink_inputs() -> list[tuple[int, int, dict]]:
-    """Return [(index, volume_pct, properties), ...] for active playback streams."""
+    """Return [,...] for active playback streams."""
     if not shutil.which("pactl"):
         return []
-    # Prefer JSON output (PipeWire-Pulse / PulseAudio >= 16)
+    # Prefer JSON output
     try:
         res = subprocess.run(
             ["pactl", "--format=json", "list", "sink-inputs"],

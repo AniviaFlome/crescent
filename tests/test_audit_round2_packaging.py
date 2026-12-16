@@ -1,4 +1,4 @@
-"""Regression tests for audit round 2 packaging fixes (BUG-001/007/008)."""
+"""Regression tests for audit round 2 packaging fixes."""
 from __future__ import annotations
 
 import os

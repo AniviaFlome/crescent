@@ -39,10 +39,10 @@ def _vn_frame(text: str = "", *, font_path: str | None = None,
               name: str = NAME) -> bytes:
     """Render a VN frame: art, sprite, nameplate, dark textbox with text.
 
-    ``reveal=N`` draws only the first N characters (typewriter reveal);
+    ``reveal=N`` draws only the first N characters;
     without a font the same number of synthetic glyph blocks is drawn so
     reveal frames still differ byte-for-byte. ``splash=True`` draws no
-    textbox at all (title screen / event CG).
+    textbox at all.
     """
     t = text if reveal is None else text[:reveal]
     # Vertical-gradient "sky" background (all pixels stay above the
@@ -58,12 +58,12 @@ def _vn_frame(text: str = "", *, font_path: str | None = None,
     draw.ellipse((430, 150, 850, 540), fill=(196, 148, 160),
                  outline=(120, 90, 100), width=6)
     draw.ellipse((560, 110, 720, 240), fill=(220, 170, 180))
-    # Bright window/light block, VN-room style (upper half only).
+    # Bright window/light block, VN-room style.
     draw.rectangle((60, 60, 300, 260), fill=(225, 232, 240),
                    outline=(140, 150, 160), width=4)
     if not splash:
         # Nameplate touches the textbox, exactly like a real VN plate.
-        # Region tuples are (x, y, w, h); ImageDraw wants corners.
+        # Region tuples are; ImageDraw wants corners.
         nx, ny, nw, nh = NAMEPLATE
         draw.rectangle((nx, ny, nx + nw, ny + nh), fill=(24, 26, 34))
         tx, ty, tw, th = TEXTBOX
@@ -132,7 +132,7 @@ def _vn_frame_complex(text: str = "", *, font_path: str | None = None,
     # Upper-right HUD badge distractor
     odraw.rectangle((W - 260, 24, W - 24, 72), fill=(20, 24, 34, 200),
                     outline=(220, 200, 140, 220), width=2)
-    # Translucent nameplate + textbox (dark enough for detect_textbox, still textured)
+    # Translucent nameplate + textbox
     nx, ny, nw, nh = NAMEPLATE
     odraw.rectangle((nx, ny, nx + nw, ny + nh), fill=(18, 22, 32, 210),
                     outline=(140, 160, 190, 180), width=2)
@@ -162,11 +162,11 @@ def text_strip(line: str, style: str = "darkbox", font_path: str | None = None,
                size: int = 44) -> bytes:
     """A textbox strip for engine-level benchmarks.
 
-    Clean styles (pixel-stable for tests):
-    - ``darkbox``: white text on a near-black plate (classic VN textbox).
+    Clean styles:
+    - ``darkbox``: white text on a near-black plate.
     - ``aa``: white text with a black outline on a gray background.
 
-    Complex styles (deterministic procedural backgrounds / layouts):
+    Complex styles:
     - ``translucent``: semi-transparent dark plate over a busy CG scene.
     - ``busy_bg``: outlined text directly over a busy patterned scene.
     - ``multiline``: 2-3 wrapped lines on a translucent plate over busy art.
@@ -279,7 +279,7 @@ def _bgrx(png: bytes) -> tuple[bytes, int, int]:
 
 
 def _window_envelope(png: bytes) -> dict:
-    """Pinned-window portal frame envelope (window-local region coords)."""
+    """Pinned-window portal frame envelope."""
     return {"frame": _bgrx(png), "source_type": "window"}
 
 

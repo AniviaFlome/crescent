@@ -1,10 +1,10 @@
-"""Injection-free memory scanner via /proc/PID/{maps,mem} (Linux-only).
+"""Injection-free memory scanner via /proc/PID/{maps,mem}.
 
 Why this exists: Frida cannot inject into Wine/Proton processes in many
-setups (custom loader), and attach-only hooking of RE Engine titles has no
+setups, and attach-only hooking of RE Engine titles has no
 stable entry point. Reading readable mappings from the outside needs no
 agent, no game patches, and works for Proton/Wine/native targets as long as
-ptrace scope permits (same user; spawning the game yourself is best).
+ptrace scope permits.
 
 Decodes UTF-16LE runs and applies the same game-text filter as the Frida
 backend. Intended as the pragmatic Textractor-style fallback on Linux.
@@ -48,7 +48,7 @@ def scan_process_memory(pid: int, min_len: int = 4, max_regions: int = 400,
             f"cannot open mem of pid {pid}: {e}. "
             "Linux yama ptrace_scope=1 only allows reading descendant processes: "
             "launch the game from Crescent, or run "
-            "`sudo sysctl -w kernel.yama.ptrace_scope=0` (less secure).") from e
+            "`sudo sysctl -w kernel.yama.ptrace_scope=0`; less secure.") from e
     try:
         checked = 0
         for start, end, perms, _path in _read_maps(pid):
@@ -201,7 +201,7 @@ class ProcMemBackend(HookBackend):
         for p in self.list_processes():
             if p["name"] == name or str(p["pid"]) == name:
                 return p["pid"]
-        # fall back to cmdline match (wine/proton processes show as exe names there)
+        # fall back to cmdline match
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
                 with open(f"/proc/{pid}/cmdline", "rb") as f:

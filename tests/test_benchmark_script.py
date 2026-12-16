@@ -1,7 +1,7 @@
 """Offline smoke for scripts/benchmark.py.
 
 The benchmark is a dev tool, not a test — this only keeps it from rotting:
-bundled model (never downloads), one line set, one run, JSON structure.
+bundled model, one line set, one run, JSON structure.
 """
 import json
 import subprocess

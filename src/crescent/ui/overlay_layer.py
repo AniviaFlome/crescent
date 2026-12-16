@@ -1,13 +1,13 @@
-"""Layer-shell overlay (GTK3 + gtk-layer-shell).
+"""Layer-shell overlay.
 
 Why a separate process: Qt/PySide6 has no layer-shell binding, and a normal
-toplevel gets tiled or covered by a tiling compositor (niri). A wlr-layer-shell
+toplevel gets tiled or covered by a tiling compositor. A wlr-layer-shell
 surface with `layer=overlay` renders above fullscreen windows with **no
 compositor configuration**.
 
 Protocol: JSON lines on stdin, one object per update; stdout acknowledges
-startup (``ready``) and successful updates (``applied``). Legacy keys
-(``src``, ``dst``, ``provider``, ``opacity``, ``font_pt``, ``hide``) are kept
+startup and successful updates. Legacy keys
+ are kept
 for compatibility; the new keys add mode, anchor, geometry and opacity split.
 
 Run standalone:  python -m crescent.ui.overlay_layer
@@ -99,7 +99,7 @@ class LayerOverlay:
             ready, _, _ = select.select([self._proc.stdout], [], [], 5.0)
             reply = self._proc.stdout.readline().strip() if ready else ""
             if reply != '{"ready": true}' or self._proc.poll() is not None:
-                raise RuntimeError("GTK overlay failed to become ready (see stderr)")
+                raise RuntimeError("GTK overlay failed to become ready; see stderr")
             self._started = True
             if self._async_updates:
                 import threading
@@ -143,12 +143,12 @@ class LayerOverlay:
                 # The GUI thread never waits for the GTK child's synchronous
                 # acknowledgement; a reader thread drains acks/errors.
                 if not self.is_alive:
-                    raise OSError("child did not acknowledge the overlay update (see stderr)")
+                    raise OSError("child did not acknowledge the overlay update; see stderr")
                 return
             ready, _, _ = select.select([self._proc.stdout], [], [], 2.0)
             reply = self._proc.stdout.readline().strip() if ready else ""
             if reply != '{"applied": true}' or not self.is_alive:
-                raise OSError("child did not acknowledge the overlay update (see stderr)")
+                raise OSError("child did not acknowledge the overlay update; see stderr")
         except (OSError, ValueError) as exc:
             self.last_error = f"GTK overlay write failed: {exc}"
             self.close()
@@ -396,7 +396,7 @@ class LayerOverlay:
         # Always emit, even before the first show_text: the GTK child
         # starts hidden now, but older children show a placeholder on
         # startup, and pause() must be able to remove it. "Hidden" means
-        # the surface is unmapped (removed), so it can never intercept
+        # the surface is unmapped, so it can never intercept
         # clicks.
         if self._batch_depth:
             self._batch_force_emit = True
@@ -435,7 +435,7 @@ class LayerOverlay:
 # --------------------------------------------------------------------------
 
 def _monitor_geometry():
-    """(width, height) of the primary monitor, or a sane fallback."""
+    """ of the primary monitor, or a sane fallback."""
     try:
         from gi.repository import Gdk
         display = Gdk.Display.get_default()
@@ -457,7 +457,7 @@ def _max_height(mon_h: int | None = None) -> int:
 
 
 def _pick_monitor(state: dict):
-    """Return (monitor, geometry) for the configured monitor / region."""
+    """Return for the configured monitor / region."""
     try:
         from gi.repository import Gdk
         display = Gdk.Display.get_default()
@@ -491,7 +491,7 @@ def _pick_monitor(state: dict):
 
 
 def _empty_region():
-    """An empty cairo input region (click-through), or None if unavailable."""
+    """An empty cairo input region, or None if unavailable."""
     try:
         import cairo
         return cairo.Region()
@@ -512,14 +512,11 @@ def _empty_region():
 
 
 def apply_input_shape(gdk_win, click_through: bool) -> bool:
-    """Apply (or clear) the empty input shape on a Gdk window.
+    """Apply or clear the empty input shape on a Gdk window.
 
-    GDK3's ``gdk_window_input_shape_combine_region`` takes
-    ``(region, offset_x, offset_y)`` — earlier code passed only the region,
-    so every call raised ``takes exactly 4 arguments (2 given)`` and the
-    overlay kept swallowing clicks. Returns True on success, False when
-    no cairo region backend is available (caller falls back to an
-    insensitive window). Never raises.
+    GDK3's ``gdk_window_input_shape_combine_region`` expects region and
+    offsets. Returns True on success, False when no cairo region backend is
+    available. Never raises.
     """
     try:
         if gdk_win is None:
@@ -1221,7 +1218,7 @@ def _run_child() -> int:
                 return
             # No cairo region backend: fall back to an insensitive window.
             # Hidden windows never intercept, and visible ones at least
-            # don't take focus (keyboard mode NONE is set).
+            # don't take focus.
             win.set_sensitive(False)
         except Exception as e:
             if not _warned:
@@ -1234,7 +1231,7 @@ def _run_child() -> int:
 
     win.connect("realize", lambda _w: make_click_through())
     # Some compositors reset the input shape when the surface is
-    # (re)mapped; re-apply after every map so click-through sticks.
+    #mapped; re-apply after every map so click-through sticks.
     win.connect("map-event", lambda _w, _e: (make_click_through(), False)[1])
 
     def handle_line(line: str) -> bool:
@@ -1325,7 +1322,7 @@ def _run_child() -> int:
             relayout()
         make_click_through()
         # Never re-map here: show_all() on an already mapped layer surface
-        # recreates it and drops the anchors (overlay jumps to the top).
+        # recreates it and drops the anchors.
         return True
 
     def relayout() -> None:
@@ -1333,14 +1330,13 @@ def _run_child() -> int:
 
         gtk-layer-shell has no set_size(); the surface follows the window's
         size request. The height must be computed for the real wrap width,
-        because the labels' natural height is a single line (their natural
-        width is the whole text).
+        because the labels' natural height is a single line.
         """
         _min_h, natural_h = box.get_preferred_height_for_width(wrap["width"])
         win.set_size_request(-1, min(int(natural_h), _max_height(wrap["mon_h"])))
 
     def on_size_allocate(_widget, alloc) -> None:
-        """Track the real surface width (multi-monitor) and re-wrap."""
+        """Track the real surface width and re-wrap."""
         margin_h = int(box.get_margin_start()) * 2
         width = max(200, int(alloc.width) - margin_h)
         if abs(wrap["width"] - width) > 1:

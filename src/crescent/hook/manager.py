@@ -175,7 +175,7 @@ class HookManager:
             from .proc_backend import ProcMemBackend
             return ProcMemBackend()
 
-        # Auto-select based on target classification (Wine/Proton vs native ELF).
+        # Auto-select based on target classification.
         is_wine = False
         info = None
         if target is not None:

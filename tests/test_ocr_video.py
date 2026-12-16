@@ -6,8 +6,8 @@ gitignored; without it these tests skip unless ``CRESCENT_VIDEO_TEST=1``
 asks for the one-time download. The nix sandbox has no network, so the
 check stays offline-safe.
 
-Format 18 (640x360 progressive) is used because YouTube serves the DASH
-720p streams behind po-tokens here (HTTP 403); the frames are upscaled 2x
+Format 18 is used because YouTube serves the DASH
+720p streams behind po-tokens here; the frames are upscaled 2x
 to screen-like resolution before OCR, which reads the textbox at 0.98+
 confidence.
 """
@@ -29,7 +29,7 @@ VIDEO_URL = f"https://www.youtube.com/watch?v={VIDEO_ID}"
 MEDIA_DIR = Path(__file__).resolve().parent / "fixtures" / "media"
 VIDEO_PATH = MEDIA_DIR / "ace_attorney_ocr.mp4"
 
-# ~24 samples spread across the 10:59 clip (skips the opening logos).
+# ~24 samples spread across the 10:59 clip.
 SAMPLE_TIMES = tuple(float(t) for t in range(15, 661, 27))
 # 1 s grid for the settle metric: static textboxes are common, but any
 # single window may catch a transition.
@@ -70,7 +70,7 @@ def _video_or_skip() -> Path:
 
 
 def _frames(times: tuple[float, ...]) -> list[bytes]:
-    """Decode PNG frames at the given timestamps (BGR -> 2x upscale -> PNG)."""
+    """Decode PNG frames at the given timestamps."""
     import cv2
 
     cap = cv2.VideoCapture(str(_video_or_skip()))
@@ -107,7 +107,7 @@ def _ocr():
 
 
 class _StubChain:
-    """Recording translator: no network, counts calls (Luna test parity)."""
+    """Recording translator: no network, counts calls."""
 
     def __init__(self):
         self.calls: list[tuple] = []
@@ -139,7 +139,7 @@ def test_ocr_reads_real_gameplay_dialogue():
     assert with_text >= 0.8 * len(frames), (
         f"only {with_text}/{len(frames)} frames yielded text")
     # Every sample is a different moment of real gameplay: nearly all lines
-    # must differ (a repeated line would mean the sampler hit a stuck frame).
+    # must differ.
     unique = {t for t in texts}
     assert len(unique) >= 0.6 * len(texts), (
         f"only {len(unique)} unique lines from {len(texts)} frames")
@@ -286,7 +286,7 @@ def test_analysis_mode_auto_translates_multiple_ace_attorney_lines(qapp):
     w.resultReady.connect(lambda rid, res: emitted.append(res))
     w.skipped.connect(skipped.append)
 
-    # Initial Start capture (forced) + repeated static frames (must skip).
+    # Initial Start capture + repeated static frames.
     w.process(1, None, [], True)
     w.process(2, None, [], False)
     w.process(3, None, [], False)

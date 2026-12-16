@@ -21,7 +21,7 @@ def test_detect_finds_dark_band():
     box = detect_textbox(_textbox_frame())
     assert box is not None, "dark textbox band should be detected"
     _x, y, w, h = box
-    # must overlap the drawn band (y 260..340) and be wide
+    # must overlap the drawn band and be wide
     assert y < 340 and y + h > 260
     assert w >= 320, f"band is 720px wide, got {w}"
     assert h >= 40

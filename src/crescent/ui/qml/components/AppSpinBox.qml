@@ -5,7 +5,7 @@ import Crescent 1.0
 SpinBox {
     id: root
 
-    // Unit drawn inside the field ("24 pt", "600 ms"), so every numeric row
+ // Unit drawn inside the field, so every numeric row
     // ends on the same right edge instead of leaving a loose label outside.
     property string suffix: ""
 
@@ -17,11 +17,11 @@ SpinBox {
     font.family: Colors.fontFamily
     font.pixelSize: Colors.metrics.fontBody
     Accessible.role: Accessible.SpinBox
-    Accessible.name: root.suffix !== "" ? qsTr("Numeric value (") + root.suffix.trim() + ")"
+    Accessible.name: root.suffix !== "" ? qsTr("Numeric value ") + root.suffix.trim()
                                         : qsTr("Numeric value")
     Accessible.description: qsTr("Use up and down arrow keys to adjust the value")
     Accessible.focusable: true
-    // The displayed text may carry a unit suffix ("24 pt"), which the default
+ // The displayed text may carry a unit suffix, which the default
     // numeric validator would reject while editing.
     validator: null
 

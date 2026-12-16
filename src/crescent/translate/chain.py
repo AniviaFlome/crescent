@@ -1,12 +1,11 @@
 """Fallback chain with context-safe caching, retries, and circuit breaking.
 
-- sequential fallback translate() (first success wins)
+- sequential fallback translate()
 - translate_all() runs enabled engines concurrently with a hard wall-clock
   timeout; timed-out calls run in daemon workers whose late results are dropped
 - cache keys include normalized context, prompt, glossary, model and provider
   identity so contextual LLM lines never collide with different context
-- transient provider failures retry with bounded exponential backoff (honoring
-  Retry-After) and open a per-provider circuit after repeated failures
+- transient provider failures retry with bounded exponential backoff and open a per-provider circuit after repeated failures
 """
 from __future__ import annotations
 
@@ -101,7 +100,7 @@ _NON_RETRYABLE_HINTS = (
 
 
 def _classify_error(exc: Exception) -> tuple[bool, float | None]:
-    """Return (retryable, retry_after_seconds) for a provider exception."""
+    """Return for a provider exception."""
     explicit = getattr(exc, "retryable", None)
     retry_after = getattr(exc, "retry_after", None)
     try:
@@ -191,7 +190,7 @@ class TranslatorChain:
         self.translation_memory = value
 
     def _memory_lookup(self, text: str, src: str, dst: str) -> str | None:
-        """Exact translation-memory override lookup (fail-soft)."""
+        """Exact translation-memory override lookup."""
         memo = getattr(self, "translation_memory", None)
         if memo is None:
             return None
@@ -258,7 +257,7 @@ class TranslatorChain:
     @classmethod
     def _health_key(cls, t: Translator) -> str:
         # Named instances keep independent circuit/health state even when
-        # their display labels (type:model) are identical. Raw Translator
+        # their display labels are identical. Raw Translator
         # objects retain the historical label-keyed health snapshot.
         instance_id = cls._instance_id(t)
         return instance_id or cls._provider_label(t)
@@ -367,7 +366,7 @@ class TranslatorChain:
                          context: list[str] | None,
                          abort: threading.Event | None = None
                          ) -> tuple[TranslateResult | None, str]:
-        """Call one provider with bounded retries/backoff. Returns (result, error)."""
+        """Call one provider with bounded retries/backoff. Returns."""
         def aborted() -> bool:
             return abort is not None and abort.is_set()
 
@@ -457,7 +456,7 @@ class TranslatorChain:
     def translate_all(self, text: str, src: str = "Japanese", dst: str = "English",
                       context: list[str] | None = None,
                       timeout: float | None = None) -> ChainResult:
-        """Run every engine concurrently (Luna simultaneous display)."""
+        """Run every engine concurrently."""
         errors: list[str] = []
         attempts: list[TranslationAttempt] = []
         results: list[TranslateResult] = []
@@ -817,7 +816,7 @@ class TranslatorChain:
                 instance, enabled_plugins=enabled_plugins)
         else:
             t = UnsupportedProviderTranslator(
-                instance.name, instance.type or "(missing type)")
+                instance.name, instance.type or "missing type")
         return cls._stamp_provider(t, instance)
 
     @staticmethod
@@ -864,7 +863,7 @@ class TranslatorChain:
 
         Empty/no configured instances preserve the legacy default-Google
         contract. A non-empty list whose instances are all disabled yields an
-        explicit empty chain (never a surprise external request). Unknown
+        explicit empty chain. Unknown
         instance types become per-instance error placeholders so other
         providers keep working. Plugin provider types resolve only ids in the
         explicit ``enabled_plugins`` opt-in list; disabled/unknown plugins are

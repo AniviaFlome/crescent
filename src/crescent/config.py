@@ -1,12 +1,11 @@
 """App config + generic profiles. Stdlib only, no game presets.
 
-Provider-instance migration/fallback contract (task 3.1)
+Provider-instance migration/fallback contract
 --------------------------------------------------------
-* ``providers`` is the canonical ordered list of named provider instances
-  (``name``/``id``, ``type``, ``enabled``, ``endpoint``, ``model``, ``keys``,
-  ``options``). ``translators`` remains a projection of enabled instance names
-  and the legacy flat provider fields are synchronized projections for older
-  UI/API callers.
+* ``providers`` is the canonical ordered list of named provider instances.
+  ``translators`` remains a projection of enabled instance names and the
+  legacy flat provider fields are synchronized projections for older UI/API
+  callers.
 * Legacy configs without ``providers`` are migrated from ``translators`` and
   the flat fields; the old flat fields remain populated so rollback to a
   previous build keeps working. Saving writes both representations.
@@ -16,9 +15,8 @@ Provider-instance migration/fallback contract (task 3.1)
   call time. Every such fallback is listed in ``provider_diagnostics`` and
   surfaced by diagnostics/status reports. Malformed ``providers`` values fall
   back to the legacy flat fields with a diagnostic instead of crashing load.
-* Provider-instance credentials (``keys`` and secret-named nested option/extra
-  fields) use the same ``enc:v1:`` at-rest encryption as the flat API keys and
-  are excluded/redacted from diagnostics.
+* Provider-instance credentials use the same ``enc:v1:`` at-rest encryption
+  as the flat API keys and are redacted from diagnostics.
 """
 from __future__ import annotations
 
@@ -41,7 +39,7 @@ _SECRET_FIELDS = ("ocrspace_api_key", "gvision_api_key",
 _SECRET_PREFIX = "enc:v1:"
 _SECRET_KEY_FILE = "secret.key"
 
-# Provider-instance schema (task 3.1).  Instances are ordered and named; the
+# Provider-instance schema. Instances are ordered and named; the
 # legacy flat provider fields below remain synchronized projections so older
 # UI paths and hand-edited configs keep working.
 PROVIDER_FIELDS = ("name", "type", "enabled", "endpoint", "model",
@@ -70,7 +68,7 @@ _PROVIDER_FLAT_FIELDS = (
 
 
 def _is_plugin_provider_type(provider_type) -> bool:
-    """True for opt-in plugin provider types (``plugin:<plugin>[:<translator>]``)."""
+    """True for opt-in plugin provider types."""
     return str(provider_type or "").strip().lower().startswith(_PLUGIN_PROVIDER_PREFIX)
 
 
@@ -120,7 +118,7 @@ _NORMALIZED_FLAT_SECRET_FIELDS = {
     _normalize_secret_key_name(name) for name in _SECRET_FIELDS
 }
 # Prefixes that mark token-related *budget/accounting* labels rather than a
-# credential (e.g. max_tokens, token_count, prompt_tokens, num_tokens).
+# credential.
 _SAFE_TOKEN_KEY_PREFIXES = (
     "max", "min", "num", "context", "prompt", "completion",
     "output", "input", "total", "token",
@@ -211,10 +209,8 @@ class ProviderConfig:
     """One named, ordered translation provider instance.
 
     ``name`` is the stable identity used for ordering, cache scoping and
-    display in status snapshots. ``type`` selects a built-in backend (legacy
-    aliases such as ``ollama:<model>`` and ``llm:<model>`` are accepted).
-    ``keys`` holds zero or more credentials (OpenAI-compatible backends rotate
-    them; single-key backends use the first one). ``options`` carries backend
+    display in status snapshots. ``type`` selects a built-in backend.
+    ``keys`` holds zero or more credentials. ``options`` carries backend
     options such as ``system_prompt``, ``num_predict``, ``prompt_template``,
     ``temperature``, ``max_tokens`` and ``timeout``. Unrecognized instance
     fields are preserved under ``extra`` and reported as migration fallbacks.
@@ -298,7 +294,7 @@ def secrets_available() -> bool:
 
 
 class SecretEncryptionError(RuntimeError):
-    """Raised when a secret cannot be encrypted safely (never store plaintext)."""
+    """Raised when a secret cannot be encrypted safely."""
 
 
 def _valid_secret_key(key) -> bool:
@@ -587,10 +583,9 @@ def profile_name_is_valid(name) -> bool:
 def _safe_profile_name(name: str) -> str:
     """Return a path-safe profile stem, falling back to ``default``.
 
-    Canonical names and path-safe legacy stems (e.g. older files containing
-    ``..`` or exceeding the canonical length) are preserved verbatim so they
+    Canonical names and path-safe legacy stems are preserved verbatim so they
     can be addressed without aliasing ``default.json``. Traversal-shaped names
-    (separators, NUL, bare dot segments) still fall back to default.
+     still fall back to default.
     """
     raw = name if isinstance(name, str) else str(name or "")
     raw = raw.strip()
@@ -725,7 +720,7 @@ def _collapse_legacy_provider_name(name: str) -> str:
 
 
 def _parse_legacy_provider_name(name: str) -> tuple[str, str, str]:
-    """Return (canonical_type, model_override, provided_type) for a legacy name."""
+    """Return for a legacy name."""
     raw = str(name or "").strip()
     low = raw.lower()
     if low.startswith("ollama:"):
@@ -1326,7 +1321,7 @@ class Region:
 
 @dataclass
 class AppConfig:
-    # Translation (no defaults — user selects source/target explicitly)
+    # Translation
     src_lang: str = ""
     dst_lang: str = ""
     auto_detect_lang: bool = True
@@ -1340,14 +1335,14 @@ class AppConfig:
     ocrspace_api_key: str = field(default="", repr=False)
     gvision_api_key: str = field(default="", repr=False)
     ocr_rec_model: str = ""  # auto by src lang | v5 | v5-server | v6-small | v6-medium | english | korean | bundled | custom .onnx path
-    ocr_max_side: int = 1280  # longest side handed to detection (downscale-only cap)
+    ocr_max_side: int = 1280  # longest side handed to detection
     ocr_det_limit: int = 960  # detector long-side target; raise if tiny text is missed
     ocr_threads: int = 0  # onnxruntime intra-op threads; 0 = all CPU cores
-    ocr_reuse_threshold: float = 0.9  # deprecated: ocr_text_diff (edit distance) replaces it
+    ocr_reuse_threshold: float = 0.9  # deprecated: ocr_text_diff replaces it
     # Legacy projection of enabled provider instance names/order. Kept in
     # sync with `providers` for existing UI/API consumers.
     translators: list[str] = field(default_factory=lambda: ["google"])
-    # Named, ordered provider instances (task 3.1). Empty in direct
+    # Named, ordered provider instances. Empty in direct
     # construction triggers migration from the legacy flat fields above.
     providers: list[ProviderConfig] = field(default_factory=list)
     # Task 3.4: opt-in plugin ids. Empty means no plugin module is ever
@@ -1363,7 +1358,7 @@ class AppConfig:
     libre_host: str = "http://127.0.0.1:5000"
     lingva_host: str = "https://lingva.ml"
     llm_system_prompt: str = ""  # optional custom LLM system prompt
-    # Opt-in generic game/media context & glossary (never hardcoded to any title).
+    # Opt-in generic game/media context & glossary.
     game_context_enabled: bool = False
     game_context: str = ""
     glossary_text: str = ""  # lines of "source = target" or "source -> target"
@@ -1372,7 +1367,7 @@ class AppConfig:
     translation_memory_path: str = ""  # empty = XDG config translation_memory.json
     request_interval: float = 0.0
     context_lines: int = 5
-    # Text processing (Luna pre/post chain toggles)
+    # Text processing
     tp_remove_controls: bool = True
     tp_normalize_unicode: bool = True
     tp_strip_html: bool = True
@@ -1381,7 +1376,7 @@ class AppConfig:
     tp_dedup: bool = True
     clipboard_auto_output: str = "off"  # off | translation | original | both
     history_autosave: bool = True
-    # TTS (Linux espeak/piper/spd-say)
+    # TTS
     tts_enabled: bool = False
     tts_engine: str = "auto"
     tts_voice: str = ""
@@ -1389,7 +1384,7 @@ class AppConfig:
     tts_auto_read: bool = False
     tts_target: str = "translation"  # translation | source
     tts_duck_audio: bool = False
-    tts_duck_volume: int = 30  # percentage (10..90) to lower other audio during TTS
+    tts_duck_volume: int = 30  # percentage to lower other audio during TTS
     # AnkiConnect
     anki_host: str = "http://127.0.0.1:8765"
     anki_deck: str = "Default"
@@ -1401,7 +1396,7 @@ class AppConfig:
     anki_context_field: str = "Context"
     anki_context_content: str = "both"  # both | context | sentence
     anki_duplicate_policy: str = "prevent"  # prevent | allow
-    # Dictionary (unified offline JMdict/Yomitan + online Jisho fallback)
+    # Dictionary
     dict_source: str = "auto"  # auto | offline | jmdict | yomitan | jisho
     dict_jmdict_path: str = ""  # optional local EDICT/JMdict file or data dir
     dict_online_fallback: bool = True
@@ -1411,9 +1406,9 @@ class AppConfig:
     network_port: int = 45727
 
     # Hotkeys
-    global_hotkey: bool = False  # opt-in: portal GlobalShortcuts (shows a dialog once)
+    global_hotkey: bool = False  # opt-in: portal GlobalShortcuts
     hotkey_trigger: str = ""  # deprecated legacy alias; hotkey_capture is canonical
-    # In-app shortcuts (QML Shortcut) and portal capture trigger. Empty disables the binding.
+    # In-app shortcuts and portal capture trigger. Empty disables the binding.
     hotkey_capture: str = "F8"
     hotkey_pause: str = "F9"
     hotkey_overlay: str = "F10"
@@ -1421,7 +1416,7 @@ class AppConfig:
     hotkey_palette: str = "Ctrl+K"
     hotkey_minimize: str = "Ctrl+M"
 
-    # Overlay (legacy keys kept for migration)
+    # Overlay
     overlay_opacity: float = 0.92
     overlay_font_pt: int = 14
     overlay_mode: str = "translation"  # translation | bilingual | source
@@ -1462,20 +1457,20 @@ class AppConfig:
     # Capture / UI
     capture_backend: str = "auto"  # auto | portal | grim | mss
     portal_pinned_only: bool = False  # when True + portal pinned, never fall back to desktop capture
-    # OCR trigger (LunaTranslator parity): period = OCR every interval;
+    # OCR trigger: period = OCR every interval;
     # analysis = fast poll, OCR when the frame settled and changed vs the
     # last OCR; trigger = after a manual hotkey trigger, wait until the
     # frame stops changing, then OCR once. New installs default to analysis
     # because Linux/Wayland has no global mouse-click hook.
     ocr_auto_mode: str = "analysis"  # analysis | period | trigger
     fast_tick_ms: int = 200  # analysis/trigger settle poll cadence
-    image_stability_threshold: float = 0.5  # analysis: settled vs previous frame (Luna 0.5)
-    image_consistency_threshold: float = 0.95  # analysis: changed vs last OCR (Luna 0.95)
+    image_stability_threshold: float = 0.5  # analysis: settled vs previous frame
+    image_consistency_threshold: float = 0.95  # analysis: changed vs last OCR
     ocr_trigger_delay_ms: int = 0  # trigger: wait before settle polling
-    ocr_trigger_stable_similarity: float = 0.95  # trigger: settled similarity (Luna 0.95)
-    ocr_text_diff: int = 3  # skip results within this edit distance (Luna)
+    ocr_trigger_stable_similarity: float = 0.95  # trigger: settled similarity
+    ocr_text_diff: int = 3  # skip results within this edit distance
     show_ocr_boxes: bool = True
-    # Live translation card (in-app UI, global — not per-profile)
+    # Live translation card
     live_translation_pt: int = 24
     live_src_pt: int = 15
     live_show_source: bool = True
@@ -1487,7 +1482,7 @@ class AppConfig:
     close_to_tray: bool = False  # opt-in: closing hides instead of quitting
     # Legacy setup-checklist dismissal flag, kept for old configs and tests.
     onboarding_done: bool = False
-    # Guided first-run setup wizard state (skippable + resumable across restart).
+    # Guided first-run setup wizard state.
     onboarding_step: int = 0
     onboarding_completed: bool = False
     onboarding_skipped: bool = False
@@ -1650,7 +1645,7 @@ class AppConfig:
         raw_translators = list(cfg.translators or [])
         cfg.translators = _migrate_providers(raw_translators)
         # The old shipped ollama default was milmmt-46-1b; new installs ship
-        # no default (the user picks a discovered tag). Drop the stale one.
+        # no default. Drop the stale one.
         if (cfg.ollama_model or "").strip() == "milmmt-46-1b":
             cfg.ollama_model = ""
         # Legacy OCR trigger ids -> Luna's canonical names.
@@ -1671,7 +1666,7 @@ class AppConfig:
         #     on every save/exit even when the user never enabled it.
         #   - ocr_auto_mode defaulted to "trigger", which has no timer and
         #     translates only once on Start when global_hotkey is off.
-        #   - pre-MSSIM byte-MAD thresholds (0.98/0.97) stall settling on video.
+        # - pre-MSSIM byte-MAD thresholds stall settling on video.
         try:
             file_ver = int(data.get("config_version", 1) or 1)
         except (TypeError, ValueError):
@@ -1699,7 +1694,7 @@ class AppConfig:
             cfg.onboarding_skipped = False
             cfg.onboarding_wizard_version = 1
             migrated = True
-        # Decrypt API keys (plaintext values from older configs pass through).
+        # Decrypt API keys.
         for name in _SECRET_FIELDS:
             setattr(cfg, name, _decrypt_secret(getattr(cfg, name, "")))
 
@@ -1712,7 +1707,7 @@ class AppConfig:
         elif raw_providers is not None:
             if not isinstance(raw_providers, list):
                 warnings.append(
-                    "providers: invalid value (expected a list); falling back to legacy flat provider settings")
+                    "providers: invalid value, expected a list; falling back to legacy flat provider settings")
             else:
                 decrypted = []
                 for item in raw_providers:
@@ -1745,7 +1740,7 @@ class AppConfig:
     def save(self) -> None:
         # Atomic + 0600: a crash mid-write can never corrupt the config,
         # and the API keys inside stay private to this user. Secret values
-        # (flat legacy fields and provider-instance keys/options) are
+        # are
         # encrypted before they reach the JSON file.
         self.sync_providers()
         data = asdict(self)
@@ -1764,9 +1759,9 @@ class AppConfig:
         return profile.src_lang or self.src_lang
 
     def resolve_src_lang(self, profile: Profile, text: str) -> tuple[str, str]:
-        """Return (src_lang, detected_label).
+        """Return.
 
-        Explicit Auto (or global auto-detect) runs script/Latin detection.  If
+        Explicit Auto runs script/Latin detection. If
         detection is uncertain and a concrete source language is configured,
         fall back to that language instead of guessing English.  When the
         user chose Auto and detection is uncertain, return "Auto" so
@@ -1780,7 +1775,7 @@ class AppConfig:
         configured = "" if (explicit_auto or not setting) else setting
         auto = bool(self.auto_detect_lang) or explicit_auto
         if auto:
-            # Kanji-only phrases (e.g. "証言") stay Japanese when Japanese is the
+            # Kanji-only phrases stay Japanese when Japanese is the
             # configured source language; otherwise CJK without kana is Chinese.
             default_cjk = ("Japanese" if configured.lower() == "japanese"
                            else "Chinese (Simplified)")
@@ -1804,7 +1799,7 @@ class AppConfig:
         return bool(self.ocr_vertical_text if pv is None else pv)
 
     def effective_game_context(self, profile: Profile) -> tuple[str, list[dict]]:
-        """Return (context_text, glossary_entries) when game context is enabled."""
+        """Return when game context is enabled."""
         pe = getattr(profile, "game_context_enabled", None)
         enabled = bool(self.game_context_enabled if pe is None else pe)
         if not enabled:
@@ -1936,7 +1931,7 @@ class AppConfig:
         elif raw_providers is not None:
             if not isinstance(raw_providers, list):
                 warnings.append(
-                    "providers: invalid value (expected a list); falling back to legacy flat provider settings")
+                    "providers: invalid value, expected a list; falling back to legacy flat provider settings")
             else:
                 decrypted = []
                 for item in raw_providers:
@@ -1971,13 +1966,13 @@ class Profile:
     name: str = "default"
     region: Region = field(default_factory=Region)
     # True when region coords are window-local (picked on a pinned portal
-    # window frame); False when they are global screen coords (slurp).
+    # window frame); False when they are global screen coords.
     region_window_local: bool = False
     # Empty / zero means "inherit the global AppConfig value".
     src_lang: str = ""
     dst_lang: str = ""
     interval_ms: int = 0
-    # OCR trigger overrides (""/None = inherit the global AppConfig value).
+    # OCR trigger overrides.
     ocr_auto_mode: str = ""
     fast_tick_ms: int = 0
     image_stability_threshold: float | None = None
@@ -1988,7 +1983,7 @@ class Profile:
     overlay_anchor: str = ""
     overlay_offset_x: int | None = None
     overlay_offset_y: int | None = None
-    # Per-profile overlay overrides (None/"" = inherit global).
+    # Per-profile overlay overrides.
     overlay_mode: str = ""
     overlay_font_pt: int | None = None
     overlay_max_width_pct: int | None = None
@@ -2016,7 +2011,7 @@ class Profile:
     overlay_region_edge_width: int | None = None
     last_used: float = 0.0
     created_at: float = 0.0
-    # Luna per-game parity: executable, free-form notes, hook codes (H/R/E),
+    # Luna per-game parity: executable, free-form notes, hook codes,
     # per-game context/glossary overrides, and extra OCR regions.
     game_exe: str = ""
     game_notes: str = ""
@@ -2273,7 +2268,7 @@ class Profile:
             profile.name = safe_name
         raw_created = data.get("created_at")
         parsed_created = _opt_float(raw_created)
-        # Legacy profiles without created_at (or with an explicit zero) fall
+        # Legacy profiles without created_at fall
         # back to file mtime; malformed timestamps keep the 0.0 default.
         if raw_created in (None, "") or parsed_created == 0.0:
             try:
@@ -2314,7 +2309,7 @@ def _coerce_config_value(default, value):
     """Coerce one AppConfig field value, returning sentinel when invalid.
 
     Shared by ``AppConfig.load`` and ``AppConfig.from_dict`` so both paths
-    accept/reject the same JSON shapes (notably boolean strings/numbers).
+    accept/reject the same JSON shapes.
     """
     if isinstance(default, bool):
         parsed = _opt_bool(value)
@@ -2409,7 +2404,7 @@ def parse_glossary(text: str | None) -> list[dict]:
 
 
 def parse_replace_rules(text: str | None) -> list:
-    """Parse newline-separated 'find => replace' rules (prefix 're:' for regex)."""
+    """Parse newline-separated 'find => replace' rules."""
     from .textprocess import ReplaceRule
     rules: list[ReplaceRule] = []
     for raw in str(text or "").splitlines():

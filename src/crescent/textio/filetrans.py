@@ -1,9 +1,8 @@
-"""Structure-preserving file translation (TXT, MD, JSON, LRC, SRT, VTT, ASS).
+"""Structure-preserving file translation.
 
 Each format is parsed into translatable entries plus a renderer that keeps
 timestamps, cue IDs, styles, headers, JSON shape, ASS fields, and Markdown
-prefixes/fences intact.  Output is written to ``luna_<name>`` (or
-``ts_<name>`` for JSON) via a same-directory temp file and an atomic commit
+prefixes/fences intact. Output is written to ``luna_<name>`` via a same-directory temp file and an atomic commit
 callback so cancellation never leaves partial output.
 """
 from __future__ import annotations
@@ -59,7 +58,7 @@ def _is_blank(line: str) -> bool:
 
 
 def _scan_blocks(lines: list[str]):
-    """Yield ('blank', [line]) or ('block', [nonblank lines])."""
+    """Yield or."""
     i = 0
     while i < len(lines):
         if _is_blank(lines[i]):
@@ -85,7 +84,7 @@ def _parse_plain(path: Path, text: str, markdown: bool = False) -> ParsedDocumen
     lines = text.splitlines()
     trailing = text.endswith(("\n", "\r"))
     entries: list[FileEntry] = []
-    slots: dict[str, tuple[int, str, str]] = {}  # key -> (line idx, prefix, suffix)
+    slots: dict[str, tuple[int, str, str]] = {}  # key ->
     fence_char = ""
     fence_len = 0
     frontmatter_end = -1
@@ -173,7 +172,7 @@ def _parse_lrc(path: Path, text: str) -> ParsedDocument:
         if not body.strip():
             continue
         # LRC allows untagged continuation lyric lines; keep translating them
-        # (prefix is empty) instead of silently dropping content. Tagged
+        # instead of silently dropping content. Tagged
         # lines preserve every leading time tag.
         lead = body[: len(body) - len(body.lstrip())]
         trail = body[len(body.rstrip()):]
@@ -255,7 +254,7 @@ def _parse_ass(path: Path, text: str) -> ParsedDocument:
 
 
 # ---------------------------------------------------------------------------
-# Subtitle formats (SRT / VTT)
+# Subtitle formats
 # ---------------------------------------------------------------------------
 
 def _parse_subtitles(path: Path, text: str, vtt: bool = False) -> ParsedDocument:
@@ -436,7 +435,7 @@ def write_translated(path: Path | str, pairs: list[tuple[str, str]],
     """Render translated entries over the original structure and atomically write.
 
     ``keep_origin`` is accepted for API compatibility; output naming is
-    ``luna_<name>`` (``ts_<name>`` for JSON).
+    ``luna_<name>``.
     """
     p = Path(path)
     doc = parse_file(p)

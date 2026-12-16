@@ -1,4 +1,4 @@
-"""One-shot Screenshot portal (no PipeWire). Best stills path on Wayland.
+"""One-shot Screenshot portal. Best stills path on Wayland.
 
 Falls back gracefully: returns None when gi/portal unavailable so callers
 can try grim/mss next.

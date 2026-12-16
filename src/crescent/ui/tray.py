@@ -1,11 +1,9 @@
-"""System tray (StatusNotifierItem) integration.
+"""System tray integration.
 
 Wayland has no portable minimize request: ``QWindow.showMinimized()`` is
-a hint some tiling compositors ignore. Minimize-to-tray works the way
-Vesktop does it — hide the window and keep a tray item — and does not
-involve the compositor at all. It only needs a StatusNotifierWatcher
-(waybar/quickshell/KDE/GNOME AppIndicator). When none exists the QML
-shell falls back to ``showMinimized()``.
+a hint some tiling compositors ignore. Minimize-to-tray hides the window
+and keeps a tray item. It needs a StatusNotifierWatcher; when none exists
+the QML shell falls back to ``showMinimized()``.
 """
 from __future__ import annotations
 

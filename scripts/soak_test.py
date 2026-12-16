@@ -7,11 +7,11 @@ each cycle:
 * capture: ``CaptureService`` raw-frame portal crop with a changing frame
 * translate: ``TranslationPipeline`` with deterministic stub OCR/translator
   plus the real two-layer ``TranslationCache``
-* history: ``History`` add/update/save/load (bounded LRU)
+* history: ``History`` add/update/save/load
 * overlay: real ``LayerOverlay`` payload building with a no-op child sink
 * config: ``AppConfig`` + ``Profile`` save/load in an isolated temp config dir
 
-Resource usage (RSS, open FDs, live threads) is sampled from /proc. The run
+Resource usage is sampled from /proc. The run
 baseline is taken after warmup so one-time allocator/schema growth is not
 counted as a leak. Exit code is 0 on success, 1 on a budget failure or a
 cycle/setup exception. All temp files, sqlite handles, overlay handles and
@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# Keep in sync with docs/performance.md (1-hour soak thresholds).
+# Keep in sync with docs/performance.md.
 DEFAULT_BUDGETS: dict[str, float] = {
     "rss_growth_mb": 64.0,
     "fd_growth": 8.0,
@@ -51,7 +51,7 @@ SOAK_BUDGETS = DEFAULT_BUDGETS
 
 
 def read_rss_mb() -> float:
-    """Current process resident set size in MiB (Linux /proc, fallback rusage)."""
+    """Current process resident set size in MiB."""
     try:
         pages = int(Path("/proc/self/statm").read_text(encoding="utf-8").split()[1])
         return pages * os.sysconf("SC_PAGE_SIZE") / (1024.0 * 1024.0)
@@ -114,7 +114,7 @@ def _apply_budget_overrides(budgets: dict[str, float],
 
 def evaluate_soak_budgets(result: dict,
                           budgets: dict[str, float] | None = None) -> dict:
-    """Compare soak growth metrics against thresholds (pure function)."""
+    """Compare soak growth metrics against thresholds."""
     thresholds = {str(k): float(v)
                   for k, v in (DEFAULT_BUDGETS if budgets is None else budgets).items()}
     checks = []
@@ -159,7 +159,7 @@ class _SoakOcr:
 
 
 class _SoakChain:
-    """Deterministic translator chain stub (no network, no model load)."""
+    """Deterministic translator chain stub."""
 
     def translate(self, text, src="Japanese", dst="English", context=None):
         from crescent.translate.base import TranslateResult
@@ -363,7 +363,7 @@ def run_soak(*, duration: float = 0.0, cycles: int = 0,
     """Run simulated long-lived cycles and measure resource growth.
 
     Stops when ``cycles`` measured cycles complete or when ``duration``
-    seconds elapse (whichever comes first; at least one cycle always runs).
+    seconds elapse.
     """
     duration = max(0.0, float(duration or 0.0))
     cycles = max(0, int(cycles or 0))
@@ -503,31 +503,31 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--duration", type=float, default=3600.0,
-        help="soak duration in seconds (default 3600 = 1 hour)")
+        help="soak duration in seconds; default 3600 = 1 hour")
     ap.add_argument(
         "--cycles", type=int, default=0,
-        help="maximum measured cycles (0 = run for --duration)")
+        help="maximum measured cycles; 0 runs for --duration")
     ap.add_argument(
         "--warmup", type=int, default=5,
-        help="warmup cycles excluded from the resource baseline (default 5)")
+        help="warmup cycles excluded from the resource baseline; default 5")
     ap.add_argument(
         "--sample-every", type=int, default=10,
-        help="record a resource sample every N cycles (default 10)")
+        help="record a resource sample every N cycles; default 10")
     ap.add_argument(
         "--short", action="store_true",
-        help="short CI smoke preset (duration=2s, max 20 cycles)")
+        help="short CI smoke preset with duration 2s and max 20 cycles")
     ap.add_argument(
         "--keep-temp", action="store_true",
         help="keep the isolated temp directory for debugging")
     ap.add_argument(
         "--json", default="",
-        help="write machine-readable JSON result (use '-' for stdout)")
+        help="write machine-readable JSON result; use '-' for stdout")
     ap.add_argument(
         "--check-budgets", action=argparse.BooleanOptionalAction, default=True,
-        help="exit non-zero when a resource budget fails (default: enabled)")
+        help="exit non-zero when a resource budget fails; enabled by default")
     ap.add_argument(
         "--budget", action="append", default=[], metavar="KEY=VALUE",
-        help="override a soak budget threshold (repeatable)")
+        help="override a soak budget threshold; repeatable")
     ap.add_argument(
         "--rss-budget-mb", "--max-rss-growth-mb", type=float, default=None,
         dest="rss_budget_mb",

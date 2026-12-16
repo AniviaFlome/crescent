@@ -285,7 +285,7 @@ AppScrollView {
                         if (name === "offline") return qsTr("Offline only")
                         if (name === "jmdict") return qsTr("JMdict/EDICT")
                         if (name === "yomitan") return qsTr("Yomitan imported")
-                        if (name === "jisho") return qsTr("Jisho (online)")
+                        if (name === "jisho") return qsTr("Jisho online")
                         return qsTr("Auto")
                     }
                     Accessible.name: qsTr("Dictionary lookup source")
@@ -314,7 +314,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "dict_jmdict_path"
                 label: qsTr("Local dictionary path")
-                description: qsTr("Optional custom EDICT/JMdict file or data directory (empty uses the XDG data folder)")
+                description: qsTr("Custom EDICT/JMdict file or data directory. Empty uses the XDG data folder.")
                 SettingTextField {
                     Layout.preferredWidth: 240
                     configKey: "dict_jmdict_path"
@@ -425,7 +425,7 @@ AppScrollView {
                     Layout.fillWidth: true
                     text: App.yomitanDictionaries.length === 0
                           ? qsTr("No Yomitan dictionaries imported yet.")
-                          : App.yomitanDictionaries.length + qsTr(" imported dictionary file(s)")
+                          : App.yomitanDictionaries.length + qsTr(" imported dictionary files")
                     color: Colors.colors.textMuted
                     font.family: Colors.fontFamily
                     font.pixelSize: Colors.metrics.fontCaption
@@ -448,7 +448,7 @@ AppScrollView {
         Card {
             Layout.fillWidth: true
             objectName: "ttsSpeechCard"
-            title: qsTr("Speech (TTS)")
+            title: qsTr("Speech TTS")
             subtitle: qsTr("Offline espeak-ng / spd-say / Piper · optional online edge-tts")
 
             SettingRow {
@@ -488,7 +488,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "tts_rate"
                 label: qsTr("Speech rate")
-                description: qsTr("Words per minute (eSpeak / Piper · edge-tts percent)")
+                description: qsTr("Words per minute for eSpeak and Piper; percent for edge-tts")
                 SettingSpinBox {
                     objectName: "ttsRateSpin"
                     configKey: "tts_rate"
@@ -610,7 +610,7 @@ AppScrollView {
             Layout.fillWidth: true
             objectName: "piperManagerCard"
             title: qsTr("Piper voice models")
-            subtitle: qsTr("Download, import, or remove local Piper .onnx voices (XDG data folder)")
+            subtitle: qsTr("Download, import, or remove local Piper .onnx voices in the XDG data folder")
 
             RowLayout {
                 Layout.fillWidth: true
@@ -737,7 +737,7 @@ AppScrollView {
                 AppTextField {
                     id: piperDownloadField
                     Layout.fillWidth: true
-                    placeholderText: qsTr("Voice id or .onnx URL (e.g. en_US-lessac-medium)")
+                    placeholderText: qsTr("Voice id or .onnx URL, e.g. en_US-lessac-medium")
                     Accessible.name: qsTr("Piper voice id or URL")
                 }
                 AppButton {
@@ -815,7 +815,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "anki_model"
                 label: qsTr("Note type")
-                description: qsTr("Anki note type (model) name")
+                description: qsTr("Anki note type name")
                 SettingTextField {
                     Layout.preferredWidth: 200
                     configKey: "anki_model"

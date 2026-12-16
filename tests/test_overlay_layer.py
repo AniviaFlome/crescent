@@ -28,7 +28,7 @@ def test_layer_overlay_payload_shape(monkeypatch):
     assert msg["opacity"] == 0.9
     assert msg["font_pt"] == 15
     assert msg["hide"] is False
-    # must be JSON-serialisable (sent as a line)
+    # must be JSON-serialisable
     json.loads(json.dumps(msg, ensure_ascii=False))
 
 
@@ -62,12 +62,12 @@ def test_hide_before_show_still_emits(monkeypatch):
 
 def test_empty_region_helper_never_raises():
     from crescent.ui.overlay_layer import _empty_region
-    # Either an empty region or None (cairo missing) — must not raise.
+    # Either an empty region or None — must not raise.
     _empty_region()
 
 
 def test_apply_input_shape_uses_offsets(monkeypatch):
-    """GDK3 needs (region, 0, 0): the old 1-arg call always raised."""
+    """GDK3 needs: the old 1-arg call always raised."""
     from crescent.ui import overlay_layer as layer
 
     sentinel = object()

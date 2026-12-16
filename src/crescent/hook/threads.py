@@ -1,7 +1,7 @@
 """Textractor-style hook thread registry and per-thread fragment coalescer.
 
-Groups incoming HookEvents by (pid, address, ctx, ctx2, name), buffers rapid
-character/typewriter fragments over a short flush window (Luna's text delay),
+Groups incoming HookEvents by, buffers rapid
+character/typewriter fragments over a short flush window,
 supports single/multi-thread selection, and computes stable PID-independent
 thread signatures so game profiles remember the chosen dialogue thread.
 """

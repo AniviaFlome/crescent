@@ -7,7 +7,7 @@ import "Labels.js" as Labels
 ItemDelegate {
     id: root
     width: ListView.view ? ListView.view.width : 0
-    // Height follows the three-line content (meta + source + translation).
+ // Height follows the three-line content.
     // A fixed 56 px row clipped the translation's descenders and let the
     // divider draw through the text.
     height: Math.max(68, contentColumn.implicitHeight + topPadding + bottomPadding)

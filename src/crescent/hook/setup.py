@@ -121,7 +121,7 @@ def find_host_helper(
     environ: dict[str, str] | None = None,
     which=None,
 ) -> str:
-    """Locate the bundled host hook helper (env/packaged/PATH)."""
+    """Locate the bundled host hook helper."""
     env = os.environ if environ is None else environ
     lookup = shutil.which if which is None else which
     candidates: list[str] = []

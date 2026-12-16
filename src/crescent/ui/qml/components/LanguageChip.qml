@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 
-// Header language control: reads like the profile selector (28 px, input
-// chrome) and opens the language popup instead of pretending to be a badge.
+// Header language control: reads like the profile selector at 28 px and
+// opens the language popup instead of pretending to be a badge.
 AbstractButton {
     id: root
 
@@ -72,6 +72,6 @@ AbstractButton {
     }
 
     ToolTip.visible: root.hovered
-    ToolTip.text: qsTr("Change languages (") + root.text + ")"
+    ToolTip.text: qsTr("Change languages: ") + root.text
     ToolTip.delay: 500
 }

@@ -59,11 +59,8 @@
           with-manga = crescent.override { withManga = true; };
           with-tesseract = crescent.override { withTesseract = true; };
           with-hook = crescent.override { withHook = true; };
-          # Offline translation provider (Argos Translate).
           with-argos = crescent.override { withArgos = true; };
-          # Offline Japanese dictionary tokenizer/furigana (fugashi + unidic-lite).
           with-dict = crescent.override { withDict = true; };
-          # Online TTS provider (edge-tts); offline espeak/speechd/piper stay core.
           with-tts = crescent.override { withTts = true; };
           full = crescent.override {
             cudaSupport = true;

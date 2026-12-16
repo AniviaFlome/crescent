@@ -136,7 +136,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 104
                 textFormat: TextEdit.PlainText
-                placeholderText: qsTr("Type or paste text (or select a passage and press Translate)…")
+                placeholderText: qsTr("Type or paste text, or select a passage and press Translate…")
                 Accessible.name: qsTr("Text to translate")
                 Accessible.description: qsTr("Press Ctrl+Enter to translate; Escape closes the panel")
                 Keys.onPressed: function(event) {
@@ -219,7 +219,7 @@ Item {
                     width: parent.width - 20
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    text: qsTr("Drop a text/subtitle file (.txt .md .json .lrc .srt .vtt .ass) or image here")
+                    text: qsTr("Drop a text/subtitle file or image here")
                     color: quickDropArea.containsDrag
                            ? Colors.colors.accent : Colors.colors.textMuted
                     font.family: Colors.fontFamily

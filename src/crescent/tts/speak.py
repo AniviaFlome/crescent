@@ -1,6 +1,6 @@
-"""Lightweight TTS (Linux). Prefers piper/espeak-ng/spd-say, optional edge-tts.
+"""Lightweight TTS. Prefers piper/espeak-ng/spd-say, optional edge-tts.
 
-Stdlib + subprocess.  ``speak()`` keeps its historical boolean contract while
+Stdlib + subprocess. ``speak()`` keeps its historical boolean contract while
 ``speak_with_result()`` exposes an actionable error detail to callers/UI.
 """
 from __future__ import annotations
@@ -152,8 +152,8 @@ def _play_raw_pcm(pcm: bytes, timeout: float = 30.0) -> bool:
                 continue
     if not found_player:
         message = (
-            "No audio player available — install pw-cat (PipeWire), paplay "
-            "(PulseAudio/PipeWire-Pulse), or aplay (ALSA)"
+            "No audio player available — install pw-cat for PipeWire, paplay for "
+            "PulseAudio/PipeWire-Pulse, or aplay for ALSA"
         )
     elif errors:
         message = "; ".join(errors[:3])
@@ -223,7 +223,7 @@ def _speak_piper(
 ) -> bool:
     if not voice or not str(voice).endswith(".onnx"):
         result.error = (
-            "Piper requires a voice model (.onnx). Choose a local voice or "
+            "Piper requires a .onnx voice model. Choose a local voice or "
             "download one in Settings → General → Piper voice models."
         )
         return False
@@ -318,7 +318,7 @@ def _speak_spd_say(
 
 
 def edge_rate_string(rate: int) -> str:
-    """Map eSpeak-style wpm (default 175) to edge-tts percentage."""
+    """Map eSpeak-style wpm to edge-tts percentage."""
     try:
         numeric = int(rate or 175)
     except (TypeError, ValueError):
@@ -479,7 +479,7 @@ def speak_with_result(
     if not chain:
         result.error = (
             "No TTS engine available — install espeak-ng, speech-dispatcher "
-            "(spd-say), or Piper, or enable the optional edge-tts engine."
+            "spd-say, or Piper, or enable the optional edge-tts engine."
         )
         return result
 

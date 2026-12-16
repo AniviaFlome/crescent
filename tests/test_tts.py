@@ -571,7 +571,7 @@ def test_speak_returns_actionable_errors_for_missing_and_invalid_backends(
         lambda name: "/bin/piper" if name == "piper" else None)
     res = speak.speak_with_result("hello", engine="piper", voice="/tmp/no-model")
     assert not res.ok
-    assert "requires a voice model (.onnx)" in res.error
+    assert "requires a .onnx voice model" in res.error
 
 
 def test_speak_captures_piper_stderr_and_playback_failure(monkeypatch):

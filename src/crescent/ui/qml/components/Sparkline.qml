@@ -8,7 +8,7 @@ Canvas {
     property color lineColor: Colors.colors.success
     property real lineAlpha: 0.9
     property real fillAlpha: 0.16
-    // Optional dashed reference line (e.g. p95) drawn across the chart.
+ // Optional dashed reference line drawn across the chart.
     property real refLine: -1
 
     property color emptyColor: Colors.colors.borderStrong

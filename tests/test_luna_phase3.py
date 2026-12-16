@@ -97,7 +97,7 @@ def test_api_server_factory_is_per_instance():
         assert names == [["alpha"], ["beta"]]
 
         # The binding half of the regression: /api/translate must run the
-        # per-instance factory (pre-fix it raised TypeError -> HTTP 500).
+        # per-instance factory.
         url = (f"http://127.0.0.1:{a.port}/api/translate"
                "?text=hi&src=English&dst=Japanese")
         with urllib.request.urlopen(url, timeout=5) as r:

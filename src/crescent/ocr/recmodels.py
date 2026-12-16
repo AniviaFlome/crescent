@@ -1,9 +1,9 @@
-"""Recognition-model presets (Luna-style): bundled + downloadable presets.
+"""Recognition-model presets: bundled + downloadable presets.
 
 Root cause this exists for: the bundled ``ch_PP-OCRv4_rec`` charset has no
-space character, so English words run together ("It'salwaysgoodpractice"),
+space character, so English words run together,
 and it drops Japanese kana and all hangul below its score cutoff. The
-english preset restores word spaces; v5 (multilingual) reads kana; korean
+english preset restores word spaces; v5 reads kana; korean
 reads hangul; the v6/v5-server tiers trade latency for precision. Models
 are fetched once into the XDG cache and every failure — offline, bad
 file, shape mismatch — falls back to the bundled model, never raising.
@@ -19,7 +19,7 @@ _MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024  # 256 MiB upper safety cap
 
 PRESETS = {
     "english": {
-        # PP-OCRv5 mobile English rec (what LunaTranslator ships): spaces
+        # PP-OCRv5 mobile English rec: spaces
         # decode correctly, unlike the bundled ch model's spaceless charset.
         # Dict comes from monkt/paddleocr-onnx (the only published file that
         # matches this model's 438-class output; verified empirically).
@@ -37,7 +37,7 @@ PRESETS = {
         # PP-OCRv5 mobile multilingual rec: one model covering simplified
         # and traditional Chinese, English, Japanese and pinyin. Reads the
         # Japanese kana the bundled ch_PP-OCRv4 rec drops below its score
-        # cutoff ("今日はとても良い天気ですね。" reads perfectly vs "今良天気"),
+        # cutoff,
         # at the same measured rec speed. Dict is the official charset from
         # the PaddleOCR repo — version-named upstream (ppocrv6 has its own
         # file), so the URL is stable; the model card's inference.yml embeds
@@ -55,7 +55,7 @@ PRESETS = {
     "v5-server": {
         # PP-OCRv5 server rec: the high-precision tier (Paddle rates it
         # 86.4% vs 81.3% mobile rec accuracy). On clean VN renders it only
-        # matches the mobile model (0.989 vs 0.994 char-sim here) at ~2x
+        # matches the mobile model at ~2x
         # latency, so it stays an explicit choice, not an auto upgrade.
         # Same 18,383-char charset as the v5 mobile model.
         "onnx_url": ("https://huggingface.co/PaddlePaddle/"
@@ -70,10 +70,10 @@ PRESETS = {
     },
     "v6-small": {
         # PP-OCRv6 small: newest generation. Slightly better than v5
-        # mobile on JP/EN (0.996/0.994 char-sim) at the same warm latency
-        # (~86ms here), making it the high-precision choice that stays
+        # mobile on JP/EN at the same warm latency
+        #, making it the high-precision choice that stays
         # real-time. Shares the v6 dict with v6-medium. v6's "any
-        # language" marketing does not include hangul (measured ~0), so
+        # language" marketing does not include hangul, so
         # Korean still auto-selects the dedicated korean model.
         "onnx_url": ("https://huggingface.co/PaddlePaddle/"
                      "PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx"),
@@ -101,7 +101,7 @@ PRESETS = {
     },
     "korean": {
         # korean_PP-OCRv5_mobile: the only model in the family that reads
-        # hangul (0.959 char-sim on VN lines; bundled/v5/v6 all read ~0).
+        # hangul.
         "onnx_url": ("https://huggingface.co/PaddlePaddle/"
                      "korean_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"),
         "dict_url": ("https://raw.githubusercontent.com/PaddlePaddle/"
@@ -126,7 +126,7 @@ LATIN_LANGS = frozenset({
 #: Source languages the multilingual PP-OCRv5 rec model covers better than
 #: the bundled ch_PP-OCRv4 (kana for Japanese; the v5 zh generation for
 #: both Chinese scripts). Korean auto-selects the dedicated korean preset:
-#: the multilingual v5 has no hangul and neither does v6 (measured).
+#: the multilingual v5 has no hangul and neither does v6.
 V5_LANGS = frozenset({"japanese", "chinese (simplified)",
                       "chinese (traditional)"})
 KO_LANGS = frozenset({"korean"})
@@ -138,11 +138,10 @@ def cache_dir() -> Path:
 
 
 def select_preset(setting: str | None, src_lang: str | None) -> str:
-    """Map the ``ocr_rec_model`` setting + source language to a selection.
+    """Map the ``ocr_rec_model`` setting and source language to a selection.
 
-    Returns a preset name (``"bundled"`` / ``"v5"`` / ``"english"``) or a
-    filesystem path for custom models. Pure function, no I/O — safe to unit
-    test.
+    Returns a preset name or a filesystem path for custom models. Pure
+    function with no I/O.
     """
     s = (setting or "").strip()
     if not s or s.lower() == "auto":
@@ -159,14 +158,14 @@ def select_preset(setting: str | None, src_lang: str | None) -> str:
         return "bundled"
     if low in PRESETS:
         return low
-    return s  # custom path (validated by prepare_rec_model)
+    return s  # custom path
 
 
 def prepare_rec_model(selection: str) -> tuple[str, str | None, str | None]:
-    """Turn a selection into ``(kind, model_path, keys_path)``.
+    """Resolve a selection into ``kind, model_path, keys_path``.
 
-    Downloads presets on first use; any failure yields ``("bundled", None,
-    None)``. Never raises.
+    Downloads presets on first use; any failure yields the bundled model.
+    Never raises.
     """
     try:
         if selection in PRESETS:

@@ -1,4 +1,4 @@
-"""Lingva (Google-scrape frontend) translator. No key, configurable host."""
+"""Lingva translator. No key, configurable host."""
 from __future__ import annotations
 
 import json

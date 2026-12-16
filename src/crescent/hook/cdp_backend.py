@@ -1,7 +1,7 @@
-"""Chrome DevTools Protocol (CDP) hook backend for RPG Maker MV/MZ / NW.js / Electron.
+"""Chrome DevTools Protocol hook backend for RPG Maker MV/MZ / NW.js / Electron.
 
-Stdlib-only (urllib + minimal RFC 6455 WebSocket client). Connects to a game
-launched with `--remote-debugging-port=<port>` (default 9222), registers a
+Stdlib-only. Connects to a game
+launched with `--remote-debugging-port=<port>`, registers a
 Runtime binding, and hooks RPG Maker `Window_Message.prototype.add` /
 `Game_Message.prototype.add`, TyranoScript, and a DOM fallback.
 """
@@ -188,7 +188,7 @@ class _WsClient:
                 data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
             if opcode == 0x8:  # close
                 raise EOFError("WebSocket close frame")
-            if opcode == 0x9:  # ping -> pong (echo payload per RFC 6455 §5.5.3)
+            if opcode == 0x9:  # ping -> pong
                 self._send_pong(data)
                 if not fragments:
                     return None

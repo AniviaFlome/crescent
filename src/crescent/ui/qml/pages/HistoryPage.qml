@@ -175,7 +175,7 @@ Item {
                 Layout.minimumWidth: 160
                 Layout.maximumWidth: 360
                 rightPadding: historySearchField.text.length > 0 ? 32 : 12
-                placeholderText: qsTr("Search source or translation… (Ctrl+F)")
+                placeholderText: qsTr("Search source or translation… Ctrl+F")
                 text: App.historyFilter.searchText
                 onTextEdited: App.historyFilter.setSearchText(text)
                 Accessible.name: qsTr("Search history")

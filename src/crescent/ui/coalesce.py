@@ -1,15 +1,13 @@
 """Small, deterministic throttle/coalescer for high-frequency Qt signals.
 
-The first update in a quiet period is emitted immediately (so the UI reacts
-without a frame of latency); any further updates inside the window are
-collapsed into a single trailing emission carrying the final state.  When no
-Qt event loop is available (plain unit tests), updates fall back to immediate
-emission.  ``flush()`` makes the final state observable deterministically in
+The first update in a quiet period is emitted immediately; any further updates inside the window are
+collapsed into a single trailing emission carrying the final state. When no
+Qt event loop is available, updates fall back to immediate
+emission. ``flush()`` makes the final state observable deterministically in
 tests and during teardown.
 
 All emitters share one application-lifetime timer instead of owning a QTimer
-per model/controller: rapid controller creation/deletion (tests, profile
-switches) must not churn Qt's timer list, which is fragile in PySide6 builds.
+per model/controller: rapid controller creation/deletion must not churn Qt's timer list, which is fragile in PySide6 builds.
 """
 from __future__ import annotations
 
@@ -127,7 +125,7 @@ class CoalescedEmitter:
         self._emit_signal()
 
     def cancel(self) -> None:
-        """Drop a pending trailing emission (the caller emitted final state)."""
+        """Drop a pending trailing emission."""
         self._pending = False
 
     def defer(self) -> None:

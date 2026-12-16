@@ -1,6 +1,6 @@
-"""Two-layer translation cache (memory LRU + SQLite/WAL).
+"""Two-layer translation cache.
 
-Keys use schema v2 (SHA-256 over a canonical JSON tuple).  v1 entries are
+Keys use schema v2. v1 entries are
 intentionally ignored: the cache is disposable and v1 could not represent
 context/prompt-scoped provider keys.
 """

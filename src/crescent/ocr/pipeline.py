@@ -1,4 +1,4 @@
-"""OCR pipeline: preprocess -> rapid (+manga fallback) -> clean."""
+"""OCR pipeline: preprocess -> rapid -> clean."""
 from __future__ import annotations
 
 import io
@@ -27,7 +27,7 @@ def _image_size(image) -> tuple[int, int]:
 
 
 def _legacy_png(image) -> bytes | None:
-    """Best-effort PNG bytes for the legacy fallback path (raw never raises)."""
+    """Best-effort PNG bytes for the legacy fallback path."""
     if isinstance(image, (bytes, bytearray)):
         return bytes(image)
     try:
@@ -86,7 +86,7 @@ def _scale_boxes(boxes, src_size: tuple[int, int], dst_size: tuple[int, int]):
 def _has_visual_detail(arr) -> bool:
     """True when the frame has enough contrast to possibly contain text.
 
-    Prevents MangaOCR (seq2seq, no empty-box detector) from hallucinating
+    Prevents MangaOCR from hallucinating
     Japanese characters on solid/black transition frames.
     """
     try:
@@ -183,7 +183,7 @@ class OcrPipeline:
             pre_ms = (time.perf_counter() - t0) * 1000.0
             if arr is None:
                 # Raw conversion failed: fall back to the legacy PNG path
-                # automatically (image files/one-shot keep using PNG too).
+                # automatically.
                 legacy = _legacy_png(image)
                 if legacy is not None and not isinstance(image, (bytes, bytearray)):
                     return self._run_legacy(legacy, pre_ms)
@@ -205,7 +205,7 @@ class OcrPipeline:
                         and self.allow_manga_fallback and _has_visual_detail(arr)):
                     lines, boxes, conf = self.manga.recognize_with_boxes(arr)
                     engine = "manga-fallback" if lines else self.engine_name
-            # Local engines run on the preprocessed (possibly downscaled)
+            # Local engines run on the preprocessed
             # array, so their boxes map back to original coordinates.
             boxes = _scale_boxes(boxes, (arr_w, arr_h), (orig_w, orig_h))
         if self.vertical_text and lines and boxes:

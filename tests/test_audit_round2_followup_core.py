@@ -248,7 +248,7 @@ def test_controller_skip_and_invalidation_paths_notify_engine(controller, qapp):
     assert eng._pending == {}
     assert any(m["id"] == "skip-worker" for m in _events(eng, "error"))
 
-    # Pipeline result skipped (e.g. no text / duplicate frame).
+    # Pipeline result skipped.
     assert eng.handle_line(_req("ocr_once", id="skip-result"))[0]["type"] == "ack"
     rid = controller._request_id
     controller._on_result(rid, PipelineResult(skipped=True))
@@ -261,7 +261,7 @@ def test_controller_skip_and_invalidation_paths_notify_engine(controller, qapp):
     assert eng._pending == {}
     assert any(m["id"] == "cancel-pause" for m in _events(eng, "error"))
 
-    # Direct profile switch invalidation (request-id bump via configure).
+    # Direct profile switch invalidation.
     controller.createProfile("game")
     controller.profile.region = Region(10, 10, 100, 50)
     assert eng.handle_line(_req("ocr_once", id="cancel-switch"))[0]["type"] == "ack"

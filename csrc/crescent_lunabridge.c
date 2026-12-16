@@ -1,8 +1,8 @@
 /*
  * crescent-lunabridge — minimal Windows JSON-lines bridge for LunaHost32/64.dll.
  *
- * Runs inside the target game's Wine/Proton prefix (32-bit or 64-bit matching
- * the target PE executable), dynamically loads LunaHost32.dll / LunaHost64.dll
+ * Runs inside the target game's Wine/Proton prefix matching the target PE
+ * executable, dynamically loads LunaHost32.dll / LunaHost64.dll
  * via LoadLibraryW + GetProcAddress, and speaks newline-delimited UTF-8 JSON
  * on stdin/stdout with immediate fflush(stdout).
  *

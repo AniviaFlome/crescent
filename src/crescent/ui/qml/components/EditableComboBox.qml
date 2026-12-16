@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Crescent 1.0
 
-// ComboBox that also accepts a free-form tag (Ollama model names). The
+// ComboBox that also accepts a free-form tag. The
 // non-editable AppComboBox is the default elsewhere; this variant exposes a
 // real editor so a discoverable list and a custom value are one control.
 ComboBox {
@@ -66,8 +66,8 @@ ComboBox {
         }
 
         // A real button: hand cursor, and clicking toggles the list even
-        // though the control itself is an editor (Qt would otherwise show
-        // an I-beam and the click's focus behavior is unclear).
+        // though the control itself is an editor. Otherwise Qt shows an
+        // I-beam and focus behavior is unclear.
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor

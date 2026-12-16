@@ -1,7 +1,6 @@
 """Pure helpers for profile auto-switch process matching.
 
-Kept separate from Qt/controller code so matching rules (basename/case
-insensitive exe matches, no PID matching, deterministic profile priority) are
+Kept separate from Qt/controller code so matching rules are
 easy to test and safe to call from a background scan result.
 """
 from __future__ import annotations
@@ -90,9 +89,9 @@ def match_profiles(
 ) -> list[AutoSwitchMatch]:
     """Return matches in profile priority order.
 
-    ``ordered_exe_by_profile`` is a list of ``(profile_name, game_exe)`` in
-    the user's profile order. Each process contributes at most once to the
-    first matching profile; processes are matched by basename/case only.
+    ``ordered_exe_by_profile`` lists profile and executable pairs in user
+    profile order. Each process matches the first profile whose executable
+    matches by basename, case-insensitive. PIDs are not matched.
     """
     proc_list = list(processes or [])
     matches: list[AutoSwitchMatch] = []

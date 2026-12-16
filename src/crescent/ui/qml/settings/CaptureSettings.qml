@@ -25,7 +25,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "capture_backend"
                 label: qsTr("Backend")
-                description: qsTr("Auto tries portal, then grim, then mss (X11 only)")
+                description: qsTr("Auto tries portal, then grim, then mss on X11")
                 SettingComboBox {
                     Layout.preferredWidth: 160
                     configKey: "capture_backend"
@@ -38,7 +38,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "interval_ms"
                 label: qsTr("Poll interval")
-                description: qsTr("Milliseconds between captures in Periodic mode (0.1–100 s)")
+                description: qsTr("Milliseconds between captures in Periodic mode, 0.1–100 s")
                 visible: App.settings.values.ocr_auto_mode === "period"
                 SettingSpinBox {
                     configKey: "interval_ms"
@@ -54,7 +54,7 @@ AppScrollView {
                 description: App.settings.values.ocr_auto_mode === "analysis"
                              ? qsTr("Poll automatically, OCR once each new line settles")
                              : (App.settings.values.ocr_auto_mode === "trigger"
-                                ? qsTr("Manual hotkey only (F8 / crescent --trigger) — no automatic polling")
+                                ? qsTr("Manual hotkey only: F8 or crescent --trigger. No automatic polling.")
                                 : qsTr("OCR once per poll interval"))
                 SettingComboBox {
                     Layout.preferredWidth: 180
@@ -82,7 +82,7 @@ AppScrollView {
                 visible: App.settings.values.ocr_auto_mode === "analysis"
                 resetKey: "image_stability_threshold"
                 label: qsTr("Settle threshold")
-                description: qsTr("How alike two frames must be to count as settled (typewriter text)")
+                description: qsTr("How alike two frames must be to count as settled")
                 SettingSpinBox {
                     configKey: "image_stability_threshold"
                     from: 0; to: 100; stepSize: 1
@@ -150,7 +150,7 @@ AppScrollView {
             SettingRow {
                 resetKey: "ocr_text_diff"
                 label: qsTr("Text difference")
-                description: qsTr("Skip results within this edit distance of the last line (0 = off)")
+                description: qsTr("Skip results within this edit distance of the last line; 0 disables")
                 SettingSpinBox {
                     configKey: "ocr_text_diff"
                     from: 0; to: 100000; stepSize: 1
@@ -187,7 +187,7 @@ AppScrollView {
                 Layout.fillWidth: true
                 visible: !App.portalPinned
                 text: App.settings.values.ocr_auto_mode === "analysis"
-                      ? qsTr("Nothing pinned — analysis mode captures the desktop region at 250 ms+ (pin a window for zero-copy PipeWire polling).")
+                      ? qsTr("Nothing pinned — analysis mode captures the desktop region at 250 ms or slower. Pin a window for zero-copy PipeWire polling.")
                       : qsTr("Nothing pinned — capture reads the desktop region.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
@@ -263,7 +263,7 @@ AppScrollView {
                     Layout.fillWidth: true
                     spacing: 8
                     visible: ["ScreenCast portal", "Screenshot portal", "grim", "slurp",
-                              "GTK layer-shell", "X11 monitors (mss)"].indexOf(modelData.name) >= 0
+                              "GTK layer-shell", "X11 monitors"].indexOf(modelData.name) >= 0
 
                     StatusDot { state: modelData.ok ? "ok" : "down" }
                     Text {

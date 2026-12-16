@@ -1,8 +1,7 @@
 """Optional Argos Translate offline provider and language-package manager.
 
-``argostranslate`` is an optional dependency.  This module never imports it at
-import time: every helper resolves the backend lazily (or accepts an injected
-backend for tests), so Crescent starts and degrades with actionable errors when
+``argostranslate`` is an optional dependency. This module never imports it at
+import time: every helper resolves the backend lazily, so Crescent starts and degrades with actionable errors when
 the extra is not installed.
 """
 from __future__ import annotations
@@ -16,7 +15,7 @@ from .base import TranslateError, TranslateResult, Translator
 
 MISSING_DEPENDENCY_MESSAGE = (
     "Argos Translate is not installed — enable the optional Argos offline "
-    "provider (Crescent 'argos' extra or the Nix package variant withArgos), "
+    "provider via Crescent 'argos' extra or Nix variant withArgos, "
     "then refresh."
 )
 
@@ -69,7 +68,7 @@ def _resolve_backend(backend: Any = None) -> dict[str, Any]:
         translate_mod = getattr(raw, "translate", None)
     if package_mod is None or translate_mod is None:
         raise ArgosUnavailableError(
-            "Argos Translate backend is incomplete (expected package and translate modules)"
+            "Argos Translate backend is incomplete; expected package and translate modules"
         )
     return {"package": package_mod, "translate": translate_mod}
 
@@ -77,8 +76,7 @@ def _resolve_backend(backend: Any = None) -> dict[str, Any]:
 def available(backend: Any = None, *, import_check: bool = True) -> bool:
     """True when the Argos backend can be used.
 
-    With ``import_check=False`` only the module spec is probed (fast, safe for
-    the GUI thread).  The default performs a real lazy import and catches broken
+    With ``import_check=False`` only the module spec is probed. The default performs a real lazy import and catches broken
     installs as unavailable.
     """
     if backend is None and not import_check:
@@ -126,7 +124,7 @@ def diagnostics(backend: Any = None, *, import_check: bool = True) -> dict:
 
 
 def language_code(language: str) -> str | None:
-    """Map a display language name (or code) to an Argos language code."""
+    """Map a display language name to an Argos language code."""
     raw = str(language or "").strip()
     if not raw or raw.lower() in ("auto", "not set", "none"):
         return None
@@ -139,7 +137,7 @@ def language_code(language: str) -> str | None:
         return code
     low = raw.lower()
     if _RAW_CODE_RE.fullmatch(raw) and low != raw and raw[0].islower():
-        # Already an ISO-like code (e.g. "zh-CN" or a code outside our table).
+        # Already an ISO-like code.
         return low
     if _RAW_CODE_RE.fullmatch(low) and low == raw:
         return low
@@ -286,7 +284,7 @@ def install_language_package(
 ) -> dict:
     """Download and install one Argos language package on demand.
 
-    ``progress(fraction, message)`` is optional; ``cancel`` is an optional
+    ``progress`` is optional; ``cancel`` is an optional
     threading.Event-like object polled between stages.
     """
     from_code = normalize_code(from_lang)

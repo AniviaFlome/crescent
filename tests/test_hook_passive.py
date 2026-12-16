@@ -13,7 +13,7 @@ def test_clipboard_watch_detects_changes_and_guards_self_copy():
     st = be.attach("clipboard", got.append)
     assert st.attached is True
     try:
-        # Self-copied text must be ignored (no feedback loop)
+        # Self-copied text must be ignored
         be.ignore_text("Translated output")
         state["text"] = "Translated output"
         time.sleep(0.18)

@@ -1,14 +1,14 @@
 """Luna-style text pre/post processing. Stdlib only.
 
-Ordered chain (subset of Luna postprocessconfig):
+Ordered chain:
 - strip control chars, normalize unicode, EN punctuation handling
-- HOOK dedup filters: repeat-char (AAAABBBB->AB), repeat-line,
-  progressive-substring (ABCD...BCD...CD->ABCD)
+- HOOK dedup filters: repeat-char, repeat-line,
+  progressive-substring
 - newline handling, <>/HTML strip, {furigana} brace strip
-- user string-replace table (plain/regex) + OCR/translation error-fix tables
+- user string-replace table + OCR/translation error-fix tables
 - custom python hook: userconfig/mypost.py::POSTSOLVE
 
-Embed mode only allows a safe subset (mirrors Luna embed restriction).
+Embed mode only allows a safe subset.
 """
 from __future__ import annotations
 
@@ -19,11 +19,11 @@ from dataclasses import dataclass, field
 
 
 def _dedup_repeat_chars(text: str) -> str:
-    """Collapse uniform hook-style char repetition ('AAABBB' -> 'AB').
+    """Collapse uniform hook-style char repetition.
 
     Only collapses when the entire string is made of uniform k-length runs
-    of each character (with at least 2 distinct characters), so normal game
-    numbers ('1000', '$100,000') and punctuation ('...', '!!!') are never
+    of each character, so normal game
+    numbers and punctuation are never
     mangled.
     """
     n = len(text)
@@ -42,7 +42,7 @@ def _dedup_repeat_lines(text: str) -> str:
     n = len(text)
     if n < 8:
         return text
-    # Start at 4 chars so common 2-3 char reduplicatives ('ドキドキ', 'haha') survive.
+    # Start at 4 chars so common 2-3 char reduplicatives survive.
     for size in range(4, n // 2 + 1):
         if n % size == 0:
             unit = text[:size]
@@ -52,7 +52,7 @@ def _dedup_repeat_lines(text: str) -> str:
 
 
 def _dedup_progressive(text: str) -> str:
-    """Typewriter backlog 'ABCD BCD CD D' -> 'ABCD' (suffix chain)."""
+    """Typewriter backlog 'ABCD BCD CD D' -> 'ABCD'."""
     parts = text.split(" ")
     if len(parts) < 2:
         return text
@@ -77,7 +77,7 @@ def strip_html(text: str) -> str:
 
 
 def strip_braces(text: str) -> str:
-    """Remove {kanji/kana} furigana braces (keep kanji before /)."""
+    """Remove {kanji/kana} furigana braces."""
     def _repl(m: re.Match) -> str:
         inner = m.group(1)
         # Luna {漢字/かんじ} -> 漢字
@@ -109,7 +109,7 @@ class TextProcessor:
     normalize_unicode: bool = True
     strip_html_tags: bool = True
     strip_brace_furigana: bool = True
-    collapse_newlines: bool = True  # newlines -> space (non-JA behavior default)
+    collapse_newlines: bool = True  # newlines -> space
     dedup_chars: bool = True
     dedup_lines: bool = True
     dedup_progressive: bool = True
@@ -120,7 +120,7 @@ class TextProcessor:
         t = text or ""
         if self.remove_controls:
             t = strip_controls(t)
-        # Embed allows only a safe subset (Luna restriction).
+        # Embed allows only a safe subset.
         if self.strip_html_tags and not self.embed_mode:
             t = strip_html(t)
         if self.strip_brace_furigana:
@@ -138,7 +138,7 @@ class TextProcessor:
             t = _dedup_progressive(t)
         for r in self.rules:
             t = r.apply(t)
-        # Custom user hook: userconfig/mypost.py::POSTSOLVE (skipped in embed mode)
+        # Custom user hook: userconfig/mypost.py::POSTSOLVE
         if not self.embed_mode:
             t = _run_mypost(t)
         return t

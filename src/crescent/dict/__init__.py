@@ -1,4 +1,4 @@
-"""Dictionary package (unified service, offline data and Yomitan import)."""
+"""Dictionary package."""
 from __future__ import annotations
 
 from .jisho import lookup as jisho_lookup

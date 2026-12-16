@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 # Font families mapped from detected game typography archetypes.
-# Uses Crescent's bundled fonts (Inter, Space Grotesk, JetBrains Mono) plus
+# Uses Crescent's bundled fonts plus
 # system fontconfig fallbacks for serif and condensed styles.
 ARCHETYPE_FONTS: dict[str, str] = {
     "sans": "Inter, Sans",
@@ -137,7 +137,7 @@ def is_translatable_block(text: str) -> bool:
         return False
     if _TIMER_RE.match(s) or _NUM_RATIO_RE.match(s) or _TELEMETRY_RE.match(s):
         return False
-    # Single isolated ASCII letter (e.g. button prompt "E" or "X") is not prose,
+    # Single isolated ASCII letter is not prose,
     # whereas a single CJK/kana/hangul glyph can be a meaningful word.
     return not (len(s) == 1 and ord(s) < 128)
 

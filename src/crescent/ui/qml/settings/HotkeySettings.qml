@@ -37,7 +37,7 @@ AppScrollView {
 
     readonly property var inAppBindings: [
         { key: "hotkey_region", label: qsTr("Pick region"), hint: qsTr("Select the capture area") },
-        { key: "hotkey_capture", label: qsTr("Capture / trigger"), hint: qsTr("OCR the selected region (also bound globally when portal shortcut is enabled)") },
+        { key: "hotkey_capture", label: qsTr("Capture / trigger"), hint: qsTr("OCR the selected region. Also bound globally when portal shortcut is enabled.") },
         { key: "hotkey_pause", label: qsTr("Pause / resume"), hint: qsTr("Start or stop automatic translation") },
         { key: "hotkey_overlay", label: qsTr("Show / hide overlay"), hint: qsTr("Toggle the subtitle plate") },
         { key: "hotkey_palette", label: qsTr("Command palette"), hint: qsTr("Search pages and actions") },
@@ -73,9 +73,9 @@ AppScrollView {
             SettingRow {
                 resetKey: "global_hotkey"
                 label: qsTr("Enable portal shortcut")
-                description: qsTr("Binds the Capture / trigger shortcut (")
+                description: qsTr("Binds the Capture / trigger shortcut ")
                              + (App.settings.values.hotkey_capture || qsTr("none"))
-                             + qsTr(") system-wide · shows a compositor dialog the first time")
+                             + qsTr(" system-wide · shows a compositor dialog the first time")
                 SettingSwitch {
                     configKey: "global_hotkey"
                     Accessible.name: qsTr("Enable portal shortcut")

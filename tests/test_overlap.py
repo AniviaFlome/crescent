@@ -1,11 +1,11 @@
-"""Overlap warnings: no false positives (niri/Wayland regression tests).
+"""Overlap warnings: no false positives.
 
 - The layer-shell plate is *centered* on the monitor for above/below/top/
   bottom anchors; only manual anchors at the region origin. The old math
   used x = region.x for every anchor, so a left-side region always
   "overlapped".
 - A hidden overlay cannot be OCR'd: never warn for it.
-- On Wayland Qt has no global window coordinates (frameGeometry ~ (0,0)),
+- On Wayland Qt has no global window coordinates,
   so the self-capture check must stay silent instead of warning everywhere.
 """
 import pytest
@@ -72,7 +72,7 @@ def test_manual_anchor_on_region_warns_when_visible(controller, monkeypatch):
 
 def test_top_anchor_left_region_does_not_warn(controller, monkeypatch):
     # 2560-wide screen: centered plate spans 512..2048. A left-edge region
-    # (0..400) never touches it, but the old x = region.x math claimed it did.
+    # never touches it, but the old x = region.x math claimed it did.
     _setup(controller, monkeypatch, region=(0, 0, 400, 120),
            anchor="top", ox=0, oy=0, visible=True)
     x, _y, w, _h = controller._overlay_rect_estimate()

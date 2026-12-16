@@ -1,7 +1,7 @@
 """Wine/Proton TextractorCLI.exe stdio hook backend. Stdlib only.
 
-Spawns upstream x86/TextractorCLI.exe (for PE32 games) or x64/TextractorCLI.exe
-(for PE32+ games) inside the target game's exact Wine/Proton prefix, attaches
+Spawns upstream x86/TextractorCLI.exe or x64/TextractorCLI.exe
+ inside the target game's exact Wine/Proton prefix, attaches
 by Windows PID, parses [handle:pid:addr:ctx:ctx2:name:hcode] lines into
 structured HookEvents, and supports live H-code insertion.
 """
@@ -35,12 +35,12 @@ _IGNORE_THREADS = frozenset({"console", "clipboard"})
 
 
 def decode_textractor_chunk(raw: bytes) -> str:
-    """Decode TextractorCLI output (UTF-16LE with/without BOM, or UTF-8)."""
+    """Decode TextractorCLI output."""
     if not raw:
         return ""
     if raw.startswith(b"\xff\xfe"):
         return raw.decode("utf-16-le", errors="replace").lstrip("\ufeff")
-    # Heuristic: NUL bytes in odd positions indicate UTF-16LE (TextractorCLI default on Windows)
+    # Heuristic: NUL bytes in odd positions indicate UTF-16LE
     if len(raw) >= 4 and raw[1::2].count(0) > len(raw) // 6:
         even_len = len(raw) - (len(raw) % 2)
         return raw[:even_len].decode("utf-16-le", errors="replace")
@@ -274,8 +274,8 @@ class TextractorCliBackend(HookBackend):
                 if buf.startswith(b"\xff\xfe"):
                     del buf[:2]
             if utf16_mode:
-                # Split only on 2-byte-aligned UTF-16LE '\n' (b'\x0a\x00') so CJK
-                # chars with low byte 0x0A (e.g. 上 U+4E0A, 《 U+300A) are never split.
+                # Split only on 2-byte-aligned UTF-16LE '\n' so CJK
+                # chars with low byte 0x0A are never split.
                 while True:
                     nl_pos = -1
                     for i in range(0, len(buf) - 1, 2):

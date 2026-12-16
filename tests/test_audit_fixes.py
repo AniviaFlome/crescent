@@ -180,7 +180,7 @@ def test_cache_scopes_by_model_and_is_thread_safe(tmp_path):
     cache.close()
 
 
-# -- OCR fixes (Tesseract, Rapid fallback, auto preset, vertical, color) -----
+# -- OCR fixes -----
 
 def test_tesseract_reconstructs_lines_from_tsv(tmp_path, monkeypatch):
     import crescent.ocr.tesseract as T
@@ -283,7 +283,7 @@ def test_multi_region_dedups_on_combined_text():
     assert not r1.skipped and r1.dst == "PHOENIX\nPHOENIX!"
     assert len(calls) == 2
 
-    # Repeating the same two regions hits the combined text gate once (0 new calls).
+    # Repeating the same two regions hits the combined text gate once.
     r2 = pipe.run_all([b"Phoenix", b"Phoenix!"])
     assert r2.skipped is True
     assert len(calls) == 2
@@ -392,7 +392,7 @@ def test_piper_tts_uses_binary_stdout(monkeypatch):
         def communicate(self, input=None, timeout=None):
             calls.append((self.cmd[0], type(input), input))
             if self.cmd[0] == "piper":
-                # Raw binary PCM with invalid UTF-8 bytes (0xff, 0xfe).
+                # Raw binary PCM with invalid UTF-8 bytes.
                 return b"\xff\xfe\x00\x01", b""
             return b"", b""
 
@@ -439,7 +439,7 @@ def test_controller_shortcuts_clear_and_timer_mode_switch_and_tts_decoupled(
     ctrl = AppController(headless=True)
     ctrl.processRequested.disconnect()
     try:
-        # Clearing an in-app shortcut to "" must keep it disabled (not restore default).
+        # Clearing an in-app shortcut to "" must keep it disabled.
         ctrl.settings.setValue("hotkey_minimize", "")
         ctrl.saveSettings()
         assert ctrl.shortcuts["minimize"] == ""

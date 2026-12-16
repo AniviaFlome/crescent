@@ -1,9 +1,9 @@
 """Test bootstrap.
 
 Qt is forced onto the offscreen platform before any PySide6 import so the
-suite runs in CI and inside the nix build sandbox (no display, no Wayland).
+suite runs in CI and inside the nix build sandbox.
 The platform is *assigned*, not defaulted: a session that exports
-QT_QPA_PLATFORM=wayland must not make tests open (and get tiled by) real
+QT_QPA_PLATFORM=wayland must not make tests open real
 compositor windows — that makes every geometry assertion nondeterministic.
 """
 import os
@@ -17,7 +17,7 @@ import pytest
 
 @pytest.fixture(scope="session")
 def qapp():
-    """One QApplication for the whole session (Qt allows only one)."""
+    """One QApplication for the whole session."""
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance()

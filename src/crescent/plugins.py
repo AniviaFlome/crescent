@@ -4,11 +4,11 @@ Plugins are single-file Python modules in ``<config_dir>/plugins/<id>.py``.
 They are **never imported or executed by default**. Discovery/listing reads
 module metadata statically with ``ast``; a module is imported and its
 ``register()`` function called only when its id appears in an explicit
-``enabled_plugins`` list (``AppConfig.enabled_plugins`` defaults to ``[]``).
+``enabled_plugins`` list.
 
 Module contract
 ---------------
-Optional static metadata constants (literal strings, readable without import):
+Optional static metadata constants:
 
     PLUGIN_NAME = "My translator"
     PLUGIN_DESCRIPTION = "Short description shown in Settings"
@@ -25,18 +25,14 @@ Required module-level callable::
         }
 
 ``register()`` may return one descriptor mapping/object or a list/tuple of
-them. Each descriptor needs a non-empty ``id`` (letters, digits, ``_``, ``.``,
-``-``; no ``:``) and a callable ``translator``. ``name``/``description`` are
+them. Each descriptor needs a non-empty ``id`` and a callable ``translator``. ``name``/``description`` are
 optional strings. A translator class/factory is called with any keyword
 arguments from ``instance``, ``provider``, ``keys``, ``options``, ``endpoint``,
-``model`` and ``api_key`` that its signature declares (a zero-argument
-class/factory works too). The resulting object must expose
-``translate(text, src, dst, context=None) -> TranslateResult``.
+``model`` and ``api_key`` that its signature declares. The resulting object must expose
+``translate -> TranslateResult``.
 
 Provider instances address a registered translator with the type
-``plugin:<plugin-id>:<translator-id>`` (``plugin:<plugin-id>`` is accepted as
-a shorthand when the plugin registers exactly one translator, or one whose id
-equals the plugin id).
+``plugin:<plugin-id>:<translator-id>``.
 
 Failure isolation: import, ``register()``, factory, descriptor validation and
 ``translate()`` failures are all caught per plugin. Disabled/unknown plugins
@@ -177,7 +173,7 @@ def _collect_instance_secrets(instance: ProviderConfig) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Static (non-executing) discovery
+# Static discovery
 # ---------------------------------------------------------------------------
 
 def _static_metadata(path: Path) -> dict:
@@ -316,7 +312,7 @@ def _validate_register_result(plugin_id: str, result) -> tuple[_Descriptor, ...]
         if not _DESCRIPTOR_ID_RE.match(desc_id):
             raise PluginContractError(
                 f"plugin '{plugin_id}': descriptor id {desc_id!r} is invalid "
-                "(use letters, digits, '_', '.', '-'; no ':')")
+                "use letters, digits, '_', '.', '-'; no ':'")
         if desc_id in seen:
             raise PluginContractError(
                 f"plugin '{plugin_id}': duplicate translator id {desc_id!r}")
@@ -330,7 +326,7 @@ def _validate_register_result(plugin_id: str, result) -> tuple[_Descriptor, ...]
                 getattr(translator, "translate", None)):
             raise PluginContractError(
                 f"plugin '{plugin_id}': descriptor {desc_id!r} translator class "
-                "must implement translate(text, src, dst, context=None)")
+                "must implement the translate method")
         name = str(_descriptor_field(item, "name", "") or desc_id).strip()
         description = str(_descriptor_field(item, "description", "") or "").strip()
         descriptors.append(_Descriptor(
@@ -430,7 +426,7 @@ def _load_plugin(plugin_id: str, path: Path, *, static: dict | None = None) -> _
 
 
 def clear_cache() -> None:
-    """Drop the in-process plugin module cache (tests/diagnostics refresh)."""
+    """Drop the in-process plugin module cache."""
     with _LOCK:
         _CACHE.clear()
 
@@ -581,7 +577,7 @@ def plugin_provider_type(plugin_id: str, descriptor_id: str = "") -> str:
 
 
 def parse_plugin_provider_type(provider_type: str) -> tuple[str, str]:
-    """Return (plugin_id, descriptor_id_or_empty) for a plugin provider type."""
+    """Return for a plugin provider type."""
     raw = str(provider_type or "").strip()
     if not raw.lower().startswith(PLUGIN_PROVIDER_PREFIX):
         raise ValueError(f"not a plugin provider type: {raw!r}")
@@ -658,7 +654,7 @@ def build_plugin_translator(
         return _unavailable(
             instance, provider_type,
             f"provider instance '{instance.name}': plugin '{plugin_id}' is disabled — "
-            "enable it explicitly in Settings → Translation (plugins never load by default)")
+            "enable it explicitly in Settings → Translation; plugins never load by default")
     base = plugins_dir()
     path = base / f"{plugin_id}.py"
     try:
@@ -711,7 +707,7 @@ def build_plugin_translator(
         if not callable(translate):
             raise PluginContractError(
                 f"plugin '{plugin_id}' translator '{descriptor.id}' does not implement "
-                "translate(text, src, dst, context=None)")
+                "translate method")
     except KeyboardInterrupt:
         raise
     except BaseException as exc:

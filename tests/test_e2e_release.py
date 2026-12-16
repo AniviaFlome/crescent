@@ -1113,7 +1113,7 @@ def test_e2e_diagnostics_capabilities_and_redacted_export(
 
         report = ctrl.diagnosticsReport
         assert "Capabilities:" in report
-        assert "Active chain (applied)" in report
+        assert "Active chain" in report
         assert "1. local-llm" in report
         assert "openai-compat · diag-model" in report
         assert "Provider migration/fallback warnings" in report
@@ -1151,7 +1151,7 @@ def test_e2e_diagnostics_capabilities_and_redacted_export(
             log_text = zf.read("crescent.log").decode("utf-8")
         for secret in secrets_to_guard:
             assert secret not in archive_text
-        assert "Active chain (applied)" in diagnostics_text
+        assert "Active chain" in diagnostics_text
         assert "RapidOCR" in diagnostics_text
         assert "Translation cache:" in diagnostics_text
         assert "normal log line" in log_text
@@ -1187,7 +1187,7 @@ def test_e2e_ipc_real_controller_activate_stale_and_foreign_sockets(
     ctrl.activateRequested.connect(lambda: activated.append(True))
     ctrl.toggleWindowRequested.connect(lambda: toggled.append(True))
     sock_path = isolated_env.runtime / "ipc-e2e.sock"
-    # Create a stale socket file (bound then closed) to test recovery.
+    # Create a stale socket file to test recovery.
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     stale.bind(str(sock_path))
     stale.close()
@@ -1428,7 +1428,7 @@ def test_e2e_cli_version_help_ui_smoke_stdio_and_ocr_once(
 
 
 # ---------------------------------------------------------------------------
-# 9. Rendering / platform selection end-to-end (virtual X11 fallback)
+# 9. Rendering / platform selection end-to-end
 # ---------------------------------------------------------------------------
 
 def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
@@ -1464,7 +1464,7 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
     }
     assert app_mod.select_quick_backend(xcb_env) == "software"
 
-    # A stale socket inode (bound then closed, compositor crashed) is not a
+    # A stale socket inode is not a
     # live Wayland display and must still take the virtual-X11 fallback.
     stale_sock = runtime / "wayland-stale"
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -1547,7 +1547,7 @@ def test_e2e_render_backend_real_hardware_keeps_gpu_rhi(
     runtime = tmp_path / "run"
     runtime.mkdir()
 
-    # Pure decision table: only GLX without DRI2/DRI3 (or missing GLX) is
+    # Pure decision table: only GLX without DRI2/DRI3 is
     # virtual/software-only; any DRI-backed display keeps hardware RHI.
     assert app_mod._x11_extensions_are_software_only(
         (True, True, False)) is False

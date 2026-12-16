@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """Crescent performance benchmark — baseline metrics and optional budgets.
 
-Run inside the dev shell from the repo root (or via ./scripts/benchmark.sh):
+Run inside the dev shell from the repo root:
 
-    ./scripts/benchmark.sh                         # OCR (most-used models) + translation
+    ./scripts/benchmark.sh # OCR + translation
     ./scripts/benchmark.sh --suite ocr             # offline OCR only
-    ./scripts/benchmark.sh --suite translate       # translation only (network)
+    ./scripts/benchmark.sh --suite translate # translation only
     ./scripts/benchmark.sh --suite all             # every suite below
     ./scripts/benchmark.sh --models all --download # fetch & test all presets
     ./scripts/benchmark.sh --verbose               # per-style & per-category detail
@@ -14,15 +14,15 @@ Run inside the dev shell from the repo root (or via ./scripts/benchmark.sh):
 
 Suites:
 
-* ocr: most-used rec-model presets (bundled, v5, v6-small, korean, english)
-  evaluated on clean (darkbox, aa) AND complex (translucent CG, busy_bg,
+* ocr: most-used rec-model presets
+  evaluated on clean AND complex (translucent CG, busy_bg,
   multiline, small_lowcontrast) game-text renders. Default output is a single
   compact summary table merging accuracy and latency.
 * pipeline: end-to-end detect_textbox -> portal crop -> pipeline run on both
   clean and complex-background 1280x720 VN frames across multiple lines.
-* translate: keyless providers (google, bing, mymemory, lingva) plus any
-  configured local/keyed providers (deepl, libre, ollama/translategemma) on
-  categorized game-text reference pairs (JP->EN, EN->TR, KO->EN), summarized
+* translate: keyless providers plus any
+  configured local/keyed providers on
+  categorized game-text reference pairs, summarized
   as one compact row per provider.
 * startup: cold offscreen UI launch, controller initialization, config/profile
   load and module import latency.
@@ -105,7 +105,7 @@ ALL_MODELS = [
 ]
 
 # Scripts each preset is intended to read; avoids cluttering default output
-# with 0% cross-script rows (override with --all-combinations).
+# with 0% cross-script rows.
 MODEL_RELEVANT_SETS: dict[str, tuple[str, ...]] = {
     "bundled": ("jp", "en"),
     "v5": ("jp", "en"),
@@ -181,7 +181,7 @@ MULTILINE_SETS: dict[str, list[str]] = {
     ],
 }
 
-# -- Translation reference sets (src, dst, [(category, source, reference)]) --
+# -- Translation reference sets --
 
 TRANSLATION_SETS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
     ("Japanese", "English", [
@@ -235,10 +235,10 @@ PAIR_SHORT = {
 }
 
 
-# -- metrics (stdlib only) ---------------------------------------------------
+# -- metrics ---------------------------------------------------
 
 def _cer(hyp: str, ref: str) -> float:
-    """Character error rate: levenshtein / len(ref), on normalized text."""
+    """Character error rate: levenshtein / len, on normalized text."""
     hyp, ref = normalize(hyp or ""), normalize(ref)
     if not ref:
         return 0.0 if hyp == ref else 1.0
@@ -262,7 +262,7 @@ def _ngrams(text: str, n: int) -> dict[str, int]:
 
 
 def chrf(hyp: str, ref: str, max_n: int = 6, beta: float = 2.0) -> float:
-    """chrF (character n-gram F-beta, the WMT metric), scaled to 0..100."""
+    """chrF, scaled to 0..100."""
     beta_sq = beta * beta
     f_sum, n_used = 0.0, 0
     for n in range(1, max_n + 1):
@@ -311,7 +311,7 @@ def parse_suites(suite_arg: str, *, full_pipeline: bool = False,
     return suites
 
 
-# -- budgets (pure, testable) ------------------------------------------------
+# -- budgets ------------------------------------------------
 
 def _metric_unit(metric: str) -> str:
     if metric.endswith("_ms"):
@@ -342,7 +342,7 @@ def _lookup_metric(report: dict, dotted: str):
 
 def apply_budget_overrides(budgets: dict[str, float],
                            overrides: list[str] | None) -> dict[str, float]:
-    """Apply ``KEY=VALUE`` overrides to a budget map (CLI + tests)."""
+    """Apply ``KEY=VALUE`` overrides to a budget map."""
     out = {str(k): float(v) for k, v in (budgets or {}).items()}
     for item in overrides or []:
         if "=" not in item:
@@ -365,7 +365,7 @@ def apply_budget_overrides(budgets: dict[str, float],
 
 def evaluate_budgets(report: dict,
                      budgets: dict[str, float] | None = None) -> dict:
-    """Compare measured report metrics against budgets (missing metrics skipped)."""
+    """Compare measured report metrics against budgets."""
     thresholds = {str(k): float(v)
                   for k, v in (DEFAULT_BUDGETS if budgets is None else budgets).items()}
     checks: list[dict] = []
@@ -406,7 +406,7 @@ def format_budget_summary(result: dict) -> str:
             f"{c['unit']:>6} {'PASS' if c['ok'] else 'FAIL':>4}"
         )
     if not result.get("checks"):
-        lines.append("  (no measured metrics matched the configured budgets)")
+        lines.append("  no measured metrics matched the configured budgets")
     if result.get("failures"):
         names = ", ".join(c["metric"] for c in result["failures"])
         lines.append(f"  budget failures: {names}")
@@ -428,7 +428,7 @@ def resolve_model_list(models_arg: list[str]) -> list[str]:
 # -- OCR benchmark -----------------------------------------------------------
 
 def _resolve_model(name: str, download: bool):
-    """-> (rec_model_path, rec_keys_path) or None when it must be skipped."""
+    """-> or None when it must be skipped."""
     if name == "bundled":
         return ("", "")
     spec = PRESETS.get(name)
@@ -467,7 +467,7 @@ def _ocr_exact(got: str, expected: str) -> bool:
 
 
 def summarize_ocr(quality_rows: list[dict], speed_rows: list[dict]) -> list[dict]:
-    """Collapse per-(model, set, style) rows into one summary row per (set, model)."""
+    """Collapse per- rows into one summary row per."""
     speed_idx = {(r["model"], r["set"]): r for r in speed_rows}
     grouped: dict[tuple[str, str], list[dict]] = {}
     for row in quality_rows:
@@ -499,7 +499,7 @@ def summarize_ocr(quality_rows: list[dict], speed_rows: list[dict]) -> list[dict
 
 def format_ocr_summary(summary_rows: list[dict]) -> str:
     lines = [
-        "\n== OCR Summary (1-CER %, median ms) ==",
+        "\n== OCR Summary: 1-CER %, median ms ==",
         (
             f"  {'set':4} {'model':11} {'clean':>7} {'complex':>8} "
             f"{'overall':>8} {'exact':>6} {'warm':>6} {'cold':>7}"
@@ -609,13 +609,13 @@ def run_ocr(args, font: str | None, report: dict, *,
     print(format_ocr_summary(summary_rows))
 
     if getattr(args, "verbose", False):
-        print("\n-- OCR detail (per style) --")
+        print("\n-- OCR detail: per style --")
         print(f"  {'set':4} {'model':11} {'style':18} {'1-CER':>7} {'exact':>7} {'conf':>6}")
         for r in quality_rows:
             print(f"  {r['set']:4} {r['model']:11} {r['style']:18} "
                   f"{r['acc'] * 100:6.1f}% {r['exact']:>7} {r['conf']:6.3f}")
-        # Show up to 3 worst misreads per (set, model)
-        print("\n-- OCR worst reads (top 3 per set/model) --")
+        # Show up to 3 worst misreads per
+        print("\n-- OCR worst reads: top 3 per set/model --")
         by_pair: dict[tuple[str, str], list[tuple[float, str, str, str]]] = {}
         for r in quality_rows:
             for rd in r["reads"]:
@@ -632,7 +632,7 @@ def run_ocr(args, font: str | None, report: dict, *,
 # -- Full pipeline benchmark -------------------------------------------------
 
 def run_full_pipeline(args, font: str | None, report: dict) -> None:
-    """Product path on full 1280x720 frames (clean + complex) across multiple lines."""
+    """Product path on full 1280x720 frames across multiple lines."""
     from crescent.capture.region import detect_textbox
     from crescent.pipeline import CaptureService, TranslationPipeline
     from crescent.translate.base import TranslateResult
@@ -693,7 +693,7 @@ def run_full_pipeline(args, font: str | None, report: dict) -> None:
             })
 
     report["full_pipeline"] = rows
-    print("\n== Full Pipeline (clean + complex 720p frames, median ms) ==")
+    print("\n== Full Pipeline: clean + complex 720p frames, median ms ==")
     print(f"  {'set':4} {'setting':8} {'engine':12} {'1-CER':>7} "
           f"{'detect+crop':>12} {'ocr':>6} {'total':>7}")
     for r in rows:
@@ -751,7 +751,7 @@ def _providers() -> list[tuple[str, object]]:
 
 
 def summarize_translation(rows: list[dict]) -> list[dict]:
-    """Collapse per-(provider, pair) rows into one compact row per provider."""
+    """Collapse per- rows into one compact row per provider."""
     grouped: dict[str, list[dict]] = {}
     for r in rows:
         grouped.setdefault(r["provider"], []).append(r)
@@ -786,7 +786,7 @@ def summarize_translation(rows: list[dict]) -> list[dict]:
 def format_translation_summary(summary_rows: list[dict]) -> str:
     pair_cols = ["JP->EN", "EN->TR", "KO->EN"]
     lines = [
-        "\n== Translation Summary (chrF 0-100, median ms) ==",
+        "\n== Translation Summary: chrF 0-100, median ms ==",
         f"  {'provider':14} {'ok':>7} "
         + " ".join(f"{c:>7}" for c in pair_cols)
         + f" {'avg':>6} {'median':>7}",
@@ -858,7 +858,7 @@ def run_translation(args, report: dict, *, provider_factory=_providers) -> None:
     print(format_translation_summary(summary_rows))
 
     if getattr(args, "verbose", False):
-        print("\n-- Translation detail (by category) --")
+        print("\n-- Translation detail: by category --")
         print(f"  {'provider':14} {'pair':8} {'dialogue':>8} {'idiom':>7} {'rpg_ui':>7} {'long':>7}")
         for r in rows:
             bc = r["by_category"]
@@ -870,7 +870,7 @@ def run_translation(args, report: dict, *, provider_factory=_providers) -> None:
             print(f"  {r['provider']:14} {short:8} {vals[0]:>8} {vals[1]:>7} {vals[2]:>7} {vals[3]:>7}")
 
 
-# -- performance suites (startup / latency / cache / UI) ---------------------
+# -- performance suites ---------------------
 
 def _p50(values: list[float]) -> float:
     vals = sorted(float(v) for v in values if v is not None)
@@ -1075,7 +1075,7 @@ def measure_static_scene_cpu(*, ticks: int = 100, tick_interval_ms: float = 100.
                              capture_service=None, gate=None,
                              clock=time.process_time,
                              wall_clock=time.perf_counter) -> dict:
-    """Measure CPU cost of a static portal tick (signature + frame gate)."""
+    """Measure CPU cost of a static portal tick."""
     from crescent.frame_gate import FrameGate
     from crescent.pipeline import CaptureService
 
@@ -1091,7 +1091,7 @@ def measure_static_scene_cpu(*, ticks: int = 100, tick_interval_ms: float = 100.
         "position": None,
     }
     # Warm the crop/signature cache and settle the gate so every timed tick is
-    # the steady-state static-scene path (no OCR, one signature compare).
+    # the steady-state static-scene path.
     for _ in range(3):
         sig = svc.portal_gray_signatures(prof, envelope)
         if sig is not None:
@@ -1122,7 +1122,7 @@ def measure_capture_to_ocr(*, font: str | None = None, runs: int = 6,
                            capture_service=None, pipeline=None,
                            static_ticks: int = 100,
                            clock=time.perf_counter) -> dict:
-    """Measure capture -> OCR latency on full 720p frames (stub translator)."""
+    """Measure capture -> OCR latency on full 720p frames."""
     from crescent.capture.region import RawFrame
     from crescent.pipeline import CaptureService, TranslationPipeline
     from crescent.translate.base import TranslateResult
@@ -1427,7 +1427,7 @@ def run_startup(args, report: dict, *, probe=None) -> None:
     runs = max(1, int(getattr(args, "startup_runs", 1) or 1))
     data = measure_startup(runs=runs, probe=probe)
     report["startup"] = data
-    print("\n== Startup (cold subprocess + config/profile load, median ms) ==")
+    print("\n== Startup: cold subprocess + config/profile load, median ms ==")
     for key in ("import_ms", "config_load_ms", "profile_load_ms",
                 "controller_init_ms", "ui_smoke_ms"):
         print(f"  {key[:-3]:18} {data.get(key, 0)}ms")
@@ -1440,7 +1440,7 @@ def run_capture_to_ocr(args, font: str | None, report: dict, *,
             else measure_capture_to_ocr(runs=runs, font=font))
     report["latency"] = data
     report["static_scene"] = data["static_scene"]
-    print("\n== Capture -> OCR latency (720p, median / p95 ms) ==")
+    print("\n== Capture -> OCR latency: 720p, median / p95 ms ==")
     print(f"  {'capture':>12} {'ocr':>12} {'capture->ocr':>14} {'p95':>10}")
     print(f"  {data['capture_p50_ms']:>10}ms {data['ocr_p50_ms']:>10}ms "
           f"{data['capture_to_ocr_p50_ms']:>12}ms "
@@ -1461,7 +1461,7 @@ def run_cache(args, report: dict, *, cache_factory=None,
         entries=entries, hits=hits, cache_factory=cache_factory,
         cache_dir=cache_dir)
     report["cache"] = data
-    print("\n== Translation Cache latency (median / p95 ms) ==")
+    print("\n== Translation Cache latency: median / p95 ms ==")
     for label, key in (("put", "put"), ("memory hit", "memory_hit"),
                        ("disk hit", "disk_hit"), ("miss", "miss")):
         print(f"  {label:10} {data[f'{key}_p50_ms']:>8}ms "
@@ -1472,7 +1472,7 @@ def run_ui(args, report: dict, *, probe=None) -> None:
     runs = max(1, int(getattr(args, "ui_runs", 20) or 20))
     data = measure_ui_interactions(runs=runs, probe=probe)
     report["ui"] = data
-    print("\n== UI interaction latency (ms) ==")
+    print("\n== UI interaction latency: ms ==")
     for key in sorted(data):
         if key.endswith("_p50_ms"):
             stem = key[:-len("_p50_ms")]
@@ -1489,60 +1489,60 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--suite", default="ocr,translate",
         help="comma-separated suites: ocr, pipeline, translate, startup, "
-             "latency, cache, ui, perf, all (default: ocr,translate)")
+             "latency, cache, ui, perf, all; default ocr,translate")
     ap.add_argument(
         "--models", nargs="+", default=list(DEFAULT_MODELS),
-        help="rec models to benchmark, or 'all' "
-             f"(default: {' '.join(DEFAULT_MODELS)})")
+        help="rec models to benchmark, or 'all'; "
+             f"default {' '.join(DEFAULT_MODELS)}")
     ap.add_argument(
         "--sets", nargs="+", choices=list(LINE_SETS),
         default=list(LINE_SETS), help="language sets to benchmark")
     ap.add_argument(
         "--styles", nargs="+", choices=list(ALL_STYLES), default=None,
-        help="OCR render styles to run (default: all clean + complex styles)")
+        help="OCR render styles to run; default all clean and complex styles")
     ap.add_argument(
         "--all-combinations", action="store_true",
         help="test every model against every language set, even unsupported scripts")
     ap.add_argument(
         "--runs", type=int, default=6,
-        help="warm timing repetitions per model/set (default 6)")
+        help="warm timing repetitions per model/set; default 6")
     ap.add_argument(
         "--download", action="store_true",
-        help="fetch missing preset models once (offline by default)")
+        help="fetch missing preset models once; offline by default")
     ap.add_argument(
         "--full-pipeline", action="store_true",
-        help="include full-pipeline suite (detect -> crop -> OCR)")
+        help="include full-pipeline suite for detect, crop, and OCR")
     ap.add_argument(
         "--translate", action="store_true",
-        help="include translation suite (hits the network)")
+        help="include translation suite; hits the network")
     ap.add_argument(
         "--no-translate", action="store_true",
-        help="skip translation suite (fully offline)")
+        help="skip translation suite; fully offline")
     ap.add_argument(
         "--providers", default="",
-        help="comma-separated subset for translation "
-             "(default: google,bing,mymemory,lingva + configured local/keyed)")
+        help="comma-separated subset for translation; "
+             "default google,bing,mymemory,lingva plus configured local or keyed")
     ap.add_argument(
         "-v", "--verbose", action="store_true",
         help="print per-style OCR, per-category translation, and worst reads")
     ap.add_argument(
         "--json", default="",
-        help="write the full report (incl. per-line reads) as JSON")
+        help="write full report including per-line reads as JSON")
     ap.add_argument(
         "--startup-runs", type=int, default=1,
-        help="cold startup subprocess repetitions (default 1)")
+        help="cold startup subprocess repetitions; default 1")
     ap.add_argument(
         "--cache-entries", type=int, default=200,
-        help="translation-cache entries measured in the cache suite (default 200)")
+        help="translation-cache entries measured in the cache suite; default 200")
     ap.add_argument(
         "--cache-hits", type=int, default=0,
-        help="cache hit/miss lookups (default: same as --cache-entries)")
+        help="cache hit/miss lookups; default same as --cache-entries")
     ap.add_argument(
         "--ui-runs", type=int, default=20,
-        help="UI interaction repetitions per operation (default 20)")
+        help="UI interaction repetitions per operation; default 20")
     ap.add_argument(
         "--budget", action="append", default=[], metavar="KEY=VALUE",
-        help="override a performance budget threshold (repeatable)")
+        help="override a performance budget threshold; repeatable")
     ap.add_argument(
         "--check-budgets", "--enforce-budgets", action="store_true",
         dest="check_budgets",
@@ -1564,7 +1564,7 @@ def main(argv: list[str] | None = None) -> int:
     if font is None and ("ocr" in suites or "pipeline" in suites
                          or "latency" in suites):
         print("no CJK font found: lines render as glyph blocks; quality "
-              "numbers will be meaningless (set CRESCENT_TEST_CJK_FONT)")
+              "numbers will be meaningless; set CRESCENT_TEST_CJK_FONT")
     report: dict = {"font": font, "runs": args.runs, "suites": sorted(suites)}
 
     if "ocr" in suites:

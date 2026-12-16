@@ -27,10 +27,10 @@ def _channels_for_format(fmt: str) -> int:
 class RawFrame:
     """Raw pixel frame with dimensions and pixel format.
 
-    ``data`` is tightly-packed BGRx/BGRA/BGR/RGB/RGBA/gray bytes (the portal's
-    native layout is BGRx) or a numpy ``(h, w[, c])`` array. Conversion to PIL
-    and grayscale signatures is cached on the frame so capture, frame gating,
-    preprocessing and OCR can share one decode without a PNG roundtrip.
+    ``data`` is tightly-packed BGRx/BGRA/BGR/RGB/RGBA/gray bytes or a numpy
+    array. Conversion to PIL and grayscale signatures is cached on the frame
+    so capture, frame gating, preprocessing and OCR share one decode without a
+    PNG roundtrip.
     """
 
     data: object
@@ -89,7 +89,7 @@ class RawFrame:
         return self
 
     def to_pil(self):
-        """Return (and cache) an RGB PIL image without any PNG roundtrip."""
+        """Return an RGB PIL image without any PNG roundtrip."""
         cached = self._cache.get("pil_rgb")
         if cached is not None:
             return cached
@@ -412,7 +412,7 @@ def image_size(image) -> tuple[int, int]:
 
 
 def raw_frame_gray(image, side: int = 48):
-    """MSSIM grayscale signature straight from a raw frame (no PNG)."""
+    """MSSIM grayscale signature straight from a raw frame."""
     try:
         frame = image if isinstance(image, RawFrame) else coerce_raw_frame(image)
         return frame.gray_array(side)
@@ -476,7 +476,7 @@ class RegionSelector:
 
 
 def _legacy_dark_band(a, cv2=None):
-    """Original lower-half dark-band heuristic (kept for VN plates)."""
+    """Original lower-half dark-band heuristic."""
     h, w = a.shape
     lower = a[h // 2:, :]
     if cv2 is not None:
@@ -513,7 +513,7 @@ def _legacy_dark_band(a, cv2=None):
 
 
 def _dilate_grid(mask, rx: int, ry: int):
-    """Small binary dilation on a coarse grid (cv2-free)."""
+    """Small binary dilation on a coarse grid."""
     out = mask.copy()
     for dy in range(-ry, ry + 1):
         for dx in range(-rx, rx + 1):
@@ -535,7 +535,7 @@ def _dilate_grid(mask, rx: int, ry: int):
 
 
 def _grid_components(mask):
-    """4-connected components of a small boolean grid -> bboxes (r0,c0,r1,c1)."""
+    """4-connected components of a small boolean grid -> bboxes."""
     gh, gw = mask.shape
     seen = mask.copy()
     boxes = []
@@ -565,7 +565,7 @@ def _grid_components(mask):
 
 
 def _candidate_boxes(np, a):
-    """Text-density/edge candidates across the frame (light/low-contrast safe)."""
+    """Text-density/edge candidates across the frame."""
     h, w = a.shape
     if h < 16 or w < 16:
         return []
@@ -692,13 +692,12 @@ def detect_textbox_candidates(image) -> list[dict]:
 
 
 def detect_textbox(png_bytes: bytes) -> tuple[int, int, int, int] | None:
-    """Detect a text region from edges/text density plus legacy dark bands.
+    """Detect a text region from edges, text density, and legacy dark bands.
 
-    Combines the historical lower-half dark-band heuristic (classic VN
-    plates) with edge/contrast/text-density candidates that also find light
-    panels, outlined text and low-contrast scenes anywhere in the frame.
-    Returns image-relative ``(x, y, w, h)`` or ``None`` when nothing
-    text-like is present; degrades cleanly without Pillow/numpy/cv2.
+    Combines the lower-half dark-band heuristic with edge, contrast, and
+    text-density candidates across the whole frame. Returns image-relative
+    coordinates or ``None`` when nothing text-like is present; degrades
+    cleanly without Pillow, numpy, or cv2.
     """
     cands = detect_textbox_candidates(png_bytes)
     if not cands:

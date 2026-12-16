@@ -1,7 +1,7 @@
 """Background pipeline worker.
 
 All capture/OCR/translation work happens on this QObject's thread. The GUI
-thread only pulls a portal frame (a non-blocking buffer pull) and receives
+thread only pulls a portal frame and receives
 signals.
 """
 from __future__ import annotations
@@ -193,7 +193,7 @@ class PipelineWorker(QObject):
         return hashlib.sha256(b"".join(parts)).hexdigest()
 
     def _signature(self, image):
-        """MSSIM grayscale array (Luna's metric), bytes fallback, or None."""
+        """MSSIM grayscale array, bytes fallback, or None."""
         raw = getattr(image, "raw_frame", None)
         if raw is None and not isinstance(image, (bytes, bytearray)) \
                 and not hasattr(image, "raw_frame"):
@@ -246,7 +246,7 @@ class PipelineWorker(QObject):
             return
         try:
             # No region selected yet: stay idle instead of erroring or
-            # capturing the desktop (which would OCR our own window).
+            # capturing the desktop.
             try:
                 main_valid = bool(self.profile.region.valid())
             except Exception:
@@ -267,7 +267,7 @@ class PipelineWorker(QObject):
                 return
             # A pinned source with no buffer yet must not silently fall back
             # to a desktop crop: window-local region coordinates would point
-            # at the wrong pixels (often Crescent's own window).
+            # at the wrong pixels.
             if (isinstance(portal_frame, dict)
                     and portal_frame.get("frame") is None
                     and portal_frame.get("required", False)):
@@ -307,7 +307,7 @@ class PipelineWorker(QObject):
                     else:
                         # Period: skip only a byte-identical repeat of the last
                         # OCR'd capture — a static screen costs one hash compare.
-                        # Any real change (even 1px) OCRs on this very tick; the
+                        # Any real change OCRs on this very tick; the
                         # text gate keeps identical text from re-translating.
                         combined = self._combined_hash(caps)
                         if combined == self._last_periodic_hash:
@@ -740,7 +740,7 @@ class PipelineWorker(QObject):
 
     @Slot(int, object)
     def listPlugins(self, request_id: int, enabled_plugins) -> None:
-        """Worker-thread plugin discovery/validation (never on the GUI thread)."""
+        """Worker-thread plugin discovery/validation."""
         try:
             from ..plugins import plugin_snapshot
             snapshot = plugin_snapshot(enabled_plugins)
@@ -913,7 +913,7 @@ class PipelineWorker(QObject):
 
     @Slot(int, str, str, str, object)
     def compareAll(self, request_id: int, text: str, src: str, dst: str, context) -> None:
-        """Run every enabled engine concurrently (Luna simultaneous display)."""
+        """Run every enabled engine concurrently."""
         if self.pipeline is None:
             self.failed.emit(request_id, "Pipeline not configured")
             return
@@ -943,7 +943,7 @@ class PipelineWorker(QObject):
         finally:
             self.stageChanged.emit(request_id, "idle")
 
-    # -- translation memory exchange / stats (worker-thread safe) ----------
+    # -- translation memory exchange / stats ----------
     @Slot(int, str, str, str)
     def importTranslationMemory(self, request_id: int, source_path: str,
                                 kind: str = "auto",
@@ -1009,7 +1009,7 @@ class PipelineWorker(QObject):
                      "misses": 0, "error": str(exc)[:200]}
         self.translationMemoryStatsReady.emit(request_id, stats)
 
-    # -- translation cache controls (worker-thread safe) -------------------
+    # -- translation cache controls -------------------
     @staticmethod
     def _default_cache_dir() -> Path:
         return (Path(os.environ.get("XDG_CACHE_HOME")
@@ -1257,7 +1257,7 @@ class PipelineWorker(QObject):
 
         # Model downloads/installs run on their own daemon thread so they
         # never block the pipeline's worker thread or delay cancellation.
-        # Without a Qt application (direct unit-test calls) run synchronously
+        # Without a Qt application run synchronously
         # so signals are delivered immediately on the calling thread.
         from PySide6.QtCore import QCoreApplication
         if QCoreApplication.instance() is None:
@@ -1339,7 +1339,7 @@ class PipelineWorker(QObject):
         try:
             cap = self.capture.grab(self.profile, portal_frame=portal_frame)
             if cap is None:
-                self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend (check portal / grim / mss)")
+                self.selfTestStage.emit("capture", False, _ms(t0), "No capture backend; check portal, grim, or mss")
                 self.selfTestStage.emit("ocr", False, 0, "__skipped__Capture failed")
                 self.selfTestStage.emit("translate", False, 0, "__skipped__Capture failed")
                 return
@@ -1389,7 +1389,7 @@ class PipelineWorker(QObject):
     @Slot()
     def resetTriggerState(self) -> None:
         """Forget the last settle-poll frame so a new trigger burst starts
-        from the current pixels (Luna re-waits for stability each trigger)."""
+        from the current pixels."""
         self._trigger_last = None
 
     def _dict_config(self) -> tuple[str, str, str, bool, bool]:
@@ -1814,7 +1814,7 @@ class PipelineWorker(QObject):
     @Slot(int, str, str)
     def downloadPiperVoice(self, request_id: int, voice_id: str,
                            source: str = "") -> None:
-        """Download a Piper voice on demand (off the UI/pipeline threads)."""
+        """Download a Piper voice on demand."""
         raw_source = str(source or "").strip()
 
         def runner(cancel, progress):

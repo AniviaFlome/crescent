@@ -1,20 +1,18 @@
 """Preprocess game text for OCR: bound input size, normalize contrast.
 
-Detection re-normalizes small images internally (RapidOCR upscales inputs
-whose short side is below its limit), so blindly upscaling every capture
-only multiplies the detector's work. This module therefore never upscales:
-it accepts PNG (or other encoded image) bytes as well as raw BGRx/ndarray
-frames, decodes/opens once without a PNG roundtrip, downscales oversized
-inputs with BILINEAR, applies the same grayscale+autocontrast normalization
-as before, and hands a numpy array straight to the engine.
+Detection re-normalizes small images internally, so blindly upscaling every
+capture only multiplies the detector's work. This module therefore never
+upscales: it accepts PNG bytes as well as raw BGRx and ndarray frames,
+decodes or opens once without a PNG roundtrip, downscales oversized inputs
+with BILINEAR, applies grayscale and autocontrast normalization, and hands a
+numpy array straight to the engine.
 """
 from __future__ import annotations
 
 import io
 
-#: Hard cap on the longest side handed to detection. Detection internally
-#: re-normalizes small images, so shrinking huge regions only removes work
-#: (detector feature maps grow quadratically with input size).
+#: Hard cap on the longest side handed to detection. Shrinking huge regions
+#: only removes work.
 DEFAULT_MAX_SIDE = 1280
 
 
@@ -22,17 +20,14 @@ def preprocess_array(image, max_side: int = DEFAULT_MAX_SIDE,
                      color_mode: str = "gray"):
     """Decode PNG/raw frame -> normalized 3-channel numpy array.
 
-    ``image`` may be encoded PNG/image bytes, a ``RawFrame``, a portal
-    ``(raw, width, height)`` tuple, a numpy array, or a PIL image.
-    ``color_mode``:
-    - ``"gray"`` (default): grayscale + autocontrast stacked to 3 channels.
-    - ``"color"``: keep RGB channels (helps colored VN dialogue on busy
-      backgrounds where grayscale merges text and background luminance).
-    - ``"bright"``: keep bright pixels (white/light outlined dialogue text on
-      translucent dark textboxes), suppressing dark background clutter.
+    ``image`` may be encoded bytes, a ``RawFrame``, a portal tuple, a numpy
+    array, or a PIL image. ``color_mode``:
+    - ``"gray"`` default: grayscale + autocontrast stacked to 3 channels.
+    - ``"color"``: keep RGB channels.
+    - ``"bright"``: keep bright pixels and suppress dark clutter.
 
-    Returns ``(array, (orig_w, orig_h))``. ``array`` is ``None`` when Pillow
-    or numpy is unavailable or the input does not decode.
+    Returns the array and original size. ``array`` is ``None`` when Pillow or
+    numpy is unavailable or the input does not decode.
     """
     try:
         import numpy as np
@@ -62,7 +57,7 @@ def preprocess_array(image, max_side: int = DEFAULT_MAX_SIDE,
         gray = ImageOps.autocontrast(ImageOps.grayscale(img), cutoff=1)
         g = np.asarray(gray)
         if mode == "bright":
-            # Keep upper luminance band (white/light VN text), crush dark clutter.
+            # Keep upper luminance band, crush dark clutter.
             thr = max(140, int(np.percentile(g, 80)))
             g = np.where(g >= thr, g, 0).astype(np.uint8)
         arr = np.stack([g] * 3, axis=-1)

@@ -1,6 +1,6 @@
 """Catppuccin theme tokens for the QML UI.
 
-Four official flavors (Mocha, Macchiato, Frappé, Latte) plus a ``system``
+Four official flavors plus a ``system``
 mode that follows the desktop color scheme. Colors are exposed as a single
 ``colors`` map so QML can bind ``Colors.colors.base`` and re-evaluate when the
 theme changes.
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-# Official Catppuccin palettes (MIT). Keys are shared across all flavors.
+# Official Catppuccin palettes. Keys are shared across all flavors.
 _PALETTES: dict[str, dict[str, str]] = {
     "mocha": {
         "rosewater": "#f5e0dc", "flamingo": "#f2cdcd", "pink": "#f5c2e7",
@@ -197,7 +197,7 @@ class Colors(QObject):
 
     @Property(bool, notify=changed)
     def reducedMotion(self):
-        """True when motion should be suppressed (env or user setting)."""
+        """True when motion should be suppressed."""
         return self._env_reduced_motion or self._user_reduced_motion
 
     @Property(bool, notify=changed)
@@ -244,7 +244,7 @@ class Colors(QObject):
 
     @Slot(str, result=str)
     def flavorLabel(self, name: str) -> str:
-        """Display name for a stored flavor id ("graphite" -> "Graphite")."""
+        """Display name for a stored flavor id."""
         return _FLAVOR_LABELS.get((name or "").lower(), (name or "").capitalize())
 
     @Slot(str, result=str)

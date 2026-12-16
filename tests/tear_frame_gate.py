@@ -32,9 +32,9 @@ def _build_fuzzy_scenes() -> dict[str, np.ndarray]:
     # Scene A: text band in top-left
     scene_a = base.copy()
     scene_a[8:16, 8:32] = 220.0
-    # Scene A + tiny 1-level uniform jitter (should NOT retrigger OCR)
+    # Scene A + tiny 1-level uniform jitter
     scene_a_jitter = np.clip(scene_a + ((x + y) % 2) * 1.0, 0.0, 255.0)
-    # Scene A with a localized line change in a 16x16 patch (bottom-left)
+    # Scene A with a localized line change in a 16x16 patch
     scene_a_line2 = scene_a.copy()
     scene_a_line2[24:40, 8:24] = 235.0
     # Scene B: bright inverted layout
@@ -178,7 +178,7 @@ class FrameGateSession:
 
 
 class FuzzyFrameGateSession:
-    """Pass 2: fuzzy MSSIM mode (Luna thresholds 0.5 / 0.95) + None frames."""
+    """Pass 2: fuzzy MSSIM mode + None frames."""
 
     def __init__(self, bug: str | None = None):
         cls = _BuggyFuzzyGate if bug == "none-resets-stable" else FrameGate

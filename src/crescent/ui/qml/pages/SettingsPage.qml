@@ -379,8 +379,8 @@ Item {
                 }
             }
 
-                // Sticky bottom unsaved changes bar (persists across every
-                // settings category and while scrolling).
+                // Sticky bottom unsaved changes bar; persists across every
+                // settings category and while scrolling.
                 Rectangle {
                     objectName: "settingsUnsavedBar"
                     Layout.fillWidth: true

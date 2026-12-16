@@ -1,4 +1,4 @@
-"""Google free endpoint (unofficial GT endpoint). No key needed."""
+"""Google free endpoint. No key needed."""
 from __future__ import annotations
 
 import json

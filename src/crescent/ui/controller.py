@@ -127,7 +127,7 @@ def _overlay_batch(ov):
 
     The GTK layer-shell child acknowledges every JSON line, so applying ~27
     fields one by one costs ~27 synchronous round-trips on the GUI thread.
-    Backends without batching (the in-process Qt fallback) just run inline.
+    Backends without batching just run inline.
     A dead overlay child must never abort a profile/settings switch.
     """
     batch = getattr(ov, "batch", None)
@@ -164,7 +164,7 @@ def _warm_worker_imports() -> None:
 
     PySide's import hook + Qt's worker QThread interact badly with the first
     cold import of the numpy/cv2/onnxruntime stack while the GUI event loop is
-    running (it can stall for many seconds). Warming it once on the main thread
+    running. Warming it once on the main thread
     keeps the background worker configure fast; all diagnostics probes still
     run off-thread.
     """
@@ -193,7 +193,7 @@ _CAPABILITY_PROBE_KEYS = (
 
 
 def _hook_process_rows(procs) -> list[dict]:
-    """Format process listings for the hook UI (pure, worker-safe)."""
+    """Format process listings for the hook UI."""
     rows = []
     for p in (procs or [])[:80]:
         if p.kind in ("proton64", "wine64"):
@@ -264,7 +264,7 @@ def _initial_hook_setup_report() -> dict:
 
 
 def _compose_capability_entries(data: dict) -> list[dict]:
-    """Pure capability-entry assembly (safe on a background thread)."""
+    """Pure capability-entry assembly."""
     wayland = bool(data.get("wayland"))
     monitors = list(data.get("monitors") or [])
     hook_setup = data.get("hook_setup_report") or {}
@@ -305,7 +305,7 @@ def _compose_capability_entries(data: dict) -> list[dict]:
          "tier": "optional",
          "detail": "API key set" if data.get("gvision_key") else "No API key",
          "hint": ""},
-        {"name": "X11 monitors (mss)", "ok": bool(monitors),
+        {"name": "X11 monitors", "ok": bool(monitors),
          "tier": "optional" if wayland else "core",
          "detail": data.get("mss_detail") or "Not available", "hint": ""},
     ]
@@ -325,7 +325,7 @@ def _compose_capability_entries(data: dict) -> list[dict]:
     local_engines = list(data.get("tts_engines") or [])
     tts_detail = ", ".join(local_engines) if local_engines else "Not installed"
     tts_hint = "" if local_engines else (
-        "Install espeak-ng, speech-dispatcher (spd-say), or Piper for offline speech")
+        "Install espeak-ng, speech-dispatcher, or Piper for offline speech")
     caps.extend([
         {"name": "TTS", "ok": bool(local_engines), "tier": "optional",
          "detail": tts_detail, "hint": tts_hint},
@@ -335,7 +335,7 @@ def _compose_capability_entries(data: dict) -> list[dict]:
          "hint": data.get("piper_hint") or ""},
         {"name": "edge-tts", "ok": bool(data.get("edge_available")),
          "tier": "optional",
-         "detail": "Installed (online)" if data.get("edge_available") else "Not installed",
+         "detail": "Installed online" if data.get("edge_available") else "Not installed",
          "hint": data.get("edge_hint") or ""},
     ])
     preload_lib = data.get("preload_lib")
@@ -407,7 +407,7 @@ def _compose_capability_entries(data: dict) -> list[dict]:
             if sandbox_caps else setup.get("host_helper_ready"))
         sandbox_summary = str(sandbox_caps.get("summary") or "")
         if helper_ready:
-            sandbox_detail = "Host hook helper ready (flatpak-spawn --host)"
+            sandbox_detail = "Host hook helper ready via flatpak-spawn --host"
         elif sandbox_caps.get("host_helper_available"):
             sandbox_detail = "Host helper present; flatpak-spawn unavailable"
         else:
@@ -426,7 +426,7 @@ def _compose_capability_entries(data: dict) -> list[dict]:
 
 
 def _spec_installed(name: str) -> bool:
-    """Cheap import-free module presence probe (safe on worker threads)."""
+    """Cheap import-free module presence probe."""
     try:
         return importlib.util.find_spec(name) is not None
     except Exception:
@@ -443,7 +443,7 @@ def _probe_capabilities_worker(inputs: dict, ctx: dict | None = None) -> dict:
     """
     ctx = ctx or {}
     data = dict(inputs)
-    # Hook setup report (filesystem checks).
+    # Hook setup report.
     try:
         build_hook_setup_report = ctx.get("build_hook_setup_report")
         report = build_hook_setup_report(
@@ -493,7 +493,7 @@ def _probe_capabilities_worker(inputs: dict, ctx: dict | None = None) -> dict:
     except Exception:
         data["tess_ok"] = False
     # Monitor enumeration touches X11; only probe on X11 sessions with a
-    # display (Wayland/headless/CI keeps an empty deterministic cache).
+    # display.
     monitors: list[dict] = []
     if inputs.get("has_display") and not inputs.get("wayland"):
         try:
@@ -750,12 +750,12 @@ class AppController(QObject):
         self._request_id = 0
         self._pending_once = False
         # Trigger mode: a burst is polling the region until the frame
-        # settles (Luna's trigger + wait-for-stable method).
+        # settles.
         self._trigger_active = False
         self._trigger_seq = 0
         self._missed_tick = False
         self._pending_trigger = False
-        # GlobalShortcuts portal binding (opt-in global hotkey).
+        # GlobalShortcuts portal binding.
         self._global_portal_lock = Lock()
         self._global_portal = None
         self._global_binding = False
@@ -812,7 +812,7 @@ class AppController(QObject):
         self._tray_available = False
         self._region_stale_muted = False
         # Guided onboarding wizard state. Legacy configs with onboarding_done
-        # set (or existing pre-wizard configs migrated on load) start done so
+        # set start done so
         # upgraded users are never forced through setup. New-schema configs
         # distinguish "skipped" from "completed": onboarding_done is only the
         # legacy umbrella flag, never a reason to mark a skipped install as
@@ -1133,7 +1133,7 @@ class AppController(QObject):
             _write()
 
     # ==================================================================
-    # Background task helper (daemon thread -> queued GUI result)
+    # Background task helper
     # ==================================================================
     def _run_background(self, kind: str, fn, *, on_ok=None, on_error=None,
                         guard=None, name: str | None = None) -> int:
@@ -1159,7 +1159,7 @@ class AppController(QObject):
             try:
                 # Plain queue only: the GUI-thread pump drains results, so
                 # daemon threads never touch Qt objects or retain the
-                # controller wrapper (destroying it off-thread crashes Qt).
+                # controller wrapper.
                 if not shutdown.is_set():
                     results.put((token, kind, ok, value))
                     _notify_background_pump()
@@ -1620,8 +1620,7 @@ class AppController(QObject):
     def captureRegionAvailable(self) -> bool:
         """True when the main region or any extra region is capturable.
 
-        Mirrors the worker's region checks (valid main region or any extra
-        region with w/h > 10): an extra-region-only profile is a valid capture
+        Mirrors the worker's region checks: an extra-region-only profile is a valid capture
         target even when the main region was never drawn.
         """
         try:
@@ -1649,7 +1648,7 @@ class AppController(QObject):
 
         Window-local coordinates only make sense for a pinned window; global
         coordinates only make sense for a monitor or desktop capture. Using
-        the wrong pair silently crops the wrong pixels (often our own window).
+        the wrong pair silently crops the wrong pixels.
         """
         try:
             if not self.profile.region.valid() and not self.profile.all_regions():
@@ -1826,7 +1825,7 @@ class AppController(QObject):
 
     @Property("QVariantList", notify=providersChanged)
     def activeChain(self):
-        """Applied (saved) ordered enabled provider chain, secret-free."""
+        """Applied ordered enabled provider chain, secret-free."""
         return self._active_chain_entries()
 
     @Property(str, notify=providersChanged)
@@ -1858,7 +1857,7 @@ class AppController(QObject):
 
     @Property("QVariantList", notify=pluginsChanged)
     def plugins(self) -> list[dict]:
-        """Secret-free plugin listing (disabled metadata + enabled providers)."""
+        """Secret-free plugin listing."""
         out: list[dict] = []
         for entry in self._plugins_entries:
             item = dict(entry)
@@ -2055,7 +2054,7 @@ class AppController(QObject):
 
     @Property(bool, constant=True)
     def secretsEncrypted(self) -> bool:
-        """Whether API keys are encrypted at rest (cryptography installed)."""
+        """Whether API keys are encrypted at rest."""
         return secrets_available()
 
     @Property("QVariantMap", notify=shortcutsChanged)
@@ -2096,7 +2095,7 @@ class AppController(QObject):
 
     @Property(bool, notify=stateChanged)
     def closeToTray(self) -> bool:
-        """Applied (saved) close-to-tray preference."""
+        """Applied close-to-tray preference."""
         return bool(getattr(self.cfg, "close_to_tray", False))
 
     # ==================================================================
@@ -2144,7 +2143,7 @@ class AppController(QObject):
     @Slot()
     def start(self) -> None:
         # Launch paused: no capture polling until the user turns On.
-        # OCR-once (F8 / button / --ocr-once) still works on demand.
+        # OCR-once still works on demand.
         if self.headless or self.overlay is not None:
             return
         self._create_overlay()
@@ -2299,7 +2298,7 @@ class AppController(QObject):
         self._thread.quit()
         if not self._thread.wait(self._WORKER_SHUTDOWN_WAIT_MS):
             # The network call cannot be forcibly interrupted. Transfer
-            # ownership before the controller (and its Qt children) can die.
+            # ownership before the controller can die.
             self._thread.setParent(None)
             Thread(target=_await_worker_exit, args=(self._thread, self._worker),
                    name="crescent-worker-shutdown", daemon=False).start()
@@ -2350,7 +2349,7 @@ class AppController(QObject):
             return False
         if self._region_stale_now():
             # Wrong coordinate space for the current source: capturing would
-            # read unrelated pixels (often Crescent's own window).
+            # read unrelated pixels.
             if self._stage != "idle":
                 self._stage = "idle"
                 self.stateChanged.emit()
@@ -2360,7 +2359,7 @@ class AppController(QObject):
                 self._pending_once = True
             return False
         # Self-capture prevention: in-place overlay sits directly over the game
-        # text, so monitor capture (grim/mss/monitor portal) would OCR our own
+        # text, so monitor capture would OCR our own
         # translated overlay unless we unmap it for one compositor frame first.
         anchor = (self._ov_str("overlay_anchor", "above") or "above").strip().lower()
         is_window_portal = self.portalPinned and self._portal_source() == "window"
@@ -2479,7 +2478,7 @@ class AppController(QObject):
 
     def _notify_capture_skipped(self, detail: str = "") -> None:
         """Notify engine-style consumers that an in-flight capture ended without
-        a translation result (worker skip, pipeline skip, or invalidation)."""
+        a translation result."""
         try:
             self.captureSkipped.emit(
                 str(detail or "Capture skipped before producing a result"))
@@ -2568,11 +2567,11 @@ class AppController(QObject):
         self._busy = False
         self._stage = "idle"
         # A completed capture ends any trigger burst; the next one starts
-        # from a fresh settle wait (Luna's trigger + wait-for-stable).
+        # from a fresh settle wait.
         self._trigger_active = False
         # Always store raw capture bytes + dimensions cheaply and decode
         # QImage lazily inside capture_image(). Only bump lastCaptureRevision
-        # while the Profiles preview is visible (or paused) so Live doesn't
+        # while the Profiles preview is visible so Live doesn't
         # pay QML image reloads; entering page 1 flushes pending frames.
         if getattr(result, "png", b""):
             self._store_capture_preview(
@@ -2682,7 +2681,7 @@ class AppController(QObject):
         self._busy = False
         self._stage = "settling" if self._trigger_active else "idle"
         # Trigger mode: an unsettled poll — keep sampling at the fast tick
-        # until the frame stops changing (Luna's wait-for-stable).
+        # until the frame stops changing.
         if self._trigger_active:
             seq = self._trigger_seq
             QTimer.singleShot(
@@ -3487,7 +3486,7 @@ class AppController(QObject):
     def _clear_live_display(self) -> None:
         """Paused means off: drop the Live card, boxes and session list.
 
-        Full history (History page, autosave files) is untouched — only the
+        Full history is untouched — only the
         current-session display state is reset. Translator context and the
         pipeline similarity gate are kept so resume() continues smoothly.
         """
@@ -3520,11 +3519,10 @@ class AppController(QObject):
         """Timer interval for the active OCR trigger mode.
 
         analysis polls fast and lets the worker's FrameGate decide when a
-        frame is settled/changed. A pinned portal buffer polls at fast_tick_ms
-        (default 200 ms); unpinned desktop capture (stdout-streaming grim/mss)
-        caps the floor at 250 ms unless interval_ms is even smaller. trigger
-        mode does not poll at all — bursts run on the fast tick after each
-        trigger.
+        frame is settled or changed. A pinned portal buffer polls at
+        fast_tick_ms; unpinned desktop capture caps the floor at 250 ms unless
+        interval_ms is smaller. trigger mode does not poll at all; bursts run
+        on the fast tick after each trigger.
         """
         try:
             if self._auto_mode() == "analysis":
@@ -3598,7 +3596,7 @@ class AppController(QObject):
         self._resume_portal()
         if self._auto_mode() != "trigger":
             # Trigger mode never runs the interval timer; it translates on
-            # demand once a trigger burst settles (Luna parity).
+            # demand once a trigger burst settles.
             self._timer.start(self._poll_interval())
         self._apply_overlay()
         self.stateChanged.emit()
@@ -3676,7 +3674,7 @@ class AppController(QObject):
         if seq is not None and seq != self._trigger_seq:
             return
         if self._busy:
-            # A manual capture (or the previous poll) is in flight; retry.
+            # A manual capture is in flight; retry.
             cur = self._trigger_seq if seq is None else seq
             QTimer.singleShot(
                 self.cfg.fast_tick_for(self.profile),
@@ -3793,7 +3791,7 @@ class AppController(QObject):
 
     @Slot()
     def pickWindowRegion(self) -> None:
-        """Draw the OCR box on the pinned window's own frame (window-local)."""
+        """Draw the OCR box on the pinned window's own frame."""
         if not self.portalPinned or self._portal_source() != "window":
             self.toastRequested.emit(tr("Pin a window first, then pick its part", 'AppController'))
             return
@@ -3915,7 +3913,7 @@ class AppController(QObject):
             self.errorRaised.emit("Portal selection failed", str(e))
             self._set_error(str(e))
             # select() closes the previous stream first, so a cancelled
-            # picker still means the source changed (usually to none).
+            # picker still means the source changed.
             self._after_source_change()
             return
         self._after_source_change()
@@ -3977,8 +3975,7 @@ class AppController(QObject):
     def _after_source_change(self) -> None:
         """A new source invalidates the frame gate and maybe the region.
 
-        Window-local and screen-global regions are not interchangeable (a
-        Wayland client cannot map one onto the other), so stop rather than
+        Window-local and screen-global regions are not interchangeable, so stop rather than
         silently OCR the wrong pixels.
         """
         self._notify_capture_skipped("Capture cancelled — capture source changed")
@@ -4058,7 +4055,7 @@ class AppController(QObject):
         try:
             names = list(Profile.list_names())
             order = list(getattr(self.cfg, "profile_order", None) or [])
-            # Drop deleted, append new in current (creation) order.
+            # Drop deleted, append new in current order.
             order = [n for n in order if n in names]
             for n in names:
                 if n not in order:
@@ -4092,7 +4089,7 @@ class AppController(QObject):
         if self._existing_profile(name) or (config_dir() / "profiles" / f"{name}.json").exists():
             self.toastRequested.emit(tr("Profile '{arg0}' already exists", 'AppController').format(arg0=(name)))
             return
-        # Ensure the current profile (e.g. default on a fresh install) exists on
+        # Ensure the current profile exists on
         # disk first so it keeps its leading slot in profile_order.
         cur_path = config_dir() / "profiles" / f"{self.profile.name}.json"
         if not cur_path.exists():
@@ -4244,7 +4241,7 @@ class AppController(QObject):
 
     @Slot()
     def resetProfileOverrides(self) -> None:
-        """Reset every per-profile override in the draft (not saved yet)."""
+        """Reset every per-profile override in the draft."""
         self._profile_editor.resetAllOverrides()
         self._sync_profile_dirty_indicator()
         if self._profile_editor.dirty:
@@ -4866,7 +4863,7 @@ class AppController(QObject):
         self.historyChanged.emit()
         self.toastRequested.emit(tr("History cleared", 'AppController'))
 
-    # -- translation memory (editable overrides + exchange) ----------------
+    # -- translation memory ----------------
     def _override_langs(self, src: str, src_lang: str = "",
                         dst_lang: str = "") -> tuple[str, str]:
         sl = str(src_lang or "").strip()
@@ -5190,7 +5187,7 @@ class AppController(QObject):
             self.toastRequested.emit(tr("Copied", 'AppController'))
         except Exception:
             pass
-        # Best-effort Wayland-native copy too (Qt clipboard can miss on wlr).
+        # Best-effort Wayland-native copy too.
         # The helper spawns wl-copy/xclip; never block the GUI thread on it.
         try:
             from ..textio.clipboard import write_clipboard
@@ -5494,7 +5491,7 @@ class AppController(QObject):
 
     @Slot()
     def readClipboard(self) -> None:
-        """One-shot clipboard source (Luna clipboard mode)."""
+        """One-shot clipboard source."""
         try:
             text = self._clipboard_text()
         except Exception as e:
@@ -5584,7 +5581,7 @@ class AppController(QObject):
 
     @Slot()
     def translateRegionDialog(self) -> None:
-        """Pick a temporary screen (or pinned-window) rectangle and OCR it."""
+        """Pick a temporary screen rectangle and OCR it."""
         if self._shutdown_done:
             return
         if self._busy:
@@ -5628,7 +5625,7 @@ class AppController(QObject):
 
     @Slot(object)
     def handleDroppedUrls(self, urls) -> None:
-        """Route dropped local image/text files (QML DropArea urls)."""
+        """Route dropped local image/text files."""
         if self._shutdown_done:
             return
         paths = self._local_file_paths(urls)
@@ -6092,7 +6089,7 @@ class AppController(QObject):
         self.toastRequested.emit(tr("Game info saved", 'AppController'))
         self.stateChanged.emit()
 
-    # -- hooks (native + Wine/Proton) -------------------------------------
+    # -- hooks -------------------------------------
     def _ensure_hook_manager(self, backend=None):
         from ..hook.manager import HookManager
         flush_ms = self.cfg.hook_flush_ms_for(self.profile)
@@ -6161,7 +6158,7 @@ class AppController(QObject):
 
     @Slot()
     def refreshHookProcesses(self) -> None:
-        """Scan running processes off the GUI thread (guarded latest-wins)."""
+        """Scan running processes off the GUI thread."""
         if self._shutdown_done:
             return
         try:
@@ -6236,7 +6233,7 @@ class AppController(QObject):
             copied, dest = result
             if copied:
                 self.toastRequested.emit(
-                    tr('Installed bundled bridge ({arg0} file(s)) in {arg1}', 'AppController').format(
+                    tr('Installed bundled bridge with {arg0} files in {arg1}', 'AppController').format(
                         arg0=(len(copied)), arg1=(dest)))
             else:
                 self.toastRequested.emit(
@@ -6341,7 +6338,7 @@ class AppController(QObject):
                 self._profile_autoswitch_internal = False
             names = ", ".join(target.process_names) or "running process"
             self.toastRequested.emit(
-                tr('Auto-switched profile: {arg0} ({arg1})', 'AppController').format(arg0=(target.profile), arg1=(names)))
+                tr('Auto-switched profile: {arg0} for {arg1}', 'AppController').format(arg0=(target.profile), arg1=(names)))
             return target.profile
         except Exception:
             return None
@@ -6484,7 +6481,7 @@ class AppController(QObject):
                 inserted = self._hook.insert_hook_code(clean)
                 self.toastRequested.emit(
                     tr('Hook code applied: {arg0}', 'AppController').format(arg0=(clean)) if inserted
-                    else tr('Saved hook code (live insert unsupported on {arg0})', 'AppController').format(arg0=(self.hookBackendActive)))
+                    else tr('Saved hook code; live insert unsupported on {arg0}', 'AppController').format(arg0=(self.hookBackendActive)))
             except Exception as e:
                 self.toastRequested.emit(tr('Hook code failed: {arg0}', 'AppController').format(arg0=(e)))
         else:
@@ -6518,11 +6515,11 @@ class AppController(QObject):
         if self._shutdown_done:
             return
         self._hook_search_results = list(hits or [])
-        self.toastRequested.emit(tr('Found {arg0} hook candidate(s)', 'AppController').format(arg0=(len(self._hook_search_results))))
+        self.toastRequested.emit(tr('Found hook candidates: {arg0}', 'AppController').format(arg0=(len(self._hook_search_results))))
         self.stateChanged.emit()
 
     def _poll_hook(self) -> None:
-        """Poll poll-based hook backends (ProcMemBackend) or legacy last_text hooks."""
+        """Poll poll-based hook backends or legacy last_text hooks."""
         try:
             if self._hook is None:
                 return
@@ -6725,7 +6722,7 @@ class AppController(QObject):
 
     @Slot(str)
     def retranslateText(self, text: str) -> None:
-        """Re-translate a specific line (from Live or History)."""
+        """Re-translate a specific line."""
         clean = (text or "").strip() or (self._last_src or "").strip()
         if not clean:
             self.toastRequested.emit(tr("Nothing to re-translate yet", 'AppController'))
@@ -7219,7 +7216,7 @@ class AppController(QObject):
                 self.toastRequested.emit(tr('API failed: {arg0}', 'AppController').format(arg0=(e)))
                 self._api = None
 
-    # -- global trigger shortcut (portal GlobalShortcuts) ------------------
+    # -- global trigger shortcut ------------------
     @Slot(str, str)
     def _finish_global_hotkey_ui(self, status: str, toast: str) -> None:
         if self._shutdown_done:
@@ -7242,8 +7239,8 @@ class AppController(QObject):
     def _apply_global_hotkeys(self) -> None:
         """Bind system-wide shortcuts when global_hotkey is on.
 
-        X11 uses server-side XGrabKey grabs for capture/pause/overlay/region
-        (active while the game has focus). Wayland uses the GlobalShortcuts
+        X11 uses server-side XGrabKey grabs for capture, pause, overlay, and
+        region while the game has focus. Wayland uses the GlobalShortcuts
         portal for the capture trigger; portal binding blocks on a permission
         dialog, so it runs on a background thread and reports via toast.
         """
@@ -7304,8 +7301,8 @@ class AppController(QObject):
                 self._x11_hotkeys = backend
                 self._x11_trigger_key = bind_key
             combos = ", ".join(s.preferred_trigger for s in shortcuts)
-            self._global_hotkey_status = tr('Bound ({arg0})', 'AppController').format(arg0=(combos))
-            self.toastRequested.emit(tr('X11 global hotkeys bound ({arg0})', 'AppController').format(arg0=(combos)))
+            self._global_hotkey_status = tr('Bound: {arg0}', 'AppController').format(arg0=(combos))
+            self.toastRequested.emit(tr('X11 global hotkeys bound: {arg0}', 'AppController').format(arg0=(combos)))
             self.stateChanged.emit()
             return
 
@@ -7331,14 +7328,14 @@ class AppController(QObject):
             Thread(target=_safe_portal_close, args=(portal,),
                    name="crescent-globalhotkey-close", daemon=True).start()
         if not portal_available():
-            self._global_hotkey_status = tr("Global shortcuts unavailable (needs PyGObject)", 'AppController')
+            self._global_hotkey_status = tr("Global shortcuts unavailable, needs PyGObject", 'AppController')
             self.toastRequested.emit(
                 tr("Global shortcuts need PyGObject — the in-app trigger still works", 'AppController'))
             return
         self._global_bind_seq += 1
         bind_seq = self._global_bind_seq
         self._global_binding = True
-        self._global_hotkey_status = tr('Waiting for portal confirmation ({arg0})…', 'AppController').format(arg0=(seq))
+        self._global_hotkey_status = tr('Waiting for portal confirmation: {arg0}…', 'AppController').format(arg0=(seq))
         ctrl = self
 
         def _post_ui(status: str, toast: str) -> None:
@@ -7388,8 +7385,7 @@ class AppController(QObject):
 
     @Slot(str)
     def _on_global_shortcut(self, shortcut_id: str) -> None:
-        """Global shortcut callbacks arrive off the GUI thread (portal GLib
-        pump or X11 event thread): marshal the action onto the GUI thread."""
+        """Global shortcut callbacks arrive off the GUI thread: marshal the action onto the GUI thread."""
         try:
             slots = {
                 "capture": "triggerCapture",
@@ -7415,17 +7411,17 @@ class AppController(QObject):
 
     @Slot()
     def minimizeWindow(self) -> None:
-        """Ask the QML shell to minimize (hide to tray when available)."""
+        """Ask the QML shell to minimize."""
         self.minimizeRequested.emit()
 
     @Slot()
     def toggleWindow(self) -> None:
-        """Show or hide the main window (tray icon click)."""
+        """Show or hide the main window."""
         self.toggleWindowRequested.emit()
 
     @Slot()
     def requestActivate(self) -> None:
-        """Raise and focus the running main window (second launch / IPC)."""
+        """Raise and focus the running main window."""
         self.activateRequested.emit()
 
     @Slot()
@@ -7869,7 +7865,7 @@ class AppController(QObject):
         self.historyChanged.emit()
         self.resetStateRequested.emit()
         self.toastRequested.emit(
-            tr('Context cleared ({arg0} line{arg1})', 'AppController').format(arg0=(n), arg1=('s' if n != 1 else '')) if n
+            tr('Context cleared: {arg0} line{arg1}', 'AppController').format(arg0=(n), arg1=('s' if n != 1 else '')) if n
             else tr("Context already empty", 'AppController'))
 
     @Slot()
@@ -8036,7 +8032,7 @@ class AppController(QObject):
 
     @Slot(object)
     def _on_focus_window(self, _win=None) -> None:
-        """Hide overlay while the user works in Crescent (game lost focus)."""
+        """Hide overlay while the user works in Crescent."""
         try:
             if not bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
                 return
@@ -8256,7 +8252,7 @@ class AppController(QObject):
             return
         try:
             # Bump the auto-hide sequence so a pending auto-hide timer
-            # cannot re-hide (or mis-fire) after a manual hide/show.
+            # cannot re-hide after a manual hide/show.
             self._auto_hide_seq = getattr(self, "_auto_hide_seq", 0) + 1
             hide = getattr(self.overlay, "hide", None)
             if hide is not None:
@@ -8299,7 +8295,7 @@ class AppController(QObject):
         )
 
     def _estimate_overlay_rect(self) -> tuple[int, int, int, int]:
-        """Current overlay plate rect in screen pixels (same math as overlap)."""
+        """Current overlay plate rect in screen pixels."""
         try:
             overrides = None
             if not self._has_profile_position_override() and self._settings is not None:
@@ -8533,7 +8529,7 @@ class AppController(QObject):
 
     def _overlay_screen(self, *, anchor: str | None = None,
                         ox: int | None = None, oy: int | None = None):
-        """Screen holding the overlay (manual point or capture region, else primary).
+        """Screen holding the overlay.
 
         Honors an explicit `overlay_monitor` name when it matches a Qt
         screen; otherwise falls back to the target point / region screen
@@ -8587,7 +8583,7 @@ class AppController(QObject):
         """Estimated overlay plate rect, mirroring overlay_layer.apply_geometry.
 
         The layer-shell child centers the plate on the monitor for the
-        above/below/top/bottom anchors (LEFT+RIGHT margins) — only manual
+        above/below/top/bottom anchors — only manual
         anchors the plate at the region origin. The old math used
         x = region.x for every anchor, so a left-side region always
         "overlapped" a centered plate that was actually elsewhere.
@@ -8629,7 +8625,7 @@ class AppController(QObject):
         if anchor in ("above", "below", "top", "bottom"):
             # Centered plate: matches the child's LEFT+RIGHT margin layout.
             # Note the child's above/bottom margins hang off the bottom edge,
-            # so +oy moves the plate up there (margin semantics), unlike the
+            # so +oy moves the plate up there, unlike the
             # top-anchored cases. Mirror that here so the estimate tracks
             # the real surface.
             x = gx + max(0, (gw - w) // 2)
@@ -8642,7 +8638,7 @@ class AppController(QObject):
             else:
                 y = gy + gh - h - 24 - oy
         else:
-            # Manual: plate origin follows the region origin (+ offsets),
+            # Manual: plate origin follows the region origin,
             # clamped to the monitor bounds so it stays on screen.
             x = max(gx, min(r.x + ox, max(gx, gx + gw - w)))
             y = max(gy, min(r.y + oy, max(gy, gy + gh - h)))
@@ -8651,16 +8647,15 @@ class AppController(QObject):
     def _compute_app_overlap(self) -> bool:
         """True when the capture region covers one of Crescent's own windows.
 
-        Catching our own UI (Live page strings like "Pipeline" or the
-        transcript hint) produces the classic self-capture loop: OCR reads
+        Catching our own UI produces the classic self-capture loop: OCR reads
         our labels, the chain passes them through, and the garbage lands in
         history. The click-through overlay widget is excluded — only real
         app windows count.
 
         On Wayland this check is disabled: the compositor owns window
-        positions and Qt's frameGeometry() carries no global coordinates
-        (typically (0,0)), so every region near the origin "intersects"
-        Crescent even when tiled elsewhere — the niri false positive.
+        positions and Qt's frameGeometry() carries no global coordinates, so
+        every region near the origin "intersects" Crescent even when tiled
+        elsewhere — the niri false positive.
         """
         try:
             if bool(getattr(self, "_wayland", False)):
@@ -8909,10 +8904,8 @@ class AppController(QObject):
     def _refresh_capabilities(self) -> None:
         """Refresh capabilities without blocking the GUI thread.
 
-        A cheap cached snapshot is applied immediately (so onboarding/QML
-        always has real entries synchronously), while slow optional probes
-        (portal GStreamer init, OCR availability, monitor scan, dictionary
-        files, process/hook tools) run on a daemon thread. Results are queued
+        A cheap cached snapshot is applied immediately, while slow optional probes
+ run on a daemon thread. Results are queued
         back to the GUI thread and dropped when a newer refresh superseded
         them or the controller shut down.
         """
@@ -8986,9 +8979,9 @@ class AppController(QObject):
                     lines.append("  Host hook helper: ready via flatpak-spawn --host")
                 elif helper_available:
                     lines.append(
-                        "  Host hook helper: present (flatpak-spawn unavailable)")
+                        "  Host hook helper: present; flatpak-spawn unavailable")
                 else:
-                    lines.append("  Host hook helper: unavailable (use host/Nix fallback)")
+                    lines.append("  Host hook helper: unavailable; use host/Nix fallback")
                 if sandbox_caps.get("host_helper_path"):
                     lines.append(
                         f"  Host helper path: {sandbox_caps.get('host_helper_path')}")
@@ -9010,11 +9003,11 @@ class AppController(QObject):
                 if item.get("usable"):
                     state = "ready"
                 elif item.get("ok"):
-                    state = "files present (Wine unavailable)"
+                    state = "files present; Wine unavailable"
                 else:
                     state = "missing or invalid"
                 if hook_setup.get("flatpak") and item.get("ok"):
-                    state += " (blocked in Flatpak)"
+                    state += "; blocked in Flatpak"
                 lines.append(f"  {label}: {state}")
                 missing = item.get("missing") or []
                 if missing:
@@ -9079,7 +9072,7 @@ class AppController(QObject):
         if provider_instances:
             labels = []
             for p in provider_instances:
-                state = "" if p.enabled else " (disabled)"
+                state = "" if p.enabled else ", disabled"
                 model_part = f":{p.model}" if p.model else ""
                 labels.append(
                     f"{p.name}[{p.type}{model_part}{state}] "
@@ -9087,7 +9080,7 @@ class AppController(QObject):
             lines.append("Provider instances: " + ", ".join(labels))
         active_entries = self._active_chain_entries()
         if active_entries:
-            lines.append("Active chain (applied):")
+            lines.append("Active chain:")
             for entry in active_entries:
                 detail = str(entry.get("type") or "")
                 model = str(entry.get("model") or "")
@@ -9097,9 +9090,9 @@ class AppController(QObject):
                     f"  {entry.get('position')}. {entry.get('name')}"
                     f" [{detail}]")
         else:
-            lines.append("Active chain (applied): (none)")
+            lines.append("Active chain: none")
         if self._settings.dirty:
-            lines.append("Settings draft: unsaved changes (not applied)")
+            lines.append("Settings draft: unsaved changes; not applied")
         try:
             provider_warnings = list(self.cfg.provider_diagnostics)
         except Exception:
