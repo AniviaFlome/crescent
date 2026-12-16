@@ -44,8 +44,16 @@ mkShell {
     pkgs.gst_all_1.gst-plugins-base
     pkgs.grim
     pkgs.slurp
+    pkgs.wl-clipboard
+    pkgs.libnotify
     pkgs.gtk3
     pkgs.gtk-layer-shell
+    # Offline TTS runtime backends mirrored from nix/package.nix runtimeBins so
+    # local diagnostics/tests exercise the same espeak/speech-dispatcher paths.
+    # (piper-tts is a Python 3.14 package in nixpkgs and would leak PYTHONPATH
+    # into this Python 3.12 dev shell; use the built Nix package to test Piper.)
+    pkgs.espeak-ng
+    pkgs.speechd
     pkgs.bun # runs tear model tests (tests/tear/*.tear.ts)
     pkgs.nodejs # npm, for @anomaly/tear
     pkgs.file

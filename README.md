@@ -16,16 +16,22 @@ Linux-native, OCR-first game translator (LunaTranslator alternative) for Steam P
 
 ## Install
 
-### AppImage (x86_64 Linux)
+### Crescent Lite AppImage (x86_64 Linux; X11/grim/wlroots)
 
-Download `Crescent-x86_64.AppImage` from [Releases](https://github.com/AniviaFlome/crescent/releases):
+Download `Crescent-Lite-x86_64.AppImage` from [Releases](https://github.com/AniviaFlome/crescent/releases):
 
 ```bash
-chmod +x Crescent-x86_64.AppImage
-./Crescent-x86_64.AppImage
+chmod +x Crescent-Lite-x86_64.AppImage
+./Crescent-Lite-x86_64.AppImage
 ```
 
-> Lean CPU-only build (RapidOCR + Qt Quick; no CUDA, PyTorch, MangaOCR, or GTK layer-shell). Use Nix or a local Python install for GTK layer-shell, MangaOCR, or CUDA.
+> **Crescent Lite limits:** portable CPU-only artifact with RapidOCR + Qt Quick,
+> compiled translations, native preload hook, and bundled `crescent-lunabridge32/64.exe`.
+> It is **X11/grim/wlroots-only**: capture uses X11 `mss` or wlroots Wayland `grim`/`slurp`
+> and there is **no xdg-desktop-portal ScreenCast/PipeWire capture**; the overlay is the
+> frameless Qt fallback with **no GTK layer-shell click-through overlay**. It also omits
+> CUDA/PyTorch/MangaOCR, Argos offline models, the fugashi tokenizer, and edge-tts.
+> Use the Flatpak or Nix package for portal capture and GTK layer-shell.
 
 ### Nix / NixOS
 
@@ -35,7 +41,12 @@ nix run github:AniviaFlome/crescent
 nix profile install github:AniviaFlome/crescent
 ```
 
-Includes GTK layer-shell and portal/GStreamer support. Optional variants: `#with-cuda`, `#with-manga`, `#with-tesseract`, `#with-hook`, `#full` (or combine via `packages.default.override { cudaSupport = true; withManga = true; ... }`).
+The default package includes portal/GStreamer capture, GTK layer-shell, RapidOCR, bundled
+lunabridge executables, and compiled translations plus offline TTS runtimes (espeak-ng,
+speech-dispatcher, Piper). Optional variants: `#with-cuda`, `#with-manga`,
+`#with-tesseract`, `#with-hook` (Frida), `#with-argos` (offline translation),
+`#with-dict` (fugashi/unidic-lite tokenizer), `#with-tts` (online edge-tts), and `#full`
+(or combine via `packages.default.override { cudaSupport = true; withManga = true; ... }`).
 
 ### From Source (Python 3.11–3.12)
 

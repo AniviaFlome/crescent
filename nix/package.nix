@@ -143,6 +143,12 @@ py.buildPythonApplication (finalAttrs: {
     pipewire
   ];
 
+  # Core runtime: Qt/QML desktop UI, OCR (RapidOCR + ONNX Runtime/OpenCV CPU),
+  # portal capture/GTK layer-shell overlay bindings, and translations.  The
+  # optional feature stacks below are selected by the flake variants
+  # (#with-argos offline, #with-dict tokenizer/furigana, #with-tts online TTS,
+  # #with-hook Frida, #with-manga, #with-tesseract, #with-cuda) or included
+  # together by #full.
   dependencies =
     [
       py.pyside6
@@ -153,6 +159,8 @@ py.buildPythonApplication (finalAttrs: {
       py.rapidocr-onnxruntime
       (if cudaSupport && onnxruntimeGpu != null then onnxruntimeGpu else pyMl.onnxruntime)
       py.opencv4
+      py.filelock
+      py.fsspec
       py.pygobject3
       py.pycairo
     ]
@@ -174,6 +182,8 @@ py.buildPythonApplication (finalAttrs: {
       py.edge-tts
     ];
 
+  # Compile Qt .ts catalogs into .qm before setuptools packages src/crescent;
+  # build-translations.sh keeps committed .qm catalogs when lrelease is absent.
   preBuild = ''
     bash scripts/build-translations.sh
   '';

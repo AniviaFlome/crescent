@@ -21,6 +21,13 @@
       providers with fallback chains and glossaries, text hooking backends,
       history export, dictionary lookup, AnkiConnect, and text-to-speech.
     </p>
+    <p>
+      The portable Crescent Lite AppImage is CPU-only and X11/grim/wlroots-only:
+      it omits xdg-desktop-portal ScreenCast/PipeWire capture and the GTK
+      layer-shell click-through overlay, using grim/mss capture and the
+      frameless Qt overlay instead. Use the Flatpak or Nix package for portal
+      capture and GTK layer-shell.
+    </p>
   </description>
   <launchable type="desktop-id">io.github.aniviaflome.Crescent.desktop</launchable>
   <provides>

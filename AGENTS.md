@@ -39,7 +39,7 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 
 ## AppImage (`scripts/build-appimage.sh`)
 
-- Needs `linuxdeploy` + `linuxdeploy-plugin-appimage` on PATH (currently in `/tmp`): `PATH=/tmp:$PATH SKIP_PIP=1 nix develop -c bash scripts/build-appimage.sh`. Output is collected to `dist/Crescent-x86_64.AppImage`.
+- Builds the Crescent Lite artifact (X11/grim/wlroots-only; no portal capture or GTK layer-shell, bundles lunabridge). Needs `linuxdeploy` + `linuxdeploy-plugin-appimage` on PATH (currently in `/tmp`): `PATH=/tmp:$PATH SKIP_PIP=1 nix develop -c bash scripts/build-appimage.sh`. Output is collected to `dist/Crescent-Lite-x86_64.AppImage`.
 - QML is intentionally kept (QtQuick core + Controls.Basic + Effects + `renderers` plugin); everything else stays pruned. If linuxdeploy fails on a missing `libQt6*.so.6`, check whether the matching `PySide6/Qt*.abi3.so` binding still exists in the AppDir — stale AppDirs from before the QML pivot lack `QtQml/QtQuick/QtQuickControls2` bindings (restore from `.venv/.../PySide6/`).
 - `rapidocr-onnxruntime` drags in GUI `opencv-python` (Qt5 deps); the script force-reinstalls `opencv-python-headless` after pip install. Keep that line.
 - `flake.nix` `appimageLibs` feeds linuxdeploy's `LD_LIBRARY_PATH`. New "Could not find dependency" failures mean a package is missing there (previously: krb5, brotli tree, harfbuzz, libpng, wayland, vulkan-loader).

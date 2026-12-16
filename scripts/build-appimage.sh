@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
-# Build a portable AppDir + AppImage via linuxdeploy + pip wheels.
+# Build the Crescent Lite portable AppDir + AppImage via linuxdeploy + pip wheels.
 # Run inside `nix develop` (needs python + pip) on x86_64 Linux.
+#
+# Crescent Lite limits (intentional, not a bug):
+#   - Capture: X11 mss or Wayland *wlroots* grim/slurp only; no xdg-desktop-portal
+#     ScreenCast/PipeWire capture stack is bundled.
+#   - Overlay: frameless always-on-top Qt fallback only; no GTK layer-shell
+#     click-through overlay (no PyGObject/pycairo GTK bindings).
+#   - CPU-only OCR: RapidOCR/ONNXRuntime/OpenCV headless; no CUDA/torch.
+#   - Bundles Qt Quick/QML, compiled translations, native preload hook, and the
+#     LunaHook crescent-lunabridge32.exe/64.exe Windows bridge executables.
+# Output: dist/Crescent-Lite-x86_64.AppImage.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/build-translations.sh || true
-APP=dist/Crescent-x86_64.AppImage
+APP=dist/Crescent-Lite-x86_64.AppImage
 APPDIR=dist/AppDir
 if [ "${SKIP_PIP:-0}" != 1 ]; then
   rm -rf "$APPDIR"
   mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons"
-  # Lean CPU-only AppImage by default: install only Crescent + RapidOCR
-  # (onnxruntime CPU + opencv-python-headless), avoiding CUDA/nvidia/torch/manga-ocr.
+  # Crescent Lite is CPU-only by default: install only Crescent + RapidOCR
+  # (onnxruntime CPU + opencv-python-headless), avoiding CUDA/nvidia/torch/manga-ocr
+  # and the portal/layer-shell GTK stack.
   # Opt in to MangaOCR with WITH_MANGA=1 (still uses CPU-only torch wheels).
   if [ "${WITH_MANGA:-0}" = 1 ]; then
     python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
@@ -82,7 +93,7 @@ fi
 mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 cp assets/crescent.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/crescent.svg"
 cp assets/crescent.svg "$APPDIR/crescent.svg"
-# CPU-only AppImage: drop GPU blobs + WebEngine (they break linuxdeploy with
+# Crescent Lite: drop GPU blobs + WebEngine (they break linuxdeploy with
 # missing RDMA deps like libmlx5 and bloat the image by GBs).
 rm -rf "$APPDIR/usr/lib/crescent/nvidia" "$APPDIR/usr/lib/crescent/triton" \
   "$APPDIR/usr/lib/crescent/cuda_pathfinder" "$APPDIR/usr/lib/crescent/cuda_bindings" \
@@ -179,6 +190,15 @@ rm -rf \
   "$QML"/QtQuick/VirtualKeyboard "$QML"/QtQuick/Pdf "$QML"/QtQuick/LocalStorage \
   "$QML"/QtQuick/tooling "$QML"/QtQuick/VectorImage "$QML"/QtQuick/Shapes \
   "$QML"/QtQuick/Dialogs 2>/dev/null || true
+# Crescent Lite intentionally has NO portal or GTK layer-shell stack: strip any
+# PyGObject/pycairo/GTK/GStreamer/portal Python bindings that leaked in from a
+# host Python or an opt-in install. Capture/overlay fall back to X11 mss,
+# wlroots grim/slurp, and the frameless Qt overlay.
+rm -rf "$SL"/gi "$SL"/PyGObject* "$SL"/pygobject* "$SL"/cairo \
+  "$SL"/pycairo* "$SL"/_cairo* "$SL"/dbus_next* \
+  "$SL"/PyGObject-*.dist-info "$SL"/pygobject-*.dist-info \
+  "$SL"/pycairo-*.dist-info "$SL"/cairo-*.dist-info \
+  "$SL"/dbus_next-*.dist-info 2>/dev/null || true
 # Duplicate OpenCV: headless is what RapidOCR needs; drop the GUI wheel's libs.
 rm -rf "$SL"/opencv_python.libs "$SL"/opencv_python-*.dist-info "$SL"/cv2/qt 2>/dev/null || true
 # PDF image plugin depends on the pruned QtPdf module.
@@ -237,6 +257,7 @@ unset PYTHONHOME
 export PYTHONPATH="\$LIB/crescent:\${PYTHONPATH:-}"
 export CRESCENT_HOOK_PRELOAD_LIB="\${CRESCENT_HOOK_PRELOAD_LIB:-\$LIB/crescent/libcrescent_hook.so}"
 export CRESCENT_LUNABRIDGE_DIR="\${CRESCENT_LUNABRIDGE_DIR:-\$HERE/../share/crescent/lunabridge}"
+export CRESCENT_ARTIFACT="\${CRESCENT_ARTIFACT:-Crescent Lite}"
 export CRESCENT_BUILD_ID="\${CRESCENT_BUILD_ID:-$BUILD_ID}"
 export QT_QPA_PLATFORM="\${QT_QPA_PLATFORM:-wayland;xcb}"
 if [ -x "\$LIB/ld-linux-x86-64.so.2" ] && [ -x "\$HERE/python3.12" ]; then
@@ -248,8 +269,15 @@ chmod +x "$APPDIR/usr/bin/crescent"
 
 rm -f "$APPDIR/usr/share/applications/crescent.desktop" "$APPDIR/crescent.desktop"
 mkdir -p "$APPDIR/usr/share/applications" "$APPDIR/usr/share/metainfo"
-cp assets/crescent.desktop "$APPDIR/usr/share/applications/io.github.aniviaflome.Crescent.desktop"
-cp assets/crescent.desktop "$APPDIR/io.github.aniviaflome.Crescent.desktop"
+# Explicit Crescent Lite desktop identity: keep the shared app id/actions from
+# assets/crescent.desktop, but name the artifact and state its X11/grim/wlroots
+# limits (no portal capture, no GTK layer-shell overlay) in Name/Comment.
+LITE_DESKTOP="$APPDIR/usr/share/applications/io.github.aniviaflome.Crescent.desktop"
+sed \
+  -e 's/^Name=Crescent$/Name=Crescent Lite/' \
+  -e 's|^Comment=.*|Comment=Crescent Lite — OCR-first game translator (X11/grim/wlroots; no portal or layer-shell)|' \
+  assets/crescent.desktop > "$LITE_DESKTOP"
+cp "$LITE_DESKTOP" "$APPDIR/io.github.aniviaflome.Crescent.desktop"
 cp assets/io.github.aniviaflome.Crescent.metainfo.xml "$APPDIR/usr/share/metainfo/io.github.aniviaflome.Crescent.metainfo.xml"
 
 # libstdc++/libgcc are on linuxdeploy's blacklist but PySide6 needs them;
@@ -293,14 +321,15 @@ if command -v linuxdeploy >/dev/null 2>&1; then
     echo "Get it: curl -L -o linuxdeploy-plugin-appimage <release-url> && chmod +x"
   fi
   # linuxdeploy-plugin-appimage names the file from the desktop entry and
-  # writes it to the current directory; collect it at $APP.
-  for f in Crescent-*.AppImage *.AppImage; do
+  # writes it to the current directory; collect it at the explicit Lite name
+  # dist/Crescent-Lite-x86_64.AppImage.
+  for f in Crescent-Lite*.AppImage Crescent_Lite*.AppImage Crescent-*.AppImage *.AppImage; do
     if [ -f "$f" ] && [ "$(readlink -f "$f")" != "$(readlink -f "$APP" 2>/dev/null || echo none)" ]; then
       mv -f "$f" "$APP"
       break
     fi
   done
-  echo "Built $APP"
+  echo "Built Crescent Lite: $APP"
   ls -lh "$APP" 2>/dev/null || echo "WARN: $APP not found"
 else
   echo "linuxdeploy not found; AppDir staged at $APPDIR"

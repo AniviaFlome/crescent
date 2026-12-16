@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-appimage:
-    name: Build & Publish AppImage (x86_64)
+    name: Build & smoke-test Crescent Lite AppImage (x86_64)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -95,35 +95,42 @@ jobs:
           chmod +x /tmp/linuxdeploy-bin/linuxdeploy /tmp/linuxdeploy-bin/linuxdeploy-plugin-appimage
           echo "/tmp/linuxdeploy-bin" >> "$GITHUB_PATH"
 
-      - name: Build lean CPU-only AppImage
+      - name: Build Crescent Lite CPU-only AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
           WITH_MANGA: "0"
+          WITH_ARGOS: "0"
+          WITH_DICT: "0"
+          WITH_TTS: "0"
         run: bash scripts/build-appimage.sh
 
-      - name: Smoke-test AppImage
+      - name: Smoke-test Crescent Lite AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
           QML_DISABLE_DISK_CACHE: "1"
         run: |
-          ./dist/Crescent-x86_64.AppImage --version
-          ./dist/Crescent-x86_64.AppImage --help-engines
-          ./dist/Crescent-x86_64.AppImage --ui-smoke
+          test -x dist/Crescent-Lite-x86_64.AppImage
+          test -f dist/AppDir/usr/share/crescent/lunabridge/crescent-lunabridge32.exe
+          test -f dist/AppDir/usr/share/crescent/lunabridge/crescent-lunabridge64.exe
+          ./dist/Crescent-Lite-x86_64.AppImage --version
+          ./dist/Crescent-Lite-x86_64.AppImage --help-engines
+          ./dist/Crescent-Lite-x86_64.AppImage --ui-smoke
 
       - name: Generate SHA256 checksums
         run: |
           cd dist
-          sha256sum Crescent-x86_64.AppImage > SHA256SUMS.txt
+          sha256sum Crescent-Lite-x86_64.AppImage > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: crescent-appimage-x86_64
+          name: crescent-lite-appimage-x86_64
           path: |
-            dist/Crescent-x86_64.AppImage
+            dist/Crescent-Lite-x86_64.AppImage
             dist/SHA256SUMS.txt
 
   build-flatpak:
@@ -186,12 +193,20 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Combine and verify SHA256 checksums
+        run: |
+          cd dist
+          cat SHA256SUMS.txt SHA256SUMS.flatpak.txt > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            dist/Crescent-x86_64.AppImage
-            dist/SHA256SUMS.txt
+            dist/Crescent-Lite-x86_64.AppImage
             dist/Crescent-x86_64.flatpak
+            dist/SHA256SUMS
+            dist/SHA256SUMS.txt
             dist/SHA256SUMS.flatpak.txt
