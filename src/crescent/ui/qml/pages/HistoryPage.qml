@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "../components"
-import "../components/Labels.js" as Labels
+import "../components/history"
 
 Item {
     id: page
@@ -29,9 +29,7 @@ Item {
         if (page.editingTranslation) {
             page.cancelEdit()
             event.accepted = true
-        } else if (historySearchField.activeFocus && historySearchField.text !== "") {
-            App.historyFilter.setSearchText("")
-            historySearchField.text = ""
+        } else if (historyFilterBar.clearSearchIfFocused()) {
             event.accepted = true
         }
     }
@@ -95,7 +93,7 @@ Item {
         function onChanged() {
             if (historyList.count === 0) {
                 historyList.currentIndex = -1
-            } else if (followNewest.checked) {
+            } else if (historyFilterBar.followNewest) {
                 historyList.currentIndex = 0
                 historyList.positionViewAtBeginning()
                 page.rememberSelection()
@@ -121,10 +119,7 @@ Item {
     Shortcut {
         sequences: [StandardKey.Find]
         enabled: App.currentPage === 2 && !App.hotkeyCaptureActive
-        onActivated: {
-            historySearchField.forceActiveFocus()
-            historySearchField.selectAll()
-        }
+        onActivated: historyFilterBar.focusSearch()
     }
 
     ColumnLayout {
@@ -132,147 +127,23 @@ Item {
         anchors.margins: Colors.metrics.spacing16
         spacing: Colors.metrics.spacing16
 
-        PageHeader {
-            title: qsTr("History")
-            subtitle: qsTr("Search the transcript or select a line to copy it.")
-            AppButton {
-                text: qsTr("Config folder")
-                iconName: "folder-open"
-                variant: "ghost"
-                onClicked: App.openConfigFolder()
-            }
-            AppButton {
-                visible: page.filterActive
-                text: qsTr("Export filtered")
-                iconName: "download"
-                variant: "ghost"
-                enabled: historyList.count > 0
-                onClicked: App.exportFilteredHistoryDialog()
-            }
-            AppButton {
-                text: qsTr("Export all")
-                iconName: "download"
-                variant: "secondary"
-                enabled: App.historyModel.count > 0
-                onClicked: App.exportHistoryDialog()
-            }
-            AppButton {
-                text: qsTr("Clear all")
-                iconName: "trash-2"
-                variant: "ghostDanger"
-                enabled: App.historyModel.count > 0
-                onClicked: clearDialog.open()
-            }
+        HistoryHeader {
+            filterActive: page.filterActive
+            filteredCount: historyList.count
+            onClearRequested: clearDialog.open()
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.rightMargin: Colors.metrics.spacing12
-            spacing: Colors.metrics.spacing8
-            AppTextField {
-                id: historySearchField
-                Layout.fillWidth: true
-                Layout.minimumWidth: 160
-                Layout.maximumWidth: 360
-                rightPadding: historySearchField.text.length > 0 ? 32 : 12
-                placeholderText: qsTr("Search source or translation… Ctrl+F")
-                text: App.historyFilter.searchText
-                onTextEdited: App.historyFilter.setSearchText(text)
-                Accessible.name: qsTr("Search history")
-                Accessible.description: qsTr("Filter history by source or translation; Escape clears")
-                Keys.onEscapePressed: function(event) {
-                    if (text !== "") {
-                        App.historyFilter.setSearchText("")
-                        text = ""
-                        event.accepted = true
-                    }
+        HistoryFilterBar {
+            id: historyFilterBar
+            filterActive: page.filterActive
+            filteredCount: historyList.count
+            totalCount: App.historyModel.count
+            onFollowNewestActivated: {
+                if (historyList.count > 0) {
+                    historyList.currentIndex = 0
+                    historyList.positionViewAtBeginning()
+                    page.rememberSelection()
                 }
-                Connections {
-                    target: App.historyFilter
-                    function onChanged() {
-                        if (!historySearchField.activeFocus && historySearchField.text !== App.historyFilter.searchText)
-                            historySearchField.text = App.historyFilter.searchText
-                    }
-                }
-                IconButton {
-                    visible: historySearchField.text.length > 0
-                    iconName: "x"
-                    iconSize: 13
-                    implicitWidth: 24
-                    implicitHeight: 24
-                    tooltip: qsTr("Clear search")
-                    anchors.right: parent.right
-                    anchors.rightMargin: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    onClicked: {
-                        App.historyFilter.setSearchText("")
-                        historySearchField.text = ""
-                        historySearchField.forceActiveFocus()
-                    }
-                }
-            }
-            AppComboBox {
-                id: providerFilterCombo
-                Layout.preferredWidth: 160
-                model: {
-                    var names = ["all"]
-                    var sources = [App.providerNames, App.historyModel.providerNames]
-                    for (var s = 0; s < sources.length; s++) {
-                        var arr = sources[s] || []
-                        for (var i = 0; i < arr.length; i++) {
-                            if (names.indexOf(arr[i]) < 0)
-                                names.push(arr[i])
-                        }
-                    }
-                    var active = App.historyFilter.providerFilter
-                    if (active && names.indexOf(active) < 0)
-                        names.push(active)
-                    return names
-                }
-                function syncIndex() {
-                    currentIndex = Math.max(0, model.indexOf(App.historyFilter.providerFilter))
-                }
-                Component.onCompleted: syncIndex()
-                onModelChanged: syncIndex()
-                Connections {
-                    target: App.historyFilter
-                    function onChanged() { providerFilterCombo.syncIndex() }
-                }
-                displayFor: function(name) {
-                    return name === "all" ? qsTr("All providers") : Labels.option(name)
-                }
-                Accessible.name: qsTr("Filter by provider")
-                onActivated: App.historyFilter.setProviderFilter(model[currentIndex])
-            }
-            AppSwitch {
-                id: sessionOnlySwitch
-                Layout.alignment: Qt.AlignVCenter
-                text: qsTr("This session")
-                checked: App.historyFilter.sessionOnly
-                onToggled: App.historyFilter.setSessionOnly(checked)
-                Connections {
-                    target: App.historyFilter
-                    function onChanged() { sessionOnlySwitch.checked = App.historyFilter.sessionOnly }
-                }
-            }
-            AppSwitch {
-                id: followNewest
-                Layout.alignment: Qt.AlignVCenter
-                text: qsTr("Follow newest")
-                checked: true
-                onToggled: {
-                    if (checked && historyList.count > 0) {
-                        historyList.currentIndex = 0
-                        historyList.positionViewAtBeginning()
-                        page.rememberSelection()
-                    }
-                }
-            }
-            Item { Layout.fillWidth: true }
-            Badge {
-                text: historyList.count + " / " + App.historyModel.count
-                tone: page.filterActive ? "accent" : "muted"
-                Layout.alignment: Qt.AlignVCenter
             }
         }
 
@@ -341,32 +212,17 @@ Item {
                     onCountChanged: {
                         if (count === 0)
                             currentIndex = -1
-                        else if (followNewest.checked) {
+                        else if (historyFilterBar.followNewest) {
                             currentIndex = 0
                             positionViewAtBeginning()
                             page.rememberSelection()
                         }
                     }
                 }
-                EmptyState {
+                HistoryEmptyState {
                     anchors.centerIn: parent
                     width: Math.max(0, parent.width - 24)
                     visible: historyList.count === 0
-                    iconName: "history"
-                    title: App.historyModel.count > 0 ? qsTr("No matching lines") : qsTr("No lines yet")
-                    description: App.historyModel.count > 0
-                        ? qsTr("Try another search, provider or session filter.")
-                        : qsTr("Start translating to keep a transcript here.")
-                    actionText: App.historyModel.count > 0 ? qsTr("Clear filters") : qsTr("Open console")
-                    onActionClicked: {
-                        if (App.historyModel.count > 0) {
-                            App.historyFilter.setSearchText("")
-                            App.historyFilter.setProviderFilter("all")
-                            App.historyFilter.setSessionOnly(false)
-                        } else {
-                            App.setCurrentPage(0)
-                        }
-                    }
                 }
             }
 
@@ -385,20 +241,7 @@ Item {
                     width: detailScroll.availableWidth
                     spacing: Colors.metrics.spacing16
 
-                    Card {
-                        Layout.fillWidth: true
-                        visible: App.dictPanelVisible || App.dictResults.length > 0
-                        DictionaryPanel {
-                            id: historyDictionaryPanel
-                            objectName: "historyDictionaryPanel"
-                            Layout.fillWidth: true
-                            showDivider: false
-                            onCloseRequested: {
-                                App.closeDictionaryPanel()
-                                App.clearDictResults()
-                            }
-                        }
-                    }
+                    HistoryDictionaryCard {}
 
                     Card {
                         Layout.fillWidth: true
@@ -407,28 +250,10 @@ Item {
                             ? page.selected.time + " · " + page.selected.provider + " · " + (page.selected.engine || qsTr("ocr"))
                               + (page.selected.latency > 0 ? " · " + page.selected.latency + qsTr(" ms") : "")
                             : qsTr("Select a line from the transcript")
-                        TextArea {
+                        HistorySourceText {
                             id: historySourceArea
-                            Layout.fillWidth: true
-                            implicitHeight: contentHeight + topPadding + bottomPadding
                             visible: page.hasSelection
-                            Accessible.role: Accessible.EditableText
-                            Accessible.name: qsTr("History source line")
-                            Accessible.description: qsTr("Read-only original text")
-                            Accessible.focusable: true
-                            activeFocusOnTab: true
-                            readOnly: true
-                            selectByMouse: true
-                            padding: 0
-                            textFormat: TextEdit.PlainText
                             text: page.selected.src || ""
-                            color: Colors.colors.textSecondary
-                            selectionColor: Colors.colors.accent
-                            selectedTextColor: Colors.colors.onAccent
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontBody
-                            wrapMode: TextEdit.Wrap
-                            background: null
                         }
                         Rectangle {
                             Layout.fillWidth: true
@@ -436,46 +261,12 @@ Item {
                             visible: page.hasSelection
                             color: Colors.colors.divider
                         }
-                        RowLayout {
-                            Layout.fillWidth: true
+                        HistoryEditedBadge {
                             visible: page.hasSelection && !!page.selected.edited
-                            spacing: 6
-                            ChipLabel {
-                                objectName: "historyEditedBadge"
-                                text: qsTr("Edited override")
-                                tone: "accent"
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: qsTr("Stored in translation memory")
-                                color: Colors.colors.textMuted
-                                font.family: Colors.fontFamily
-                                font.pixelSize: Colors.metrics.fontMicro
-                            }
                         }
-                        TextArea {
-                            objectName: "historyTranslationText"
-                            Layout.fillWidth: true
-                            implicitHeight: contentHeight + topPadding + bottomPadding
+                        HistoryTranslationText {
                             visible: page.hasSelection && !page.editingTranslation
-                            Accessible.role: Accessible.EditableText
-                            Accessible.name: qsTr("History translation")
-                            Accessible.description: qsTr("Read-only translated text")
-                            Accessible.focusable: true
-                            activeFocusOnTab: true
-                            readOnly: true
-                            selectByMouse: true
-                            padding: 0
-                            textFormat: TextEdit.PlainText
                             text: page.selected.dst || ""
-                            color: Colors.colors.textPrimary
-                            selectionColor: Colors.colors.accent
-                            selectedTextColor: Colors.colors.onAccent
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontTitle2
-                            font.weight: Font.Medium
-                            wrapMode: TextEdit.Wrap
-                            background: null
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -496,32 +287,9 @@ Item {
                                         page.editError = ""
                                 }
                             }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                AppButton {
-                                    objectName: "historySaveOverrideButton"
-                                    text: qsTr("Save override")
-                                    iconName: "check"
-                                    variant: "primary"
-                                    compact: true
-                                    onClicked: page.saveEdit()
-                                }
-                                AppButton {
-                                    objectName: "historyCancelOverrideButton"
-                                    text: qsTr("Cancel")
-                                    variant: "ghost"
-                                    compact: true
-                                    onClicked: page.cancelEdit()
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: qsTr("Saves a translation memory override for this source line.")
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                    wrapMode: Text.Wrap
-                                }
+                            HistoryEditActions {
+                                onSaveRequested: page.saveEdit()
+                                onCancelRequested: page.cancelEdit()
                             }
                             Text {
                                 objectName: "historyEditError"
@@ -540,84 +308,21 @@ Item {
                             visible: page.hasSelection
                             color: Colors.colors.divider
                         }
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 6
-                            AppButton {
-                                text: qsTr("Copy translation")
-                                iconName: "copy"
-                                variant: "secondary"
-                                compact: true
-                                enabled: page.hasSelection
-                                onClicked: App.copyText(page.selected.dst)
-                            }
-                            AppButton {
-                                text: qsTr("Copy source")
-                                iconName: "copy"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection
-                                onClicked: App.copyText(page.selected.src)
-                            }
-                            AppButton {
-                                text: qsTr("Copy both")
-                                iconName: "copy"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection
-                                onClicked: App.copyText((page.selected.src || "") + "\n" + (page.selected.dst || ""))
-                            }
-                            AppButton {
-                                text: qsTr("Speak")
-                                iconName: "play"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection
-                                onClicked: App.speakText(
-                                    App.ttsTarget === "source"
-                                    ? page.selected.src : page.selected.dst)
-                            }
-                            AppButton {
-                                text: qsTr("Re-translate")
-                                iconName: "refresh-cw"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection && !App.busy
-                                onClicked: App.retranslateText(page.selected.src)
-                            }
-                            AppButton {
-                                objectName: "historyEditTranslationButton"
-                                text: page.editingTranslation ? qsTr("Editing…") : qsTr("Edit translation")
-                                iconName: "settings"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection && !page.editingTranslation
-                                onClicked: page.beginEdit()
-                            }
+                        HistoryLineActions {
+                            hasSelection: page.hasSelection
+                            editingTranslation: page.editingTranslation
+                            sourceText: page.selected.src || ""
+                            translatedText: page.selected.dst || ""
+                            onEditRequested: page.beginEdit()
                         }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-                            AppButton {
-                                text: qsTr("Lookup")
-                                iconName: "search"
-                                variant: "ghost"
-                                compact: true
-                                enabled: page.hasSelection
-                                onClicked: {
-                                    var sel = (historySourceArea.selectedText || "").trim()
-                                    App.lookupWord(sel || page.selected.src)
-                                }
+                        HistoryLineLookupActions {
+                            hasSelection: page.hasSelection
+                            canDelete: historyList.currentIndex >= 0
+                            onLookupRequested: {
+                                var sel = (historySourceArea.selectedText || "").trim()
+                                App.lookupWord(sel || page.selected.src)
                             }
-                            Item { Layout.fillWidth: true }
-                            AppButton {
-                                text: qsTr("Delete line")
-                                iconName: "trash-2"
-                                variant: "ghostDanger"
-                                compact: true
-                                enabled: page.hasSelection && historyList.currentIndex >= 0
-                                onClicked: App.historyFilter.removeAt(historyList.currentIndex)
-                            }
+                            onDeleteRequested: App.historyFilter.removeAt(historyList.currentIndex)
                         }
                         AnkiActions {
                             id: historyAnkiActions

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Crescent 1.0
 import "Labels.js" as Labels
+import "profile"
 
 Card {
     id: root
@@ -135,84 +136,11 @@ Card {
                                 onClicked: App.hookDetach()
                             }
                         }
-                        Popup {
+                        ProfileHookProcessPopup {
                             id: processPickerPopup
-                            parent: processesButton
-                            x: 0
-                            y: processesButton.height + 6
-                            width: 400
-                            padding: 8
-                            modal: false
-                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-                            background: Rectangle {
-                                color: Colors.colors.mantle
-                                radius: Colors.metrics.radiusMd
-                                border.width: 1
-                                border.color: Colors.colors.border
-                            }
-
-                            contentItem: ColumnLayout {
-                                spacing: 6
-                                Text {
-                                    text: App.hookProcesses.length > 0
-                                          ? (qsTr("Running processes: ") + App.hookProcesses.length + qsTr(" — click to fill Game exe"))
-                                          : qsTr("No running processes found")
-                                    color: Colors.colors.textSecondary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.Wrap
-                                }
-                                ListView {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: Math.min(240, contentHeight)
-                                    visible: App.hookProcesses.length > 0
-                                    clip: true
-                                    model: App.hookProcesses
-                                    ScrollBar.vertical: AppScrollBar {}
-                                    delegate: ItemDelegate {
-                                        width: ListView.view ? ListView.view.width : 0
-                                        height: 32
-                                        topPadding: 0
-                                        bottomPadding: 0
-                                        leftPadding: 8
-                                        rightPadding: 8
-                                        hoverEnabled: true
-                                        contentItem: RowLayout {
-                                            spacing: 8
-                                            Text {
-                                                text: String(modelData.pid || "")
-                                                color: Colors.colors.textMuted
-                                                font.family: Colors.monoFamily
-                                                font.pixelSize: Colors.metrics.fontMicro
-                                                Layout.preferredWidth: 52
-                                            }
-                                            Text {
-                                                text: String(modelData.name || modelData)
-                                                color: Colors.colors.textPrimary
-                                                font.family: Colors.fontFamily
-                                                font.pixelSize: Colors.metrics.fontSmall
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
-                                            }
-                                            Badge {
-                                                visible: !!(modelData.badge)
-                                                text: String(modelData.badge || "")
-                                                tone: (String(modelData.kind || "native") !== "native") ? "accent" : "muted"
-                                            }
-                                        }
-                                        background: Rectangle {
-                                            radius: 4
-                                            color: parent.hovered ? Colors.colors.cardHover : "transparent"
-                                        }
-                                        onClicked: {
-                                            var val = modelData.pid ? String(modelData.pid) : String(modelData.name || modelData)
-                                            gameExeField.text = val
-                                            processPickerPopup.close()
-                                        }
-                                    }
-                                }
+                            anchorItem: processesButton
+                            onProcessPicked: function(value) {
+                                gameExeField.text = value
                             }
                         }
                         Text {
@@ -257,171 +185,11 @@ Card {
                                     onClicked: App.saveSelectedHookThreads()
                                 }
                             }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: Math.min(220, Math.max(52, hookThreadsList.contentHeight + 8))
-                                color: Colors.colors.inputBg
-                                radius: Colors.metrics.radiusSm
-                                border.width: 1
-                                border.color: Colors.colors.border
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: App.hookThreads.count === 0
-                                    text: qsTr("Waiting for dialogue text from game…")
-                                    color: Colors.colors.textMuted
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                }
-                                ListView {
-                                    id: hookThreadsList
-                                    anchors.fill: parent
-                                    anchors.margins: 4
-                                    clip: true
-                                    model: App.hookThreads
-                                    ScrollBar.vertical: AppScrollBar {}
-                                    delegate: ItemDelegate {
-                                        width: ListView.view ? ListView.view.width : 0
-                                        height: 44
-                                        leftPadding: 8
-                                        rightPadding: 8
-                                        hoverEnabled: true
-                                        onClicked: App.selectHookThread(model.threadId, false)
-                                        background: Rectangle {
-                                            radius: 4
-                                            color: model.selected ? Colors.colors.accentFaint
-                                                 : (parent.hovered ? Colors.colors.cardHover : "transparent")
-                                            border.width: model.selected ? 1 : 0
-                                            border.color: Colors.colors.accent
-                                        }
-                                        contentItem: ColumnLayout {
-                                            spacing: 2
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 6
-                                                AbstractButton {
-                                                    implicitWidth: 18
-                                                    implicitHeight: 18
-                                                    onClicked: App.selectHookThread(model.threadId, true)
-                                                    ToolTip.visible: hovered
-                                                    ToolTip.text: qsTr("Toggle multi-thread selection")
-                                                    contentItem: Text {
-                                                        text: model.selected ? "●" : "○"
-                                                        color: model.selected ? Colors.colors.accent : Colors.colors.textMuted
-                                                        font.family: Colors.monoFamily
-                                                        font.pixelSize: Colors.metrics.fontMicro
-                                                        horizontalAlignment: Text.AlignHCenter
-                                                        verticalAlignment: Text.AlignVCenter
-                                                    }
-                                                }
-                                                Text {
-                                                    text: model.name
-                                                    color: model.selected ? Colors.colors.accent : Colors.colors.textPrimary
-                                                    font.family: Colors.monoFamily
-                                                    font.pixelSize: Colors.metrics.fontMicro
-                                                    font.weight: model.selected ? Font.Bold : Font.Medium
-                                                    elide: Text.ElideRight
-                                                    Layout.fillWidth: true
-                                                }
-                                                Text {
-                                                    text: model.hookCode || model.address
-                                                    color: Colors.colors.textMuted
-                                                    font.family: Colors.monoFamily
-                                                    font.pixelSize: Colors.metrics.fontMicro
-                                                    elide: Text.ElideMiddle
-                                                    Layout.maximumWidth: 160
-                                                }
-                                                Text {
-                                                    text: "×" + model.count
-                                                    color: Colors.colors.textMuted
-                                                    font.family: Colors.monoFamily
-                                                    font.pixelSize: Colors.metrics.fontMicro
-                                                }
-                                            }
-                                            Text {
-                                                text: model.preview || qsTr("No text yet")
-                                                color: Colors.colors.textSecondary
-                                                font.family: Colors.fontFamily
-                                                font.pixelSize: Colors.metrics.fontCaption
-                                                elide: Text.ElideRight
-                                                Layout.fillWidth: true
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            ProfileHookThreadList {}
                         }
 
                         // Live H/R/E code insertion + memory text search
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            AppTextField {
-                                id: quickHookCodeField
-                                Layout.fillWidth: true
-                                placeholderText: qsTr("Add H/R/E code live, e.g. HS4@401000 or HV@libpango-1.0.so!pango_layout_set_text")
-                                font.family: Colors.monoFamily
-                                onAccepted: {
-                                    if (text.trim().length > 0) {
-                                        App.addHookCode(text)
-                                        text = ""
-                                    }
-                                }
-                            }
-                            AppButton {
-                                text: qsTr("Add code")
-                                variant: "secondary"
-                                enabled: quickHookCodeField.text.trim().length > 0
-                                onClicked: {
-                                    App.addHookCode(quickHookCodeField.text)
-                                    quickHookCodeField.text = ""
-                                }
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: App.hookAttached
-                            spacing: 8
-                            AppTextField {
-                                id: hookSearchField
-                                Layout.fillWidth: true
-                                placeholderText: qsTr("Search text visible on screen to find hooks…")
-                                onAccepted: App.searchHookText(text)
-                            }
-                            AppButton {
-                                text: qsTr("Find hooks")
-                                variant: "ghost"
-                                enabled: hookSearchField.text.trim().length > 0
-                                onClicked: App.searchHookText(hookSearchField.text)
-                            }
-                        }
-                        Repeater {
-                            model: App.hookSearchResults
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                Text {
-                                    text: String(modelData.hook_code || modelData.addr || "")
-                                    color: Colors.colors.accent
-                                    font.family: Colors.monoFamily
-                                    font.pixelSize: Colors.metrics.fontMicro
-                                }
-                                Text {
-                                    text: String(modelData.preview || "")
-                                    color: Colors.colors.textSecondary
-                                    font.family: Colors.fontFamily
-                                    font.pixelSize: Colors.metrics.fontCaption
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                                AppButton {
-                                    text: qsTr("Use")
-                                    variant: "ghost"
-                                    compact: true
-                                    onClicked: App.addHookCode(String(modelData.hook_code || ""))
-                                }
-                            }
-                        }
+                        ProfileHookCodeTools {}
 
                         Text {
                             text: qsTr("Saved hook codes · one H/R/E code per line")
@@ -530,7 +298,7 @@ Card {
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
                         }
-                        Text {
+                        HookSetupDiagnosticLine {
                             objectName: "hookSetupLunaMissing"
                             visible: !!(App.hookSetupReport.lunahook
                                         && App.hookSetupReport.lunahook.missing
@@ -538,13 +306,9 @@ Card {
                             text: App.hookSetupReport.lunahook
                                   ? (qsTr("LunaHook missing:\n") + (App.hookSetupReport.lunahook.missing_text || ""))
                                   : ""
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontCaption
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            monospace: true
                         }
-                        Text {
+                        HookSetupDiagnosticLine {
                             objectName: "hookSetupLunaIssues"
                             visible: !!(App.hookSetupReport.lunahook
                                         && App.hookSetupReport.lunahook.issues_text
@@ -552,13 +316,10 @@ Card {
                             text: App.hookSetupReport.lunahook
                                   ? (App.hookSetupReport.lunahook.issues_text || "")
                                   : ""
-                            color: Colors.colors.warning
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontCaption
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            warning: true
+                            monospace: true
                         }
-                        Text {
+                        HookSetupDiagnosticLine {
                             objectName: "hookSetupLunaGuidance"
                             visible: !!(App.hookSetupReport.lunahook
                                         && !App.hookSetupReport.lunahook.ok
@@ -567,13 +328,8 @@ Card {
                             text: App.hookSetupReport.lunahook
                                   ? (App.hookSetupReport.lunahook.guidance_text || "")
                                   : ""
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontCaption
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
                         }
-                        Text {
+                        HookSetupDiagnosticLine {
                             objectName: "hookSetupTextractorMissing"
                             visible: !!(App.hookSetupReport.textractor
                                         && App.hookSetupReport.textractor.missing
@@ -581,13 +337,9 @@ Card {
                             text: App.hookSetupReport.textractor
                                   ? (qsTr("TextractorCLI missing:\n") + (App.hookSetupReport.textractor.missing_text || ""))
                                   : ""
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontCaption
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            monospace: true
                         }
-                        Text {
+                        HookSetupDiagnosticLine {
                             objectName: "hookSetupTextractorIssues"
                             visible: !!(App.hookSetupReport.textractor
                                         && App.hookSetupReport.textractor.issues_text
@@ -595,13 +347,10 @@ Card {
                             text: App.hookSetupReport.textractor
                                   ? (App.hookSetupReport.textractor.issues_text || "")
                                   : ""
-                            color: Colors.colors.warning
-                            font.family: Colors.monoFamily
-                            font.pixelSize: Colors.metrics.fontCaption
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            warning: true
+                            monospace: true
                         }
-                        Text {
+                        HookSetupDiagnosticLine {
                             objectName: "hookSetupTextractorGuidance"
                             visible: !!(App.hookSetupReport.textractor
                                         && !App.hookSetupReport.textractor.ok
@@ -610,11 +359,6 @@ Card {
                             text: App.hookSetupReport.textractor
                                   ? (App.hookSetupReport.textractor.guidance_text || "")
                                   : ""
-                            color: Colors.colors.textSecondary
-                            font.family: Colors.fontFamily
-                            font.pixelSize: Colors.metrics.fontCaption
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
                         }
                         RowLayout {
                             Layout.fillWidth: true
