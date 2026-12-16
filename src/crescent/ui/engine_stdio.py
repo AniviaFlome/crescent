@@ -54,6 +54,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 from PySide6.QtCore import QObject
 
@@ -70,6 +71,106 @@ def _find_forbidden(value) -> bool:
     if isinstance(value, list):
         return any(_find_forbidden(v) for v in value)
     return False
+
+
+def _safe_bool_attr(obj, name: str, default: bool = False) -> bool:
+    try:
+        value = getattr(obj, name)
+        if callable(value):
+            value = value()
+        return bool(value)
+    except Exception:
+        return default
+
+
+def _extra_region_is_valid(region) -> bool:
+    if isinstance(region, dict):
+        w, h = region.get("w", 0), region.get("h", 0)
+    else:
+        w, h = getattr(region, "w", 0), getattr(region, "h", 0)
+    try:
+        return int(w or 0) > 10 and int(h or 0) > 10
+    except (TypeError, ValueError):
+        return False
+
+
+def _capture_region_available(controller) -> bool:
+    """Main region valid OR any valid extra region (matches worker logic)."""
+    marker = object()
+    value = marker
+    try:
+        value = controller.captureRegionAvailable
+    except Exception:
+        value = marker
+    if value is not marker:
+        try:
+            if callable(value):
+                value = value()
+            return bool(value)
+        except Exception:
+            pass
+    if _safe_bool_attr(controller, "regionValid", False):
+        return True
+    extras = None
+    for name in ("extraRegions", "extra_regions"):
+        try:
+            extras = getattr(controller, name)
+        except Exception:
+            extras = None
+        if extras is not None:
+            break
+    if extras is None:
+        profile = getattr(controller, "profile", None)
+        if profile is not None:
+            extras = getattr(profile, "extra_regions", None)
+    if extras is None:
+        return _safe_bool_attr(controller, "regionValid", True)
+    try:
+        return any(_extra_region_is_valid(region) for region in extras)
+    except Exception:
+        return False
+
+
+def _controller_partial_errors(controller) -> list[str]:
+    for name in ("lastPartialErrors", "partialErrors", "_last_partial_errors"):
+        try:
+            value = getattr(controller, name)
+        except Exception:
+            continue
+        if callable(value):
+            try:
+                value = value()
+            except Exception:
+                continue
+        if value is None:
+            continue
+        try:
+            return [str(err) for err in value]
+        except Exception:
+            return []
+    return []
+
+
+def _capture_state(controller) -> tuple[bool, str, bool]:
+    try:
+        stage = str(getattr(controller, "stage", "") or "")
+    except Exception:
+        stage = ""
+    return (
+        _safe_bool_attr(controller, "busy", False),
+        stage,
+        _safe_bool_attr(controller, "_trigger_active", False),
+    )
+
+
+def _capture_started(before, after) -> bool:
+    before_busy, before_stage, before_trigger = before
+    busy, stage, trigger = after
+    if busy and not before_busy:
+        return True
+    if trigger and not before_trigger:
+        return True
+    return bool(stage != before_stage and stage not in ("", "idle"))
 
 
 class EngineStdio(QObject):
@@ -92,10 +193,21 @@ class EngineStdio(QObject):
         self._client_pid = 0
         self._pending: dict[int, str] = {}
         self._next_pending_key = 0
+        self._pending_deadline = 0.0
+        self._pending_timer = None
 
         controller.translationReady.connect(self._on_translation_ready)
         controller.errorRaised.connect(self._on_error_raised)
         controller.stateChanged.connect(self._on_state_changed)
+        # Controllers expose captureSkipped (new contract); also accept the
+        # translationSkipped alias from lightweight stubs/frontends.
+        for signal_name in ("captureSkipped", "translationSkipped"):
+            skip_signal = getattr(controller, signal_name, None)
+            if skip_signal is not None:
+                try:
+                    skip_signal.connect(self._on_capture_skipped)
+                except Exception:
+                    pass
 
         # Stdio plumbing is opt-in: the protocol core stays inert (no
         # notifier, no watchdog, no fd mode changes) so tests can drive it
@@ -128,6 +240,10 @@ class EngineStdio(QObject):
         """Idempotent graceful stop: bye event, controller shutdown."""
         first_stop = not hasattr(self, "_stopped")
         if first_stop:
+            self._fail_pending(
+                "engine stopped before capture completed",
+                title="Capture cancelled")
+            self._stop_pending_timeout()
             self._emit({"v": PROTOCOL_VERSION, "type": "bye"})
             self._stopped = True
         try:
@@ -160,6 +276,7 @@ class EngineStdio(QObject):
 
     _MAX_BUFFER_BYTES = 1024 * 1024
     _MAX_PENDING = 64
+    PENDING_TIMEOUT_MS = 30_000
 
     def _out_fd_write(self, payload: bytes) -> None:
         import select
@@ -217,6 +334,7 @@ class EngineStdio(QObject):
         line = line.strip()
         if not line:
             return []
+        self._expire_pending_if_due()
         try:
             message = json.loads(line)
         except ValueError:
@@ -318,7 +436,9 @@ class EngineStdio(QObject):
                  "busy": c.busy,
                  "stage": c.stage,
                  "profile": c.activeProfile,
-                 "region": {"valid": c.regionValid, "text": c.regionText},
+                 "region": {"valid": c.regionValid,
+                            "available": _capture_region_available(c),
+                            "text": c.regionText},
                  "languages": {
                      "src": (profile_vals.get("src_lang")
                              or setting_vals.get("src_lang") or ""),
@@ -338,21 +458,62 @@ class EngineStdio(QObject):
                             "title": c.portalSourceTitle}}]
 
     def _req_ocr_once(self, message: dict) -> list[dict]:
-        if self._controller.busy:
+        c = self._controller
+        if _safe_bool_attr(c, "busy", False):
             return [self._error(message.get("id"), "busy — one capture at a "
                                                       "time")]
+        if self._pending:
+            return [self._error(message.get("id"), "busy — a capture is "
+                                                      "already pending")]
+        if not _capture_region_available(c):
+            return [self._error(message.get("id"), "no valid capture region — "
+                                                      "pick a region first")]
+        stale = _safe_bool_attr(c, "regionStale", False)
+        if (not stale
+                and _safe_bool_attr(c, "regionWindowLocal", False)
+                and not _safe_bool_attr(c, "portalPinned", False)):
+            stale = True
+        if stale:
+            return [self._error(message.get("id"), "region does not match "
+                                                      "the capture source — pick it again")]
         self._next_pending_key += 1
+        key = self._next_pending_key
         # Preserve the client id verbatim: a request without one must echo
         # JSON null, not the string "None".
-        self._pending[self._next_pending_key] = message.get("id")
+        self._pending[key] = message.get("id")
         while len(self._pending) > self._MAX_PENDING:
             self._pending.pop(min(self._pending), None)
-        # The capture command honors the active trigger mode: in trigger
-        # mode a running engine waits for the frame to settle first.
-        self._controller.triggerCapture()
+        self._arm_pending_timeout()
+        before = _capture_state(c)
+        try:
+            requester = getattr(c, "requestOcrOnce", None)
+            # The capture command honors the active trigger mode: in trigger
+            # mode a running engine waits for the frame to settle first.
+            result = (requester() if callable(requester)
+                      else c.triggerCapture())
+        except Exception as exc:
+            self._pending.pop(key, None)
+            if not self._pending:
+                self._stop_pending_timeout()
+            return [self._error(message.get("id"),
+                                f"capture failed: {exc}")]
+        if result is None:
+            accepted = _capture_started(before, _capture_state(c))
+        else:
+            accepted = bool(result)
+        if not accepted:
+            self._pending.pop(key, None)
+            if not self._pending:
+                self._stop_pending_timeout()
+            return [self._error(message.get("id"), "capture was not started — "
+                                                      "no valid region or region mismatch")]
+        if not self._pending:
+            self._stop_pending_timeout()
         return [self._ack(message)]
 
     def _req_pause(self, message: dict) -> list[dict]:
+        self._fail_pending("capture cancelled — paused",
+                           title="Capture cancelled")
         self._controller.pause()
         return [self._ack(message)]
 
@@ -361,6 +522,9 @@ class EngineStdio(QObject):
         return [self._ack(message)]
 
     def _req_toggle_pause(self, message: dict) -> list[dict]:
+        if self._pending and _safe_bool_attr(self._controller, "running", False):
+            self._fail_pending("capture cancelled — paused",
+                               title="Capture cancelled")
         self._controller.togglePause()
         return [self._ack(message)]
 
@@ -368,8 +532,20 @@ class EngineStdio(QObject):
         name = str(message.get("name") or "")
         if not name:
             return [self._error(message.get("id"), "switch_profile needs a name")]
-        self._controller.switchProfile(name)
-        return [self._ack(message, profile=self._controller.activeProfile)]
+        if self._pending:
+            self._fail_pending("capture cancelled — profile switched",
+                               title="Capture cancelled")
+        controller = self._controller
+        try:
+            result = controller.switchProfile(name)
+        except Exception as exc:
+            return [self._error(message.get("id"),
+                                f"switch_profile failed: {exc}")]
+        active = getattr(controller, "activeProfile", None)
+        if result is False or active != name:
+            return [self._error(message.get("id"),
+                                f"profile {name!r} not found or invalid")]
+        return [self._ack(message, profile=active)]
 
     # -- engine -> client events -------------------------------------------
     def _event(self, kind: str, **fields) -> None:
@@ -377,22 +553,88 @@ class EngineStdio(QObject):
         out.update(fields)
         self._emit(out)
 
+    # -- pending capture timeout -------------------------------------------
+    def _arm_pending_timeout(self) -> None:
+        timeout_ms = max(1, int(getattr(self, "PENDING_TIMEOUT_MS", 30_000)))
+        self._pending_deadline = time.monotonic() + timeout_ms / 1000.0
+        if self._pending_timer is None:
+            try:
+                from PySide6.QtCore import QCoreApplication, QTimer
+                if QCoreApplication.instance() is None:
+                    return
+                timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.timeout.connect(self._on_pending_timeout)
+                self._pending_timer = timer
+            except Exception:
+                return
+        try:
+            self._pending_timer.start(timeout_ms)
+        except Exception:
+            pass
+
+    def _stop_pending_timeout(self) -> None:
+        self._pending_deadline = 0.0
+        if self._pending_timer is not None:
+            try:
+                self._pending_timer.stop()
+            except Exception:
+                pass
+
+    def _expire_pending_if_due(self) -> None:
+        if (self._pending and self._pending_deadline
+                and time.monotonic() >= self._pending_deadline):
+            self._fail_pending("capture timed out waiting for result",
+                               title="Capture timed out")
+
+    def _on_pending_timeout(self) -> None:
+        if not self._pending:
+            return
+        self._fail_pending("capture timed out waiting for result",
+                           title="Capture timed out")
+
     def _drain_pending(self) -> str | None:
         if not self._pending:
             return None
         key = min(self._pending)
-        return self._pending.pop(key)
+        request_id = self._pending.pop(key)
+        if not self._pending:
+            stop = getattr(self, "_stop_pending_timeout", None)
+            if callable(stop):
+                stop()
+        return request_id
+
+    def _fail_pending(self, message: str, *,
+                      title: str = "Capture cancelled") -> None:
+        if not self._pending:
+            return
+        while self._pending:
+            request_id = self._drain_pending()
+            self._event("error", id=request_id, title=title,
+                        message=message)
+
+    def _on_capture_skipped(self, detail: str = "") -> None:
+        if not self._pending:
+            return
+        message = str(detail or "capture skipped before producing a result")
+        self._fail_pending(message, title="Capture skipped")
 
     def _on_translation_ready(self) -> None:
+        if not self._pending:
+            return
         c = self._controller
+        partial_errors = _controller_partial_errors(c)
         self._event("result", id=self._drain_pending(), ok=True,
                     src=c.lastSrc, dst=c.lastDst, provider=c.lastProvider,
                     latency_ms=c.lastLatencyMs,
                     confidence=c.lastConfidence,
                     detected_lang=c.lastSrcLang,
-                    ocr_engine=c.ocrEngine)
+                    ocr_engine=c.ocrEngine,
+                    partial_errors=partial_errors)
 
     def _on_error_raised(self, title: str, message: str) -> None:
+        if not self._pending:
+            return
         self._event("error", id=self._drain_pending(), title=title,
                     message=message)
 

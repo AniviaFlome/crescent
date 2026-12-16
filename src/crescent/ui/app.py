@@ -459,6 +459,126 @@ def _install_quit_signals(app) -> None:
     app._crescent_quit_signals = (rsock, wsock, notifier)
 
 
+# A first GUI instance binds its IPC socket before controller.start(), which
+# can take seconds (overlay startup, portal waits).  A second launch finding
+# that live socket should retry activation through this bounded grace instead
+# of taking over the path or launching a duplicate GUI.
+IPC_ACTIVATE_GRACE_SECONDS = 5.0
+IPC_ACTIVATE_ATTEMPT_TIMEOUT = 0.25
+IPC_ACTIVATE_RETRY_INTERVAL = 0.1
+
+
+def _activate_existing_instance(*, grace_seconds: float | None = None,
+                                attempt_timeout: float | None = None,
+                                retry_interval: float | None = None,
+                                clock=None, sleep=None) -> bool:
+    """Retry ``activate`` until delivered or the bounded grace expires."""
+    import time
+
+    from ..ipc import send_command
+
+    grace = (IPC_ACTIVATE_GRACE_SECONDS if grace_seconds is None
+             else max(0.0, grace_seconds))
+    per_try = (IPC_ACTIVATE_ATTEMPT_TIMEOUT if attempt_timeout is None
+               else max(0.01, attempt_timeout))
+    interval = (IPC_ACTIVATE_RETRY_INTERVAL if retry_interval is None
+                else max(0.01, retry_interval))
+    clock = clock or time.monotonic
+    sleep = sleep or time.sleep
+    deadline = clock() + grace
+    while True:
+        remaining = deadline - clock()
+        if remaining > 0:
+            timeout = max(0.01, min(per_try, remaining))
+        else:
+            timeout = min(per_try, 0.05)
+        try:
+            delivered, _detail = send_command("activate", timeout=timeout)
+        except Exception:
+            delivered = False
+        if delivered:
+            return True
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return False
+        sleep(min(interval, remaining))
+
+
+def _report_ipc_startup_failure() -> None:
+    print(
+        "crescent: another Crescent instance is running but did not respond "
+        "to activation",
+        file=sys.stderr,
+    )
+
+
+def _start_ipc_for_gui(controller, app) -> tuple[object | None, bool | int]:
+    """Bind GUI single-instance IPC; return ``(ipc_server, should_exit)``.
+
+    A live peer (including a first instance still inside ``controller.start()``
+    and therefore not yet serving its Qt event loop) gets a bounded activation
+    retry and ``should_exit=True`` (exit 0) instead of launching a duplicate
+    GUI. If activation fails, the socket is re-probed by retrying startup once:
+    a dead peer's stale/gone socket is reclaimed and startup continues, while
+    a still-live but unresponsive peer returns an explicit nonzero exit status
+    rather than silently exiting success. Other startup failures (foreign path,
+    permissions) keep the prior fallback.
+    """
+    from ..ipc import IpcServer, send_command
+
+    def _close_quietly(server) -> None:
+        try:
+            server.close()
+        except Exception:
+            pass
+
+    def _attach(server) -> tuple[object, bool]:
+        try:
+            app._crescent_ipc = server
+        except Exception:
+            pass
+        try:
+            app.aboutToQuit.connect(server.close)
+        except Exception:
+            pass
+        return server, False
+
+    ipc_server = IpcServer(controller)
+    try:
+        started = ipc_server.start()
+    except Exception:
+        _close_quietly(ipc_server)
+        return None, False
+    if started:
+        return _attach(ipc_server)
+    live_peer = bool(getattr(ipc_server, "existing_instance", False))
+    _close_quietly(ipc_server)
+    if live_peer:
+        if _activate_existing_instance():
+            return None, True
+        # The peer died or never accepted activation during the grace. Retry
+        # binding once: a stale/gone socket is reclaimed under the lifecycle
+        # lock, whereas a still-live socket reports existing_instance again.
+        retry_server = IpcServer(controller)
+        try:
+            retried = retry_server.start()
+        except Exception:
+            _close_quietly(retry_server)
+            _report_ipc_startup_failure()
+            return None, 1
+        if retried:
+            return _attach(retry_server)
+        retry_live = bool(getattr(retry_server, "existing_instance", False))
+        _close_quietly(retry_server)
+        if retry_live:
+            _report_ipc_startup_failure()
+            return None, 1
+        still_running, _detail = send_command("activate", timeout=0.5)
+        return None, bool(still_running)
+    still_running, _detail = send_command("activate", timeout=0.5)
+    return None, bool(still_running)
+
+
 def run_app(headless: bool = False, screenshot_path: str | None = None,
             dump: bool = False, page: int | None = None,
             settings_page: int | None = None) -> int:
@@ -678,20 +798,19 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     ipc_server = None
     if gui_mode:
         try:
-            from ..ipc import IpcServer, send_command
-            ipc_server = IpcServer(controller)
-            if ipc_server.start():
-                app._crescent_ipc = ipc_server
-                app.aboutToQuit.connect(ipc_server.close)
-            else:
-                ipc_server = None
-                # Startup raced a first instance; hand off and exit cleanly.
-                still_running, _detail = send_command("activate", timeout=0.5)
-                if still_running:
-                    controller.shutdown()
-                    return 0
+            ipc_server, should_exit = _start_ipc_for_gui(controller, app)
         except Exception:
-            ipc_server = None
+            ipc_server, should_exit = None, False
+        if should_exit:
+            try:
+                controller.shutdown()
+            except Exception:
+                pass
+            if should_exit is True:
+                return 0
+            if isinstance(should_exit, int):
+                return int(should_exit)
+            return 1
 
     controller.start()
     rc = app.exec()

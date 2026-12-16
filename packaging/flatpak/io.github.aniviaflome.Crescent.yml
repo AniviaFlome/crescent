@@ -166,7 +166,7 @@ modules:
   - name: crescent
     buildsystem: simple
     build-commands:
-      - bash scripts/build-translations.sh || true
+      - bash scripts/build-translations.sh
       - cc -shared -fPIC -O2 csrc/crescent_hook_preload.c -ldl -pthread -o libcrescent_hook.so
       - python3 -m pip install --prefix=/app --no-build-isolation --no-deps .
       - install -Dm755 libcrescent_hook.so /app/lib/crescent/libcrescent_hook.so

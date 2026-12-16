@@ -531,19 +531,10 @@ class ProfileEditor(QObject):
             self._dirty = value
             self.dirtyChanged.emit()
 
-    @Slot(str, "QVariant")
-    def setValue(self, key: str, value) -> None:
-        # Identity changes must go through the controller's rename workflow.
-        if key not in self._KEYS or key == "name":
-            return
-        p = self._profile
+    def _apply_value_to_profile(self, p: Profile, key: str, value) -> bool:
+        """Coerce *value* and write one editor field to profile *p*."""
         try:
-            if key == "name":
-                name = str(value).strip()
-                if not name:
-                    return
-                p.name = name
-            elif key == "region_x":
+            if key == "region_x":
                 p.region.x = int(float(value))
             elif key == "region_y":
                 p.region.y = int(float(value))
@@ -653,9 +644,52 @@ class ProfileEditor(QObject):
                 p.hook_flush_ms = None if value in (None, "") else max(0, min(2000, int(float(value))))
             elif key == "wine_prefix":
                 p.wine_prefix = "" if value is None else str(value).strip()
+            else:
+                return False
         except (TypeError, ValueError):
+            return False
+        return True
+
+    @Slot(str, "QVariant")
+    def setValue(self, key: str, value) -> None:
+        # Identity changes must go through the controller's rename workflow.
+        if key not in self._KEYS or key == "name":
+            return
+        if not self._apply_value_to_profile(self._profile, key, value):
             return
         self._rebuild()
+        self._set_dirty(self._values != self._baseline)
+        self.valuesChanged.emit()
+
+    def commitValues(self, updates: dict) -> None:
+        """Apply targeted updates to live profile, draft, and baseline.
+
+        Unrelated unsaved draft edits stay untouched and dirty; only the
+        specified fields move across live profile, draft, values, and
+        baseline (mirrors SettingsEditor.commitValues).
+        """
+        if not isinstance(updates, dict) or not updates:
+            return
+        applied: list[str] = []
+        for key, raw in updates.items():
+            if key not in self._KEYS or key == "name":
+                continue
+            if not self._apply_value_to_profile(self._profile, key, raw):
+                continue
+            if key.startswith("region_"):
+                attr = key[len("region_"):]
+                setattr(self._live_profile.region, attr,
+                        getattr(self._profile.region, attr))
+            else:
+                setattr(self._live_profile, key,
+                        copy.deepcopy(getattr(self._profile, key)))
+            applied.append(key)
+        if not applied:
+            return
+        self._rebuild()
+        for key in applied:
+            if key in self._values:
+                self._baseline[key] = copy.deepcopy(self._values[key])
         self._set_dirty(self._values != self._baseline)
         self.valuesChanged.emit()
 

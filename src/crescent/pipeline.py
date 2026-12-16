@@ -109,7 +109,8 @@ class PipelineResult:
         capture_width: int = 0, capture_height: int = 0,
         timings: dict | None = None, attempts: list[TranslationAttempt] | None = None,
         error: str = "", png: bytes = b"", skipped: bool = False,
-        reused: bool = False, *, raw_frame=None, raw=None, frame=None,
+        reused: bool = False, *, partial_errors: list[str] | None = None,
+        raw_frame=None, raw=None, frame=None,
     ):
         raw_value = raw_frame
         if raw_value is None:
@@ -133,6 +134,7 @@ class PipelineResult:
         self.timings = dict(timings) if timings is not None else {}
         self.attempts = list(attempts) if attempts is not None else []
         self.error = error
+        self.partial_errors = list(partial_errors) if partial_errors is not None else []
         self.skipped = skipped
         self.reused = reused
         self.raw_frame = raw_value
@@ -260,9 +262,14 @@ class CaptureService:
     def grab_all(self, profile: Profile, portal_frame=None) -> list:
         """Main region + extra_regions (Luna multi-region)."""
         out = []
-        main = self.grab(profile, portal_frame)
-        if main is not None:
-            out.append(main)
+        try:
+            main_valid = bool(profile.region.valid())
+        except Exception:
+            main_valid = False
+        if main_valid:
+            main = self.grab(profile, portal_frame)
+            if main is not None:
+                out.append(main)
         for r in (getattr(profile, "extra_regions", None) or []):
             try:
                 from .config import Region as _R
@@ -516,7 +523,12 @@ class CaptureService:
             return None
 
         from .config import Region as _R
-        regions = [profile.region]
+        regions = []
+        try:
+            if profile.region.valid():
+                regions.append(profile.region)
+        except Exception:
+            pass
         for r in (getattr(profile, "extra_regions", None) or []):
             try:
                 tmp = _R(x=int(r.get("x", 0)), y=int(r.get("y", 0)),
@@ -1221,7 +1233,7 @@ class TranslationPipeline:
         timings: dict = {"capture": int(capture_ms)}
         if on_stage:
             on_stage("ocr")
-        srcs: list[str] = []
+        srcs: list[tuple[int, str]] = []
         boxes: list = []
         eng = ""
         conf = 0.0
@@ -1233,14 +1245,16 @@ class TranslationPipeline:
                 timings[key] = int(timings.get(key, 0)) + round(ms)
             if not res.text:
                 continue
-            srcs.append(res.text)
+            # Keep the original capture index so Region N diagnostics point at
+            # the actual capture even when an earlier region had no OCR text.
+            srcs.append((idx, res.text))
             eng = eng or res.engine
             conf = max(conf, float(res.confidence or 0.0))
             # Only boxes from the primary capture match the preview dimensions.
             if idx == 0:
                 boxes.extend(list(res.boxes or []))
         timings["ocr"] = _ms(t0)
-        joined_src = "\n".join(srcs)
+        joined_src = "\n".join(text for _index, text in srcs)
         cw, ch = _image_size(first_image)
         base = PipelineResult(
             src=joined_src, ocr_engine=eng, confidence=conf,
@@ -1271,32 +1285,49 @@ class TranslationPipeline:
         dsts: list[str] = []
         attempts: list[TranslationAttempt] = []
         errors: list[str] = []
+        partial_errors: list[str] = []
+        translated = 0
         prov = ""
         detected_first = ""
-        for src_part in srcs:
+        for image_index, src_part in srcs:
             src_lang, detected = self.cfg.resolve_src_lang(self.profile, src_part)
             if not src_lang:
-                errors.append("No source language set — select a source language or enable Auto-detect")
+                message = "No source language set — select a source language or enable Auto-detect"
+                errors.append(message)
+                partial_errors.append(f"Region {image_index + 1}: {message}")
+                dsts.append(src_part)
                 continue
             detected_first = detected_first or detected
             out: ChainResult = self.chain.translate(src_part, src_lang, dst_lang, context)
             attempts.extend(out.attempts or [])
             if out.result is None or not out.result.text.strip():
-                errors.extend(out.errors or ["empty result"])
+                region_errors = [
+                    str(err) for err in (out.errors or ["empty result"])
+                ]
+                errors.extend(region_errors)
+                for err in region_errors:
+                    partial_errors.append(f"Region {image_index + 1}: {err}")
+                dsts.append(src_part)
                 continue
             dsts.append(out.result.text)
+            translated += 1
             prov = prov or out.result.provider
         base.timings["translate"] = _ms(t1)
         base.timings["total"] = _ms(t0)
         base.attempts = attempts
         base.detected_lang = detected_first
-        if not dsts:
+        if translated == 0:
             base.error = "All translators failed:\n" + "\n".join(errors)
             return base
         joined_dst = "\n".join(dsts)
         base.dst = joined_dst
         base.provider = prov
-        self._last = (joined_src, joined_dst, prov)
+        if partial_errors:
+            base.partial_errors = partial_errors
+            # Do not commit the dedup memory while any region failed: the next
+            # identical frame must retry the failed region instead of skipping.
+        else:
+            self._last = (joined_src, joined_dst, prov)
         return base
 
     def _duplicate_text(self, text: str) -> bool:

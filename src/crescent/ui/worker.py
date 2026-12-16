@@ -327,7 +327,10 @@ class PipelineWorker(QObject):
                     capture_backend="+".join(sorted({c.backend for c in caps})),
                     capture_ms=sum(c.ms for c in caps),
                     on_stage=lambda s: self.stageChanged.emit(request_id, s))
-            if force and not getattr(res, "error", "") and not getattr(res, "skipped", False):
+            partial_errors = list(getattr(res, "partial_errors", None) or [])
+            if (force and not getattr(res, "error", "")
+                    and not getattr(res, "skipped", False)
+                    and not partial_errors):
                 if self._auto_mode == "analysis" and self.gate is not None:
                     sig = fast_sig if fast_sig is not None else caps_sig
                     if sig is None:
@@ -336,6 +339,18 @@ class PipelineWorker(QObject):
                         self.gate.seed(sig)
                 elif self._auto_mode == "period":
                     self._last_periodic_hash = self._combined_hash(caps)
+            if partial_errors:
+                # A partial multi-region failure must retry on the next tick
+                # even when the frame itself is unchanged.
+                if self._auto_mode == "period":
+                    self._last_periodic_hash = None
+                elif self._auto_mode == "analysis" and self.gate is not None:
+                    try:
+                        self.gate._ocr = None
+                    except Exception:
+                        self.gate.reset()
+                elif self._auto_mode == "trigger":
+                    self._trigger_last = None
             self.resultReady.emit(request_id, res)
         except Exception as e:  # pragma: no cover - defensive
             self.failed.emit(request_id, str(e))

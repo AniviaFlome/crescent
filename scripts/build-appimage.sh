@@ -13,7 +13,7 @@
 # Output: dist/Crescent-Lite-x86_64.AppImage.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash scripts/build-translations.sh || true
+bash scripts/build-translations.sh
 APP=dist/Crescent-Lite-x86_64.AppImage
 APPDIR=dist/AppDir
 if [ "${SKIP_PIP:-0}" != 1 ]; then

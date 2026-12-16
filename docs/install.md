@@ -234,7 +234,7 @@ Development helpers:
 ./scripts/run.sh --help-engines      # OCR/translator/argos/dictionary/portal/hook diagnostics
 ./scripts/run.sh --ocr-once          # one-shot headless capture→OCR→translate
 nix develop -c .venv/bin/python -m pytest tests/ -q
-nix develop -c ruff check src tests scripts
+nix develop -c .venv/bin/ruff check src tests scripts
 ```
 
 The pytest default selection excludes `slow` and `benchmark` markers; run the

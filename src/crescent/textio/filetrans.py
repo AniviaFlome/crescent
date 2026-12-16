@@ -86,22 +86,29 @@ def _parse_plain(path: Path, text: str, markdown: bool = False) -> ParsedDocumen
     trailing = text.endswith(("\n", "\r"))
     entries: list[FileEntry] = []
     slots: dict[str, tuple[int, str, str]] = {}  # key -> (line idx, prefix, suffix)
-    in_fence = False
-    in_frontmatter = False
+    fence_char = ""
+    fence_len = 0
+    frontmatter_end = -1
+    if markdown and lines and lines[0].strip() == "---":
+        for j in range(1, len(lines)):
+            if lines[j].strip() == "---":
+                frontmatter_end = j
+                break
     for idx, line in enumerate(lines):
         if markdown:
-            stripped = line.lstrip()
-            if idx == 0 and line.strip() == "---":
-                in_frontmatter = True
+            if idx <= frontmatter_end:
                 continue
-            if in_frontmatter:
-                if line.strip() == "---":
-                    in_frontmatter = False
+            if fence_char:
+                closing = re.match(r"^\s*(`{3,}|~{3,})\s*$", line)
+                if (closing and closing.group(1)[0] == fence_char
+                        and len(closing.group(1)) >= fence_len):
+                    fence_char = ""
+                    fence_len = 0
                 continue
-            if stripped.startswith(("```", "~~~")):
-                in_fence = not in_fence
-                continue
-            if in_fence:
+            opening = re.match(r"^\s*(`{3,}|~{3,})", line)
+            if opening:
+                fence_char = opening.group(1)[0]
+                fence_len = len(opening.group(1))
                 continue
         if not line.strip():
             continue
@@ -263,7 +270,7 @@ def _parse_subtitles(path: Path, text: str, vtt: bool = False) -> ParsedDocument
             out_segments.append(("blank", block))
             continue
         upper0 = block[0].strip().upper()
-        if vtt and (upper0.startswith(("WEBVTT", "NOTE", "STYLE", "REGION"))):
+        if vtt and re.match(r"^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)", upper0):
             out_segments.append(("raw", block))
             continue
         ts_idx = next((j for j, ln in enumerate(block) if "-->" in ln), None)

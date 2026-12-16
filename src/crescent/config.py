@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import time
 from dataclasses import asdict, dataclass, field, fields
@@ -296,6 +297,31 @@ def secrets_available() -> bool:
     return True
 
 
+class SecretEncryptionError(RuntimeError):
+    """Raised when a secret cannot be encrypted safely (never store plaintext)."""
+
+
+def _valid_secret_key(key) -> bool:
+    """True when *key* is a well-formed Fernet key accepted by cryptography."""
+    if not isinstance(key, (bytes, bytearray)) or not key:
+        return False
+    try:
+        from cryptography.fernet import Fernet
+
+        Fernet(bytes(key))
+    except Exception:
+        return False
+    return True
+
+
+def _regenerate_secret_key(path: Path) -> bytes:
+    from cryptography.fernet import Fernet
+
+    new_key = Fernet.generate_key()
+    atomic_write_bytes(path, new_key, mode=0o600)
+    return new_key
+
+
 def _secret_key(create: bool = False) -> bytes | None:
     try:
         from cryptography.fernet import Fernet
@@ -305,14 +331,13 @@ def _secret_key(create: bool = False) -> bytes | None:
     try:
         if path.exists():
             key = path.read_bytes().strip()
-            if key:
+            if key and _valid_secret_key(key):
                 return key
             if not create:
                 return None
-            # Empty/corrupt 0-byte key file: regenerate rather than leaking plaintext.
-            new_key = Fernet.generate_key()
-            atomic_write_bytes(path, new_key, mode=0o600)
-            return new_key
+            # Empty or corrupt non-empty key file: regenerate atomically rather
+            # than ever falling back to plaintext secrets.
+            return _regenerate_secret_key(path)
     except OSError:
         return None
     if not create:
@@ -330,7 +355,12 @@ def _secret_key(create: bool = False) -> bytes | None:
     except FileExistsError:
         try:
             existing = path.read_bytes().strip()
-            return existing or key
+        except OSError:
+            return None
+        if existing and _valid_secret_key(existing):
+            return existing
+        try:
+            return _regenerate_secret_key(path)
         except OSError:
             return None
     except OSError:
@@ -341,16 +371,23 @@ def _encrypt_secret(value) -> str:
     text = str(value or "")
     if not text or text.startswith(_SECRET_PREFIX):
         return text
-    key = _secret_key(create=True)
-    if key is None:
-        return text
+    try:
+        key = _secret_key(create=True)
+    except Exception as exc:
+        raise SecretEncryptionError(
+            f"cannot encrypt secret: failed to load secret key ({type(exc).__name__})"
+        ) from exc
+    if not key:
+        raise SecretEncryptionError(
+            "cannot encrypt secret: secret key is unavailable")
     try:
         from cryptography.fernet import Fernet
 
         token = Fernet(key).encrypt(text.encode("utf-8")).decode("ascii")
-        return _SECRET_PREFIX + token
-    except Exception:
-        return text
+    except Exception as exc:
+        raise SecretEncryptionError(
+            f"cannot encrypt secret: {type(exc).__name__}: {exc}") from exc
+    return _SECRET_PREFIX + token
 
 
 def _decrypt_secret(value) -> str:
@@ -507,25 +544,88 @@ class PortalRestoreTokenStore:
         return f"PortalRestoreTokenStore(path={str(self.path)!r})"
 
 
+PROFILE_NAME_MAX_LENGTH = 64
+# Linux NAME_MAX is 255 bytes for a single path component. Profiles are stored
+# as ``<name>.json`` and atomic writes create a sibling temp file
+# ``.<name>.json.<random>.tmp``; 200 UTF-8 bytes leaves headroom for both so
+# validation rejects names that would otherwise fail at save time.
+PROFILE_NAME_MAX_BYTES = 200
+
+
+def _profile_name_is_path_safe(name) -> bool:
+    """True when *name* is a non-escaping single-component filename stem."""
+    if not isinstance(name, str) or not name:
+        return False
+    if name in (".", ".."):
+        return False
+    return not ("/" in name or "\\" in name or "\x00" in name)
+
+
+def profile_name_is_valid(name) -> bool:
+    """True when *name* is canonical and safe as a new profile filename.
+
+    This is the validation counterpart to :func:`_safe_profile_name`: valid
+    names map to their own ``<name>.json`` file under ``profiles_dir()``
+    without any sanitization or truncation. Existing legacy files whose stems
+    fail these stricter rules remain readable through the path-safe legacy
+    compatibility path, but new saves must pass this validation.
+    """
+    if not _profile_name_is_path_safe(name):
+        return False
+    if name != name.strip():
+        return False
+    if len(name) > PROFILE_NAME_MAX_LENGTH:
+        return False
+    try:
+        if len(name.encode("utf-8")) > PROFILE_NAME_MAX_BYTES:
+            return False
+    except UnicodeEncodeError:
+        return False
+    return ".." not in name
+
+
 def _safe_profile_name(name: str) -> str:
-    """Sanitize a profile name so its JSON path cannot escape profiles_dir()."""
-    raw = str(name or "").strip()
-    if (not raw or raw in (".", "..")
-            or "/" in raw or "\\" in raw or "\x00" in raw
-            or ".." in raw):
-        return "default"
-    return raw
+    """Return a path-safe profile stem, falling back to ``default``.
+
+    Canonical names and path-safe legacy stems (e.g. older files containing
+    ``..`` or exceeding the canonical length) are preserved verbatim so they
+    can be addressed without aliasing ``default.json``. Traversal-shaped names
+    (separators, NUL, bare dot segments) still fall back to default.
+    """
+    raw = name if isinstance(name, str) else str(name or "")
+    raw = raw.strip()
+    if profile_name_is_valid(raw):
+        return raw
+    if _profile_name_is_path_safe(raw):
+        return raw
+    return "default"
+
+
+def _profile_candidate_path(name: str, base: Path | None = None) -> Path | None:
+    """Build ``<name>.json`` under *base* only when it resolves inside *base*."""
+    if not _profile_name_is_path_safe(name):
+        return None
+    base = profiles_dir() if base is None else base
+    candidate = base / f"{name}.json"
+    try:
+        resolved_base = base.resolve()
+        if candidate.resolve().parent != resolved_base:
+            return None
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return candidate
 
 
 def _profile_path(name: str) -> Path:
     base = profiles_dir()
-    safe = _safe_profile_name(name)
-    candidate = base / f"{safe}.json"
-    try:
-        resolved_base = base.resolve()
-        if candidate.resolve().parent != resolved_base:
-            return base / "default.json"
-    except OSError:
+    raw = name if isinstance(name, str) else str(name or "")
+    safe = _safe_profile_name(raw)
+    if _profile_name_is_path_safe(raw) and raw != safe:
+        exact = _profile_candidate_path(raw, base)
+        if exact is not None and exact.exists():
+            return exact
+    candidate = _profile_candidate_path(safe, base)
+    if candidate is None:
         return base / "default.json"
     return candidate
 
@@ -1534,24 +1634,10 @@ class AppConfig:
             if k == "providers":
                 continue
             default = getattr(cfg, k)
-            try:
-                if isinstance(default, bool):
-                    v = bool(v)
-                elif isinstance(default, int):
-                    v = int(v)
-                elif isinstance(default, float):
-                    v = float(v)
-                elif isinstance(default, list):
-                    if isinstance(v, str):
-                        v = [s.strip() for s in v.split(",") if s.strip()]
-                    elif not isinstance(v, list):
-                        continue
-                    v = [str(x) for x in v]
-                elif isinstance(default, str) and not isinstance(v, str):
-                    continue
-                setattr(cfg, k, v)
-            except (TypeError, ValueError):
+            coerced = _coerce_config_value(default, v)
+            if coerced is _INVALID_CONFIG_VALUE:
                 continue
+            setattr(cfg, k, coerced)
         cfg.enabled_plugins = _normalize_enabled_plugin_ids(
             getattr(cfg, "enabled_plugins", []))
         # Legacy overlay opacity -> plate opacity.
@@ -1814,30 +1900,10 @@ class AppConfig:
             if k not in valid_fields or k == "providers":
                 continue
             default = getattr(cfg, k)
-            try:
-                if isinstance(default, bool):
-                    if isinstance(v, str):
-                        parsed = _opt_bool(v)
-                        if parsed is None:
-                            continue
-                        v = parsed
-                    else:
-                        v = bool(v)
-                elif isinstance(default, int) and not isinstance(v, bool):
-                    v = int(v)
-                elif isinstance(default, float) and not isinstance(v, bool):
-                    v = float(v)
-                elif isinstance(default, list):
-                    if isinstance(v, str):
-                        v = [s.strip() for s in v.split(",") if s.strip()]
-                    elif not isinstance(v, list):
-                        continue
-                    v = [str(x) for x in v]
-                elif isinstance(default, str) and not isinstance(v, str):
-                    continue
-                setattr(cfg, k, v)
-            except (TypeError, ValueError):
+            coerced = _coerce_config_value(default, v)
+            if coerced is _INVALID_CONFIG_VALUE:
                 continue
+            setattr(cfg, k, coerced)
         if isinstance(cfg.translators, str):
             cfg.translators = [
                 s.strip() for s in cfg.translators.split(",") if s.strip()]
@@ -1984,6 +2050,8 @@ class Profile:
         return [r for r in regs if r.valid()]
 
     def save(self) -> None:
+        if not profile_name_is_valid(self.name):
+            raise ValueError(f"invalid profile name: {self.name!r}")
         profiles_dir().mkdir(parents=True, exist_ok=True)
         if not self.created_at:
             self.created_at = time.time()
@@ -2051,30 +2119,147 @@ class Profile:
         atomic_write_json(self.path(), data)
 
     @classmethod
+    def _parse_region(cls, data: dict) -> Region:
+        if not isinstance(data, dict):
+            return Region()
+        r = data.get("region")
+        if not isinstance(r, dict):
+            return Region()
+        try:
+            return Region(
+                x=int(r.get("x", 0)), y=int(r.get("y", 0)),
+                w=int(r.get("w", 800)), h=int(r.get("h", 200)))
+        except (TypeError, ValueError, OverflowError):
+            return Region()
+
+    @classmethod
     def _parse_extra(cls, data: dict) -> list:
+        if not isinstance(data, dict):
+            return []
+        raw = data.get("extra_regions")
+        if not isinstance(raw, (list, tuple)):
+            return []
         out = []
-        for r in (data.get("extra_regions") or []):
+        for r in raw:
+            if not isinstance(r, dict):
+                continue
             try:
-                if isinstance(r, dict):
-                    out.append({"x": int(r.get("x", 0)), "y": int(r.get("y", 0)),
-                                "w": int(r.get("w", 0)), "h": int(r.get("h", 0))})
-            except Exception:
+                out.append({"x": int(r.get("x", 0)), "y": int(r.get("y", 0)),
+                            "w": int(r.get("w", 0)), "h": int(r.get("h", 0))})
+            except (TypeError, ValueError, OverflowError):
                 continue
         return out
 
     @classmethod
     def _parse_str_list(cls, data: dict, key: str, limit: int = 32) -> list[str]:
-        items = data.get(key) or []
-        return [str(h) for h in items if str(h).strip()][:limit]
+        if not isinstance(data, dict) or limit <= 0:
+            return []
+        items = data.get(key)
+        if not isinstance(items, (list, tuple)):
+            return []
+        out: list[str] = []
+        for item in items:
+            if item is None or isinstance(item, (dict, list, tuple, set)):
+                continue
+            text = str(item)
+            if text.strip():
+                out.append(text)
+            if len(out) >= limit:
+                break
+        return out
 
     @classmethod
     def _parse_hooks(cls, data: dict) -> list[str]:
         return cls._parse_str_list(data, "hook_codes", limit=32)
 
     @classmethod
+    def _from_mapping(cls, data, *, default_name: str) -> Profile:
+        if not isinstance(data, dict):
+            data = {}
+
+        def text_field(key: str) -> str:
+            return str(data.get(key, "") or "")
+
+        return cls(
+            name=str(data.get("name", default_name) or default_name),
+            region=cls._parse_region(data),
+            region_window_local=_bool_or(data.get("region_window_local"), False),
+            src_lang=text_field("src_lang"),
+            dst_lang=text_field("dst_lang"),
+            interval_ms=_opt_int(data.get("interval_ms")) or 0,
+            ocr_auto_mode=_canon_mode(str(data.get("ocr_auto_mode", "") or "")),
+            fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
+            image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
+            image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
+            ocr_trigger_delay_ms=_opt_int(data.get("ocr_trigger_delay_ms")),
+            ocr_trigger_stable_similarity=_opt_float(data.get("ocr_trigger_stable_similarity")),
+            ocr_text_diff=_opt_int(data.get("ocr_text_diff")),
+            overlay_anchor=text_field("overlay_anchor"),
+            overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
+            overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
+            overlay_mode=text_field("overlay_mode"),
+            overlay_font_pt=_opt_int(data.get("overlay_font_pt")),
+            overlay_max_width_pct=_opt_int(data.get("overlay_max_width_pct")),
+            overlay_max_lines=_opt_int(data.get("overlay_max_lines")),
+            overlay_plate_opacity=_opt_float(data.get("overlay_plate_opacity")),
+            overlay_text_opacity=_opt_float(data.get("overlay_text_opacity")),
+            overlay_src_opacity=_opt_float(data.get("overlay_src_opacity")),
+            overlay_show_edges=_opt_bool(data.get("overlay_show_edges")),
+            overlay_show_provider=_opt_bool(data.get("overlay_show_provider")),
+            overlay_fade_ms=_opt_int(data.get("overlay_fade_ms")),
+            overlay_auto_hide_s=_opt_float(data.get("overlay_auto_hide_s")),
+            overlay_text_color=text_field("overlay_text_color"),
+            overlay_plate_color=text_field("overlay_plate_color"),
+            overlay_src_color=text_field("overlay_src_color"),
+            overlay_edge_color=text_field("overlay_edge_color"),
+            overlay_font_family=text_field("overlay_font_family"),
+            overlay_font_weight=text_field("overlay_font_weight"),
+            overlay_text_align=text_field("overlay_text_align"),
+            overlay_radius=_opt_int(data.get("overlay_radius")),
+            overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
+            overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
+            overlay_line_height=_opt_float(data.get("overlay_line_height")),
+            overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
+            overlay_region_edge_color=text_field("overlay_region_edge_color"),
+            overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
+            last_used=_opt_float(data.get("last_used")) or 0.0,
+            created_at=_opt_float(data.get("created_at")) or 0.0,
+            game_exe=text_field("game_exe"),
+            game_notes=text_field("game_notes"),
+            game_context_enabled=_opt_bool(data.get("game_context_enabled")),
+            game_context=text_field("game_context"),
+            glossary_text=text_field("glossary_text"),
+            ocr_color_mode=text_field("ocr_color_mode"),
+            ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
+            hook_codes=cls._parse_hooks(data),
+            extra_regions=cls._parse_extra(data),
+            input_mode=text_field("input_mode"),
+            hook_backend=text_field("hook_backend"),
+            hook_flush_ms=_opt_int(data.get("hook_flush_ms")),
+            hook_selected_threads=cls._parse_str_list(data, "hook_selected_threads", limit=32),
+            wine_prefix=text_field("wine_prefix"),
+        )
+
+    @classmethod
     def load(cls, name: str) -> Profile:
-        safe_name = _safe_profile_name(name)
-        p = _profile_path(safe_name)
+        raw_name = name if isinstance(name, str) else str(name or "")
+        safe_name = _safe_profile_name(raw_name)
+        if _profile_name_is_path_safe(raw_name) and raw_name != safe_name:
+            exact = _profile_candidate_path(raw_name)
+            if exact is not None and exact.exists():
+                safe_name = raw_name
+        p = _profile_candidate_path(safe_name)
+        if p is None:
+            # Traversal-shaped name or a symlink escaping profiles_dir().
+            safe_name = "default"
+            p = _profile_path(safe_name)
+        else:
+            legacy_name = not profile_name_is_valid(safe_name)
+            if legacy_name and not p.exists():
+                # Missing legacy profile: preserve the historical default
+                # fallback instead of surfacing an unsaveable profile name.
+                safe_name = "default"
+                p = _profile_path(safe_name)
         if not p.exists():
             return cls(name=safe_name)
         try:
@@ -2083,177 +2268,103 @@ class Profile:
             return cls(name=safe_name)
         if not isinstance(data, dict):
             return cls(name=safe_name)
-        r = data.get("region", {}) or {}
-        try:
-            region = Region(
-                x=int(r.get("x", 0)), y=int(r.get("y", 0)),
-                w=int(r.get("w", 800)), h=int(r.get("h", 200)))
-        except (TypeError, ValueError):
-            region = Region()
-        try:
-            interval = int(data.get("interval_ms", 0) or 0)
-        except (TypeError, ValueError):
-            interval = 0
-        try:
-            created_at = float(data.get("created_at", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            created_at = 0.0
-        if not created_at:
+        profile = cls._from_mapping(data, default_name=safe_name)
+        if profile.name != safe_name:
+            profile.name = safe_name
+        raw_created = data.get("created_at")
+        parsed_created = _opt_float(raw_created)
+        # Legacy profiles without created_at (or with an explicit zero) fall
+        # back to file mtime; malformed timestamps keep the 0.0 default.
+        if raw_created in (None, "") or parsed_created == 0.0:
             try:
-                created_at = float(p.stat().st_mtime)
+                profile.created_at = float(p.stat().st_mtime)
             except Exception:
-                created_at = 0.0
-        return cls(
-            name=str(data.get("name", name) or name),
-            region=region,
-            region_window_local=bool(data.get("region_window_local", False)),
-            src_lang=str(data.get("src_lang", "") or ""),
-            dst_lang=str(data.get("dst_lang", "") or ""),
-            interval_ms=interval,
-            ocr_auto_mode=_canon_mode(str(data.get("ocr_auto_mode", "") or "")),
-            fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
-            image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
-            image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
-            ocr_trigger_delay_ms=_opt_int(data.get("ocr_trigger_delay_ms")),
-            ocr_trigger_stable_similarity=_opt_float(data.get("ocr_trigger_stable_similarity")),
-            ocr_text_diff=_opt_int(data.get("ocr_text_diff")),
-            overlay_anchor=str(data.get("overlay_anchor", "") or ""),
-            overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
-            overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
-            overlay_mode=str(data.get("overlay_mode", "") or ""),
-            overlay_font_pt=_opt_int(data.get("overlay_font_pt")),
-            overlay_max_width_pct=_opt_int(data.get("overlay_max_width_pct")),
-            overlay_max_lines=_opt_int(data.get("overlay_max_lines")),
-            overlay_plate_opacity=_opt_float(data.get("overlay_plate_opacity")),
-            overlay_text_opacity=_opt_float(data.get("overlay_text_opacity")),
-            overlay_src_opacity=_opt_float(data.get("overlay_src_opacity")),
-            overlay_show_edges=_opt_bool(data.get("overlay_show_edges")),
-            overlay_show_provider=_opt_bool(data.get("overlay_show_provider")),
-            overlay_fade_ms=_opt_int(data.get("overlay_fade_ms")),
-            overlay_auto_hide_s=_opt_float(data.get("overlay_auto_hide_s")),
-            overlay_text_color=str(data.get("overlay_text_color", "") or ""),
-            overlay_plate_color=str(data.get("overlay_plate_color", "") or ""),
-            overlay_src_color=str(data.get("overlay_src_color", "") or ""),
-            overlay_edge_color=str(data.get("overlay_edge_color", "") or ""),
-            overlay_font_family=str(data.get("overlay_font_family", "") or ""),
-            overlay_font_weight=str(data.get("overlay_font_weight", "") or ""),
-            overlay_text_align=str(data.get("overlay_text_align", "") or ""),
-            overlay_radius=_opt_int(data.get("overlay_radius")),
-            overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
-            overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
-            overlay_line_height=_opt_float(data.get("overlay_line_height")),
-            overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
-            overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
-            overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
-            last_used=_opt_float(data.get("last_used")) or 0.0,
-            created_at=float(created_at or 0.0),
-            game_exe=str(data.get("game_exe", "") or ""),
-            game_notes=str(data.get("game_notes", "") or ""),
-            game_context_enabled=_opt_bool(data.get("game_context_enabled")),
-            game_context=str(data.get("game_context", "") or ""),
-            glossary_text=str(data.get("glossary_text", "") or ""),
-            ocr_color_mode=str(data.get("ocr_color_mode", "") or ""),
-            ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
-            hook_codes=cls._parse_hooks(data),
-            extra_regions=cls._parse_extra(data),
-            input_mode=str(data.get("input_mode", "") or ""),
-            hook_backend=str(data.get("hook_backend", "") or ""),
-            hook_flush_ms=_opt_int(data.get("hook_flush_ms")),
-            hook_selected_threads=cls._parse_str_list(data, "hook_selected_threads", limit=32),
-            wine_prefix=str(data.get("wine_prefix", "") or ""),
-        )
+                profile.created_at = 0.0
+        return profile
 
     @classmethod
     def from_dict(cls, data: dict) -> Profile:
-        data = data or {}
-        r = data.get("region", {}) or {}
-        return cls(
-            name=str(data.get("name", "default") or "default"),
-            region=Region(
-                x=int(r.get("x", 0)), y=int(r.get("y", 0)),
-                w=int(r.get("w", 800)), h=int(r.get("h", 200))),
-            region_window_local=bool((data or {}).get("region_window_local", False)),
-            src_lang=str(data.get("src_lang", "") or ""),
-            dst_lang=str(data.get("dst_lang", "") or ""),
-            interval_ms=int(data.get("interval_ms", 0) or 0),
-            ocr_auto_mode=_canon_mode(str(data.get("ocr_auto_mode", "") or "")),
-            fast_tick_ms=_opt_int(data.get("fast_tick_ms")) or 0,
-            image_stability_threshold=_opt_float(data.get("image_stability_threshold")),
-            image_consistency_threshold=_opt_float(data.get("image_consistency_threshold")),
-            ocr_trigger_delay_ms=_opt_int(data.get("ocr_trigger_delay_ms")),
-            ocr_trigger_stable_similarity=_opt_float(data.get("ocr_trigger_stable_similarity")),
-            ocr_text_diff=_opt_int(data.get("ocr_text_diff")),
-            overlay_anchor=str(data.get("overlay_anchor", "") or ""),
-            overlay_offset_x=_opt_int(data.get("overlay_offset_x")),
-            overlay_offset_y=_opt_int(data.get("overlay_offset_y")),
-            overlay_mode=str(data.get("overlay_mode", "") or ""),
-            overlay_font_pt=_opt_int(data.get("overlay_font_pt")),
-            overlay_max_width_pct=_opt_int(data.get("overlay_max_width_pct")),
-            overlay_max_lines=_opt_int(data.get("overlay_max_lines")),
-            overlay_plate_opacity=_opt_float(data.get("overlay_plate_opacity")),
-            overlay_text_opacity=_opt_float(data.get("overlay_text_opacity")),
-            overlay_src_opacity=_opt_float(data.get("overlay_src_opacity")),
-            overlay_show_edges=_opt_bool(data.get("overlay_show_edges")),
-            overlay_show_provider=_opt_bool(data.get("overlay_show_provider")),
-            overlay_fade_ms=_opt_int(data.get("overlay_fade_ms")),
-            overlay_auto_hide_s=_opt_float(data.get("overlay_auto_hide_s")),
-            overlay_text_color=str(data.get("overlay_text_color", "") or ""),
-            overlay_plate_color=str(data.get("overlay_plate_color", "") or ""),
-            overlay_src_color=str(data.get("overlay_src_color", "") or ""),
-            overlay_edge_color=str(data.get("overlay_edge_color", "") or ""),
-            overlay_font_family=str(data.get("overlay_font_family", "") or ""),
-            overlay_font_weight=str(data.get("overlay_font_weight", "") or ""),
-            overlay_text_align=str(data.get("overlay_text_align", "") or ""),
-            overlay_radius=_opt_int(data.get("overlay_radius")),
-            overlay_pad_x=_opt_int(data.get("overlay_pad_x")),
-            overlay_pad_y=_opt_int(data.get("overlay_pad_y")),
-            overlay_line_height=_opt_float(data.get("overlay_line_height")),
-            overlay_show_region_edges=_opt_bool(data.get("overlay_show_region_edges")),
-            overlay_region_edge_color=str(data.get("overlay_region_edge_color", "") or ""),
-            overlay_region_edge_width=_opt_int(data.get("overlay_region_edge_width")),
-            last_used=_opt_float(data.get("last_used")) or 0.0,
-            created_at=float(data.get("created_at", 0.0) or 0.0),
-            game_exe=str(data.get("game_exe", "") or ""),
-            game_notes=str(data.get("game_notes", "") or ""),
-            game_context_enabled=_opt_bool(data.get("game_context_enabled")),
-            game_context=str(data.get("game_context", "") or ""),
-            glossary_text=str(data.get("glossary_text", "") or ""),
-            ocr_color_mode=str(data.get("ocr_color_mode", "") or ""),
-            ocr_vertical_text=_opt_bool(data.get("ocr_vertical_text")),
-            hook_codes=cls._parse_hooks(data or {}),
-            extra_regions=cls._parse_extra(data or {}),
-            input_mode=str((data or {}).get("input_mode", "") or ""),
-            hook_backend=str((data or {}).get("hook_backend", "") or ""),
-            hook_flush_ms=_opt_int((data or {}).get("hook_flush_ms")),
-            hook_selected_threads=cls._parse_str_list(data or {}, "hook_selected_threads", limit=32),
-            wine_prefix=str((data or {}).get("wine_prefix", "") or ""),
-        )
+        return cls._from_mapping(data, default_name="default")
 
     @classmethod
     def list_names(cls) -> list[str]:
         d = profiles_dir()
         if not d.exists():
             return ["default"]
-        names = sorted(p.stem for p in d.glob("*.json"))
-        return names or ["default"]
+        names: list[str] = []
+        for p in d.glob("*.json"):
+            stem = p.stem
+            if not _profile_name_is_path_safe(stem):
+                continue
+            candidate = _profile_candidate_path(stem, d)
+            if candidate is None:
+                continue
+            try:
+                if candidate.is_file():
+                    names.append(stem)
+            except OSError:
+                continue
+        return sorted(names) or ["default"]
+
+
+_INVALID_CONFIG_VALUE = object()
+
+
+def _coerce_config_value(default, value):
+    """Coerce one AppConfig field value, returning sentinel when invalid.
+
+    Shared by ``AppConfig.load`` and ``AppConfig.from_dict`` so both paths
+    accept/reject the same JSON shapes (notably boolean strings/numbers).
+    """
+    if isinstance(default, bool):
+        parsed = _opt_bool(value)
+        return _INVALID_CONFIG_VALUE if parsed is None else parsed
+    if isinstance(default, int):
+        if isinstance(value, bool):
+            return _INVALID_CONFIG_VALUE
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return _INVALID_CONFIG_VALUE
+    if isinstance(default, float):
+        if isinstance(value, bool):
+            return _INVALID_CONFIG_VALUE
+        try:
+            result = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return _INVALID_CONFIG_VALUE
+        return result if math.isfinite(result) else _INVALID_CONFIG_VALUE
+    if isinstance(default, list):
+        if isinstance(value, str):
+            return [s.strip() for s in value.split(",") if s.strip()]
+        if not isinstance(value, list):
+            return _INVALID_CONFIG_VALUE
+        return [str(x) for x in value]
+    if isinstance(default, str):
+        return value if isinstance(value, str) else _INVALID_CONFIG_VALUE
+    return _INVALID_CONFIG_VALUE
 
 
 def _opt_int(value) -> int | None:
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     try:
-        return int(float(value))
-    except (TypeError, ValueError):
+        number = float(value)
+        if not math.isfinite(number):
+            return None
+        return int(number)
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
 def _opt_float(value) -> float | None:
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return result if math.isfinite(result) else None
 
 
 def _opt_bool(value) -> bool | None:
@@ -2262,13 +2373,22 @@ def _opt_bool(value) -> bool | None:
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return None
         return bool(value)
-    s = str(value).strip().lower()
+    if not isinstance(value, str):
+        return None
+    s = value.strip().lower()
     if s in ("1", "true", "yes", "on"):
         return True
     if s in ("0", "false", "no", "off"):
         return False
     return None
+
+
+def _bool_or(value, default: bool) -> bool:
+    parsed = _opt_bool(value)
+    return default if parsed is None else parsed
 
 
 def parse_glossary(text: str | None) -> list[dict]:

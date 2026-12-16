@@ -264,9 +264,12 @@ def _redact_text(text: str, extra_secrets: list[str] | tuple[str, ...] = ()) -> 
     if not isinstance(text, str):
         return text
     out = text
-    for secret in extra_secrets:
-        if secret and len(secret) >= 4:
-            out = out.replace(secret, "[REDACTED]")
+    secrets = {
+        str(secret) for secret in (extra_secrets or ())
+        if secret is not None and len(str(secret)) >= 4
+    }
+    for secret in sorted(secrets, key=len, reverse=True):
+        out = out.replace(secret, "[REDACTED]")
     for pattern, replacement in _SECRET_PATTERNS:
         out = pattern.sub(replacement, out)
     return out
