@@ -29,12 +29,14 @@ def _qpa_platforms(env) -> list[str]:
 
 
 def _wayland_socket_ready(env) -> bool:
-    """True when WAYLAND_DISPLAY points at a live-looking Wayland socket.
+    """True when WAYLAND_DISPLAY points at a live, listening Wayland socket.
 
-    A missing socket (stale/leaked WAYLAND_DISPLAY from another session) must
-    not make the app believe it is running on Wayland.  If no runtime dir is
-    present we cannot inspect the path, so preserve the historical heuristic
-    and trust the variable.
+    A missing or stale socket file (e.g. a crashed compositor or leaked
+    WAYLAND_DISPLAY from another session) must not make the app believe it is
+    running on Wayland.  A filesystem socket inode alone is not enough: we
+    attempt a short non-destructive connect-and-close probe.  If no runtime
+    dir is present we cannot inspect the path, so preserve the historical
+    heuristic and trust the variable.
     """
     name = str(env.get("WAYLAND_DISPLAY") or "").strip()
     if not name:
@@ -46,26 +48,21 @@ def _wayland_socket_ready(env) -> bool:
             return True
         path = Path(runtime) / name
     try:
+        import socket
         import stat
 
-        return stat.S_ISSOCK(os.stat(path).st_mode)
+        if not stat.S_ISSOCK(os.stat(path).st_mode):
+            return False
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.2)
+            probe.connect(str(path))
+        return True
     except OSError:
         return False
 
 
-def _x11_display_is_software_only(env=None) -> bool:
-    """Detect virtual/no-GPU X11 displays (Xvfb/Xdummy, no DRI acceleration).
-
-    Qt 6.10's GLX integration aborts the process when an X server has GLX but
-    no matching FBConfig (a common Xvfb workspace setup).  On such displays
-    the software Qt Quick backend is the only safe choice.  Returns False for
-    real hardware X11/Wayland sessions and for unreadable/absent displays so
-    normal GPU/RHI behavior is unchanged.
-    """
-    env = os.environ if env is None else env
-    display = str(env.get("DISPLAY") or "").strip()
-    if not display:
-        return False
+def _x11_extension_flags(display: str) -> tuple[bool, bool, bool] | None:
+    """Return (glx, dri2, dri3) advertised by an X display, or None."""
     try:
         import ctypes
         import ctypes.util
@@ -76,7 +73,7 @@ def _x11_display_is_software_only(env=None) -> bool:
         except OSError:
             lib = ctypes.CDLL("libX11.so.6")
     except Exception:
-        return False
+        return None
     try:
         lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
         lib.XOpenDisplay.restype = ctypes.c_void_p
@@ -92,7 +89,7 @@ def _x11_display_is_software_only(env=None) -> bool:
         raw_display = display.encode("utf-8", "surrogateescape")
         handle = lib.XOpenDisplay(raw_display)
         if not handle:
-            return False
+            return None
         try:
             def _has_extension(name: bytes) -> bool:
                 op = ctypes.c_int()
@@ -102,31 +99,75 @@ def _x11_display_is_software_only(env=None) -> bool:
                     handle, name, ctypes.byref(op),
                     ctypes.byref(ev), ctypes.byref(err)))
 
-            if not _has_extension(b"GLX"):
-                return True
-            # Xvfb/Xdummy advertise GLX (often software-only GLX) but do not
-            # expose DRI2/DRI3 kernel-backed acceleration.
-            return not (_has_extension(b"DRI2") or _has_extension(b"DRI3"))
+            return (
+                _has_extension(b"GLX"),
+                _has_extension(b"DRI2"),
+                _has_extension(b"DRI3"),
+            )
         finally:
             lib.XCloseDisplay(handle)
     except Exception:
-        return False
+        return None
 
 
-def _use_x11_platform(env, platforms: list[str]) -> bool:
-    """True when Qt will (or can fall back to) an X11 platform plugin."""
-    if not str(env.get("DISPLAY") or "").strip():
+def _x11_extensions_are_software_only(
+        flags: tuple[bool, bool, bool] | None) -> bool:
+    """Classify X11 GLX/DRI flags as virtual/software-only vs hardware."""
+    if flags is None:
         return False
-    wayland_ready = _wayland_socket_ready(env)
+    glx, dri2, dri3 = flags
+    if not glx:
+        return True
+    # Xvfb/Xdummy advertise GLX (often software-only GLX) but do not expose
+    # DRI2/DRI3 kernel-backed acceleration.
+    return not (dri2 or dri3)
+
+
+def _x11_display_is_software_only(env=None) -> bool:
+    """Detect virtual/no-GPU X11 displays (Xvfb/Xdummy, no DRI acceleration).
+
+    Qt 6.10's GLX integration aborts the process when an X server has GLX but
+    no matching FBConfig (a common Xvfb workspace setup).  On such displays
+    the software Qt Quick backend is the only safe choice.  Returns False for
+    real hardware X11/Wayland sessions and for unreadable/absent displays so
+    normal GPU/RHI behavior is unchanged.
+    """
+    env = os.environ if env is None else env
+    display = str(env.get("DISPLAY") or "").strip()
+    if not display:
+        return False
+    return _x11_extensions_are_software_only(_x11_extension_flags(display))
+
+
+def _effective_qpa_platform(env, platforms: list[str] | None = None) -> str:
+    """Return the first available platform in Qt's ordered fallback list."""
+    platforms = _qpa_platforms(env) if platforms is None else list(platforms)
     if not platforms:
-        return not wayland_ready
-    has_x11 = any(p in ("xcb", "x11") for p in platforms)
-    has_wayland = any(p.startswith("wayland") for p in platforms)
-    if has_x11 and has_wayland:
-        # Qt's "<wayland>;<xcb>" fallback list only reaches xcb when Wayland
-        # cannot connect.
-        return not wayland_ready
-    return has_x11
+        if _wayland_socket_ready(env):
+            return "wayland"
+        if str(env.get("DISPLAY") or "").strip():
+            return "xcb"
+        return ""
+    wayland_ready: bool | None = None
+    for platform in platforms:
+        if platform in ("xcb", "x11"):
+            if str(env.get("DISPLAY") or "").strip():
+                return "xcb"
+        elif platform.startswith("wayland"):
+            if wayland_ready is None:
+                wayland_ready = _wayland_socket_ready(env)
+            if wayland_ready:
+                return "wayland"
+        elif platform in ("offscreen", "minimal", "vnc"):
+            return platform
+        else:
+            return platform
+    return platforms[0]
+
+
+def _use_x11_platform(env, platforms: list[str] | None = None) -> bool:
+    """True when the first available Qt platform plugin will be X11."""
+    return _effective_qpa_platform(env, platforms) in ("xcb", "x11")
 
 
 def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
@@ -149,7 +190,7 @@ def select_quick_backend(env=None, *, headless: bool = False) -> str | None:
     if existing:
         return existing
     platforms = _qpa_platforms(env)
-    platform = platforms[0] if platforms else ""
+    platform = _effective_qpa_platform(env, platforms)
     if (headless or platform in ("offscreen", "minimal", "vnc")
             or platform.startswith("offscreen")):
         return "software"
@@ -180,11 +221,19 @@ def apply_render_environment(env=None, *, headless: bool = False) -> str | None:
     # with no usable Wayland socket) should settle directly on xcb instead of
     # letting Qt attempt a dead Wayland plugin first.
     if (str(env.get("DISPLAY") or "").strip()
-            and not _wayland_socket_ready(env)
-            and ((not platforms and env.get("WAYLAND_DISPLAY"))
-                 or (any(p.startswith("wayland") for p in platforms)
-                     and any(p in ("xcb", "x11") for p in platforms)))):
-        env["QT_QPA_PLATFORM"] = "xcb"
+            and not _wayland_socket_ready(env)):
+        if not platforms and env.get("WAYLAND_DISPLAY"):
+            env["QT_QPA_PLATFORM"] = "xcb"
+        else:
+            first_wayland = next((
+                i for i, p in enumerate(platforms)
+                if p.startswith("wayland")), None)
+            first_x11 = next((
+                i for i, p in enumerate(platforms)
+                if p in ("xcb", "x11")), None)
+            if (first_wayland is not None and first_x11 is not None
+                    and first_wayland < first_x11):
+                env["QT_QPA_PLATFORM"] = "xcb"
     override = str(env.get(RENDER_BACKEND_ENV) or "").strip().lower()
     selected = select_quick_backend(env, headless=headless)
     if override and override != "auto" and override in _GPU_VALUES:

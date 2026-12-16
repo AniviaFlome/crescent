@@ -12,11 +12,13 @@ import gzip
 import json
 import os
 import re
+import select
 import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -1256,28 +1258,37 @@ def test_e2e_second_launch_hands_off_and_exits_cleanly(isolated_env):
         "print('READY', flush=True)\n"
         "app.exec()\n",
         encoding="utf-8")
-    env = _subprocess_env(isolated_env, offscreen=True)
-    env.pop("QT_QUICK_BACKEND", None)
-    env["QT_QPA_PLATFORM"] = "offscreen"
-    holder = subprocess.Popen(
-        [sys.executable, str(helper)], cwd=str(ROOT), env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    try:
-        ready = holder.stdout.readline().strip()
-        assert ready == "READY", holder.stderr.read()
-        second = subprocess.run(
-            [sys.executable, "-m", "crescent"], cwd=str(ROOT), env=env,
-            capture_output=True, text=True, timeout=15, check=False)
-        assert second.returncode == 0, second.stderr
-        out, err = holder.communicate(timeout=5)
-        assert holder.returncode == 0, err
-        assert "ACTIVATED" in out
-        assert not (isolated_env.state / "crescent" / "logs" / "crescent.log").exists()
-        assert not (isolated_env.config_dir / "config.json").exists()
-    finally:
-        if holder.poll() is None:
-            holder.kill()
-            holder.communicate(timeout=2)
+    with tempfile.TemporaryDirectory(prefix="crescent-rt-", dir="/tmp") as rt:
+        runtime = Path(rt)
+        runtime.chmod(0o700)
+        env = _subprocess_env(isolated_env, offscreen=True)
+        env["XDG_RUNTIME_DIR"] = str(runtime)
+        env.pop("QT_QUICK_BACKEND", None)
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        holder = subprocess.Popen(
+            [sys.executable, str(helper)], cwd=str(ROOT), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            ready, _, _ = select.select([holder.stdout], [], [], 10.0)
+            assert ready, "IPC holder did not print READY within 10s"
+            ready_line = holder.stdout.readline().strip()
+            assert ready_line == "READY"
+            second = subprocess.run(
+                [sys.executable, "-m", "crescent"], cwd=str(ROOT), env=env,
+                capture_output=True, text=True, timeout=15, check=False)
+            assert second.returncode == 0, second.stderr
+            out, err = holder.communicate(timeout=5)
+            assert holder.returncode == 0, err
+            assert "ACTIVATED" in out
+            assert not (isolated_env.state / "crescent" / "logs" / "crescent.log").exists()
+            assert not (isolated_env.config_dir / "config.json").exists()
+        finally:
+            if holder.poll() is None:
+                holder.kill()
+                try:
+                    holder.communicate(timeout=3)
+                except subprocess.TimeoutExpired:
+                    holder.wait(timeout=3)
     assert crescent.__version__ == "0.2.0"
 
 
@@ -1287,7 +1298,11 @@ def test_e2e_second_launch_hands_off_and_exits_cleanly(isolated_env):
 
 def _subprocess_env(isolated_env, *, offscreen: bool = False) -> dict:
     env = dict(os.environ)
-    for key in ("CRESCENT_RENDER_BACKEND", "QT_QUICK_BACKEND"):
+    for key in (
+            "CRESCENT_RENDER_BACKEND", "QT_QUICK_BACKEND",
+            "QT_QPA_PLATFORM", "LIBGL_ALWAYS_SOFTWARE",
+            "CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE",
+            "TF_BUILD", "JENKINS_URL", "CRESCENT_CI", "WAYLAND_DISPLAY"):
         env.pop(key, None)
     env.update({
         "HOME": str(isolated_env.home),
@@ -1301,7 +1316,6 @@ def _subprocess_env(isolated_env, *, offscreen: bool = False) -> dict:
         "PYTHONPATH": str(ROOT / "src")
         + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""),
     })
-    env.pop("WAYLAND_DISPLAY", None)
     if offscreen:
         env["QT_QPA_PLATFORM"] = "offscreen"
         env["QT_QUICK_BACKEND"] = "software"
@@ -1423,8 +1437,13 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
 
     runtime = tmp_path / "run"
     runtime.mkdir()
-    monkeypatch.setattr(
-        app_mod, "_x11_display_is_software_only", lambda env=None: True)
+    probe_displays: list[str] = []
+
+    def virtual_flags(display: str):
+        probe_displays.append(display)
+        return (True, False, False)  # GLX present, no DRI2/DRI3
+
+    monkeypatch.setattr(app_mod, "_x11_extension_flags", virtual_flags)
 
     # Virtual X11 with stale/leaked WAYLAND_DISPLAY -> software + xcb.
     stale_env = {
@@ -1433,6 +1452,7 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
         "QT_QPA_PLATFORM": "wayland;xcb",
     }
     assert app_mod.select_quick_backend(stale_env) == "software"
+    assert probe_displays, "virtual X11 heuristic was not consulted"
     assert app_mod.apply_render_environment(stale_env) == "software"
     assert stale_env["QT_QUICK_BACKEND"] == "software"
     assert stale_env["QT_QPA_PLATFORM"] == "xcb"
@@ -1444,6 +1464,24 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
     }
     assert app_mod.select_quick_backend(xcb_env) == "software"
 
+    # A stale socket inode (bound then closed, compositor crashed) is not a
+    # live Wayland display and must still take the virtual-X11 fallback.
+    stale_sock = runtime / "wayland-stale"
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stale.bind(str(stale_sock))
+    stale.close()
+    assert stale_sock.exists()
+    stale_inode_env = {
+        "DISPLAY": ":99", "XDG_RUNTIME_DIR": str(runtime),
+        "WAYLAND_DISPLAY": "wayland-stale",
+        "QT_QPA_PLATFORM": "wayland;xcb",
+    }
+    assert app_mod._wayland_socket_ready(stale_inode_env) is False
+    assert app_mod.select_quick_backend(stale_inode_env) == "software"
+    assert app_mod.apply_render_environment(stale_inode_env) == "software"
+    assert stale_inode_env["QT_QPA_PLATFORM"] == "xcb"
+    assert stale_inode_env["QT_QUICK_BACKEND"] == "software"
+
     # Explicit GPU override still wins over the virtual X11 heuristic.
     forced = {
         "DISPLAY": ":99", "XDG_RUNTIME_DIR": str(runtime),
@@ -1453,20 +1491,43 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
     assert app_mod.apply_render_environment(forced) is None
     assert "QT_QUICK_BACKEND" not in forced
 
-    # A live Wayland socket keeps the normal Wayland GPU/RHI default.
+    # A genuinely listening Wayland socket keeps the normal GPU/RHI default
+    # when Wayland is first in the ordered platform list.
     wayland_sock = runtime / "wayland-0"
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.bind(str(wayland_sock))
-    sock.close()
-    wayland_env = {
-        "DISPLAY": ":0", "XDG_RUNTIME_DIR": str(runtime),
-        "WAYLAND_DISPLAY": "wayland-0",
-        "QT_QPA_PLATFORM": "wayland;xcb",
-    }
-    assert app_mod.select_quick_backend(wayland_env) is None
-    assert app_mod.apply_render_environment(wayland_env) is None
-    assert wayland_env["QT_QPA_PLATFORM"] == "wayland;xcb"
-    assert "QT_QUICK_BACKEND" not in wayland_env
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(wayland_sock))
+    listener.listen(64)
+    try:
+        assert app_mod._wayland_socket_ready({
+            "WAYLAND_DISPLAY": "wayland-0",
+            "XDG_RUNTIME_DIR": str(runtime)}) is True
+        wayland_env = {
+            "DISPLAY": ":0", "XDG_RUNTIME_DIR": str(runtime),
+            "WAYLAND_DISPLAY": "wayland-0",
+            "QT_QPA_PLATFORM": "wayland;xcb",
+        }
+        probes_before = len(probe_displays)
+        assert app_mod.select_quick_backend(wayland_env) is None
+        assert app_mod.apply_render_environment(wayland_env) is None
+        assert len(probe_displays) == probes_before
+        assert wayland_env["QT_QPA_PLATFORM"] == "wayland;xcb"
+        assert "QT_QUICK_BACKEND" not in wayland_env
+
+        # Ordered fallback list "xcb;wayland" selects xcb first even though a
+        # live Wayland socket also exists; the X11 probe must run.
+        xcb_first_env = {
+            "DISPLAY": ":99", "XDG_RUNTIME_DIR": str(runtime),
+            "WAYLAND_DISPLAY": "wayland-0",
+            "QT_QPA_PLATFORM": "xcb;wayland",
+        }
+        probes_before = len(probe_displays)
+        assert app_mod.select_quick_backend(xcb_first_env) == "software"
+        assert len(probe_displays) > probes_before
+        assert app_mod.apply_render_environment(xcb_first_env) == "software"
+        assert xcb_first_env["QT_QPA_PLATFORM"] == "xcb;wayland"
+        assert xcb_first_env["QT_QUICK_BACKEND"] == "software"
+    finally:
+        listener.close()
 
     # Explicit wayland-only platform is never rewritten to xcb.
     explicit = {
@@ -1476,6 +1537,81 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
     }
     app_mod.apply_render_environment(explicit)
     assert explicit["QT_QPA_PLATFORM"] == "wayland"
+    assert "QT_QUICK_BACKEND" not in explicit
+
+
+def test_e2e_render_backend_real_hardware_keeps_gpu_rhi(
+        tmp_path, monkeypatch):
+    import crescent.ui.app as app_mod
+
+    runtime = tmp_path / "run"
+    runtime.mkdir()
+
+    # Pure decision table: only GLX without DRI2/DRI3 (or missing GLX) is
+    # virtual/software-only; any DRI-backed display keeps hardware RHI.
+    assert app_mod._x11_extensions_are_software_only(
+        (True, True, False)) is False
+    assert app_mod._x11_extensions_are_software_only(
+        (True, False, True)) is False
+    assert app_mod._x11_extensions_are_software_only(
+        (True, True, True)) is False
+    assert app_mod._x11_extensions_are_software_only(
+        (True, False, False)) is True
+    assert app_mod._x11_extensions_are_software_only(
+        (False, False, False)) is True
+    assert app_mod._x11_extensions_are_software_only(None) is False
+
+    probes: list[str] = []
+
+    def dri2_flags(display: str):
+        probes.append(display)
+        return (True, True, False)
+
+    monkeypatch.setattr(app_mod, "_x11_extension_flags", dri2_flags)
+    x11_env = {"DISPLAY": ":0", "XDG_RUNTIME_DIR": str(runtime)}
+    assert app_mod._x11_display_is_software_only(x11_env) is False
+    assert app_mod.select_quick_backend(x11_env) is None
+    assert app_mod.apply_render_environment(x11_env) is None
+    assert "QT_QUICK_BACKEND" not in x11_env
+    assert probes and all(display == ":0" for display in probes)
+
+    probes.clear()
+
+    def dri3_flags(display: str):
+        probes.append(display)
+        return (True, False, True)
+
+    monkeypatch.setattr(app_mod, "_x11_extension_flags", dri3_flags)
+    xcb_env = {
+        "DISPLAY": ":0", "XDG_RUNTIME_DIR": str(runtime),
+        "QT_QPA_PLATFORM": "xcb",
+    }
+    assert app_mod.select_quick_backend(xcb_env) is None
+    assert app_mod.apply_render_environment(xcb_env) is None
+    assert "QT_QUICK_BACKEND" not in xcb_env
+    assert probes and all(display == ":0" for display in probes)
+
+    # Live Wayland never probes X11 and preserves hardware RHI.
+    wayland_sock = runtime / "wayland-live"
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(wayland_sock))
+    listener.listen(64)
+    try:
+        monkeypatch.setattr(
+            app_mod, "_x11_extension_flags",
+            lambda _display: pytest.fail(
+                "X11 probe must not run when Wayland is selected"))
+        wayland_env = {
+            "DISPLAY": ":0", "XDG_RUNTIME_DIR": str(runtime),
+            "WAYLAND_DISPLAY": "wayland-live",
+            "QT_QPA_PLATFORM": "wayland;xcb",
+        }
+        assert app_mod.select_quick_backend(wayland_env) is None
+        assert app_mod.apply_render_environment(wayland_env) is None
+        assert wayland_env["QT_QPA_PLATFORM"] == "wayland;xcb"
+        assert "QT_QUICK_BACKEND" not in wayland_env
+    finally:
+        listener.close()
 
 
 @pytest.mark.skipif(shutil.which("Xvfb") is None,
@@ -1483,52 +1619,129 @@ def test_e2e_render_backend_virtual_x11_and_stale_wayland_selection(
 def test_e2e_xvfb_virtual_x11_detected_and_gui_launches_without_env_overrides(
         isolated_env, qapp):
     import crescent.ui.app as app_mod
+    from crescent.ipc import send_command
 
-    display_num = 90 + (os.getpid() % 500)
-    sock_file = Path(f"/tmp/.X11-unix/X{display_num}")
-    if sock_file.exists():
-        display_num += 1
-        sock_file = Path(f"/tmp/.X11-unix/X{display_num}")
+    display_file = isolated_env.tmp / "xvfb-display"
+    fd = os.open(str(display_file), os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
     xvfb = subprocess.Popen(
-        ["Xvfb", f":{display_num}", "-screen", "0", "1280x800x24"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ["Xvfb", "-displayfd", str(fd), "-screen", "0", "1280x800x24"],
+        pass_fds=(fd,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.close(fd)
     try:
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline and not sock_file.exists():
+        display_num = None
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            if xvfb.poll() is not None:
+                pytest.skip(f"Xvfb failed to start rc={xvfb.returncode}")
+            try:
+                raw_display = display_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                raw_display = ""
+            if raw_display.isdigit():
+                display_num = int(raw_display)
+                break
             time.sleep(0.05)
-        if not sock_file.exists():
-            pytest.skip("Xvfb failed to start")
-        time.sleep(0.1)
-        probe_env = {"DISPLAY": f":{display_num}",
-                     "XDG_RUNTIME_DIR": str(isolated_env.runtime)}
+        assert display_num is not None, "Xvfb did not report a display number"
+        probe_env = {
+            "DISPLAY": f":{display_num}",
+            "XDG_RUNTIME_DIR": str(isolated_env.runtime),
+        }
         assert app_mod._x11_display_is_software_only(probe_env) is True
-        # No explicit CRESCENT_RENDER_BACKEND/QT_QPA_PLATFORM=xcb override.
-        env = _subprocess_env(isolated_env, offscreen=False)
-        env["DISPLAY"] = f":{display_num}"
-        env["QT_QPA_PLATFORM"] = "wayland;xcb"
-        env.pop("WAYLAND_DISPLAY", None)
-        env.pop("CRESCENT_RENDER_BACKEND", None)
-        env.pop("QT_QUICK_BACKEND", None)
-        _write_cli_config(isolated_env)
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "crescent"], cwd=str(ROOT), env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        try:
-            time.sleep(2.0)
-            assert proc.poll() is None, (
-                f"GUI exited early rc={proc.returncode}: "
-                f"{proc.stderr.read() if proc.stderr else ''}")
-            proc.terminate()
-            out, err = proc.communicate(timeout=8)
-            assert proc.returncode == 0, (proc.returncode, out, err)
-            assert "Could not initialize GLX" not in err
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.communicate(timeout=3)
+
+        with tempfile.TemporaryDirectory(
+                prefix="crescent-rt-", dir="/tmp") as rt:
+            runtime = Path(rt)
+            runtime.chmod(0o700)
+            marker = isolated_env.tmp / "render-selected.json"
+            recorder = isolated_env.tmp / "gui_probe.py"
+            recorder.write_text(
+                "import json, os\n"
+                "import crescent.ui.app as app_mod\n"
+                "from crescent.__main__ import main\n"
+                "_orig = app_mod.apply_render_environment\n"
+                "def _wrapped(env=None, **kwargs):\n"
+                "    selected = _orig(env, **kwargs)\n"
+                f"    with open({str(marker)!r}, 'w', encoding='utf-8') as fh:\n"
+                "        json.dump({'selected': selected, "
+                "'qt_quick_backend': os.environ.get('QT_QUICK_BACKEND'), "
+                "'qpa': os.environ.get('QT_QPA_PLATFORM')}, fh)\n"
+                "    return selected\n"
+                "app_mod.apply_render_environment = _wrapped\n"
+                "raise SystemExit(main([]))\n",
+                encoding="utf-8")
+            env = _subprocess_env(isolated_env, offscreen=False)
+            env["XDG_RUNTIME_DIR"] = str(runtime)
+            env["DISPLAY"] = f":{display_num}"
+            env["QT_QPA_PLATFORM"] = "wayland;xcb"
+            for key in (
+                    "WAYLAND_DISPLAY", "CRESCENT_RENDER_BACKEND",
+                    "QT_QUICK_BACKEND", "LIBGL_ALWAYS_SOFTWARE",
+                    "CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE",
+                    "TF_BUILD", "JENKINS_URL", "CRESCENT_CI"):
+                assert key not in env, key
+            _write_cli_config(isolated_env)
+            proc = subprocess.Popen(
+                [sys.executable, str(recorder)], cwd=str(ROOT), env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 15.0
+                failure: tuple[int, str] | None = None
+                while time.monotonic() < deadline and not marker.is_file():
+                    if proc.poll() is not None:
+                        _remaining_out, remaining_err = proc.communicate(
+                            timeout=2)
+                        failure = (proc.returncode, remaining_err)
+                        break
+                    time.sleep(0.05)
+                if failure is not None:
+                    pytest.fail(
+                        f"GUI exited before render setup rc={failure[0]}: "
+                        f"{failure[1]}")
+                assert marker.is_file(), "GUI did not reach render setup"
+                selected = json.loads(marker.read_text(encoding="utf-8"))
+                assert selected["selected"] == "software", selected
+                assert selected["qt_quick_backend"] == "software", selected
+                assert selected["qpa"] == "xcb", selected
+
+                sock_path = runtime / f"crescent-{os.getuid()}.sock"
+                deadline = time.monotonic() + 15.0
+                ready = False
+                while time.monotonic() < deadline:
+                    if proc.poll() is not None:
+                        _remaining_out, remaining_err = proc.communicate(
+                            timeout=2)
+                        pytest.fail(
+                            "GUI exited before IPC ready "
+                            f"rc={proc.returncode}: {remaining_err}")
+                    if sock_path.exists():
+                        ok, detail = send_command(
+                            "ping", path=sock_path, timeout=0.4)
+                        if ok and detail == "pong":
+                            ready = True
+                            break
+                    time.sleep(0.05)
+                assert ready, "GUI did not become IPC-ready"
+
+                assert proc.poll() is None
+                proc.terminate()
+                out, err = proc.communicate(timeout=8)
+                assert proc.returncode == 0, (proc.returncode, out, err)
+                assert "Could not initialize GLX" not in err
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.communicate(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        try:
+                            proc.communicate(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            proc.wait(timeout=3)
     finally:
         xvfb.terminate()
         try:
             xvfb.wait(timeout=3)
-        except Exception:
+        except subprocess.TimeoutExpired:
             xvfb.kill()
+            xvfb.wait(timeout=3)
