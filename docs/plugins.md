@@ -1,7 +1,10 @@
-# Translator plugins
+# Translator plugins (0.2.0 plugin API)
 
 Crescent supports opt-in user translator plugins: single-file Python modules
-that register one or more translator providers for the translation chain.
+that register one or more translator providers for the translation chain. This
+is the release 0.2.0 API; see [install.md](install.md) for artifact options,
+[troubleshooting.md](troubleshooting.md) for diagnostics/privacy behavior, and
+[README.md](../README.md) for the project overview.
 
 Plugins are **disabled and never imported by default**. Crescent discovers
 plugin files and lists them in Settings → Translation → Translator plugins,
@@ -23,6 +26,11 @@ $XDG_CONFIG_HOME/crescent/plugins/<plugin-id>.py
   cannot contain `:`.
 * Files starting with `_` and non-`.py` files are ignored.
 * Files larger than 2 MiB are rejected.
+* A plugin may register at most 64 provider descriptors; duplicate descriptor
+  ids within one plugin are rejected.
+* The directory is resolved from the active `XDG_CONFIG_HOME` (default
+  `~/.config/crescent/plugins/`). The settings card shows the resolved path and
+  has a **Refresh** button for new or edited modules.
 
 ## Module contract
 
@@ -188,6 +196,35 @@ Translation, add the provider `plugin:echo_example:echo`, and save settings.
   same permissions as Crescent (including access to your config directory and
   network). Only enable plugins whose source you trust. Treat `plugins/` like
   executable configuration and keep it writable only by your user.
+
+## Python API summary
+
+The module `crescent.plugins` exposes the same discovery and resolution used
+by the GUI and worker threads:
+
+- `plugins_dir()` → `Path` of the config `plugins/` directory.
+- `discover_plugins(enabled_plugins=None)` / `list_plugins(...)` → JSON-safe
+  entries with `id`, `name`, `description`, `version`, `path`, `enabled`,
+  `status` (`disabled`/`ready`/`error`), `loaded`, `error`, `providers`, and
+  `translatorCount`. Disabled entries are static-AST only.
+- `plugin_snapshot(enabled_plugins=None)` → worker-safe snapshot with
+  `plugins`, `diagnostics`, `directory`, and normalized `enabled` ids.
+- `plugin_diagnostics(entries)` → actionable error lines for entries with
+  errors; `clear_cache()` invalidates the in-process load cache, and the
+  Refresh button re-scans files (changed files are reloaded by fingerprint).
+- `plugin_provider_type(plugin_id, descriptor_id="")` and
+  `parse_plugin_provider_type(provider_type)` → build/parse
+  `plugin:<plugin-id>[:<translator-id>]`.
+- `build_plugin_translator(instance, enabled_plugins=None)` → returns a
+  `PluginProviderTranslator` or a `PluginUnavailableTranslator` placeholder with
+  an actionable non-retryable error; never raises for plugin failures.
+- `Translator` contract types live in `crescent.translate.base`
+  (`Translator`, `TranslateResult`, `TranslateError`).
+
+`enabled_plugins` is normalized as an ordered, deduplicated list of ids;
+settings save persists it in `config.json`, save/revert/reset follow the normal
+settings draft semantics, and enabling a draft plugin validates it without
+applying it to the running chain until Save.
 
 ## Engine protocol (engine_stdio) note
 

@@ -1,11 +1,17 @@
-# Performance benchmarks, budgets, and soak testing
+# Performance benchmarks, budgets, and soak testing (0.2.0)
 
 Crescent ships a measurement harness (`scripts/benchmark.py`) and a long-running
 soak driver (`scripts/soak_test.py`) so performance regressions are visible and
 fail CI when they cross the budgets below. Both tools emit machine-readable JSON
-and use explicit exit codes.
+and use explicit exit codes. See [install.md](install.md) for packaging choices
+(Flatpak/Nix/Lite), [troubleshooting.md](troubleshooting.md) for diagnostics and
+runtime overrides, and [README.md](../README.md) for the feature overview.
+This file (`docs/performance.md`) is the canonical budget reference used by the
+scripts and CI.
 
-Run everything inside the dev shell from the repository root:
+Run everything inside the dev shell from the repository root (or use the
+wrapper `./scripts/benchmark.sh ARGS...`, which runs `scripts/benchmark.py` in
+the dev shell). `--help` on either script lists every flag:
 
 ```bash
 # Benchmark baselines / budgets (offline, no network)
@@ -28,18 +34,36 @@ nix develop -c .venv/bin/python -m pytest -m slow \
   tests/test_benchmark_script.py -q
 ```
 
+`scripts/benchmark.py` defaults to `--suite ocr,translate`; pass `--suite perf`
+for the offline `startup,latency,cache,ui` set, `--suite all` for every suite
+(including `ocr,pipeline,translate`), `--suite startup,latency,cache,ui` for an
+explicit subset, `--no-translate` to keep OCR/Translate offline, `--download`
+to fetch missing OCR presets once, and `--models`/`--sets`/`--styles`/`--runs`
+to narrow the OCR matrix. `--startup-runs`, `--cache-entries`, `--cache-hits`,
+and `--ui-runs` control per-suite repetitions. Exit code is 0 unless the harness
+fails or `--check-budgets` (`--enforce-budgets`) is set and a measured metric
+exceeds a budget; a bad model or failing provider is data, not an error.
+`scripts/soak_test.py` supports `--duration`, `--cycles`, `--warmup`,
+`--sample-every`, `--short`, `--keep-temp`, `--json` (`-` for stdout),
+`--check-budgets`/`--no-check-budgets`, and budget overrides
+(`--budget KEY=VALUE`, `--rss-budget-mb`, `--fd-budget`, `--thread-budget`).
+
 Suites:
 
 * `startup` — cold subprocess UI smoke, controller init, module import,
   config/profile load.
 * `latency` — capture-to-OCR and per-stage latency on 720p VN frames, legacy
-  full-frame PNG capture vs raw-frame capture, and static-scene tick CPU.
-* `cache` — translation-cache put, memory hit, SQLite disk hit, miss latency.
+  full-frame PNG capture vs raw-frame capture (new BGRx path), and static-scene
+  tick CPU (portal signature + FrameGate at the analysis cadence).
+* `cache` — translation-cache put, memory hit, SQLite disk hit, miss latency
+  (schema v2 keys, WAL).
 * `ui` — history add/update, overlay payload update, provider status, stats
   record, and page-switch interaction latency.
-* `ocr`, `pipeline`, `translate` — the existing accuracy/throughput suites.
+* `ocr`, `pipeline`, `translate` — the existing accuracy/throughput suites
+  (default `--suite` is `ocr,translate`).
 * `perf` is shorthand for `startup,latency,cache,ui`; `all` also includes the
-  existing OCR/pipeline/translate suites.
+  existing OCR/pipeline/translate suites. The opt-in CI slow job runs
+  `tests/test_benchmark_script.py` on schedule/manual dispatch.
 
 ## Pass/fail budgets
 
