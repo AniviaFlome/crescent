@@ -32,17 +32,10 @@ and benchmarked performance.
 - **Release automation**: GitHub Actions runs the lint/test release gate, then
   builds, smoke-tests (`--smoke`), and SHA256-checksums
   `Crescent-x86_64.flatpak` and publishes it with its checksum file.
-- **Release documentation**: new `docs/install.md` (capability matrix, install
-  and build commands, CLI reference, screenshots), `docs/wayland.md`
-  (compositor guide, capture/overlay/hotkeys), `docs/hooks.md` (guided setup and
-  Flatpak host helper), `docs/offline.md` (Argos/JMdict/Yomitan/Piper/OCR/TTS),
-  `docs/troubleshooting.md` (diagnostics, privacy/network behavior, local data),
-  `docs/screenshots/` (current offscreen renders), and updated
-  `README.md`/`CHANGELOG.md`/`docs/plugins.md`/`docs/performance.md`.
-- **Release verification**: `docs/release-0.2.0.md` records 0.2.0
-  version/metadata alignment, fast-suite/ruff/QML-smoke/Nix checks,
-  benchmark/soak budget reports, release workflow dry-run, regression fixes, and
-  environment-limited Flatpak validation notes.
+- **Release verification**: 0.2.0 version/metadata alignment,
+  fast-suite/ruff/QML-smoke/Nix checks, benchmark/soak budget reports,
+  release workflow dry-run, regression fixes, and environment-limited Flatpak
+  validation notes.
 
 **Observability and release guardrails**
 - Rotating structured file logs in new `logging_setup.py` under
@@ -105,7 +98,7 @@ and benchmarked performance.
   packages off the GUI thread with progress/cancel/error reporting, actionable
   missing-dependency message, `argos` pip extra, Nix `#with-argos`/`#full`, and
   Argos provider UI integration.
-- Opt-in **translator plugin API** (`crescent.plugins`, `docs/plugins.md`):
+- Opt-in **translator plugin API** (`crescent.plugins`):
   static AST discovery of `<config>/plugins/*.py`, documented `register()` /
   `Translator` contract, explicit `enabled_plugins` opt-in (default empty;
   never imported while disabled), provider type
@@ -198,10 +191,11 @@ and benchmarked performance.
   machine-readable budget reports; added `scripts/soak_test.py` long-running
   capture/translate/history/overlay/config cycle driver with `--short`,
   `--json`, warmup/baseline growth thresholds, and exit-code budget failures.
-- New `docs/performance.md` documents concrete pass/fail budgets (startup target
-  ≤ 5 s, static-scene CPU ≤ 5%, capture-to-OCR latency, cache/UI latency,
-  1-hour RSS ≤ 64 MiB / FD ≤ 8 / thread ≤ 2 growth), measured before/after
-  baselines, and JSON result schemas; CI adds an opt-in slow benchmark job.
+- Concrete pass/fail budgets are enforced by `scripts/benchmark.py` and
+  `scripts/soak_test.py` (startup target ≤ 5 s, static-scene CPU ≤ 5%,
+  capture-to-OCR latency, cache/UI latency, 1-hour RSS ≤ 64 MiB / FD ≤ 8 /
+  thread ≤ 2 growth), with measured before/after baselines and JSON result
+  schemas; CI adds an opt-in slow benchmark job.
 
 ### Changed
 - Default new-install OCR trigger mode remains `analysis`; legacy `periodic` /

@@ -32,7 +32,7 @@ Suites:
 * ui: history/model/overlay/stats/page-switch interaction latency.
 
 The JSON report always includes ``budgets`` (pass/fail against
-``DEFAULT_BUDGETS`` documented in docs/performance.md). Exit code is 0 unless
+``DEFAULT_BUDGETS`` defined below). Exit code is 0 unless
 the harness fails or ``--check-budgets`` is set and a measured metric exceeds
 its budget; a bad model or a failing provider is data, not an error.
 """
@@ -79,7 +79,7 @@ from tests.vn_frames import (
 
 VALID_SUITES = ("ocr", "pipeline", "translate", "startup", "latency", "cache", "ui")
 
-# Concrete pass/fail thresholds; keep in sync with docs/performance.md.
+# Concrete pass/fail thresholds.
 DEFAULT_BUDGETS: dict[str, float] = {
     "startup.import_ms": 3000.0,
     "startup.config_load_ms": 200.0,

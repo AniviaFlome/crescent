@@ -218,7 +218,7 @@ AppScrollView {
             Text {
                 visible: App.plugins.length === 0 && !App.pluginsBusy
                 Layout.fillWidth: true
-                text: qsTr("No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract.")
+                text: qsTr("No Python plugins installed. Add a module with register() and a Translator to the plugins folder.")
                 color: Colors.colors.textMuted
                 font.family: Colors.fontFamily
                 font.pixelSize: Colors.metrics.fontCaption

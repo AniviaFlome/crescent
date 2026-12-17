@@ -114,7 +114,6 @@ py.buildPythonApplication (finalAttrs: {
       ../csrc/crescent_hook_preload.c
       ../csrc/crescent_lunabridge.c
       ../assets
-      ../docs
       ../nix
       ../tests
       ../packaging

@@ -6212,8 +6212,8 @@ Click to copy</translation>
         <translation>No Argos language pairs installed yet. Pick a source and target language and install a pair.</translation>
     </message>
     <message>
-        <source>No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract.</source>
-        <translation>No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract.</translation>
+        <source>No Python plugins installed. Add a module with register() and a Translator to the plugins folder.</source>
+        <translation>No Python plugins installed. Add a module with register() and a Translator to the plugins folder.</translation>
     </message>
     <message>
         <source>No provider instances configured. Add one below before saving.</source>

@@ -6205,8 +6205,8 @@ Click to copy</source>
         <translation>Henüz Argos dil çifti yüklü değil. Bir kaynak ve hedef dil seçip bir çift yükleyin.</translation>
     </message>
     <message>
-        <source>No Python plugins installed. Add a module to the plugins folder and see docs/plugins.md for the register() / Translator contract.</source>
-        <translation>Python eklentisi yüklü değil. Eklentiler klasörüne bir modül ekleyin ve register() / Translator sözleşmesi için docs/plugins.md dosyasına bakın.</translation>
+        <source>No Python plugins installed. Add a module with register() and a Translator to the plugins folder.</source>
+        <translation>Python eklentisi yüklü değil. Eklentiler klasörüne register() ve Translator içeren bir modül ekleyin.</translation>
     </message>
     <message>
         <source>No provider instances configured. Add one below before saving.</source>

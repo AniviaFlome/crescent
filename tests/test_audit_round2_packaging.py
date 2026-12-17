@@ -15,7 +15,6 @@ CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 FLATPAK_MANIFEST = (
     ROOT / "packaging" / "flatpak" / "io.github.aniviaflome.Crescent.yml"
 )
-INSTALL_DOC = ROOT / "docs" / "install.md"
 
 
 def _read(path: Path) -> str:
@@ -119,12 +118,6 @@ def test_build_translations_script_propagates_real_compile_errors(tmp_path):
         env=env,
     )
     assert result.returncode != 0
-
-
-def test_install_docs_ruff_command_uses_venv_binary():
-    text = _read(INSTALL_DOC)
-    assert "nix develop -c .venv/bin/ruff check src tests scripts" in text
-    assert "nix develop -c ruff check src tests scripts" not in text
 
 
 def test_ci_workflow_has_read_only_top_level_permissions():

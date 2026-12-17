@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# Keep in sync with docs/performance.md.
+# Concrete pass/fail thresholds.
 DEFAULT_BUDGETS: dict[str, float] = {
     "rss_growth_mb": 64.0,
     "fd_growth": 8.0,
