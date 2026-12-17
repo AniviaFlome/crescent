@@ -97,7 +97,9 @@ jobs:
       - name: Install Flatpak build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          # Keep recommends: Ubuntu's flatpak-builder needs them for the
+          # appstreamcli compose step in cleanup.
+          sudo apt-get install -y \
             flatpak \
             flatpak-builder \
             elfutils \
