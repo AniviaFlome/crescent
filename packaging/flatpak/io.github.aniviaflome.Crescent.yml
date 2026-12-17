@@ -38,6 +38,12 @@ sdk: org.gnome.Sdk
 command: crescent
 separate-locales: false
 
+build-options:
+  # Module build-commands install Python wheels from PyPI; the flatpak-builder
+  # sandbox has no network access unless explicitly shared.
+  build-args:
+    - --share=network
+
 finish-args:
   # OCR-first capture/overlay and online translation/API access.
   - --share=ipc
