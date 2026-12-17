@@ -238,11 +238,6 @@ def test_packaging_bundles_bridge_and_environment():
     assert "lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix" in flake
     assert "inherit buildId lunabridge onnxruntimeGpu;" in flake
     assert "lunabridge = final.crescent-lunabridge;" in flake
-    appimage = (root / "scripts" / "build-appimage.sh").read_text(encoding="utf-8")
-    assert "crescent-lunabridge32.exe" in appimage
-    assert "crescent-lunabridge64.exe" in appimage
-    assert "i686-w64-mingw32-gcc" in appimage
-    assert "CRESCENT_LUNABRIDGE_DIR" in appimage
     qml_dir = root / "src" / "crescent" / "ui" / "qml"
     qml = "\n".join(
         path.read_text(encoding="utf-8")

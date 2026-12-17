@@ -17,9 +17,8 @@ file with rotated backups.
 ## Common issues
 
 - **No capture or portal:** check portal status with `--help-engines`;
-  restart xdg-desktop-portal. Flatpak needs
-  `org.gnome.Platform//48` and PipeWire access. Lite has no portal capture and
-  uses X11 mss or wlroots grim/slurp. See [wayland.md](wayland.md).
+  restart xdg-desktop-portal. Flatpak needs `org.gnome.Platform//48` and
+  PipeWire access. See [wayland.md](wayland.md).
 - **Restore picker repeats:** delete
   `$XDG_CONFIG_HOME/crescent/portal_restore_tokens.json` or re-pin the source.
 - **Old region pixels:** re-pick the region after switching monitors or capture
@@ -30,7 +29,7 @@ file with rotated backups.
   issues.
 - **Hotkey or overlay failure:** install the desktop entry for portal
   shortcuts; bind `crescent --trigger` through your compositor instead. GNOME
-  and Lite use the Qt overlay. See [wayland.md](wayland.md).
+  uses the Qt overlay. See [wayland.md](wayland.md).
 - **RapidOCR missing or wrong model:** install `rapidocr-onnxruntime`,
   `onnxruntime`, and `opencv-python-headless` in Python 3.11 or 3.12. Choose
   `english`, `v5`, `v6-small`, `v6-medium`, `korean`, or `bundled` in OCR

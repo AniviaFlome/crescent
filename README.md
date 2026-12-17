@@ -1,11 +1,7 @@
 # Crescent
 
-[![CI](https://github.com/AniviaFlome/crescent/actions/workflows/ci.yml/badge.svg)](https://github.com/AniviaFlome/crescent/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/AniviaFlome/crescent)](https://github.com/AniviaFlome/crescent/releases)
-[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-
-Linux-native, OCR-first game translator for Steam Proton, Wine, emulators, and
-native Linux games on Wayland and X11.
+Linux-native, Game translator for Steam Proton, and
+native Linux games.
 
 ![Crescent Console](docs/screenshots/console.png)
 
@@ -29,19 +25,6 @@ nix profile install github:AniviaFlome/crescent
 
 Variants: `#with-cuda`, `#with-manga`, `#with-tesseract`, `#with-hook`,
 `#with-argos`, `#with-dict`, `#with-tts`, and `#full`.
-
-### Crescent Lite AppImage
-
-Download `Crescent-Lite-x86_64.AppImage` from [Releases](https://github.com/AniviaFlome/crescent/releases), then run:
-
-```bash
-chmod +x Crescent-Lite-x86_64.AppImage
-./Crescent-Lite-x86_64.AppImage
-```
-
-> **Crescent Lite limits:** X11/grim/wlroots only. There is **no xdg-desktop-portal**
-> capture and **no GTK layer-shell** overlay. The bundle is CPU-only and omits
-> CUDA, MangaOCR, Argos, fugashi, and edge-tts by default.
 
 ### From source
 

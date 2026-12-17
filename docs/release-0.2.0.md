@@ -2,9 +2,8 @@
 
 Release verification covered the fast pytest suite, ruff, QML smoke, CLI
 smoke, Nix flake evaluation, Nix package and sandbox checks, benchmark budgets,
-short soak, release workflow YAML, Flatpak manifest validation, and AppImage
-script checks.
+short soak, release workflow YAML, and Flatpak manifest validation.
 
-Flatpak bundle and AppImage builds were not run where the required tools or
-GNOME runtime were unavailable. User-facing changes are listed in
+The Flatpak bundle build was not run where the required tools or GNOME runtime
+were unavailable. User-facing changes are listed in
 [CHANGELOG.md](../CHANGELOG.md).

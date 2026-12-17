@@ -70,9 +70,11 @@ def test_packaging_installs_metadata_assets():
     pkg = (ROOT / "nix" / "package.nix").read_text(encoding="utf-8")
     assert "assets/crescent.desktop" in pkg
     assert f"{APP_ID}.metainfo.xml" in pkg
-    appimage = (ROOT / "scripts" / "build-appimage.sh").read_text(encoding="utf-8")
-    assert "assets/crescent.desktop" in appimage
-    assert f"{APP_ID}.metainfo.xml" in appimage
+    manifest = (
+        ROOT / "packaging" / "flatpak" / f"{APP_ID}.yml"
+    ).read_text(encoding="utf-8")
+    assert "assets/crescent.desktop" in manifest
+    assert f"{APP_ID}.metainfo.xml" in manifest
 
 
 def _prepare_home(monkeypatch, tmp_path, *, xdg_data_dirs=""):

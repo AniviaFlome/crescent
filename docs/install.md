@@ -1,21 +1,21 @@
 # Installing Crescent
 
-Crescent runs on Wayland and X11 as a Flatpak, Nix package, AppImage, or Python
+Crescent runs on Wayland and X11 as a Flatpak, Nix package, or Python
 source install.
 
 ## Capability matrix
 
-| Capability | Flatpak flagship | Nix full | Crescent Lite AppImage |
-| --- | --- | --- | --- |
-| Wayland capture | Yes: xdg-desktop-portal ScreenCast + PipeWire, Screenshot fallback | Portal + PipeWire, grim/slurp, X11 mss | no xdg-desktop-portal capture; X11 mss or wlroots grim/slurp |
-| Overlay | GTK3 + gtk-layer-shell, Qt fallback | GTK3 + gtk-layer-shell, Qt fallback | no GTK layer-shell; frameless Qt overlay |
-| OCR | RapidOCR CPU | RapidOCR CPU; CUDA via `#with-cuda` | RapidOCR CPU |
-| Optional OCR | Rebuild only | `#with-manga`, `#with-tesseract` | `WITH_MANGA=1` at build time |
-| Translation | Online, Ollama, OpenAI-compatible, LibreTranslate | Adds Argos via `#with-argos` | Adds Argos via `WITH_ARGOS=1` |
-| Dictionary | JMdict/EDICT, Yomitan, Jisho | Adds fugashi tokenizer via `#with-dict` | Adds fugashi via `WITH_DICT=1` |
-| TTS | Online edge-tts optional | espeak-ng, speech-dispatcher, Piper; edge-tts via `#with-tts` | Host engines; edge-tts via `WITH_TTS=1` |
-| Hooks | Preload + LunaBridge; sandbox uses host helper | Preload + LunaBridge; Frida via `#with-hook` | Preload + LunaBridge; no Frida |
-| Architecture | x86_64 | x86_64-linux, aarch64-linux | x86_64 |
+| Capability | Flatpak flagship | Nix full |
+| --- | --- | --- |
+| Wayland capture | Yes: xdg-desktop-portal ScreenCast + PipeWire, Screenshot fallback | Portal + PipeWire, grim/slurp, X11 mss |
+| Overlay | GTK3 + gtk-layer-shell, Qt fallback | GTK3 + gtk-layer-shell, Qt fallback |
+| OCR | RapidOCR CPU | RapidOCR CPU; CUDA via `#with-cuda` |
+| Optional OCR | Rebuild only | `#with-manga`, `#with-tesseract` |
+| Translation | Online, Ollama, OpenAI-compatible, LibreTranslate | Adds Argos via `#with-argos` |
+| Dictionary | JMdict/EDICT, Yomitan, Jisho | Adds fugashi tokenizer via `#with-dict` |
+| TTS | Online edge-tts optional | espeak-ng, speech-dispatcher, Piper; edge-tts via `#with-tts` |
+| Hooks | Preload + LunaBridge; sandbox uses host helper | Preload + LunaBridge; Frida via `#with-hook` |
+| Architecture | x86_64 | x86_64-linux, aarch64-linux |
 
 ## Flatpak
 
@@ -57,26 +57,6 @@ nix build .#checks.x86_64-linux.default
 ```
 
 Add new files with `git add` before building; flakes ignore untracked files.
-
-## Crescent Lite AppImage
-
-Download `Crescent-Lite-x86_64.AppImage`, verify `SHA256SUMS.txt`, and run:
-
-```bash
-sha256sum -c SHA256SUMS.txt
-chmod +x Crescent-Lite-x86_64.AppImage
-./Crescent-Lite-x86_64.AppImage
-```
-
-Build inside `nix develop` with `linuxdeploy` and
-`linuxdeploy-plugin-appimage` on `PATH`:
-
-```bash
-bash scripts/build-appimage.sh
-```
-
-Build options: `WITH_MANGA=1`, `WITH_ARGOS=1`, `WITH_DICT=1`, `WITH_TTS=1`,
-`SKIP_PIP=1`, and `CRESCENT_LUNABRIDGE_DIR`.
 
 ## From source
 
@@ -152,6 +132,5 @@ Afterward:
 
 Related scripts: `scripts/run.sh`, `scripts/build.sh`,
 `scripts/build-translations.sh`, `scripts/benchmark.py`,
-`scripts/soak_test.py`, `scripts/build-flatpak.sh`, and
-`scripts/build-appimage.sh`. See [troubleshooting.md](troubleshooting.md) for
-diagnostics and privacy details.
+`scripts/soak_test.py`, and `scripts/build-flatpak.sh`. See
+[troubleshooting.md](troubleshooting.md) for diagnostics and privacy details.

@@ -7,32 +7,15 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
-BUILD_APPIMAGE = ROOT / "scripts" / "build-appimage.sh"
 FLATPAK_MANIFEST = (
     ROOT / "packaging" / "flatpak" / "io.github.aniviaflome.Crescent.yml"
 )
 INSTALL_DOC = ROOT / "docs" / "install.md"
-
-LINUXDEPLOY_URL = (
-    "https://github.com/linuxdeploy/linuxdeploy/releases/download/"
-    "1-alpha-20251107-1/linuxdeploy-x86_64.AppImage"
-)
-LINUXDEPLOY_PLUGIN_URL = (
-    "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/"
-    "download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage"
-)
-LINUXDEPLOY_SHA256 = (
-    "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d"
-)
-LINUXDEPLOY_PLUGIN_SHA256 = (
-    "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3"
-)
 
 
 def _read(path: Path) -> str:
@@ -53,21 +36,12 @@ def _effective_permissions(workflow: dict, job: dict) -> dict[str, str]:
     return {str(key): str(value) for key, value in perms.items()}
 
 
-def _linuxdeploy_install_run() -> str:
-    steps = _workflow()["jobs"]["build-appimage"]["steps"]
-    for step in steps:
-        run = str(step.get("run") or "")
-        if "linuxdeploy-x86_64.AppImage" in run and "curl" in run:
-            return run
-    raise AssertionError("build-appimage has no linuxdeploy download step")
-
-
 def test_release_workflow_build_jobs_read_only_publish_write():
     workflow = _workflow()
     assert workflow.get("permissions") == {"contents": "read"}
     jobs = workflow["jobs"]
 
-    for job_name in ("build-appimage", "build-flatpak"):
+    for job_name in ("release-gate", "build-flatpak"):
         perms = _effective_permissions(workflow, jobs[job_name])
         assert perms == {"contents": "read"}, job_name
         assert "write" not in perms.values(), job_name
@@ -86,7 +60,7 @@ def test_release_workflow_build_jobs_read_only_publish_write():
 
 def test_release_workflow_build_jobs_do_not_persist_checkout_credentials():
     jobs = _workflow()["jobs"]
-    for job_name in ("build-appimage", "build-flatpak"):
+    for job_name in ("release-gate", "build-flatpak"):
         checkouts = [
             step
             for step in jobs[job_name].get("steps") or []
@@ -97,31 +71,15 @@ def test_release_workflow_build_jobs_do_not_persist_checkout_credentials():
             assert step.get("with", {}).get("persist-credentials") is False, job_name
 
 
-def test_release_workflow_pins_and_verifies_linuxdeploy_downloads():
+def test_release_workflow_has_no_linuxdeploy_downloads():
     raw = _read(RELEASE_WORKFLOW)
+    assert "linuxdeploy" not in raw
     assert "/continuous/" not in raw
     assert "releases/download/continuous" not in raw
 
-    run = _linuxdeploy_install_run()
-    assert LINUXDEPLOY_URL in run
-    assert LINUXDEPLOY_PLUGIN_URL in run
-    assert LINUXDEPLOY_SHA256 in run
-    assert LINUXDEPLOY_PLUGIN_SHA256 in run
-    assert "curl -fSL" in run
-    assert "sha256sum -c" in run
-    for url in (LINUXDEPLOY_URL, LINUXDEPLOY_PLUGIN_URL):
-        assert "releases/download/continuous" not in url
-        assert run.index(url) < run.index("sha256sum -c")
-    assert run.index("sha256sum -c") < run.index("chmod +x")
 
-
-@pytest.mark.parametrize(
-    "path",
-    [BUILD_APPIMAGE, FLATPAK_MANIFEST],
-    ids=["appimage-script", "flatpak-manifest"],
-)
-def test_packaging_builds_do_not_swallow_translation_compile_failures(path):
-    text = _read(path)
+def test_packaging_builds_do_not_swallow_translation_compile_failures():
+    text = _read(FLATPAK_MANIFEST)
     assert re.search(r"build-translations\.sh\s*\|\|\s*true", text) is None
     assert "bash scripts/build-translations.sh" in text
 

@@ -302,8 +302,6 @@ def test_translation_catalogs_compiled_and_packaged():
     assert "qt6.qttools" in package_nix
     assert "scripts/build-translations.sh" in package_nix
     assert "preBuild" in package_nix
-    appimage = (ROOT / "scripts" / "build-appimage.sh").read_text(encoding="utf-8")
-    assert "build-translations.sh" in appimage
 
 
 def test_build_translations_script_compiles_and_has_missing_tool_fallback(tmp_path):

@@ -23,7 +23,7 @@ body:
     attributes:
       label: Install method
       options:
-        - AppImage
+        - Flatpak
         - Nix flake
         - From source
     validations:

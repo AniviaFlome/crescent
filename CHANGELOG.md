@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.0] - 2026-12-16
 
 The "Linux LunaTranslator alternative" release: flagship Flatpak, full Nix
-variants, portable Crescent Lite AppImage, offline models/dictionaries, plugin
-API, accessibility/localization, and benchmarked performance.
+variants, offline models/dictionaries, plugin API, accessibility/localization,
+and benchmarked performance.
 
 ### Added
 
@@ -29,15 +29,9 @@ API, accessibility/localization, and benchmarked performance.
   `#with-manga`, `#with-tesseract`, `#with-hook` (Frida), `#with-argos`,
   `#with-dict`, `#with-tts`, and `#full`; `scripts/build.sh` supports variant
   names and core/job caps; `scripts/run.sh` remains the dev-shell launcher.
-- **Crescent Lite AppImage** (`scripts/build-appimage.sh`): explicitly named
-  `Crescent-Lite-x86_64.AppImage` artifact with Lite desktop identity/limits
-  (X11/grim/wlroots-only, no portal/PipeWire capture or GTK layer-shell),
-  bundled lunabridge and preload hook, CPU RapidOCR, translations, and optional
-  `WITH_MANGA`/`WITH_ARGOS`/`WITH_DICT`/`WITH_TTS` build flags.
-- **Release automation**: GitHub Actions builds, smoke-tests (`--version`,
-  `--help-engines`, `--ui-smoke`), and SHA256-checksums both
-  `Crescent-x86_64.flatpak` and `Crescent-Lite-x86_64.AppImage`, then publishes
-  them with combined checksum files.
+- **Release automation**: GitHub Actions runs the lint/test release gate, then
+  builds, smoke-tests (`--smoke`), and SHA256-checksums
+  `Crescent-x86_64.flatpak` and publishes it with its checksum file.
 - **Release documentation**: new `docs/install.md` (capability matrix, install
   and build commands, CLI reference, screenshots), `docs/wayland.md`
   (compositor guide, capture/overlay/hotkeys), `docs/hooks.md` (guided setup and
@@ -48,7 +42,7 @@ API, accessibility/localization, and benchmarked performance.
 - **Release verification**: `docs/release-0.2.0.md` records 0.2.0
   version/metadata alignment, fast-suite/ruff/QML-smoke/Nix checks,
   benchmark/soak budget reports, release workflow dry-run, regression fixes, and
-  environment-limited Flatpak/AppImage validation notes.
+  environment-limited Flatpak validation notes.
 
 **Observability and release guardrails**
 - Rotating structured file logs in new `logging_setup.py` under
@@ -63,9 +57,9 @@ API, accessibility/localization, and benchmarked performance.
   or stale sockets are handled safely and startup races hand off cleanly.
 - AppStream metadata (`assets/io.github.aniviaflome.Crescent.metainfo.xml`) and
   shared desktop entry (`assets/crescent.desktop`) with `CaptureOnce` /
-  `ToggleOverlay` actions, installed by Nix, Flatpak, and the Lite AppImage;
-  package-installed entries are not shadowed by user files and foreign user
-  entries are never clobbered.
+  `ToggleOverlay` actions, installed by Nix and Flatpak; package-installed
+  entries are not shadowed by user files and foreign user entries are never
+  clobbered.
 - Fast/slow test split with `slow` and `benchmark` pytest markers and default
   `-m "not slow and not benchmark"`; CI expanded with ruff, Python 3.11/3.12
   matrix, opt-in slow benchmark job, and Nix flake check job.
@@ -134,8 +128,8 @@ API, accessibility/localization, and benchmarked performance.
   one-shot OCR for temporary screen rectangles and dropped/opened image files
   (PNG/JPEG/WebP/BMP/TIFF/GIF with 32 MiB / 40 MP safety limits) through the
   shared pipeline without overwriting the active profile region.
-- Hook engine provisioning: bundled `crescent-lunabridge32/64.exe` in Nix,
-  Flatpak, and Lite; guided setup/validation (`hook/setup.py`) reports exact
+- Hook engine provisioning: bundled `crescent-lunabridge32/64.exe` in Nix and
+  Flatpak; guided setup/validation (`hook/setup.py`) reports exact
   missing files and PE bitness/arch mismatches for LunaHook/Textractor layouts,
   Profiles hook card with Revalidate/Install bundled bridge/sandbox guidance,
   Flatpak host helper/host-fallback detection, and profile auto-switch when a
@@ -185,7 +179,7 @@ API, accessibility/localization, and benchmarked performance.
   locale preference, `QTranslator` loading with fail-soft English fallback,
   Python `tr()` and QML `qsTr()` conversion across the UI, new
   `scripts/build-translations.sh` compiling `.ts` to `.qm`, English source and
-  Turkish pilot catalogs packaged in Nix/Flatpak/Lite.
+  Turkish pilot catalogs packaged in Nix and Flatpak.
 
 **Performance, benchmarks, and soak testing**
 - Raw-frame capture path: portal BGRx/ndarray frames flow through capture,
@@ -222,9 +216,6 @@ API, accessibility/localization, and benchmarked performance.
 - The worker reuses the pipeline when OCR/chain configuration keys are
   unchanged instead of rebuilding and re-warming engines on every apply, and GUI
   updates no longer block on overlay acknowledgements or synchronous probes.
-- The Lite AppImage desktop entry/metadata now identify **Crescent Lite** and
-  state its X11/grim/wlroots limits; the installed shared entry keeps the
-  `io.github.aniviaflome.Crescent` app id for portals and global shortcuts.
 - `--help-engines` now also reports Argos, dictionary/tokenizer, hook setup,
   and Flatpak sandbox host-helper/Nix fallback status; `--launch-hook` wakes a
   running GUI listener first.
@@ -253,9 +244,7 @@ API, accessibility/localization, and benchmarked performance.
 - Auto language detection no longer mislabels ambiguous Latin-script text as
   English; it falls back to the configured source language and chooses OCR
   recognition models by script/source language.
-- The Lite AppImage explicitly strips leaked portal/GTK/PyGObject bindings and
-  desktop identity ambiguity, and release smoke tests verify the Lite artifact
-  and Flatpak bundle before publishing checksums.
+- Release smoke tests verify the Flatpak bundle before publishing checksums.
 - QML/layout regressions across minimum/default/viewport sizes, tab/nav focus,
   duplicate shortcut warnings, and settings reset/discard flows are covered by
   the expanded offscreen smoke/accessibility/golden tests.
@@ -297,14 +286,14 @@ Initial public release of Crescent — a Linux-native, OCR-first game translator
   - Opt-in translation context history, glossary/presets, and encrypted API keys at rest.
 - **Overlay**:
   - Wayland GTK3 + `gtk-layer-shell` click-through overlay (renders above fullscreen games without compositor config).
-  - Frameless always-on-top Qt overlay fallback for X11 and AppImage environments.
+  - Frameless always-on-top Qt overlay fallback for X11 environments.
 - **Text Hooking**:
   - Multi-thread hook workbench with H/R/E code parser.
   - Backends for Wine/Proton (`LunaHook` / `TextractorCLI` via `crescent-lunabridge`), native Linux `LD_PRELOAD` (`--launch-hook`), Frida, Chrome DevTools Protocol (CDP), `/proc/PID/mem`, continuous clipboard watch, and WebSocket texthookers.
 - **UI & CLI**:
   - Dense Qt Quick/QML operator console with bundled fonts (Inter, JetBrains Mono, Space Grotesk), Graphite default theme + Catppuccin flavors, system tray minimize/close-to-tray, command palette (`Ctrl+K`), Profiles, History (CSV/JSON/SRT/TXT export), Settings, and Diagnostics.
   - Headless & compositor-bind CLI commands (`--ocr-once`, `--trigger`, `--toggle-pause`, `--toggle-overlay`, `--help-engines`, `--ui-smoke`, `--engine-stdio`).
-  - Packaging via Nix Flake (`packages.default`, `packages.with-manga`, `packages.lunabridge`) and lean CPU-only `x86_64` AppImage.
+  - Packaging via Nix Flake (`packages.default`, `packages.with-manga`, `packages.lunabridge`).
 
 [0.2.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.2.0
 [0.1.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.1.0

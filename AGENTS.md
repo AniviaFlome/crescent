@@ -39,11 +39,7 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 - The sandbox (nixpkgs-stable PySide6 6.11) is stricter than the dev shell (6.12): test code that rapidly creates/destroys full `AppController`s can corrupt Qt timer state locally-benignly and segfault the *next* QML test in the sandbox. Prefer stub QObjects for protocol/fake-driven tests (see `tests/test_engine_stdio.py`); churn real controllers only where the controller itself is the subject.
 - Tests use `XDG_CONFIG_HOME` monkeypatched to tmp (see `tests/test_controller.py`); `tests/conftest.py` provides the single session `qapp` fixture.
 
-## AppImage (`scripts/build-appimage.sh`)
+## Packaging notes
 
-- Builds the Crescent Lite artifact (X11/grim/wlroots-only; no portal capture or GTK layer-shell, bundles lunabridge). Needs `linuxdeploy` + `linuxdeploy-plugin-appimage` on PATH (currently in `/tmp`): `PATH=/tmp:$PATH SKIP_PIP=1 nix develop -c bash scripts/build-appimage.sh`. Output is collected to `dist/Crescent-Lite-x86_64.AppImage`.
-- QML is intentionally kept (QtQuick core + Controls.Basic + Effects + `renderers` plugin); everything else stays pruned. If linuxdeploy fails on a missing `libQt6*.so.6`, check whether the matching `PySide6/Qt*.abi3.so` binding still exists in the AppDir — stale AppDirs from before the QML pivot lack `QtQml/QtQuick/QtQuickControls2` bindings (restore from `.venv/.../PySide6/`).
-- `rapidocr-onnxruntime` drags in GUI `opencv-python` (Qt5 deps); the script force-reinstalls `opencv-python-headless` after pip install. Keep that line.
-- `flake.nix` `appimageLibs` feeds linuxdeploy's `LD_LIBRARY_PATH`. New "Could not find dependency" failures mean a package is missing there (previously: krb5, brotli tree, harfbuzz, libpng, wayland, vulkan-loader).
 - `lib.makeSearchPath` resolves `gst_all_1.gstreamer` to its **`-bin` output (no typelibs)** — always pin GStreamer packages to `.out` in `GI_TYPELIB_PATH` / `GST_PLUGIN_SYSTEM_PATH` / `LD_LIBRARY_PATH` entries.
 - The wrapper sets `FONTCONFIG_FILE` to a generated conf (nix `conf.d` + host font dirs). Never point fontconfig back at host `/etc/fonts/conf.d` — its newer syntax spams warnings on every launch.

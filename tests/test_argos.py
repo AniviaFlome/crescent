@@ -733,7 +733,7 @@ def test_controller_argos_missing_dependency_install_degrades_through_worker(
 # Packaging metadata and QML wiring presence
 # ---------------------------------------------------------------------------
 
-def test_argos_packaging_extras_nix_and_appimage_opt_in():
+def test_argos_packaging_extras_and_nix_opt_in():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     deps = pyproject["project"]["dependencies"]
     extras = pyproject["project"]["optional-dependencies"]
@@ -749,10 +749,6 @@ def test_argos_packaging_extras_nix_and_appimage_opt_in():
     flake = (ROOT / "flake.nix").read_text(encoding="utf-8")
     assert "with-argos = crescent.override { withArgos = true; };" in flake
     assert "withArgos = true;" in flake
-
-    appimage = (ROOT / "scripts" / "build-appimage.sh").read_text(encoding="utf-8")
-    assert "WITH_ARGOS" in appimage
-    assert "argostranslate>=1.9" in appimage
 
 
 def test_argos_qml_wiring_present():

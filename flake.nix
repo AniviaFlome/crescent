@@ -2,7 +2,9 @@
   description = "Crescent — OCR-first Linux game translator";
 
   nixConfig = {
-    extra-substituters = [ "https://cache.nixos-cuda.org" ];
+    extra-substituters = [
+      "https://cache.nixos-cuda.org"
+    ];
     extra-trusted-public-keys = [
       "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M="
     ];
@@ -51,8 +53,6 @@
           };
         in
         {
-          # Default: portal/GTK layer-shell/OCR core + lunabridge exes +
-          # compiled Qt translations. Optionals are opt-in overrides below.
           default = crescent;
           inherit crescent;
           with-cuda = crescent.override { cudaSupport = true; };

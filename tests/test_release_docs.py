@@ -60,16 +60,13 @@ def test_readme_capability_matrix_and_doc_links():
     readme = _read(README)
     # Existing packaging contract phrases pinned by test_packaging_metadata.
     for phrase in (
-        "Crescent-Lite-x86_64.AppImage",
-        "Crescent Lite limits",
-        "X11/grim/wlroots",
-        "no xdg-desktop-portal",
-        "no GTK layer-shell",
         "Crescent-x86_64.flatpak",
         "nix profile install github:AniviaFlome/crescent",
         "#full",
     ):
         assert phrase.lower() in readme.lower(), f"README missing {phrase!r}"
+    assert "Crescent Lite" not in readme
+    assert "AppImage" not in readme
     for target in (
         "docs/install.md",
         "docs/wayland.md",
@@ -88,14 +85,11 @@ def test_readme_capability_matrix_and_doc_links():
     for marker in (
         "Flatpak flagship",
         "Nix full",
-        "Crescent Lite AppImage",
         "Crescent-x86_64.flatpak",
-        "Crescent-Lite-x86_64.AppImage",
         "io.github.aniviaflome.Crescent",
         "org.gnome.Platform",
         "48",
         "scripts/build-flatpak.sh",
-        "scripts/build-appimage.sh",
         "with-argos",
         "with-dict",
         "with-tts",
@@ -103,42 +97,37 @@ def test_readme_capability_matrix_and_doc_links():
         "with-manga",
         "with-tesseract",
         "with-cuda",
-        "no xdg-desktop-portal",
-        "no GTK layer-shell",
-        "WITH_MANGA",
-        "WITH_ARGOS",
-        "WITH_DICT",
-        "WITH_TTS",
     ):
         assert marker.lower() in install.lower(), f"install.md missing {marker!r}"
+    assert "Crescent Lite" not in install
+    assert "AppImage" not in install
 
-    # Capability matrix: exact four columns and the flagship/Nix/Lite limits.
+    # Capability matrix: exact three columns for Flatpak and Nix.
     section = install.split("## Capability matrix", 1)[1].split("\n## ", 1)[0]
     table_lines = [ln for ln in section.splitlines() if ln.strip().startswith("|")]
     assert len(table_lines) >= 8, "capability matrix table missing rows"
     header = [c.strip() for c in table_lines[0].strip().strip("|").split("|")]
-    assert len(header) == 4
+    assert len(header) == 3
     assert any("Flatpak flagship" in c for c in header)
     assert any("Nix" in c for c in header)
-    assert any("Lite AppImage" in c for c in header)
     for line in table_lines[1:]:
         if set(line.replace("|", "").replace("-", "").replace(":", "").strip()) == set():
             continue
         cols = [c.strip() for c in line.strip().strip("|").split("|")]
-        assert len(cols) == 4, f"malformed capability matrix row: {line}"
+        assert len(cols) == 3, f"malformed capability matrix row: {line}"
     rows = {}
     for line in table_lines[2:]:
         cols = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cols) == 4:
+        if len(cols) == 3:
             rows[cols[0].lower()] = cols[1:]
     capture = next((v for k, v in rows.items() if "wayland capture" in k), None)
     assert capture is not None, "capability matrix lacks Wayland capture row"
     assert "portal" in capture[0].lower() and "yes" in capture[0].lower()
-    assert "no xdg-desktop-portal" in capture[2].lower()
+    assert "portal" in capture[1].lower()
     overlay = next((v for k, v in rows.items() if "overlay" in k), None)
     assert overlay is not None
     assert "layer-shell" in overlay[0].lower()
-    assert "no gtk layer-shell" in overlay[2].lower()
+    assert "layer-shell" in overlay[1].lower()
     hooks = next((v for k, v in rows.items() if "hook" in k), None)
     assert hooks is not None
     assert "host" in hooks[0].lower() and "sandbox" in hooks[0].lower()
@@ -179,7 +168,6 @@ def test_cli_reference_matches_actual_flags():
         "scripts/benchmark.py",
         "scripts/soak_test.py",
         "scripts/build-flatpak.sh",
-        "scripts/build-appimage.sh",
     ):
         path = ROOT / script
         assert path.is_file(), f"documented script missing: {script}"
@@ -199,7 +187,6 @@ def test_changelog_has_complete_0_2_0_section():
     covered = (
         # Phase 1: guardrails/observability/desktop
         "Flatpak",
-        "Crescent Lite AppImage",
         "with-argos",
         "with-dict",
         "with-tts",
@@ -292,7 +279,6 @@ def test_changelog_has_complete_0_2_0_section():
         "docs/troubleshooting.md",
         "docs/screenshots",
         "Crescent-x86_64.flatpak",
-        "Crescent-Lite-x86_64.AppImage",
     ):
         assert marker in section, f"0.2.0 changelog missing {marker!r}"
 

@@ -248,9 +248,6 @@ def _desktop_exec() -> str:
     an existing absolute path nor on the host $PATH, which causes
     org.freedesktop.host.portal.Registry.Register to reject the app_id.
     """
-    appimage = (os.environ.get("APPIMAGE") or "").strip()
-    if appimage and Path(appimage).is_file():
-        return f'"{appimage}"' if " " in appimage else appimage
     which = shutil.which("crescent")
     if which:
         return f'"{which}"' if " " in which else which

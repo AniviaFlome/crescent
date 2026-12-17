@@ -6,8 +6,6 @@ __pycache__/
 result
 dist/
 *.egg-info/
-*.AppImage
-*.AppImage.sha256
 SHA256SUMS.txt
 tests/fixtures/media/
 node_modules/

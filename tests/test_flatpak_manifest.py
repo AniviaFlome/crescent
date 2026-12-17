@@ -540,10 +540,10 @@ def test_release_workflow_wires_flatpak_build_smoke_and_checksum():
         "dist/Crescent-x86_64.flatpak",
         "SHA256SUMS.flatpak.txt",
         "desktop-file-validate",
-        "needs: [build-appimage, build-flatpak]",
+        "needs: [release-gate, build-flatpak]",
     ):
         assert marker in text, f"release workflow missing: {marker}"
     assert "flatpak remote-add --if-not-exists --user flathub" in text
-    # Existing release gate remains wired in the AppImage job.
+    # The lint/test release gate remains wired before publishing.
     assert "ruff check src tests scripts" in text
     assert "python -m pytest tests/ -q" in text

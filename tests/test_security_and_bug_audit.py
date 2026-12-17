@@ -360,14 +360,6 @@ def test_bug14_translate_all_respects_timeout_without_blocking():
     assert any("hung" in e for e in res.errors)
 
 
-def test_bug15_build_appimage_fixes_rpaths_before_packing():
-    script = (
-        Path(__file__).resolve().parents[1] / "scripts" / "build-appimage.sh"
-    ).read_text(encoding="utf-8")
-    # Must NOT pack with `--output appimage` BEFORE calling fix_rpaths
-    assert "linuxdeploy --appdir \"$APPDIR\" --output appimage\n    fix_rpaths" not in script
-
-
 def test_bug16_lunabridge_c_unescapes_unicode():
     c_src = (
         Path(__file__).resolve().parents[1] / "csrc" / "crescent_lunabridge.c"

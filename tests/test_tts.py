@@ -1206,8 +1206,3 @@ def test_tts_qml_and_packaging_metadata():
     flake = (root / "flake.nix").read_text(encoding="utf-8")
     assert "with-tts = crescent.override { withTts = true; };" in flake
     assert "withTts = true;" in flake
-
-    appimage = (root / "scripts" / "build-appimage.sh").read_text(
-        encoding="utf-8")
-    assert "WITH_TTS" in appimage
-    assert "edge-tts>=6.1" in appimage

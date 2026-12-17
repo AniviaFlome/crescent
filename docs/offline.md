@@ -25,17 +25,17 @@ Set `ocr_rec_model` in `Settings → OCR`:
   `korean`, or a path to a `.onnx` file.
 - Downloaded presets cache in `$XDG_CACHE_HOME/crescent/models` and fall back
   to the bundled model on failure.
-- MangaOCR is optional via `.[ocr]`, Nix `#with-manga`, or `WITH_MANGA=1`.
+- MangaOCR is optional via `.[ocr]` or Nix `#with-manga`.
 - Tesseract uses the system binary and language packs; Nix `#with-tesseract`
   adds it.
 - `ocr_use_cuda` is opt-in; Nix `#with-cuda` builds GPU ONNX Runtime.
 
 ## Argos Translate
 
-Install via `pip install '.[argos]'`, Nix `#with-argos`, or Lite
-`WITH_ARGOS=1`. Open `Settings → Translation → Argos Translate`, install a
-language pair, then add an `argos` provider instance. Missing pairs return a
-provider error. `crescent --help-engines` reports `argostranslate` status.
+Install via `pip install '.[argos]'` or Nix `#with-argos`. Open
+`Settings → Translation → Argos Translate`, install a language pair, then add
+an `argos` provider instance. Missing pairs return a provider error.
+`crescent --help-engines` reports `argostranslate` status.
 
 ## Dictionaries
 
@@ -48,7 +48,7 @@ Configure `Settings → General → Dictionary` or use the Dictionary panel.
 - **Yomitan:** import a ZIP with `index.json` and `term_bank_N.json` or
   `.jsonl`. Imported dictionaries are stored under `$XDG_DATA_HOME/crescent/dict/yomitan`; override with `CRESCENT_YOMITAN_DIR`.
 - **Tokenizer:** `fugashi` and `unidic-lite` add tokens and furigana. Install
-  via `.[dict]`, Nix `#with-dict`, or Lite `WITH_DICT=1`.
+  via `.[dict]` or Nix `#with-dict`.
 - **Jisho fallback:** queries Jisho only when offline lookup misses, the query
   is Japanese or English, and `dict_online_fallback` is on. Choose `offline` or
   `jmdict` to keep lookup local.
@@ -58,12 +58,12 @@ Configure `Settings → General → Dictionary` or use the Dictionary panel.
 Engines: `auto`, `espeak-ng`, `espeak`, `spd-say`, `piper`, and optional
 `edge-tts`. Configure in `Settings → General → Speech`.
 
-- Nix default bundles espeak-ng, speech-dispatcher, and Piper. Lite can use
-  host engines; the Flatpak base does not bundle TTS binaries.
+- Nix default bundles espeak-ng, speech-dispatcher, and Piper. The Flatpak
+  base does not bundle TTS binaries.
 - Piper voices are `.onnx` models stored in
   `$XDG_DATA_HOME/crescent/tts/piper`; override with `CRESCENT_PIPER_VOICES_DIR`.
 - Download Piper voices from `rhasspy/piper-voices` or set `PIPER_BASE_URL`.
-- `edge-tts` is online and requires the `tts` extra or `WITH_TTS=1`.
+- `edge-tts` is online and requires the `tts` extra or Nix `#with-tts`.
 - Playback uses `pw-cat`, `paplay`, `aplay`, `pw-play`, `ffplay`, `mpv`, or
   `mpg123`. Ducking requires `pactl`.
 

@@ -19,8 +19,8 @@ let
     qt6.qtwayland qt6.qtbase
   ];
 
-  # Extra shared libs PySide6 wheels link against for local AppImage builds.
-  appimageLibs = with pkgs; [
+  # Extra shared libs PySide6 wheels link against.
+  pysideWheelLibs = with pkgs; [
     brotli libpsl nghttp2 nghttp3 ngtcp2 libidn2 libssh2 libunistring
     libb2 pcre2 double-conversion systemd openssl curl util-linux.lib
     libselinux harfbuzz libpng wayland vulkan-loader
@@ -57,8 +57,6 @@ mkShell {
     pkgs.bun # runs tear model tests in tests/tear/*.tear.ts
     pkgs.nodejs # npm, for @anomaly/tear
     pkgs.file
-    pkgs.linuxdeploy
-    pkgs.patchelf
   ] ++ runtimeLibs;
 
   shellHook = ''
@@ -76,7 +74,7 @@ mkShell {
       "${pkgs.qt6.qtdeclarative}/lib/qt-6/plugins"
       "${pkgs.qt6.qtsvg}/lib/qt-6/plugins"
     ]}:$QT_PLUGIN_PATH
-    export LD_LIBRARY_PATH=${lib.makeLibraryPath (runtimeLibs ++ appimageLibs)}:$LD_LIBRARY_PATH
+    export LD_LIBRARY_PATH=${lib.makeLibraryPath (runtimeLibs ++ pysideWheelLibs)}:$LD_LIBRARY_PATH
     export GST_PLUGIN_SYSTEM_PATH=${lib.makeSearchPath "lib/gstreamer-1.0" [
       pkgs.gst_all_1.gstreamer.out
       pkgs.gst_all_1.gst-plugins-base

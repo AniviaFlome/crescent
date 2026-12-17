@@ -39,8 +39,8 @@ process; run the GUI or choose a global screen region.
 - **GTK3 + gtk-layer-shell:** preferred on Wayland. It creates a `layer=overlay`
   surface above fullscreen games, is click-through, and supports all overlay
   modes and styles.
-- **Frameless Qt overlay:** fallback on X11, GNOME, and Crescent Lite. It is
-  always-on-top but not layer-shell click-through.
+- **Frameless Qt overlay:** fallback on X11 and GNOME. It is always-on-top
+  but not layer-shell click-through.
 
 Configure overlay modes, opacity, fonts, position, colors, fade, and filters in
 `Settings → Overlay`. Presets: Minimal, Cinema, High contrast, In-place.
@@ -102,8 +102,6 @@ Add custom shortcuts in `Settings → Keyboard → Custom Shortcuts` for
 ## Compatibility notes
 
 - GNOME lacks wlr-layer-shell and uses the frameless Qt overlay.
-- Crescent Lite has no portal capture or GTK layer-shell; use Flatpak or Nix
-  when you need them.
 - Restart xdg-desktop-portal after changing portal packages and verify with
   `crescent --help-engines`.
 - Some compositors stop PipeWire frames for minimized or occluded windows; pin

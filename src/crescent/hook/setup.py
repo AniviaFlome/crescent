@@ -62,8 +62,8 @@ _NIX_FALLBACK_RUN = "nix run github:AniviaFlome/crescent"
 _NIX_FALLBACK_INSTALL = "nix profile install github:AniviaFlome/crescent#with-hook"
 _HOST_HELPER_NAME = "crescent-host-helper.sh"
 _FLATPAK_STEPS = (
-    ("Run Crescent from the host instead (Nix package/profile, distro package, "
-     "or the AppImage) so /proc and Wine/Proton prefixes are visible."),
+    ("Run Crescent from the host instead (Nix package/profile or distro "
+     "package) so /proc and Wine/Proton prefixes are visible."),
     ("Host hook helper: run crescent-host-helper.sh status|install-bridge|"
      "launch-native|launch-wine; it invokes flatpak-spawn --host so native/"
      "Wine hook setup and launches run in the host namespace instead of the "
@@ -637,7 +637,7 @@ def install_bundled_bridge(
     if not found:
         raise FileNotFoundError(
             "No bundled crescent-lunabridge32/64.exe found; install the Nix "
-            "package/AppImage or set CRESCENT_LUNABRIDGE_DIR.")
+            "package or set CRESCENT_LUNABRIDGE_DIR.")
     dest = Path(dest_dir) if dest_dir is not None else user_engine_root(
         "lunahook", environ=environ)
     dest.mkdir(parents=True, exist_ok=True)

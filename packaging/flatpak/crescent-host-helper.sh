@@ -73,9 +73,8 @@ Nix fallback (recommended for full native/Wine hooking on the host):
   # or for NixOS/home-manager, add the flake package to your profile.
 
 Non-Nix host fallback:
-  Install the distro package or AppImage on the host, or copy this helper to
-  the host and run it there directly (no flatpak-spawn needed outside the
-  sandbox).
+  Install the distro package on the host, or copy this helper to the host and
+  run it there directly (no flatpak-spawn needed outside the sandbox).
 EOF
 }
 
@@ -210,7 +209,7 @@ cmd_install_bridge() {
     cat >&2 <<EOF
 $PROG: no bundled bridge executables found in $BUNDLE_DIR.
 Install the Nix package (nix profile install github:AniviaFlome/crescent#with-hook)
-or the AppImage on the host, then run the host helper there directly.
+on the host, then run the host helper there directly.
 EOF
     return 1
   fi

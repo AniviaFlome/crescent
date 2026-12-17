@@ -1,9 +1,7 @@
-"""Packaging metadata: Nix variants/dependencies, Crescent Lite, release wiring."""
+"""Packaging metadata: Nix variants/dependencies, Flatpak, release wiring."""
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -14,7 +12,6 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE_NIX = ROOT / "nix" / "package.nix"
 FLAKE_NIX = ROOT / "flake.nix"
 SHELL_NIX = ROOT / "nix" / "shell.nix"
-BUILD_APPIMAGE = ROOT / "scripts" / "build-appimage.sh"
 BUILD_FLATPAK = ROOT / "scripts" / "build-flatpak.sh"
 RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 FLATPAK_MANIFEST = (
@@ -25,7 +22,6 @@ METAINFO = ROOT / "assets" / "io.github.aniviaflome.Crescent.metainfo.xml"
 README = ROOT / "README.md"
 PYPROJECT = ROOT / "pyproject.toml"
 APP_ID = "io.github.aniviaflome.Crescent"
-LITE_APPIMAGE = "Crescent-Lite-x86_64.AppImage"
 
 
 def _read(path: Path) -> str:
@@ -45,16 +41,6 @@ def _job_run_commands(job: dict) -> str:
         if run:
             chunks.append(str(run))
     return "\n".join(chunks)
-
-
-def _step_envs(job: dict) -> dict[str, str]:
-    merged: dict[str, str] = {}
-    for step in job.get("steps") or []:
-        env = step.get("env")
-        if isinstance(env, dict):
-            for key, value in env.items():
-                merged[str(key)] = str(value)
-    return merged
 
 
 def test_pyproject_optional_dependency_groups_match_packaging():
@@ -212,111 +198,38 @@ def test_dev_shell_has_packaging_translation_and_runtime_tooling():
         "pkgs.libnotify",
         "pkgs.espeak-ng",
         "pkgs.speechd",
-        "pkgs.linuxdeploy",
-        "pkgs.patchelf",
         "${pyPkgs.pygobject3}/lib/python3.12/site-packages",
         "${pyPkgs.pycairo}/lib/python3.12/site-packages",
     ):
         assert marker in shell, marker
 
 
-def test_lite_appimage_naming_limits_and_bundled_lunabridge():
-    assert BUILD_APPIMAGE.is_file()
-    assert os.access(BUILD_APPIMAGE, os.X_OK)
-    syntax = subprocess.run(
-        ["bash", "-n", str(BUILD_APPIMAGE)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert syntax.returncode == 0, syntax.stderr
-
-    script = _read(BUILD_APPIMAGE)
-    assert f"APP=dist/{LITE_APPIMAGE}" in script
-    assert "Crescent-x86_64.AppImage" not in script
-    assert "Crescent Lite" in script
-
-    # Limits are documented in the build script and enforced by pruning the
-    # portal/layer-shell Python bindings.
-    flat = re.sub(r"[#\s]+", " ", script.lower())
-    for phrase in (
-        "x11 mss",
-        "wlroots",
-        "grim/slurp",
-        "no xdg-desktop-portal",
-        "no gtk layer-shell",
-    ):
-        assert phrase in flat, f"Lite script limits missing {phrase!r}"
-    assert ".[portal]" not in script
-    for strip_marker in (
-        '"$SL"/gi',
-        '"$SL"/PyGObject*',
-        '"$SL"/pycairo*',
-        '"$SL"/dbus_next*',
-    ):
-        assert strip_marker in script, f"Lite bundle does not strip {strip_marker}"
-
-    # Explicit Lite desktop identity/host metadata.
-    assert "s/^Name=Crescent$/Name=Crescent Lite/" in script
-    assert "Comment=Crescent Lite" in script
-    assert "no portal or layer-shell" in script
-    assert "assets/crescent.desktop" in script
-    assert f"{APP_ID}.metainfo.xml" in script
-
-    # Bundled LunaBridge Windows executables + preload hook + wrapper env.
-    assert "crescent-lunabridge32.exe" in script
-    assert "crescent-lunabridge64.exe" in script
-    assert "i686-w64-mingw32-gcc" in script
-    assert "x86_64-w64-mingw32-gcc" in script
-    assert "CRESCENT_LUNABRIDGE_DIR" in script
-    assert "CRESCENT_ARTIFACT" in script
-    assert "CRESCENT_HOOK_PRELOAD_LIB" in script
-    assert "libcrescent_hook.so" in script
-    assert "build-translations.sh" in script
-
-    readme = _read(README)
-    assert LITE_APPIMAGE in readme
-    assert "Crescent Lite limits" in readme
-    assert "X11/grim/wlroots" in readme
-    assert "no xdg-desktop-portal" in readme
-    assert "no GTK layer-shell" in readme
-
-
-def test_release_workflow_builds_smokes_and_checksums_lite_and_flatpak():
+def test_lite_appimage_removed_and_flatpak_only_packaging():
+    assert not (ROOT / "scripts" / "build-appimage.sh").exists()
     data = _workflow()
     jobs = data["jobs"]
-    assert {"build-appimage", "build-flatpak", "publish-release"} <= set(jobs)
+    assert "build-appimage" not in jobs
     raw = _read(RELEASE_WORKFLOW)
-    assert "Crescent-x86_64.AppImage" not in raw
+    assert "AppImage" not in raw
+    assert "Crescent Lite" not in raw
 
-    lite = jobs["build-appimage"]
-    lite_runs = _job_run_commands(lite)
-    lite_env = _step_envs(lite)
-    assert "bash scripts/build-appimage.sh" in lite_runs
-    assert "WITH_MANGA" in lite_env and lite_env["WITH_MANGA"] == "0"
-    for flag in ("WITH_ARGOS", "WITH_DICT", "WITH_TTS"):
-        assert lite_env.get(flag) == "0", flag
-    for command in (
-        f"test -x dist/{LITE_APPIMAGE}",
-        "dist/AppDir/usr/share/crescent/lunabridge/crescent-lunabridge32.exe",
-        "dist/AppDir/usr/share/crescent/lunabridge/crescent-lunabridge64.exe",
-        f"./dist/{LITE_APPIMAGE} --version",
-        f"./dist/{LITE_APPIMAGE} --help-engines",
-        f"./dist/{LITE_APPIMAGE} --ui-smoke",
-        f"sha256sum {LITE_APPIMAGE} > SHA256SUMS.txt",
-        "sha256sum -c SHA256SUMS.txt",
-    ):
-        assert command in lite_runs, command
-    assert "ruff check src tests scripts" in lite_runs
-    assert "python -m pytest tests/ -q" in lite_runs
-    lite_uploads = [
-        step["with"]["path"]
-        for step in lite["steps"]
-        if step.get("uses", "").startswith("actions/upload-artifact")
-    ]
-    assert lite_uploads
-    assert f"dist/{LITE_APPIMAGE}" in str(lite_uploads[0])
-    assert "dist/SHA256SUMS.txt" in str(lite_uploads[0])
+    readme = _read(README)
+    assert "Crescent Lite" not in readme
+    assert "AppImage" not in readme
+
+
+def test_release_workflow_builds_smokes_and_checksums_flatpak():
+    data = _workflow()
+    jobs = data["jobs"]
+    assert {"release-gate", "build-flatpak", "publish-release"} <= set(jobs)
+    raw = _read(RELEASE_WORKFLOW)
+    assert "AppImage" not in raw
+
+    gate = jobs["release-gate"]
+    gate_runs = _job_run_commands(gate)
+    assert "ruff check src tests scripts" in gate_runs
+    assert "python -m pytest tests/ -q" in gate_runs
+    assert "Verify version matches tag" in str(gate["steps"])
 
     flatpak = jobs["build-flatpak"]
     flatpak_runs = _job_run_commands(flatpak)
@@ -328,19 +241,17 @@ def test_release_workflow_builds_smokes_and_checksums_lite_and_flatpak():
     assert _read(BUILD_FLATPAK)  # script referenced by the job exists
 
     publish = jobs["publish-release"]
-    assert set(publish.get("needs") or []) == {"build-appimage", "build-flatpak"}
+    assert set(publish.get("needs") or []) == {"release-gate", "build-flatpak"}
     publish_runs = _job_run_commands(publish)
-    assert "cat SHA256SUMS.txt SHA256SUMS.flatpak.txt > SHA256SUMS" in publish_runs
+    assert "cp SHA256SUMS.flatpak.txt SHA256SUMS" in publish_runs
     assert "sha256sum -c SHA256SUMS" in publish_runs
     publish_step = next(
         step for step in publish["steps"] if step.get("uses", "").startswith("softprops/action-gh-release")
     )
     files = str(publish_step["with"]["files"])
     for artifact in (
-        f"dist/{LITE_APPIMAGE}",
         "dist/Crescent-x86_64.flatpak",
         "dist/SHA256SUMS",
-        "dist/SHA256SUMS.txt",
         "dist/SHA256SUMS.flatpak.txt",
     ):
         assert artifact in files, artifact
@@ -367,7 +278,7 @@ def test_release_version_alignment_across_pyproject_init_and_metainfo():
     assert "v0.2.0" in str(dispatch["tag"].get("description", ""))
 
 
-def test_desktop_and_metainfo_consistency_for_nix_lite_and_flatpak():
+def test_desktop_and_metainfo_consistency_for_nix_and_flatpak():
     desktop_text = _read(DESKTOP)
     keys = {}
     section = None
@@ -395,10 +306,10 @@ def test_desktop_and_metainfo_consistency_for_nix_lite_and_flatpak():
         "".join(p.itertext()) for p in root.findall("description/p")
     )
     flat_description = re.sub(r"\s+", " ", description)
-    assert "Crescent Lite" in flat_description
-    assert "X11/grim/wlroots" in flat_description
-    assert "xdg-desktop-portal" in flat_description
-    assert "layer-shell" in flat_description
+    assert "Crescent Lite" not in flat_description
+    assert "AppImage" not in flat_description
+    assert "portal" in flat_description
+    assert "overlay" in flat_description
 
     pkg = _read(PACKAGE_NIX)
     assert f"assets/crescent.desktop $out/share/applications/{APP_ID}.desktop" in pkg
@@ -406,11 +317,6 @@ def test_desktop_and_metainfo_consistency_for_nix_lite_and_flatpak():
         f"assets/{APP_ID}.metainfo.xml $out/share/metainfo/{APP_ID}.metainfo.xml"
         in pkg
     )
-
-    appimage = _read(BUILD_APPIMAGE)
-    assert "assets/crescent.desktop" in appimage
-    assert f"$APPDIR/usr/share/applications/{APP_ID}.desktop" in appimage
-    assert f"$APPDIR/usr/share/metainfo/{APP_ID}.metainfo.xml" in appimage
 
     manifest = yaml.safe_load(_read(FLATPAK_MANIFEST))
     assert manifest["app-id"] == APP_ID
