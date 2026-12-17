@@ -63,8 +63,10 @@ def test_readme_capability_matrix_and_doc_links():
         "Crescent-x86_64.flatpak",
         "nix run github:AniviaFlome/crescent",
         "inputs.crescent.url = \"github:AniviaFlome/crescent\"",
+        "nixpkgs.overlays = [ inputs.crescent.overlays.default ]",
         "environment.systemPackages",
         "home.packages",
+        "pkgs.crescent",
         "full",
     ):
         assert phrase.lower() in readme.lower(), f"README missing {phrase!r}"
@@ -105,6 +107,8 @@ def test_readme_capability_matrix_and_doc_links():
         assert marker.lower() in install.lower(), f"install.md missing {marker!r}"
     assert "nix profile install" not in install
     assert "inputs.crescent.url" in install
+    assert "inputs.crescent.overlays.default" in install
+    assert "pkgs.crescent" in install
     assert "Crescent Lite" not in install
     assert "AppImage" not in install
 

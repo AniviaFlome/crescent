@@ -24,25 +24,25 @@ Try it without installing:
 nix run github:AniviaFlome/crescent
 ```
 
-Or install declaratively from a flake input:
+Or install declaratively from a flake input using its overlay:
 
 ```nix
 # flake.nix
 inputs.crescent.url = "github:AniviaFlome/crescent";
 
 # NixOS configuration
-environment.systemPackages = [
-  inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
-];
+nixpkgs.overlays = [ inputs.crescent.overlays.default ];
+environment.systemPackages = [ pkgs.crescent ];
 
 # Home Manager
-home.packages = [
-  inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
-];
+nixpkgs.overlays = [ inputs.crescent.overlays.default ];
+home.packages = [ pkgs.crescent ];
 ```
 
-Variants: `with-cuda`, `with-manga`, `with-tesseract`, `with-hook`,
-`with-argos`, `with-dict`, `with-tts`, and `full`, e.g.
+Variants can be built from the overlay with
+`pkgs.crescent.override { withHook = true; }`, or taken directly from the
+flake package attributes `with-cuda`, `with-manga`, `with-tesseract`,
+`with-hook`, `with-argos`, `with-dict`, `with-tts`, and `full`, e.g.
 `inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.full`.
 See [install.md](docs/install.md#nix) for a complete flake snippet.
 

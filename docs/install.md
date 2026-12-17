@@ -52,23 +52,22 @@ For a declarative install, add Crescent as a flake input:
 }
 ```
 
-Then add it to your NixOS or Home Manager configuration:
+The flake exposes an overlay for `pkgs.crescent`. Enable it and add the
+package to your NixOS or Home Manager configuration:
 
 ```nix
 # NixOS (configuration.nix or a module)
 { inputs, pkgs, ... }:
 {
-  environment.systemPackages = [
-    inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
-  ];
+  nixpkgs.overlays = [ inputs.crescent.overlays.default ];
+  environment.systemPackages = [ pkgs.crescent ];
 }
 
 # Home Manager
 { inputs, pkgs, ... }:
 {
-  home.packages = [
-    inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
-  ];
+  nixpkgs.overlays = [ inputs.crescent.overlays.default ];
+  home.packages = [ pkgs.crescent ];
 }
 ```
 
@@ -76,9 +75,16 @@ When using `nixosSystem` or `homeManagerConfiguration`, pass your flake
 `inputs` through `specialArgs` (or reference the `crescent` output directly)
 so `inputs` is available in modules.
 
-Variants are package attributes under the same flake:
-`with-cuda`, `with-manga`, `with-tesseract`, `with-hook`, `with-argos`,
-`with-dict`, `with-tts`, and `full`, for example:
+Variants can be built from the overlay with `pkgs.crescent.override`, for
+example:
+
+```nix
+(pkgs.crescent.override { withHook = true; })
+```
+
+They are also package attributes under the flake (`with-cuda`, `with-manga`,
+`with-tesseract`, `with-hook`, `with-argos`, `with-dict`, `with-tts`, and
+`full`):
 
 ```nix
 inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.full
