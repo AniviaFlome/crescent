@@ -37,16 +37,55 @@ See [hooks.md](hooks.md) for Flatpak hooking.
 
 ## Nix
 
+Try the default build without installing:
+
 ```bash
 nix run github:AniviaFlome/crescent
-nix profile install github:AniviaFlome/crescent
-nix profile install github:AniviaFlome/crescent#full
 ```
 
-Variants: `#with-cuda`, `#with-manga`, `#with-tesseract`, `#with-hook`,
-`#with-argos`, `#with-dict`, `#with-tts`, and `#full`. The default package
-includes portal capture, GTK layer-shell, RapidOCR, LunaBridge, translations,
-espeak-ng, speech-dispatcher, and Piper.
+For a declarative install, add Crescent as a flake input:
+
+```nix
+# flake.nix
+{
+  inputs.crescent.url = "github:AniviaFlome/crescent";
+}
+```
+
+Then add it to your NixOS or Home Manager configuration:
+
+```nix
+# NixOS (configuration.nix or a module)
+{ inputs, pkgs, ... }:
+{
+  environment.systemPackages = [
+    inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+
+# Home Manager
+{ inputs, pkgs, ... }:
+{
+  home.packages = [
+    inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
+  ];
+}
+```
+
+When using `nixosSystem` or `homeManagerConfiguration`, pass your flake
+`inputs` through `specialArgs` (or reference the `crescent` output directly)
+so `inputs` is available in modules.
+
+Variants are package attributes under the same flake:
+`with-cuda`, `with-manga`, `with-tesseract`, `with-hook`, `with-argos`,
+`with-dict`, `with-tts`, and `full`, for example:
+
+```nix
+inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.full
+```
+
+The default package includes portal capture, GTK layer-shell, RapidOCR,
+LunaBridge, translations, espeak-ng, speech-dispatcher, and Piper.
 
 ```bash
 ./scripts/build.sh

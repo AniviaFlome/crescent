@@ -18,13 +18,33 @@ flatpak run io.github.aniviaflome.Crescent
 
 ### Nix
 
+Try it without installing:
+
 ```bash
 nix run github:AniviaFlome/crescent
-nix profile install github:AniviaFlome/crescent
 ```
 
-Variants: `#with-cuda`, `#with-manga`, `#with-tesseract`, `#with-hook`,
-`#with-argos`, `#with-dict`, `#with-tts`, and `#full`.
+Or install declaratively from a flake input:
+
+```nix
+# flake.nix
+inputs.crescent.url = "github:AniviaFlome/crescent";
+
+# NixOS configuration
+environment.systemPackages = [
+  inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+
+# Home Manager
+home.packages = [
+  inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.default
+];
+```
+
+Variants: `with-cuda`, `with-manga`, `with-tesseract`, `with-hook`,
+`with-argos`, `with-dict`, `with-tts`, and `full`, e.g.
+`inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.full`.
+See [install.md](docs/install.md#nix) for a complete flake snippet.
 
 ### From source
 

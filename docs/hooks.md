@@ -100,10 +100,11 @@ flatpak run --command=crescent-host-helper.sh io.github.aniviaflome.Crescent lau
 ```
 
 Helper commands: `status`, `install-bridge`, `launch-native`, `launch-wine`,
-`guide`, and `--help`. On the host, use Nix:
+`guide`, and `--help`. On the host, install the `with-hook` variant
+declaratively from the flake input described in [install.md](install.md#nix):
 
-```bash
-nix profile install github:AniviaFlome/crescent#with-hook
+```nix
+inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.with-hook
 ```
 
 Environment overrides: `CRESCENT_FLATPAK_SPAWN`, `CRESCENT_LUNABRIDGE_DIR`, and

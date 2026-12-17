@@ -61,10 +61,14 @@ def test_readme_capability_matrix_and_doc_links():
     # Existing packaging contract phrases pinned by test_packaging_metadata.
     for phrase in (
         "Crescent-x86_64.flatpak",
-        "nix profile install github:AniviaFlome/crescent",
-        "#full",
+        "nix run github:AniviaFlome/crescent",
+        "inputs.crescent.url = \"github:AniviaFlome/crescent\"",
+        "environment.systemPackages",
+        "home.packages",
+        "full",
     ):
         assert phrase.lower() in readme.lower(), f"README missing {phrase!r}"
+    assert "nix profile install" not in readme
     assert "Crescent Lite" not in readme
     assert "AppImage" not in readme
     for target in (
@@ -99,6 +103,8 @@ def test_readme_capability_matrix_and_doc_links():
         "with-cuda",
     ):
         assert marker.lower() in install.lower(), f"install.md missing {marker!r}"
+    assert "nix profile install" not in install
+    assert "inputs.crescent.url" in install
     assert "Crescent Lite" not in install
     assert "AppImage" not in install
 
@@ -331,7 +337,7 @@ def test_guides_cover_required_topics():
         "clipboard",
         "websocket",
         "profile_auto_switch",
-        "nix profile install github:AniviaFlome/crescent#with-hook",
+        "inputs.crescent.packages.${pkgs.stdenv.hostPlatform.system}.with-hook",
         "CRESCENT_LUNABRIDGE_DIR",
         "CRESCENT_FLATPAK_SPAWN",
     ):
