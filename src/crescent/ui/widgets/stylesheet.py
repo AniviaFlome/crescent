@@ -580,6 +580,11 @@ QListView::item:selected, QListWidget::item:selected, QTreeWidget::item:selected
     color: {c["textPrimary"]};
 }}
 
+QListWidget#profilesList::item {{
+    padding: 9px 12px;
+    font-size: 14px;
+}}
+
 /* ===== Menus ===== */
 QMenu {{
     background-color: {c["mantle"]};

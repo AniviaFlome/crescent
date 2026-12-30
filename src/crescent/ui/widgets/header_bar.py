@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from ..icons import render_svg_pixmap, tinted_icon
 from .components.buttons import AppButton
-from .components.controls import LanguageChipButton, StatusDot
+from .components.controls import LanguageChipButton
 from .components.layout import Divider
 
 
 class HeaderBar(QWidget):
-    """Crescent wordmark, profile selector, language chip, status pill, compact toggle."""
+    """Crescent wordmark, profile selector, language chip, and compact reader toggle."""
 
     compactRequested = Signal()
 
@@ -65,25 +65,6 @@ class HeaderBar(QWidget):
 
         row.addStretch(1)
 
-        self._status_btn = QPushButton()
-        self._status_btn.setObjectName("headerStatusPill")
-        self._status_btn.setProperty("variant", "ghost")
-        self._status_btn.setProperty("compact", True)
-        self._status_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._status_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self._status_btn.clicked.connect(self._ctrl.togglePause)
-        self._status_dot = StatusDot("idle", size=6, colors=controller.colors)
-        pill_layout = QHBoxLayout(self._status_btn)
-        pill_layout.setContentsMargins(10, 0, 10, 0)
-        pill_layout.setSpacing(6)
-        pill_layout.addWidget(self._status_dot)
-        self._status_lbl = QLabel(self.tr("Paused"))
-        pill_layout.addWidget(self._status_lbl)
-        self._status_btn.setMinimumWidth(92)
-        row.addWidget(self._status_btn)
-
-        row.addSpacing(10)
-
         self._compact_btn = AppButton(
             self.tr("Floating reader"),
             icon_name="layers",
@@ -121,16 +102,5 @@ class HeaderBar(QWidget):
             self._profile_combo.setCurrentIndex(idx)
         self._profile_combo.blockSignals(False)
 
-        running = bool(self._ctrl.running)
-        if not running:
-            self._status_lbl.setText(self.tr("Paused"))
-            status_ss = f"color: {c['textSecondary']}; background: transparent;"
-            self._status_dot.set_state("idle")
-        else:
-            self._status_lbl.setText(self.tr("Running"))
-            status_ss = f"color: {c['success']}; background: transparent;"
-            self._status_dot.set_state("ok")
-        if self._status_lbl.styleSheet() != status_ss:
-            self._status_lbl.setStyleSheet(status_ss)
         self._compact_btn.setIcon(tinted_icon("layers", c["textSecondary"], 14))
         self._compact_btn.setIconSize(QSize(14, 14))

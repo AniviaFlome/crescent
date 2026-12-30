@@ -50,6 +50,8 @@ class ProfilesPage(QWidget):
         left = QVBoxLayout()
         left.setSpacing(8)
         self._profile_list = QListWidget()
+        self._profile_list.setObjectName("profilesList")
+        self._profile_list.setSpacing(3)
         self._profile_list.setFixedWidth(210)
         self._profile_list.currentTextChanged.connect(self._on_profile_clicked)
         left.addWidget(self._profile_list, 1)
