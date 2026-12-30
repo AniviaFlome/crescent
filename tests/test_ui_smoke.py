@@ -56,6 +56,15 @@ def test_qt_widgets_shell_loads_and_switches(qapp, tmp_path, monkeypatch):
         assert reader.windowTitle() == "Crescent Reader"
         assert reader.windowFlags() & Qt.WindowType.Dialog
         assert reader.windowFlags() & Qt.WindowType.FramelessWindowHint
+        # Initial map uses fixed size (min == max) so tiling WMs auto-float,
+        # then unlocks free resizing shortly after mapping.
+        from PySide6.QtCore import QSize
+
+        reader.prepare_for_floating_map()
+        assert reader.minimumSize() == reader.maximumSize()
+        reader._unlock_resize()
+        assert reader.minimumSize() == QSize(360, 112)
+        assert reader.maximumSize().width() > 10000
         assert reader.findChild(QWidget, "readerToolbar") is not None
         assert reader.findChild(QWidget, "readerStartButton") is not None
         assert reader.findChild(QWidget, "readerCaptureOnceButton") is not None

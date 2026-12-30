@@ -53,6 +53,7 @@ class UiShell(QObject):
                     self.active_window().showMinimized()
             elif self._compact_active:
                 self._ctrl.setOverlaySuppressed(True)
+                self.reader.prepare_for_floating_map()
                 self.reader.show()
             else:
                 self._ctrl.setOverlaySuppressed(False)
@@ -70,10 +71,9 @@ class UiShell(QObject):
     def show_reader(self) -> None:
         self._compact_active = True
         self._ctrl.setOverlaySuppressed(True)
-        if self.reader.width() < 360 or self.reader.height() < 112:
-            self.reader.resize(620, 180)
         # Show the target window before hiding the previous one so Wayland
         # compositors and Qt's window lifecycle never drop the swap.
+        self.reader.prepare_for_floating_map()
         self.reader.showNormal()
         self.reader.raise_()
         self.reader.activateWindow()

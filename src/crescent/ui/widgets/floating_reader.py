@@ -1,7 +1,7 @@
 """LunaTranslator-inspired frameless, translucent Floating Reader window."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QFrame,
@@ -106,6 +106,10 @@ class FloatingReaderWindow(QWidget):
         self.setMouseTracking(True)
         self.setMinimumSize(360, 112)
         self.resize(620, 180)
+        self._preferred_size = QSize(620, 180)
+        self._unlock_resize_timer = QTimer(self)
+        self._unlock_resize_timer.setSingleShot(True)
+        self._unlock_resize_timer.timeout.connect(self._unlock_resize)
         self._editing = False
         self._drag_pos: QPoint | None = None
         self._toolbar = None
@@ -245,6 +249,29 @@ class FloatingReaderWindow(QWidget):
             self.setWindowFlags(flags)
             if was_vis:
                 self.show()
+
+    def prepare_for_floating_map(self) -> None:
+        """Lock min_size == max_size for the initial map so tiling WMs auto-float."""
+        w = max(360, self._preferred_size.width())
+        h = max(112, self._preferred_size.height())
+        self.setFixedSize(w, h)
+
+    def _unlock_resize(self) -> None:
+        """Restore free resizing after the compositor has mapped the window as floating."""
+        self.setMinimumSize(360, 112)
+        self.setMaximumSize(16777215, 16777215)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.minimumSize() == self.maximumSize():
+            self._unlock_resize_timer.start(150)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if (self.minimumSize() != self.maximumSize()
+                and self.width() >= 360
+                and self.height() >= 112):
+            self._preferred_size = self.size()
 
     def _edge_at(self, pos: QPoint):
         edges = Qt.Edge(0)
