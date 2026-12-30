@@ -189,6 +189,12 @@ QPushButton:pressed {{
 
 QPushButton:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 5px 11px;
+}}
+
+QPushButton[compact="true"]:focus {{
+    border: 2px solid {c["focusRing"]};
+    padding: 3px 9px;
 }}
 
 QPushButton:disabled {{
@@ -216,6 +222,12 @@ QPushButton[variant="primary"]:pressed {{
 
 QPushButton[variant="primary"]:focus {{
     border: 2px solid {c["textPrimary"]};
+    padding: 5px 11px;
+}}
+
+QPushButton[variant="primary"][compact="true"]:focus {{
+    border: 2px solid {c["textPrimary"]};
+    padding: 3px 9px;
 }}
 
 QPushButton[variant="primary"]:disabled {{
@@ -259,6 +271,12 @@ QPushButton[variant="ghost"]:pressed {{
 
 QPushButton[variant="ghost"]:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 5px 11px;
+}}
+
+QPushButton[variant="ghost"][compact="true"]:focus {{
+    border: 2px solid {c["focusRing"]};
+    padding: 3px 9px;
 }}
 
 QPushButton[variant="ghost"]:checked {{
@@ -293,6 +311,7 @@ QToolButton:checked {{
 
 QToolButton:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 3px;
 }}
 
 QToolButton:disabled {{
@@ -323,6 +342,7 @@ QToolButton[role="navItem"]:checked {{
 
 QToolButton[role="navItem"]:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 7px 9px;
 }}
 
 QToolButton[role="segmented"] {{
@@ -362,6 +382,7 @@ QSpinBox:hover, QDoubleSpinBox:hover {{
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus,
 QSpinBox:focus, QDoubleSpinBox:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 4px 7px;
 }}
 
 QLineEdit[error="true"], QPlainTextEdit[error="true"], QTextEdit[error="true"] {{
@@ -391,6 +412,7 @@ QComboBox:hover {{
 
 QComboBox:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 3px 9px;
 }}
 
 QComboBox:disabled {{
@@ -560,6 +582,7 @@ QListView::item:selected, QListWidget::item:selected, QTreeWidget::item:selected
 
 QListView:focus, QListWidget:focus {{
     border: 2px solid {c["focusRing"]};
+    padding: 3px;
 }}
 
 /* ===== Menus ===== */
