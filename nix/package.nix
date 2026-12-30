@@ -99,7 +99,7 @@ let
 in
 py.buildPythonApplication (finalAttrs: {
   pname = "crescent";
-  version = pyproject.project.version;
+  inherit (pyproject.project) version;
   pyproject = true;
 
   src = lib.fileset.toSource {
@@ -259,7 +259,7 @@ py.buildPythonApplication (finalAttrs: {
   };
 
   meta = {
-    description = pyproject.project.description;
+    inherit (pyproject.project) description;
     homepage = pyproject.project.urls.Homepage;
     changelog = pyproject.project.urls.Changelog;
     license = lib.licenses.gpl3Only;

@@ -49,7 +49,7 @@
           crescent = pkgsStable.callPackage ./nix/package.nix {
             inherit buildId lunabridge onnxruntimeGpu;
             cudaPythonPackages = pkgsStableCuda.python312Packages;
-            cudaPackages = pkgsStableCuda.cudaPackages;
+            inherit (pkgsStableCuda) cudaPackages;
           };
         in
         {
@@ -98,8 +98,7 @@
         in
         {
           default = pkg.passthru.tests.pytest;
-          pytest = pkg.passthru.tests.pytest;
-          ui-smoke = pkg.passthru.tests.ui-smoke;
+          inherit (pkg.passthru.tests) pytest ui-smoke;
         }
       );
 

@@ -76,11 +76,20 @@ class DiagnosticsPage(QWidget):
             from ....capture.portal import diagnose
 
             info = diagnose()
-            ok = bool(info.get("available"))
+            ok = bool(
+                info.get("gi")
+                and info.get("gst_init")
+                and info.get("pipewiresrc")
+                and not info.get("error")
+            )
             self._portal_chip.setText(self.tr("Portal ready") if ok else self.tr("Portal unavailable"))
             self._portal_chip.set_tone("success" if ok else "warning")
             err = str(info.get("error") or "")
-            self._portal_detail.setText(err if err else str(info))
+            summary = (
+                f"gi={info.get('gi')} · gst={info.get('gst_init')} · "
+                f"pipewiresrc={info.get('pipewiresrc')}"
+            )
+            self._portal_detail.setText(err if err else summary)
             lines.append("Portal / GStreamer:")
             for k, v in info.items():
                 lines.append(f"  {k}: {v}")

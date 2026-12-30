@@ -8,14 +8,14 @@
 let
   py = python312Packages;
 in
-py.buildPythonPackage rec {
+py.buildPythonPackage {
   pname = "onnxruntime-gpu";
   version = "1.22.0";
   format = "wheel";
 
   src = fetchurl {
     url = "https://files.pythonhosted.org/packages/b5/5c/3f9700ba277d52c121dd2cebc8a672fb60b53e888972fc6682b6692a766c/onnxruntime_gpu-1.22.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl";
-    sha256 = "86b064c8f6cbe6da03f51f46351237d985f8fd5eb907d3f9997ea91881131a13";
+    hash = "sha256-hrBkyPbL5toD9R9GNRI32YX4/V65B9P5mX6pGIETGhM=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
