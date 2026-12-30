@@ -257,6 +257,7 @@ class ColorSwatchButton(QPushButton):
         self._color = str(color or "")
         self.setFixedSize(28, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.clicked.connect(self._pick)
         self._apply_style()
 
@@ -354,6 +355,7 @@ class LanguageChipButton(QPushButton):
         self.setProperty("variant", "ghost")
         self.setProperty("compact", True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAccessibleName(self.tr("Languages"))
         self.setAccessibleDescription(self.tr("Change source and target languages"))
         self.clicked.connect(self._open_menu)

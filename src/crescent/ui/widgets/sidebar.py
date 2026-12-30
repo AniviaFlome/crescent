@@ -42,7 +42,7 @@ class NavigationSidebar(QWidget):
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             btn.setMinimumHeight(34)
             btn.setMaximumWidth(200)
             btn.setSizePolicy(btn.sizePolicy().horizontalPolicy().Expanding, btn.sizePolicy().verticalPolicy().Fixed)

@@ -57,6 +57,7 @@ class HeaderBar(QWidget):
         self._status_btn.setProperty("variant", "ghost")
         self._status_btn.setProperty("compact", True)
         self._status_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._status_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._status_btn.clicked.connect(self._ctrl.togglePause)
         self._status_dot = StatusDot("idle", size=6, colors=controller.colors)
         pill_layout = QHBoxLayout(self._status_btn)
@@ -106,20 +107,14 @@ class HeaderBar(QWidget):
         self._profile_combo.blockSignals(False)
 
         running = bool(self._ctrl.running)
-        busy = bool(self._ctrl.busy)
-        stage = str(self._ctrl.stage or "idle")
         if not running:
             self._status_lbl.setText(self.tr("Paused"))
             status_ss = f"color: {c['textSecondary']}; background: transparent;"
             self._status_dot.set_state("idle")
-        elif not busy or stage == "idle":
+        else:
             self._status_lbl.setText(self.tr("Running"))
             status_ss = f"color: {c['success']}; background: transparent;"
             self._status_dot.set_state("ok")
-        else:
-            self._status_lbl.setText(stage.capitalize())
-            status_ss = f"color: {c['success']}; background: transparent;"
-            self._status_dot.set_state("active")
         if self._status_lbl.styleSheet() != status_ss:
             self._status_lbl.setStyleSheet(status_ss)
         self._compact_btn.setIcon(tinted_icon("layers", c["textSecondary"], 14))

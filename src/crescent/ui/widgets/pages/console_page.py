@@ -115,6 +115,7 @@ class ConsolePage(QWidget):
             btn.setText(self.tr(mode_label))
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             btn.clicked.connect(lambda _c=False, m=mode_id: self._ctrl.setInputMode(m))
             self._mode_group.addButton(btn)
             self._mode_buttons[mode_id] = btn

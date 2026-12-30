@@ -35,7 +35,7 @@ class AppButton(QPushButton):
         self.setProperty("variant", variant)
         self.setProperty("compact", compact)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         if text:
             self.setAccessibleName(text)
         if colors is not None:
@@ -107,7 +107,7 @@ class IconButton(QToolButton):
         self.setIconSize(QSize(icon_size, icon_size))
         self.setCheckable(checkable)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         if tooltip:
             self.setToolTip(tooltip)
             self.setAccessibleName(tooltip)

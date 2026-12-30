@@ -72,11 +72,11 @@ def test_interactive_buttons_and_controls_a11y(qapp):
 
     colors = Colors()
     btn = AppButton("Start translating", icon_name="play", variant="primary", colors=colors)
-    assert btn.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert btn.focusPolicy() == Qt.FocusPolicy.TabFocus
     assert btn.accessibleName() == "Start translating"
 
     ib = IconButton("crop", tooltip="Pick region", colors=colors)
-    assert ib.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert ib.focusPolicy() == Qt.FocusPolicy.TabFocus
     assert ib.accessibleName() == "Pick region"
     assert ib.toolTip() == "Pick region"
 

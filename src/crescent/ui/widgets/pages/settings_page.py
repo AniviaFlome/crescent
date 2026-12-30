@@ -96,6 +96,7 @@ class SettingsPage(QWidget):
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             btn.setMinimumHeight(32)
             btn.setSizePolicy(btn.sizePolicy().horizontalPolicy().Expanding, btn.sizePolicy().verticalPolicy().Fixed)
             btn.clicked.connect(lambda _c=False, i=idx: self._ctrl.setSettingsPage(i))
