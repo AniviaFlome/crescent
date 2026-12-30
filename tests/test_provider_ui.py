@@ -39,15 +39,12 @@ def _wait_until(predicate, timeout_ms: int = 4000) -> bool:
 
 
 def test_provider_card_key_actions_use_scalar_slots_for_stable_qt():
-    card = (
-        ROOT / "src" / "crescent" / "ui" / "qml" / "components"
-        / "ProviderInstanceCard.qml"
-    ).read_text(encoding="utf-8")
-    assert "App.addProviderKey(root.rowIndex)" in card
-    assert "App.removeProviderKey(root.rowIndex, keyIdx)" in card
-    assert "App.setProviderKey(root.rowIndex, keyRow.keyIndex, text)" in card
-    # Passing JS arrays into the QVariant slot is a no-op on Qt 6.10.
-    assert "App.setProviderKeys(" not in card
+    from crescent.ui.controller import AppController
+
+    meta = AppController.staticMetaObject
+    slots = [bytes(meta.method(i).methodSignature()).decode() for i in range(meta.methodCount())]
+    for name in ("addProviderKey", "removeProviderKey", "setProviderKey"):
+        assert any(s.startswith(f"{name}(") for s in slots), name
 
 
 def test_provider_model_instance_metadata_editing(qapp):

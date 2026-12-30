@@ -583,7 +583,6 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
             pass
     if not gui_mode:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
     apply_render_environment(headless=not gui_mode)
 
     # Structured rotating file logging
@@ -593,24 +592,15 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     except Exception:
         pass  # best-effort; do not break startup
 
-    from PySide6.QtCore import Qt, QTimer, QUrl
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QGuiApplication
-    from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
-    from PySide6.QtWidgets import QApplication
-
-    try:
-        from PySide6.QtQuickControls2 import QQuickStyle
-        QQuickStyle.setStyle("Basic")
-    except Exception:
-        pass
+    from PySide6.QtWidgets import QApplication, QWidget
 
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 
     os.environ.pop("QT_STYLE_OVERRIDE", None)
     _hush_portal_services_warning()
-    # The user desktop entry is pure filesystem I/O; keep it off the startup
-    # path so window creation/first paint never waits for it.
     try:
         Thread(target=_ensure_user_desktop_file,
                name="crescent-desktop-entry", daemon=True).start()
@@ -629,10 +619,10 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         pass
     _install_quit_signals(app)
 
-    from ..i18n import apply_locale, register_engine
+    from ..i18n import apply_locale
     from .controller import AppController
-    from .icons import CaptureImageProvider, IconProvider
-    from .theme import Colors, load_fonts
+    from .theme import load_fonts
+    from .widgets.shell import UiShell
 
     controller = AppController(headless=headless or bool(screenshot_path) or dump)
     try:
@@ -647,8 +637,6 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         except Exception:
             pass
 
-    # The tray must exist before QML loads so App.trayAvailable is already
-    # correct for start-minimized and close-to-tray.
     tray = None
     if gui_mode:
         try:
@@ -660,85 +648,36 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
             controller.quitRequested.connect(app.quit)
             app.aboutToQuit.connect(tray.hide)
             if tray.available:
-                # Closing is handled explicitly in QML; Qt must not quit while
-                # the window is hidden in the tray.
                 app.setQuitOnLastWindowClosed(False)
         except Exception:
             controller.setTrayAvailable(False)
             tray = None
 
-    qmlRegisterSingletonInstance(AppController, "Crescent", 1, 0, "App", controller)
-    qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
+    shell = UiShell(controller, app=app, gui_mode=gui_mode)
+    app._crescent_shell = shell
 
-    engine = QQmlApplicationEngine()
-    register_engine(engine)
-    engine.addImageProvider("icons", IconProvider())
-    engine.addImageProvider("capture", CaptureImageProvider(controller))
-
-    warnings: list[str] = []
-
-    def on_warnings(items):
-        for item in items:
-            warnings.append(str(item.toString()))
-
-    try:
-        engine.warnings.connect(on_warnings)
-    except Exception:
-        pass
-
-    qml_dir = Path(__file__).parent / "qml"
-    main_qml = qml_dir / "Main.qml"
-    if not main_qml.is_file():
-        print(f"crescent: QML entry point missing: {main_qml}", file=sys.stderr)
-        controller.shutdown()
-        return 1
-    engine.load(QUrl.fromLocalFile(str(main_qml)))
-    if not engine.rootObjects():
-        for w in warnings:
-            print(f"crescent: QML: {w}", file=sys.stderr)
-        controller.shutdown()
-        return 1
-
-    def _show_main_window() -> None:
-        try:
-            objects = engine.rootObjects()
-            if not objects:
-                return
-            window = objects[0]
-            from PySide6.QtGui import QWindow
-            if window.visibility() == QWindow.Visibility.Minimized:
-                window.showNormal()
-            else:
-                window.show()
-            raiser = getattr(window, "raise_", None) or getattr(window, "raise", None)
-            if callable(raiser):
-                raiser()
-            window.requestActivate()
-        except Exception:
-            pass
-
-    controller.activateRequested.connect(_show_main_window)
-
-    if page is not None:
-        controller.setCurrentPage(page)
+    if page is not None and page >= 0:
+        shell.show_control(page)
+    elif page is not None and page < 0:
+        shell.show_reader()
     if settings_page is not None:
         controller.setSettingsPage(settings_page)
 
     if dump:
         try:
-            from PySide6.QtQuick import QQuickItem
-            root = engine.rootObjects()[0]
-            for item in root.findChildren(QQuickItem):
-                name = item.objectName()
+            target = shell.control if (page is not None and page >= 0) else shell.reader
+            if not target.isVisible():
+                target.show()
+            app.processEvents()
+            for w in target.findChildren(QWidget):
+                name = w.objectName()
                 if name:
-                    print(f"{name}: x={item.x():.0f} y={item.y():.0f} "
-                          f"w={item.width():.0f} h={item.height():.0f}")
+                    print(f"{name}: x={w.x()} y={w.y()} w={w.width()} h={w.height()}")
         except Exception as e:
             print(f"crescent: dump failed: {e}", file=sys.stderr)
-        QTimer.singleShot(0, app.quit)
-        rc = app.exec()
+        shell.close_all()
         controller.shutdown()
-        return 0 if rc == 0 else rc
+        return 0
 
     if screenshot_path:
         captured = False
@@ -746,10 +685,18 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         def capture():
             nonlocal captured
             try:
-                window = engine.rootObjects()[0]
-                image = window.grabWindow()
-                if image is not None and not image.isNull():
-                    captured = image.save(screenshot_path)
+                if page is not None and page >= 0:
+                    shell.show_control(page)
+                    target = shell.control
+                else:
+                    shell.show_reader()
+                    target = shell.reader
+                if settings_page is not None:
+                    controller.setSettingsPage(settings_page)
+                app.processEvents()
+                pixmap = target.grab()
+                if pixmap is not None and not pixmap.isNull():
+                    captured = pixmap.save(screenshot_path)
                     if captured:
                         print(f"crescent: screenshot saved to {screenshot_path}")
                     else:
@@ -760,28 +707,24 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
                 print(f"crescent: screenshot failed: {e}", file=sys.stderr)
             app.quit()
 
-        QTimer.singleShot(900, capture)
+        QTimer.singleShot(250, capture)
         rc = app.exec()
+        shell.close_all()
         controller.shutdown()
-        for w in warnings:
-            print(f"crescent: QML warning: {w}", file=sys.stderr)
-        return 0 if rc == 0 and captured and not warnings else 1
+        return 0 if rc == 0 and captured else 1
 
     if headless:
-        # Let deferred bindings and the first layout/render pass complete.
-        QTimer.singleShot(200, app.quit)
+        # Exercise floating reader and all 5 control window pages offscreen.
+        shell.show_reader()
+        app.processEvents()
+        for p in range(5):
+            shell.show_control(p)
+            app.processEvents()
+        QTimer.singleShot(100, app.quit)
         rc = app.exec()
+        shell.close_all()
         controller.shutdown()
-        for w in warnings:
-            print(f"crescent: QML warning: {w}", file=sys.stderr)
-        return 0 if rc == 0 and not warnings else 1
-
-    if controller.startMinimized:
-        window = engine.rootObjects()[0]
-        if controller.trayAvailable:
-            window.hide()
-        else:
-            window.showMinimized()
+        return 0 if rc == 0 else 1
 
     ipc_server = None
     if gui_mode:
@@ -804,5 +747,6 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
     rc = app.exec()
     if ipc_server is not None:
         ipc_server.close()
+    shell.close_all()
     controller.shutdown()
     return rc

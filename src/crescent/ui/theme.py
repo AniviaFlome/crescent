@@ -339,6 +339,11 @@ class Colors(QObject):
             "mutedSoft": _alpha(p["overlay1"], 0x28),
             "overlayPlate": p["crust"],
             "overlayText": p["text"],
+            "readerBg": p["crust"] if dark else p["base"],
+            "readerBorder": p["surface2"] if dark else p["surface1"],
+            "toolbarBg": _mix(p["crust"], p["surface0"], 0.65) if dark else p["mantle"],
+            "sidebarActiveBg": _alpha(accent, 0x26),
+            "focusRing": accent,
             "shadow": "#66000000",
         })
         return p

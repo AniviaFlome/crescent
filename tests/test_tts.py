@@ -1174,19 +1174,12 @@ def test_tts_duck_stream_names_include_new_playback_tools():
 
 def test_tts_qml_and_packaging_metadata():
     root = Path(__file__).resolve().parents[1]
-    settings = (root / "src/crescent/ui/qml/settings/GeneralSettings.qml").read_text(
-        encoding="utf-8")
-    for marker in (
-        "tts_rate", "edge-tts", "ttsVoiceCombo", "ttsRefreshVoicesButton",
-        "ttsErrorText", "piperManagerCard", "piperDownloadButton",
-        "piperImportButton", "piperCancelButton", "downloadPiperVoice",
-        "importPiperVoice", "removePiperVoice", "cancelPiperOperation",
-        "refreshTtsVoices",
-    ):
-        assert marker in settings, marker
-    labels = (root / "src/crescent/ui/qml/components/Labels.js").read_text(
-        encoding="utf-8")
-    assert '"edge-tts"' in labels
+    from crescent.ui.controller import AppController
+
+    meta = AppController.staticMetaObject
+    slots = [bytes(meta.method(i).methodSignature()).decode() for i in range(meta.methodCount())]
+    for name in ("downloadPiperVoice", "importPiperVoice", "removePiperVoice", "cancelPiperOperation", "refreshTtsVoices"):
+        assert any(s.startswith(f"{name}(") for s in slots), name
 
     pyproject = tomllib.loads(
         (root / "pyproject.toml").read_text(encoding="utf-8"))

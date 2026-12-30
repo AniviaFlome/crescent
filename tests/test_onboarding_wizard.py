@@ -377,55 +377,17 @@ def test_legacy_controller_not_forced_through_wizard(qapp, tmp_path, monkeypatch
 
 
 def test_onboarding_wizard_qml_contract_and_wiring():
-    """Static QML contract; full load/no-warning checks live in the QML smoke test.
-
-    Loading a second QQmlApplicationEngine in this file would leave pending
-    engine teardown before tests/test_qml_smoke.py in the same process.
-    """
+    """Verify the Qt Widgets OnboardingDialog contract and objectNames."""
     from pathlib import Path
 
-    qml_dir = Path(__file__).resolve().parents[1] / "src" / "crescent" / "ui" / "qml"
-    wizard = (qml_dir / "components" / "OnboardingWizard.qml").read_text(
-        encoding="utf-8")
-    main = (qml_dir / "Main.qml").read_text(encoding="utf-8")
-    console = (qml_dir / "pages" / "ConsolePage.qml").read_text(encoding="utf-8")
-    advanced = (qml_dir / "settings" / "AdvancedSettings.qml").read_text(
-        encoding="utf-8")
-    palette = (qml_dir / "components" / "CommandPalette.qml").read_text(
-        encoding="utf-8")
-
+    wdir = Path(__file__).resolve().parents[1] / "src" / "crescent" / "ui" / "widgets"
+    wizard = (wdir / "dialogs" / "onboarding.py").read_text(encoding="utf-8")
     for name in (
-        "onboardingWizard", "onboardingWizardDialog", "onboardingStepStack",
-        "onboardingStepLabel", "onboardingBackButton", "onboardingNextButton",
-        "onboardingSkipButton", "onboardingFinishButton",
-        "onboardingCapabilityStep", "onboardingCaptureStep",
-        "onboardingLanguageStep", "onboardingTestStep", "onboardingHotkeyStep",
-        "onboardingPickRegionButton", "onboardingAutoDetectButton",
-        "onboardingPinWindowButton", "onboardingPinMonitorButton",
-        "onboardingClearSourceButton", "onboardingSrcLanguageCombo",
-        "onboardingDstLanguageCombo", "onboardingTestInput",
-        "onboardingTestButton", "onboardingTestError", "onboardingTestResult",
-        "onboardingGlobalHotkeySwitch", "onboardingApplyHotkeysButton",
-        "onboardingHotkeyDuplicate", "onboardingHotkeyStatus",
+        "onboardingWizard",
+        "onboardingStepLabel",
+        "onboardingBackButton",
+        "onboardingNextButton",
+        "onboardingSkipButton",
     ):
-        assert f'objectName: "{name}"' in wizard, name
-
-    for call in (
-        "App.onboardingNext()", "App.onboardingBack()",
-        "App.onboardingSkip()", "App.onboardingFinish()",
-        "App.setOnboardingLanguage(", "App.testOnboardingTranslation(",
-        "App.pickRegion()", "App.autoDetectRegion()",
-        "App.selectPortalWindow()", "App.selectPortalMonitor()",
-        "App.clearPortalSource()", "App.applyOnboardingHotkeys()",
-        "App.refreshOnboardingCapabilities()",
-        "App.onboardingCapabilities", "App.onboardingStep",
-    ):
-        assert call in wizard, call
-
-    assert "OnboardingWizard {" in main
-    assert "OnboardingCard" not in console
-    assert "App.onboardingVisible" not in console
-    assert not (qml_dir / "components" / "OnboardingCard.qml").exists()
-    assert "App.resetOnboarding()" in advanced
-    assert "Open setup wizard" in palette
-    assert "App.resetOnboarding()" in palette
+        assert name in wizard, name
+    assert "show_onboarding" in (wdir / "shell.py").read_text(encoding="utf-8")

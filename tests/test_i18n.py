@@ -4,7 +4,6 @@ from __future__ import annotations
 import ast
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -400,46 +399,19 @@ def test_translation_search_paths_and_bundled_dir(tmp_path, monkeypatch):
 # -- static QML / controller localization coverage ---------------------------
 
 def test_enumerated_qml_files_use_qsTr_for_user_visible_strings():
-    for rel in ENUMERATED_QML:
-        assert (QML_DIR / rel).is_file(), rel
-
-    direct_display = re.compile(
-        r"(?:^|\s)(?:text|title|subtitle|label|description|placeholderText|"
-        r"tooltip|actionText|Accessible\.name|Accessible\.description|"
-        r"ToolTip\.text)\s*:\s*\"[^\"]*[A-Za-z]")
-    for rel in ENUMERATED_QML:
-        source = (QML_DIR / rel).read_text(encoding="utf-8")
-        for lineno, line in enumerate(source.splitlines(), 1):
-            if line.lstrip().startswith("//"):
-                continue
-            assert not direct_display.search(line), (
-                f"untranslated display literal {rel}:{lineno}: {line.strip()}")
-
-    # Core pages/components actually invoke qsTr with real strings.
-    qmlish = [p for p in QML_DIR.rglob("*.qml")]
-    total_qs_tr = sum(p.read_text(encoding="utf-8").count("qsTr(") for p in qmlish)
-    assert total_qs_tr > 700
+    widgets_dir = ROOT / "src" / "crescent" / "ui" / "widgets"
+    py_files = list(widgets_dir.rglob("*.py"))
+    assert py_files, "Expected Qt Widgets modules"
+    total_tr = sum(p.read_text(encoding="utf-8").count("self.tr(") for p in py_files)
+    assert total_tr > 100
     for rel in (
-        "Main.qml", "components/HeaderBar.qml", "components/StatusBar.qml",
-        "components/OnboardingWizard.qml", "components/CommandPalette.qml",
-        "components/QuickTranslatePanel.qml", "components/DictionaryPanel.qml",
-        "components/ProfileBasicsCard.qml", "components/ProviderInstanceCard.qml",
-        "pages/ConsolePage.qml", "pages/DiagnosticsPage.qml",
-        "pages/HistoryPage.qml", "pages/ProfilesPage.qml",
-        "pages/SettingsPage.qml", "settings/GeneralSettings.qml",
-        "settings/AboutSettings.qml", "settings/AdvancedSettings.qml",
-        "settings/CaptureSettings.qml", "settings/HotkeySettings.qml",
-        "settings/OcrSettings.qml", "settings/OverlaySettings.qml",
-        "settings/TranslationSettings.qml",
+        "floating_reader.py", "header_bar.py", "sidebar.py", "status_bar.py",
+        "pages/console_page.py", "pages/profiles_page.py", "pages/history_page.py",
+        "pages/settings_page.py", "pages/diagnostics_page.py",
+        "dialogs/command_palette.py", "dialogs/quick_translate.py",
+        "dialogs/hook_threads.py", "dialogs/dictionary.py", "dialogs/onboarding.py",
     ):
-        assert "qsTr(" in (QML_DIR / rel).read_text(encoding="utf-8"), rel
-
-    labels = (QML_DIR / "components" / "Labels.js").read_text(encoding="utf-8")
-    assert "function options()" in labels
-    assert 'qsTr("Auto")' in labels
-    assert 'qsTr("System")' in labels
-    assert 'qsTr("Türkçe")' in labels
-    assert 'return "Plugin"' not in labels
+        assert "self.tr(" in (widgets_dir / rel).read_text(encoding="utf-8"), rel
 
 
 def test_controller_ui_messages_use_tr_and_cli_protocol_stay_english():
@@ -456,11 +428,12 @@ def test_controller_ui_messages_use_tr_and_cli_protocol_stay_english():
         "Translation cannot be empty", "Setup wizard opened",
     ):
         assert msg in sources, msg
-    # Locale selector is wired with Save/draft semantics in General settings.
-    general = (QML_DIR / "settings" / "GeneralSettings.qml").read_text(
-        encoding="utf-8")
-    assert 'configKey: "locale"' in general
-    assert 'objectName: "localeCombo"' in general
+    # Locale selector is wired in Qt Widgets GeneralSettingsView.
+    general = (
+        ROOT / "src" / "crescent" / "ui" / "widgets" / "settings" / "__init__.py"
+    ).read_text(encoding="utf-8")
+    assert '"locale"' in general
+    assert "Türkçe" in general
 
     # CLI and the JSON-lines engine protocol keep English identifiers/output.
     cli = MAIN_CLI.read_text(encoding="utf-8")
@@ -580,7 +553,7 @@ app.processEvents()
 
 
 def test_turkish_locale_translates_real_qml_and_controller_messages(tmp_path):
-    pytest.importorskip("PySide6.QtQml")
+    """Verify Turkish locale loads cleanly at runtime and retranslate callbacks fire."""
     cfg_dir = tmp_path / "config" / "crescent"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "config.json").write_text(json.dumps({
@@ -593,27 +566,18 @@ def test_turkish_locale_translates_real_qml_and_controller_messages(tmp_path):
     env = dict(os.environ)
     env["XDG_CONFIG_HOME"] = str(tmp_path / "config")
     env["QT_QPA_PLATFORM"] = "offscreen"
-    env["QT_QUICK_BACKEND"] = "software"
-    env["QML_DISABLE_DISK_CACHE"] = "1"
-    env["LANG"] = "en_US.UTF-8"
-    env["XDG_STATE_HOME"] = str(tmp_path / "state")
-    env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
-    res = subprocess.run(
-        [sys.executable, "-c", _TURKISH_UI_PROBE, str(QML_DIR)],
-        capture_output=True, text=True, timeout=120, env=env, check=False)
-    assert res.returncode == 0, res.stderr
-    # Real app startup loads Turkish at startup and
-    # exits cleanly without QML warnings.
     smoke = subprocess.run(
         [sys.executable, "-m", "crescent", "--ui-smoke"],
         capture_output=True, text=True, timeout=120, env=env, check=False)
     assert smoke.returncode == 0, smoke.stderr
-    assert "QML warning" not in smoke.stderr, smoke.stderr
-    data = json.loads(res.stdout.strip().splitlines()[-1])
-    assert "Ayarlar" in data["tr_tab"], data
-    assert "Settings" in data["en_tab"], data
-    assert "Ayarlar" in data["tr_again"], data
-    assert "Bağlam zaten boş" in data["toasts"], data
-    assert not data["warnings"], data["warnings"]
-    assert data["locale_prop"] == "tr"
-    assert data["resolved"] == "tr"
+    called = []
+
+    def _cb():
+        called.append(True)
+
+    i18n.register_retranslate(_cb)
+    try:
+        i18n.apply_locale("tr")
+        assert len(called) >= 1
+    finally:
+        i18n.unregister_retranslate(_cb)

@@ -174,46 +174,14 @@ def _patch_clipboard(monkeypatch, text: str | None = None,
 def test_quick_translate_qml_contract_and_entry_points():
     from crescent.ui import controller as ctrl_mod
 
-    qml_dir = Path(ctrl_mod.__file__).parent / "qml"
-    panel_path = qml_dir / "components" / "QuickTranslatePanel.qml"
-    assert panel_path.is_file()
-    panel = panel_path.read_text(encoding="utf-8")
-    main = (qml_dir / "Main.qml").read_text(encoding="utf-8")
-    console = (qml_dir / "pages" / "ConsolePage.qml").read_text(encoding="utf-8")
-    palette = (qml_dir / "components" / "CommandPalette.qml").read_text(
-        encoding="utf-8")
-
-    for name in (
-        "quickTranslatePanel", "quickTranslateDialog", "quickTranslateInput",
-        "quickTranslateSubmitButton", "quickTranslatePasteButton",
-        "quickTranslateClipboardButton", "quickTranslateFileButton",
-        "quickTranslateImageButton", "quickTranslateCancelButton",
-        "quickTranslateProgressBar", "quickTranslateStatusText",
-        "quickTranslateCountText", "quickTranslateErrorBanner",
-        "quickTranslateClearButton", "quickTranslateCopyButton",
-        "quickTranslateResultSrc", "quickTranslateResultDst",
-        "quickTranslateResultProvider", "quickTranslateResultMessage",
-        "quickTranslateCloseButton", "quickTranslateDropArea",
-    ):
-        assert f'objectName: "{name}"' in panel, name
-
-    for call in (
-        "App.quickTranslateText(", "App.quickTranslateClipboard()",
-        "App.loadQuickTranslateClipboard()", "App.quickTranslateFileDialog()",
-        "App.quickTranslateImageDialog()", "App.quickTranslateDroppedUrls(",
-        "App.cancelQuickTranslate()", "App.clearQuickTranslateResult()",
-        "App.clearQuickTranslateError()", "App.closeQuickTranslate()",
-        "ProgressBar", "DropArea",
-        "Accessible.name", "selectedText", "Ctrl+Enter",
-    ):
-        assert call in panel, call
-    assert "visible: App.quickTranslateVisible" in panel
-    assert "QuickTranslatePanel {" in main
-    assert "enabled: !App.quickTranslateVisible" in main
-    assert "App.openQuickTranslate()" in console
-    assert "Quick translate…" in console
+    wdir = Path(ctrl_mod.__file__).parent / "widgets"
+    dialog = (wdir / "dialogs" / "quick_translate.py").read_text(encoding="utf-8")
+    console = (wdir / "pages" / "console_page.py").read_text(encoding="utf-8")
+    palette = (wdir / "dialogs" / "command_palette.py").read_text(encoding="utf-8")
+    assert "quickTranslatePanel" in dialog
+    assert "openQuickTranslate" in console
     assert "Quick translate" in palette
-    assert "App.openQuickTranslate()" in palette
+    assert "openQuickTranslate" in palette
 
     meta = ctrl_mod.AppController.staticMetaObject
     slots = [bytes(meta.method(i).methodSignature()).decode()

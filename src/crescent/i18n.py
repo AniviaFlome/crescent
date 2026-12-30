@@ -51,6 +51,7 @@ _translator = None
 _installed_locale: str | None = None
 _installed_preference: str | None = None
 _engines: weakref.WeakSet = weakref.WeakSet()
+_retranslate_callbacks: list[weakref.ref] = []
 
 
 def _locale_code(raw) -> str:
@@ -325,6 +326,33 @@ def unregister_engine(engine) -> None:
         pass
 
 
+def register_retranslate(callback) -> None:
+    """Register a callable to run after a locale/translator change."""
+    if not callable(callback):
+        return
+    try:
+        ref = (weakref.WeakMethod(callback)
+               if hasattr(callback, "__self__") and callback.__self__ is not None
+               else weakref.ref(callback))
+        for existing in _retranslate_callbacks:
+            obj = existing()
+            if obj is callback:
+                return
+        _retranslate_callbacks.append(ref)
+    except TypeError:
+        # Plain lambdas/closures cannot always be weak-referenced.
+        pass
+
+
+def unregister_retranslate(callback) -> None:
+    for ref in list(_retranslate_callbacks):
+        if ref() is callback or ref() is None:
+            try:
+                _retranslate_callbacks.remove(ref)
+            except ValueError:
+                pass
+
+
 def retranslate(app=None, engine=None) -> None:
     """Re-evaluate translated UI strings after a translator change."""
     try:
@@ -351,6 +379,18 @@ def retranslate(app=None, engine=None) -> None:
             refresh = getattr(item, "retranslate", None)
             if callable(refresh):
                 refresh()
+        except Exception:
+            continue
+    for ref in list(_retranslate_callbacks):
+        cb = ref()
+        if cb is None:
+            try:
+                _retranslate_callbacks.remove(ref)
+            except ValueError:
+                pass
+            continue
+        try:
+            cb()
         except Exception:
             continue
 

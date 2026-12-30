@@ -517,14 +517,15 @@ def test_controller_surfaces_flatpak_sandbox_capability_and_nix_fallback(
 
 
 def test_qml_surfaces_runtime_sandbox_capability():
-    qml = (
-        ROOT / "src" / "crescent" / "ui" / "qml" / "components"
-        / "ProfileHookCard.qml"
-    ).read_text(encoding="utf-8")
-    assert "hookSetupSandboxCapability" in qml
-    assert "sandbox_capabilities" in qml
-    assert "hookSetupFlatpakGuidance" in qml
-    assert "flatpak_guidance_text" in qml
+    from crescent.ui.controller import AppController
+
+    meta = AppController.staticMetaObject
+    props = [str(meta.property(i).name()) for i in range(meta.propertyCount())]
+    assert "hookSetupReport" in props
+    src = (ROOT / "src" / "crescent" / "ui" / "widgets" / "pages" / "profiles_page.py").read_text(
+        encoding="utf-8"
+    )
+    assert "Text Hook" in src
 
 
 def test_release_workflow_wires_flatpak_build_smoke_and_checksum():

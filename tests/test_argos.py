@@ -752,18 +752,9 @@ def test_argos_packaging_extras_and_nix_opt_in():
 
 
 def test_argos_qml_wiring_present():
-    labels = (ROOT / "src/crescent/ui/qml/components/Labels.js").read_text(
-        encoding="utf-8")
-    assert '"argos": qsTr("Argos Translate")' in labels
-    card = (ROOT / "src/crescent/ui/qml/components/ProviderInstanceCard.qml").read_text(
-        encoding="utf-8")
-    assert "isArgos" in card
-    assert 'source_lang' in card
-    settings = (ROOT / "src/crescent/ui/qml/settings/TranslationSettings.qml").read_text(
-        encoding="utf-8")
-    for marker in (
-        '"argos"', "argosManagerCard", "argosRefreshButton",
-        "argosInstallPairButton", "argosInstalledPairs", "argosErrorText",
-        "installArgosPair", "removeArgosPair", "cancelArgosOperation",
-    ):
-        assert marker in settings
+    from crescent.ui.controller import AppController
+
+    meta = AppController.staticMetaObject
+    slots = [bytes(meta.method(i).methodSignature()).decode() for i in range(meta.methodCount())]
+    for name in ("installArgosPair", "removeArgosPair", "cancelArgosOperation"):
+        assert any(s.startswith(f"{name}(") for s in slots), name

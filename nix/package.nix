@@ -134,7 +134,6 @@ py.buildPythonApplication (finalAttrs: {
   buildInputs = [
     qt6.qtbase
     qt6.qtwayland
-    qt6.qtdeclarative
     qt6.qtsvg
     gtk3
     gtk-layer-shell
@@ -214,9 +213,6 @@ py.buildPythonApplication (finalAttrs: {
       "''${gappsWrapperArgs[@]}"
       "''${qtWrapperArgs[@]}"
       --set-default QT_QPA_PLATFORM "wayland;xcb"
-      # GPU/RHI rendering is the GUI default; ui/app.py selects software only
-      # for offscreen, CI, or no-GPU fallback, or via CRESCENT_RENDER_BACKEND.
-      --set-default QT_QUICK_CONTROLS_STYLE Basic
       --set-default CRESCENT_HOOK_PRELOAD_LIB "$out/lib/crescent/libcrescent_hook.so"
       --set-default CRESCENT_LUNABRIDGE_DIR "$out/share/crescent/lunabridge"
       --set-default FONTCONFIG_FILE "${fontsConf}"
@@ -240,10 +236,6 @@ py.buildPythonApplication (finalAttrs: {
       ];
       preCheck = ''
         export QT_QPA_PLATFORM=offscreen
-        export QT_QUICK_BACKEND=software
-        export QML_DISABLE_DISK_CACHE=1
-        export QML2_IMPORT_PATH=${qt6.qtdeclarative}/lib/qt-6/qml
-        export QML_IMPORT_PATH=${qt6.qtdeclarative}/lib/qt-6/qml
         export CRESCENT_TEST_CJK_FONT=${noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk
       '';
     });
@@ -256,8 +248,6 @@ py.buildPythonApplication (finalAttrs: {
       export XDG_RUNTIME_DIR="$TMPDIR/run"
       export FONTCONFIG_FILE="${makeFontsConf { fontDirectories = [ noto-fonts-cjk-sans ]; }}"
       export QT_QPA_PLATFORM=offscreen
-      export QT_QUICK_BACKEND=software
-      export QML_DISABLE_DISK_CACHE=1
 
       ${lib.getExe finalAttrs.finalPackage} --version
       engines_out="$(${lib.getExe finalAttrs.finalPackage} --help-engines)"

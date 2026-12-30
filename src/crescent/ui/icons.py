@@ -1,84 +1,102 @@
-"""QML image providers: tinted SVG icons and the live capture preview."""
+"""Cached tinted SVG icon and capture pixmap helpers for Qt Widgets."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSize
-from PySide6.QtGui import QImage, QPainter
-from PySide6.QtQuick import QQuickImageProvider
+from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
 
 _ASSET_DIR = Path(__file__).parent / "assets" / "icons"
+_PIXMAP_CACHE: dict[tuple[str, int, str], QPixmap] = {}
 
 
-class IconProvider(QQuickImageProvider):
-    """Serves ``image://icons/<name>`` as a white SVG; QML tints it."""
+def icon_path(name: str) -> Path:
+    return _ASSET_DIR / f"{(name or '').strip()}.svg"
 
-    def __init__(self):
-        super().__init__(QQuickImageProvider.Image)
-        self._cache: dict[tuple[str, int, str], QImage] = {}
-        self._transparent = QImage(1, 1, QImage.Format_ARGB32_Premultiplied)
-        self._transparent.fill(0)
 
-    def requestImage(self, icon_id: str, size: QSize, requested_size: QSize) -> QImage:
-        raw = (icon_id or "").strip()
-        name, _, query = raw.partition("?")
-        name = name.strip()
-        color = "#ffffff"
-        for part in query.split("&"):
-            if part.startswith("color="):
-                value = part.split("=", 1)[1].lstrip("#")
-                if len(value) >= 6:
-                    color = "#" + value[-6:]
-        px = 20
-        try:
-            if requested_size.isValid() and requested_size.width() > 0:
-                px = int(requested_size.width())
-            elif size.isValid() and size.width() > 0:
-                px = int(size.width())
-        except Exception:
-            pass
-        px = max(8, min(128, px))
-        key = (name, px, color)
-        if key in self._cache:
-            return self._cache[key]
-        image = self._render(name, px, color)
-        self._cache[key] = image
+def render_svg_image(name: str, px: int = 16, color: str = "#ffffff") -> QImage:
+    """Render an SVG icon from assets tinted to *color* as a premultiplied QImage."""
+    px = max(8, min(128, int(px)))
+    path = icon_path(name)
+    if not path.is_file():
+        img = QImage(px, px, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        return img
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+
+        svg = path.read_text(encoding="utf-8")
+        svg = svg.replace("currentColor", color or "#ffffff")
+        renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+        image = QImage(px, px, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        renderer.render(painter)
+        painter.end()
         return image
-
-    def _render(self, name: str, px: int, color: str) -> QImage:
-        path = _ASSET_DIR / f"{name}.svg"
-        if not path.is_file():
-            return self._transparent
-        try:
-            from PySide6.QtSvg import QSvgRenderer
-            svg = path.read_text(encoding="utf-8")
-            svg = svg.replace("currentColor", color)
-            renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
-            image = QImage(px, px, QImage.Format_ARGB32_Premultiplied)
-            image.fill(0)
-            painter = QPainter(image)
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            renderer.render(painter)
-            painter.end()
-            return image
-        except Exception:
-            return self._transparent
+    except Exception:
+        img = QImage(px, px, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        return img
 
 
-class CaptureImageProvider(QQuickImageProvider):
-    """Serves the last captured frame as ``image://capture/last``."""
+def render_svg_pixmap(name: str, px: int = 16, color: str = "#ffffff") -> QPixmap:
+    """Return a cached tinted QPixmap for *name*."""
+    px = max(8, min(128, int(px)))
+    color = (color or "#ffffff").strip()
+    key = ((name or "").strip(), px, color)
+    cached = _PIXMAP_CACHE.get(key)
+    if cached is not None and not cached.isNull():
+        return cached
+    pixmap = QPixmap.fromImage(render_svg_image(key[0], px, color))
+    _PIXMAP_CACHE[key] = pixmap
+    return pixmap
 
-    def __init__(self, controller):
-        super().__init__(QQuickImageProvider.Image)
-        self._controller = controller
-        self._transparent = QImage(1, 1, QImage.Format_ARGB32_Premultiplied)
-        self._transparent.fill(0)
 
-    def requestImage(self, image_id: str, size: QSize, requested_size: QSize) -> QImage:
-        try:
-            image = self._controller.capture_image()
-            if image is not None and not image.isNull():
-                return image
-        except Exception:
-            pass
-        return self._transparent
+def tinted_icon(
+    name: str,
+    color: str = "#e8e8ea",
+    px: int = 16,
+    *,
+    hover_color: str | None = None,
+    disabled_color: str | None = None,
+    active_color: str | None = None,
+) -> QIcon:
+    """Build a multi-state QIcon tinted from an SVG asset."""
+    icon = QIcon()
+    normal = render_svg_pixmap(name, px, color)
+    if normal.isNull():
+        return icon
+    icon.addPixmap(normal, QIcon.Mode.Normal, QIcon.State.Off)
+    if hover_color:
+        icon.addPixmap(render_svg_pixmap(name, px, hover_color), QIcon.Mode.Active, QIcon.State.Off)
+    if active_color:
+        icon.addPixmap(render_svg_pixmap(name, px, active_color), QIcon.Mode.Normal, QIcon.State.On)
+        icon.addPixmap(render_svg_pixmap(name, px, active_color), QIcon.Mode.Active, QIcon.State.On)
+    if disabled_color:
+        icon.addPixmap(render_svg_pixmap(name, px, disabled_color), QIcon.Mode.Disabled, QIcon.State.Off)
+        icon.addPixmap(render_svg_pixmap(name, px, disabled_color), QIcon.Mode.Disabled, QIcon.State.On)
+    return icon
+
+
+def capture_pixmap(controller, max_size: QSize | None = None) -> QPixmap:
+    """Return the last captured frame from *controller* as a QPixmap."""
+    try:
+        image = controller.capture_image()
+        if image is None or image.isNull():
+            return QPixmap()
+        pm = QPixmap.fromImage(image)
+        if max_size is not None and max_size.isValid() and not pm.isNull():
+            return pm.scaled(
+                max_size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        return pm
+    except Exception:
+        return QPixmap()
+
+
+def clear_icon_cache() -> None:
+    _PIXMAP_CACHE.clear()

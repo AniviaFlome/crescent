@@ -1,0 +1,129 @@
+"""Load the real Qt Widgets shell offscreen and exercise reader, pages, dialogs, and goldens."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+def _golden_dir() -> Path:
+    return Path(__file__).parent / "golden"
+
+
+def _save_or_check_golden(widget, name: str) -> None:
+    update = os.environ.get("CRESCENT_UPDATE_GOLDENS") == "1"
+    target = _golden_dir() / f"{name}.png"
+    pixmap = widget.grab()
+    assert pixmap is not None and not pixmap.isNull(), f"Failed to grab {name}"
+    if update or not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        assert pixmap.save(str(target)), f"Failed to save golden {target}"
+        return
+    # Soft geometry & size sanity against committed golden.
+    from PySide6.QtGui import QImage
+
+    ref = QImage(str(target))
+    assert not ref.isNull(), f"Invalid golden image {target}"
+    assert pixmap.size() == ref.size(), f"Size mismatch for {name}: {pixmap.size()} vs {ref.size()}"
+
+
+def test_qt_widgets_shell_loads_and_switches(qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    from crescent.ui.controller import AppController
+    from crescent.ui.theme import load_fonts
+    from crescent.ui.widgets.shell import UiShell
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    load_fonts()
+
+    controller = AppController(headless=True)
+    controller.processRequested.disconnect()
+    controller.colors.setFlavor("graphite")
+    controller.colors.setAccent("amber")
+    controller.colors.setFontFamily("Inter")
+    controller.colors.setMonoFamily("JetBrains Mono")
+    controller.colors.setDisplayFamily("Space Grotesk")
+
+    shell = UiShell(controller, app=qapp, gui_mode=False)
+    try:
+        # 1. Floating Reader checks
+        shell.show_reader()
+        qapp.processEvents()
+        reader = shell.reader
+        assert reader.isVisible()
+        assert reader.findChild(QWidget, "readerToolbar") is not None
+        assert reader.findChild(QWidget, "readerStartButton") is not None
+        assert reader.findChild(QWidget, "readerCaptureOnceButton") is not None
+        assert reader.findChild(QWidget, "readerPickRegionButton") is not None
+        assert reader.findChild(QWidget, "readerLockToolbarButton") is not None
+        assert reader.findChild(QWidget, "readerExpandButton") is not None
+        assert reader.findChild(QWidget, "readerSourceText") is not None
+        assert reader.findChild(QWidget, "readerTranslationText") is not None
+        reader.resize(620, 180)
+        qapp.processEvents()
+        _save_or_check_golden(reader, "reader")
+
+        # 2. Onboarding dialog checks
+        shell.show_onboarding()
+        qapp.processEvents()
+        wiz = shell._onboarding_dlg
+        assert wiz is not None and wiz.isVisible()
+        assert wiz.findChild(QWidget, "onboardingStepLabel") is not None
+        assert wiz.findChild(QWidget, "onboardingNextButton") is not None
+        assert wiz.findChild(QWidget, "onboardingBackButton") is not None
+        assert wiz.findChild(QWidget, "onboardingSkipButton") is not None
+        wiz.hide()
+
+        # 3. Control Window pages across sizes
+        for width, height in ((960, 640), (1180, 780), (1440, 900)):
+            shell.control.resize(width, height)
+            for page in range(5):
+                shell.show_control(page)
+                qapp.processEvents()
+                assert controller.currentPage == page
+
+        # 4. Pinned objectNames
+        shell.control.resize(1180, 780)
+        shell.show_control(0)
+        qapp.processEvents()
+        ctrl = shell.control
+        for obj_name in (
+            "navigationPage0",
+            "navigationPage1",
+            "navigationPage2",
+            "navigationPage3",
+            "navigationPage4",
+            "livePage",
+            "startCaptureButton",
+            "captureOnceButton",
+            "pickRegionButton",
+            "liveSourceText",
+            "liveTranslationText",
+            "ocrBoxLayer",
+            "recentLinesList",
+        ):
+            assert ctrl.findChild(QWidget, obj_name) is not None, f"Missing objectName: {obj_name}"
+
+        # 5. Capture goldens for pages 0..4
+        for page in range(5):
+            shell.show_control(page)
+            qapp.processEvents()
+            _save_or_check_golden(ctrl, f"page{page}")
+
+        # 6. Command palette
+        shell.show_command_palette()
+        qapp.processEvents()
+        assert shell._palette_dlg is not None and shell._palette_dlg.objectName() == "commandPalette"
+        shell._palette_dlg.hide()
+
+        # 7. Theme flavors
+        for flavor in controller.colors.availableFlavors:
+            controller.colors.setFlavor(flavor)
+            shell.apply_theme()
+            qapp.processEvents()
+        controller.colors.setFlavor("graphite")
+        controller.colors.setAccent("amber")
+        shell.apply_theme()
+    finally:
+        shell.close_all()
+        controller.shutdown()

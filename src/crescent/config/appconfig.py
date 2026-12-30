@@ -195,6 +195,27 @@ class AppConfig:
     live_show_meta: bool = True
     live_show_preview: bool = True
     live_show_pipeline: bool = True
+    # Floating reader (LunaTranslator-style compact default window)
+    ui_start_compact: bool = True
+    reader_opacity: float = 0.88
+    reader_bg_transparent: bool = False
+    reader_toolbar_locked: bool = False
+    reader_always_on_top: bool = True
+    reader_toolbar_actions: list[str] = field(default_factory=lambda: [
+        "toggle_run",
+        "capture_once",
+        "pick_region",
+        "input_mode",
+        "hook_threads",
+        "quick_translate",
+        "toggle_overlay",
+        "opacity",
+        "lock_toolbar",
+        "history",
+        "settings",
+        "expand",
+        "minimize",
+    ])
     history_limit: int = 200
     start_minimized: bool = False
     close_to_tray: bool = False  # opt-in: closing hides instead of quitting

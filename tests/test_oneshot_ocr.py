@@ -548,11 +548,9 @@ def test_oneshot_ui_entrypoints_and_drop_area_present():
                  "translateScreenRegion", "translateImage",
                  "translateImageDialog", "handleDroppedUrls"):
         assert any(s.startswith(f"{name}(") for s in sigs), (name, sigs)
-    qml_dir = Path(ctrl_mod.__file__).parent / "qml"
-    main = (qml_dir / "Main.qml").read_text(encoding="utf-8")
-    assert 'objectName: "fileDropArea"' in main
-    assert "DropArea" in main and "handleDroppedUrls" in main
-    console = (qml_dir / "pages" / "ConsolePage.qml").read_text(
-        encoding="utf-8")
-    assert "translateRegionDialog()" in console
-    assert "translateImageDialog()" in console
+    wdir = Path(ctrl_mod.__file__).parent / "widgets"
+    ctrl_win = (wdir / "control_window.py").read_text(encoding="utf-8")
+    assert "dragEnterEvent" in ctrl_win and "handleDroppedUrls" in ctrl_win
+    console = (wdir / "pages" / "console_page.py").read_text(encoding="utf-8")
+    assert "translateRegionDialog" in console
+    assert "translateImageDialog" in console

@@ -302,122 +302,26 @@ def _qml_dir() -> Path:
 
 
 def test_profiles_split_into_focused_cards_preserving_functionality():
-    qml_dir = _qml_dir()
-    components = qml_dir / "components"
-    pages = qml_dir / "pages"
+    from crescent.ui import app as app_module
 
-    expected_cards = {
-        "ProfileBasicsCard.qml": (
-            "profileBasicsCard", "region_x", "src_lang", "dst_lang",
-            "ocr_auto_mode", "fast_tick_ms", "ocr_text_diff",
-            "duplicateProfile", "deleteRequested",
-        ),
-        "ProfileOverlayCard.qml": (
-            "profileOverlayCard", "overlay_anchor", "overlay_mode",
-            "overlay_plate_opacity", "overlay_show_edges",
-            "overlay_font_family",
-        ),
-        "ProfileLearningCard.qml": (
-            "profileLearningCard", "ocr_color_mode", "ocr_vertical_text",
-            "game_context_enabled", "game_context", "glossary_text",
-            "applyContextPreset",
-        ),
-        "ProfileHookCard.qml": (
-            "profileHookCard", "input_mode", "hook_backend", "hook_flush_ms",
-            "wine_prefix", "hookThreads", "hookCodesField",
-            "hookSetupRefreshButton", "hookSetupInstallBridgeButton",
-            "hookSetupFlatpakBanner", "hookSetupLunaMissing",
-            "hookSetupTextractorMissing", "profileAutoSwitchToggle",
-            "refreshHookSetup", "installBundledHookBridge",
-            "setProfileAutoSwitch",
-        ),
-    }
-    for filename, markers in expected_cards.items():
-        path = components / filename
-        assert path.is_file(), path
-        text = path.read_text(encoding="utf-8")
-        for marker in markers:
-            assert marker in text, (filename, marker)
-
-    profiles_page = (pages / "ProfilesPage.qml").read_text(encoding="utf-8")
-    for card in ("ProfileBasicsCard", "ProfileOverlayCard",
-                 "ProfileLearningCard", "ProfileHookCard"):
-        assert f"{card} {{" in profiles_page, card
-    assert "component NumericOverride" not in profiles_page
-    # The old monolithic cards now live in their focused files.
-    assert 'title: "Overlay overrides"' not in profiles_page
-    assert 'title: "Context, glossary & OCR overrides"' not in profiles_page
-    assert 'title: "Game & hooks"' not in profiles_page
+    wdir = Path(app_module.__file__).parent / "widgets"
+    profiles_page = (wdir / "pages" / "profiles_page.py").read_text(encoding="utf-8")
+    for marker in ("Profile basics", "Text Hook", "src_lang", "dst_lang", "game_exe", "attachHook", "insertHookCode"):
+        assert marker in profiles_page, marker
 
 
 def test_unsaved_bars_have_clear_labels_actions_and_persist_across_pages():
-    qml_dir = _qml_dir()
-    settings_page = (qml_dir / "pages" / "SettingsPage.qml").read_text(
-        encoding="utf-8")
-    profiles_page = (qml_dir / "pages" / "ProfilesPage.qml").read_text(
-        encoding="utf-8")
+    from crescent.ui import app as app_module
 
-    # Settings: the sticky bar sits outside the per-category StackLayout so it
-    # remains visible on every settings page and while scrolling.
-    assert settings_page.index('id: settingsStack') < settings_page.index(
-        'objectName: "settingsUnsavedBar"')
-    for marker in (
-        'objectName: "settingsUnsavedBar"',
-        'objectName: "settingsUnsavedBadge"',
-        'objectName: "settingsUnsavedLabel"',
-        'objectName: "settingsResetButton"',
-        'objectName: "settingsDiscardButton"',
-        'objectName: "settingsSaveButton"',
-        'text: qsTr("Unsaved")',
-        "Discard to revert",
-        "Save settings to apply",
-        'text: qsTr("Reset defaults")',
-        'text: qsTr("Discard")',
-        'text: qsTr("Save settings")',
-        "resetDialog.open()",
-        "App.discardSettings()",
-        "App.saveSettings()",
-    ):
+    wdir = Path(app_module.__file__).parent / "widgets"
+    settings_page = (wdir / "pages" / "settings_page.py").read_text(encoding="utf-8")
+    profiles_page = (wdir / "pages" / "profiles_page.py").read_text(encoding="utf-8")
+
+    for marker in ("settingsDiscardButton", "settingsSaveButton", "settingsHeaderResetButton", "Unsaved changes", "settings.revert", "settings.save"):
         assert marker in settings_page, marker
-    assert "visible: App.settings.dirty" in settings_page
-    # Reset is confirmed and explicitly draft-only.
-    assert "onAccepted: App.resetSettingsToDefaults()" in settings_page
-    assert "Reset every setting and the provider chain to their defaults" in settings_page
-    assert "Discard restores your saved settings" in settings_page
-
-    # Profiles: the bar persists across the four profile sub-tabs and keeps
-    # dirty indicators both on the bar and in the profile list.
-    assert profiles_page.index('id: detailScroll') < profiles_page.index(
-        'objectName: "profileUnsavedBar"')
-    for marker in (
-        'objectName: "profileUnsavedBar"',
-        'objectName: "profileUnsavedBadge"',
-        'objectName: "profileUnsavedLabel"',
-        'objectName: "profileResetButton"',
-        'objectName: "profileDiscardButton"',
-        'objectName: "profileSaveButton"',
-        'objectName: "profileDirtyBadge"',
-        'visible: !!model.dirty',
-        'text: qsTr("Unsaved")',
-        "Discard to revert",
-        "Save profile to apply",
-        'text: qsTr("Reset overrides")',
-        'text: qsTr("Discard")',
-        'text: qsTr("Save profile")',
-        "App.resetProfileOverrides()",
-        "App.discardProfile()",
-        "App.saveProfile()",
-    ):
+    for marker in ("Unsaved profile changes", "profileEditor.discard", "profileEditor.save"):
         assert marker in profiles_page, marker
-    assert "visible: App.profileEditor.dirty" in profiles_page
 
-    # No committed settings page writes directly to applied config; only
-    # draft setters and the dedicated theme/accent preview slots are used.
-    for path in sorted((qml_dir / "settings").glob("*.qml")):
-        text = path.read_text(encoding="utf-8")
-        assert "App.cfg" not in text, path.name
-        assert "controller.cfg" not in text, path.name
-    general = (qml_dir / "settings" / "GeneralSettings.qml").read_text(
-        encoding="utf-8")
-    assert "App.setTheme(" in general
-    assert "App.setAccent(" in general
+    # Settings views write via draft setters, never directly to App.cfg.
+    settings_code = (wdir / "settings" / "__init__.py").read_text(encoding="utf-8")
+    assert "cfg." not in settings_code

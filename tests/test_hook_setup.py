@@ -238,22 +238,8 @@ def test_packaging_bundles_bridge_and_environment():
     assert "lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix" in flake
     assert "inherit buildId lunabridge onnxruntimeGpu;" in flake
     assert "lunabridge = final.crescent-lunabridge;" in flake
-    qml_dir = root / "src" / "crescent" / "ui" / "qml"
-    qml = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in (
-            qml_dir / "pages" / "ProfilesPage.qml",
-            qml_dir / "components" / "ProfileHookCard.qml",
-            qml_dir / "components" / "ProfileBasicsCard.qml",
-            qml_dir / "components" / "ProfileOverlayCard.qml",
-            qml_dir / "components" / "ProfileLearningCard.qml",
-        )
+    widgets = (root / "src" / "crescent" / "ui" / "widgets" / "pages" / "profiles_page.py").read_text(
+        encoding="utf-8"
     )
-    for marker in (
-        "hookSetupRefreshButton", "hookSetupInstallBridgeButton",
-        "hookSetupFlatpakBanner", "hookSetupLunaMissing",
-        "hookSetupTextractorMissing", "profileAutoSwitchToggle",
-        "refreshHookSetup", "installBundledHookBridge",
-        "setProfileAutoSwitch",
-    ):
-        assert marker in qml, marker
+    for marker in ("Text Hook", "attachHook", "detachHook", "selectHookThread", "insertHookCode", "profile_auto_switch"):
+        assert marker in widgets, marker

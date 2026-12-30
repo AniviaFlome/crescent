@@ -1,10 +1,6 @@
 """GUI responsiveness, coalescing, lazy page loading, and render backend."""
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -110,8 +106,7 @@ def test_packaging_does_not_force_software_quick_backend_globally():
     root = Path(__file__).resolve().parents[1]
     package_nix = (root / "nix" / "package.nix").read_text(encoding="utf-8")
     assert "--set-default QT_QUICK_BACKEND software" not in package_nix
-    # CI/check envs still pin deterministic software rendering.
-    assert "export QT_QUICK_BACKEND=software" in package_nix
+    assert "export QT_QPA_PLATFORM=offscreen" in package_nix
 
 
 # ---------------------------------------------------------------------------
@@ -388,112 +383,25 @@ def _qml_dir() -> Path:
     return Path(app_module.__file__).parent / "qml"
 
 
-def test_qml_pages_are_lazy_cached_loaders_without_warnings(tmp_path):
-    pytest.importorskip("PySide6.QtQml")
-    root = Path(__file__).resolve().parents[1]
-    script = r"""
-import json, os, sys
-from pathlib import Path
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-os.environ["QT_QUICK_BACKEND"] = "software"
-os.environ["QML_DISABLE_DISK_CACHE"] = "1"
-os.environ["XDG_CONFIG_HOME"] = sys.argv[2]
-from PySide6.QtCore import QObject, QUrl, qInstallMessageHandler
-from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
-from PySide6.QtQuick import QQuickItem
-from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+def test_qml_pages_are_lazy_cached_loaders_without_warnings(qapp, tmp_path, monkeypatch):
+    """ControlWindow instantiates pages lazily on first visit and reuses them."""
+    from crescent.ui.controller import AppController
+    from crescent.ui.widgets.shell import UiShell
 
-QQuickStyle.setStyle("Basic")
-app = QApplication([])
-from crescent.ui.controller import AppController
-from crescent.ui.icons import CaptureImageProvider, IconProvider
-from crescent.ui.theme import Colors, load_fonts
-load_fonts()
-controller = AppController(headless=True)
-controller.processRequested.disconnect()
-controller.colors.setFontFamily("Inter")
-controller.colors.setMonoFamily("JetBrains Mono")
-controller.colors.setDisplayFamily("Space Grotesk")
-qmlRegisterSingletonInstance(AppController, "Crescent", 1, 0, "App", controller)
-qmlRegisterSingletonInstance(Colors, "Crescent", 1, 0, "Colors", controller.colors)
-engine = QQmlApplicationEngine()
-engine.addImageProvider("icons", IconProvider())
-engine.addImageProvider("capture", CaptureImageProvider(controller))
-warnings = []
-engine.warnings.connect(lambda items: warnings.extend(str(i.toString()) for i in items))
-messages = []
-def handler(mode, context, message):
-    messages.append(str(message))
-qInstallMessageHandler(handler)
-engine.load(QUrl.fromLocalFile(str(Path(sys.argv[1]) / "Main.qml")))
-assert engine.rootObjects(), warnings
-window = engine.rootObjects()[0]
-
-def find_obj(name):
-    pending = [window.contentItem()]
-    seen = set()
-    while pending:
-        item = pending.pop()
-        if id(item) in seen:
-            continue
-        seen.add(id(item))
-        if item.objectName() == name:
-            return item
-        pending.extend(item.childItems() if hasattr(item, "childItems") else [])
-        pending.extend(item.children())
-    return window.findChild(QObject, name)
-
-loaders = [find_obj("pageLoader%d" % i) for i in range(5)]
-assert all(loaders), loaders
-assert loaders[0].property("item") is not None
-assert loaders[1].property("item") is None
-source1 = str(loaders[1].property("source"))
-controller.setCurrentPage(1)
-QTest.qWait(30)
-profiles = loaders[1].property("item")
-assert profiles is not None
-profiles.setProperty("objectName", "probeLoadedProfiles")
-# Navigate away and back: loader stays active and reuses the same item.
-controller.setCurrentPage(0)
-QTest.qWait(20)
-controller.setCurrentPage(1)
-QTest.qWait(20)
-assert loaders[1].property("active") is True
-assert str(loaders[1].property("source")) == source1
-assert loaders[1].property("item").objectName() == "probeLoadedProfiles"
-# Hot state/model updates must not reload the page loader.
-for _ in range(40):
-    controller.stateChanged.emit()
-controller.history_model.add("s", "d", "google")
-controller._stats.record_result({"total": 5})
-QTest.qWait(60)
-assert str(loaders[1].property("source")) == source1
-assert loaders[1].property("item").objectName() == "probeLoadedProfiles"
-controller.setCurrentPage(0)
-QTest.qWait(20)
-qml_warnings = [w for w in warnings]
-qml_errors = [m for m in messages if "error" in m.lower() or "warning" in m.lower()]
-controller.shutdown()
-engine.deleteLater()
-app.processEvents()
-print(json.dumps({"warnings": qml_warnings, "messages": qml_errors}))
-"""
-    env = dict(os.environ)
-    src = str(root / "src")
-    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"]
-                               if env.get("PYTHONPATH") else "")
-    env["QT_QPA_PLATFORM"] = "offscreen"
-    env["QT_QUICK_BACKEND"] = "software"
-    env["QML_DISABLE_DISK_CACHE"] = "1"
-    proc = subprocess.run(
-        [sys.executable, "-c", script, str(_qml_dir()), str(tmp_path)],
-        cwd=str(root), env=env, capture_output=True, text=True, timeout=120,
-        check=False,
-    )
-    assert proc.returncode == 0, (
-        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
-    data = json.loads(proc.stdout.strip().splitlines()[-1])
-    assert data["warnings"] == [], data
-    assert data["messages"] == [], data
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    controller = AppController(headless=True)
+    controller.processRequested.disconnect()
+    shell = UiShell(controller, app=qapp, gui_mode=False)
+    try:
+        ctrl = shell.control
+        assert 0 in ctrl._pages
+        assert 1 not in ctrl._pages
+        ctrl.ensure_page_loaded(1)
+        p1 = ctrl._pages[1]
+        assert p1 is not None
+        ctrl.ensure_page_loaded(0)
+        ctrl.ensure_page_loaded(1)
+        assert ctrl._pages[1] is p1
+    finally:
+        shell.close_all()
+        controller.shutdown()

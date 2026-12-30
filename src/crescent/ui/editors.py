@@ -66,6 +66,7 @@ _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "tts_rate": (80, 300),
     "live_src_pt": (9, 32),
     "live_translation_pt": (10, 40),
+    "reader_opacity": (0.0, 1.0),
     "hook_flush_ms": (0, 2000),
     "onboarding_step": (0, 4),
 }
