@@ -384,6 +384,11 @@ QSpinBox:focus, QDoubleSpinBox:focus {{
     padding: 4px 7px;
 }}
 
+QLineEdit[readOnly="true"]:focus, QPlainTextEdit[readOnly="true"]:focus, QTextEdit[readOnly="true"]:focus {{
+    border: 1px solid {c["inputBorder"]};
+    padding: 5px 8px;
+}}
+
 QLineEdit[error="true"], QPlainTextEdit[error="true"], QTextEdit[error="true"] {{
     border: 1px solid {c["danger"]};
 }}
