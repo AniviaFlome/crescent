@@ -78,16 +78,39 @@ def test_qt_widgets_shell_loads_and_switches(qapp, tmp_path, monkeypatch):
         assert reader.findChild(QWidget, "readerSourceText") is not None
         assert reader.findChild(QWidget, "readerTranslationText") is not None
 
-        # Source text toggle syncs live_show_source & overlay_mode.
+        # Source text toggle syncs live_show_source & overlay_mode without
+        # rebuilding the toolbar or resetting window flags.
         src_btn = reader.findChild(QWidget, "readerToggleSourceButton")
+        orig_flags = reader.windowFlags()
+        orig_order_ref = reader._applied_toolbar_order
         src_btn.click()
         qapp.processEvents()
         assert controller.settings.values["live_show_source"] is False
         assert controller.settings.values["overlay_mode"] == "translation"
+        assert reader.windowFlags() == orig_flags
+        assert reader._applied_toolbar_order is orig_order_ref
         src_btn.click()
         qapp.processEvents()
         assert controller.settings.values["live_show_source"] is True
         assert controller.settings.values["overlay_mode"] == "bilingual"
+
+        # Toolbar auto-hide & lock work without relying on QCursor.pos().
+        lock_btn = reader.findChild(QWidget, "readerLockToolbarButton")
+        reader._hovered = False
+        reader._menu_open = False
+        reader._auto_hide_toolbar()
+        assert not reader._toolbar.isVisible()
+        lock_btn.click()
+        qapp.processEvents()
+        assert controller.settings.values["reader_toolbar_locked"] is True
+        assert reader._toolbar.isVisible()
+        reader._hovered = False
+        reader._auto_hide_toolbar()
+        assert reader._toolbar.isVisible()
+        lock_btn.click()
+        qapp.processEvents()
+        assert controller.settings.values["reader_toolbar_locked"] is False
+        assert not reader._toolbar.isVisible()
 
         # Overlay suppression while reader is open + manual toggle override.
         class _FakeOverlay:

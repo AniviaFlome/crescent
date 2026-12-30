@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from .components.buttons import IconButton
+from .components.buttons import IconButton, repolish
 from .components.controls import StatusDot
 
 DEFAULT_TOOLBAR_ACTIONS = [
@@ -111,6 +111,10 @@ class FloatingReaderWindow(QWidget):
         self.resize(620, 180)
         self._preferred_size = QSize(620, 180)
         self._awaiting_float_map = False
+        self._always_on_top: bool | None = None
+        self._applied_toolbar_order: list[str] | None = None
+        self._hovered = False
+        self._menu_open = False
         self._unlock_resize_timer = QTimer(self)
         self._unlock_resize_timer.setSingleShot(True)
         self._unlock_resize_timer.timeout.connect(self._unlock_resize)
@@ -243,16 +247,19 @@ class FloatingReaderWindow(QWidget):
     # -- window flags / Wayland drag & resize ------------------------------
     def _apply_window_flags(self, *, initial: bool = False) -> None:
         on_top = bool((self._ctrl.settings.values or {}).get("reader_always_on_top", True))
+        if not initial and on_top == self._always_on_top:
+            return
+        self._always_on_top = on_top
         # Dialog window type advertises floating intent on X11 (_NET_WM_WINDOW_TYPE_DIALOG)
         # and Wayland tiling compositors while keeping native move/resize.
         flags = Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint
         if on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
-        if initial or flags != self.windowFlags():
-            was_vis = self.isVisible()
-            self.setWindowFlags(flags)
-            if was_vis:
-                self.show()
+        was_vis = self.isVisible()
+        self.setWindowFlags(flags)
+        if was_vis:
+            self.prepare_for_floating_map()
+            self.show()
 
     def prepare_for_floating_map(self) -> None:
         """Lock min_size == max_size for the initial map so tiling WMs auto-float."""
@@ -346,6 +353,7 @@ class FloatingReaderWindow(QWidget):
         return super().eventFilter(obj, event)
 
     def enterEvent(self, event) -> None:
+        self._hovered = True
         self._hide_timer.stop()
         self._toolbar.show()
         self._text_actions.show()
@@ -353,8 +361,9 @@ class FloatingReaderWindow(QWidget):
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
+        self._hovered = False
         locked = bool((self._ctrl.settings.values or {}).get("reader_toolbar_locked", False))
-        if not locked:
+        if not locked and not self._menu_open:
             delay = 0 if self._ctrl.colors.reducedMotion else 250
             self._hide_timer.start(delay)
         self._text_actions.hide()
@@ -363,15 +372,13 @@ class FloatingReaderWindow(QWidget):
 
     def _auto_hide_toolbar(self) -> None:
         locked = bool((self._ctrl.settings.values or {}).get("reader_toolbar_locked", False))
-        if locked:
-            return
-        if self.rect().contains(self.mapFromGlobal(QCursor.pos())):
+        if locked or self._hovered or self._menu_open:
             return
         self._toolbar.hide()
 
     def _sync_toolbar_visibility(self, *, force_show: bool = False) -> None:
         locked = bool((self._ctrl.settings.values or {}).get("reader_toolbar_locked", False))
-        if locked or force_show or self.underMouse():
+        if locked or force_show or self._hovered or self._menu_open:
             self._toolbar.show()
         else:
             self._toolbar.hide()
@@ -420,9 +427,9 @@ class FloatingReaderWindow(QWidget):
         btn_opacity.clicked.connect(self._open_opacity_menu)
         self._action_widgets["opacity"] = btn_opacity
 
-        btn_lock = IconButton("check", tooltip=self.tr("Lock toolbar visible"), size=24, icon_size=13, checkable=True, colors=c)
+        btn_lock = IconButton("check", tooltip=self.tr("Auto-hide toolbar (click to lock visible)"), size=24, icon_size=13, checkable=True, colors=c)
         btn_lock.setObjectName("readerLockToolbarButton")
-        btn_lock.toggled.connect(self._toggle_lock)
+        btn_lock.clicked.connect(self._toggle_lock)
         self._action_widgets["lock_toolbar"] = btn_lock
 
         btn_hist = IconButton("history", tooltip=self.tr("Open History"), size=24, icon_size=13, colors=c)
@@ -442,7 +449,18 @@ class FloatingReaderWindow(QWidget):
         btn_min.clicked.connect(self._ctrl.minimizeWindow)
         self._action_widgets["minimize"] = btn_min
 
+        # Keep Tab focus for keyboard users, without leaving a stuck accent
+        # focus ring after mouse clicks that mimics the :checked state.
+        for widget in self._action_widgets.values():
+            widget.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
     def _apply_toolbar_actions(self) -> None:
+        raw = (self._ctrl.settings.values or {}).get("reader_toolbar_actions")
+        order = list(raw) if isinstance(raw, list) and raw else list(DEFAULT_TOOLBAR_ACTIONS)
+        if order == self._applied_toolbar_order:
+            return
+        self._applied_toolbar_order = order
+
         # Remove existing action widgets + stretch from layout without deleting them.
         while self._tb_layout.count() > 1:
             item = self._tb_layout.takeAt(1)
@@ -451,8 +469,6 @@ class FloatingReaderWindow(QWidget):
                 w.setParent(self._toolbar)
                 w.hide()
 
-        raw = (self._ctrl.settings.values or {}).get("reader_toolbar_actions")
-        order = list(raw) if isinstance(raw, list) and raw else list(DEFAULT_TOOLBAR_ACTIONS)
         left_ids = {"toggle_run", "capture_once", "pick_region", "input_mode", "hook_threads"}
         added_stretch = False
         for key in order:
@@ -480,12 +496,16 @@ class FloatingReaderWindow(QWidget):
         self._ctrl.settings.save()
         self.refresh()
 
-    def _toggle_lock(self, locked: bool) -> None:
-        self._ctrl.settings.setValue("reader_toolbar_locked", bool(locked))
+    def _toggle_lock(self, checked: bool) -> None:
+        locked = bool(checked)
+        self._ctrl.settings.setValue("reader_toolbar_locked", locked)
         self._ctrl.settings.save()
         if locked:
             self._hide_timer.stop()
             self._toolbar.show()
+        elif not self._hovered and not self._menu_open:
+            self._toolbar.hide()
+        self.refresh()
 
     def _open_opacity_menu(self) -> None:
         menu = QMenu(self)
@@ -517,7 +537,11 @@ class FloatingReaderWindow(QWidget):
         toggle_act.triggered.connect(self._toggle_transparent)
         btn = self._action_widgets.get("opacity")
         pos = btn.mapToGlobal(btn.rect().bottomLeft()) if btn else QCursor.pos()
-        menu.exec(pos)
+        self._menu_open = True
+        try:
+            menu.exec(pos)
+        finally:
+            self._menu_open = False
 
     def _set_opacity(self, value: float) -> None:
         self._ctrl.settings.setValue("reader_bg_transparent", False)
@@ -597,12 +621,16 @@ class FloatingReaderWindow(QWidget):
             btn_src.setChecked(show_src)
             btn_src.blockSignals(False)
             btn_src.set_tooltip_text(self.tr("Hide source text") if show_src else self.tr("Show source text"))
+            repolish(btn_src)
 
         btn_overlay = self._action_widgets.get("toggle_overlay")
         if isinstance(btn_overlay, IconButton):
             vis = bool(self._ctrl.overlayVisible)
+            btn_overlay.blockSignals(True)
             btn_overlay.setChecked(vis)
+            btn_overlay.blockSignals(False)
             btn_overlay.set_icon_name("eye" if vis else "eye-off")
+            repolish(btn_overlay)
 
         btn_lock = self._action_widgets.get("lock_toolbar")
         if isinstance(btn_lock, IconButton):
@@ -610,6 +638,12 @@ class FloatingReaderWindow(QWidget):
             btn_lock.blockSignals(True)
             btn_lock.setChecked(locked)
             btn_lock.blockSignals(False)
+            btn_lock.set_tooltip_text(
+                self.tr("Toolbar locked (click to auto-hide)")
+                if locked
+                else self.tr("Auto-hide toolbar (click to lock visible)")
+            )
+            repolish(btn_lock)
 
         src_text = str(self._ctrl.lastSrc or "")
         dst_text = str(self._ctrl.lastDst or "")
