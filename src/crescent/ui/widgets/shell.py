@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import QApplication
 
+from .components.smooth_scroll import SmoothScrollFilter
 from .control_window import ControlWindow
 from .floating_reader import FloatingReaderWindow
 from .stylesheet import build_stylesheet
@@ -19,6 +20,9 @@ class UiShell(QObject):
         self._gui_mode = gui_mode
         self._last_qss = ""
         self._compact_active = bool((controller.settings.values or {}).get("ui_start_compact", True))
+        self._smooth_scroll = SmoothScrollFilter(self)
+        if self._app is not None:
+            self._app.installEventFilter(self._smooth_scroll)
 
         self.apply_theme()
         controller.colors.changed.connect(self.apply_theme)
@@ -206,6 +210,9 @@ class UiShell(QObject):
         self._onboarding_dlg.activateWindow()
 
     def close_all(self) -> None:
+        self._smooth_scroll.stop_all()
+        if self._app is not None:
+            self._app.removeEventFilter(self._smooth_scroll)
         for dlg in (
             self._palette_dlg,
             self._quick_dlg,
