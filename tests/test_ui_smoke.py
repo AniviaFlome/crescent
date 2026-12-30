@@ -61,7 +61,10 @@ def test_qt_widgets_shell_loads_and_switches(qapp, tmp_path, monkeypatch):
         from PySide6.QtCore import QSize
 
         reader.prepare_for_floating_map()
+        assert reader._awaiting_float_map is True
         assert reader.minimumSize() == reader.maximumSize()
+        reader._on_surface_painted()
+        assert reader._awaiting_float_map is False
         reader._unlock_resize()
         assert reader.minimumSize() == QSize(360, 112)
         assert reader.maximumSize().width() > 10000

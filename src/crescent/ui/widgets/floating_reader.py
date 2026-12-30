@@ -88,6 +88,9 @@ class _ReaderSurface(QWidget):
             painter.setPen(QPen(border, 1.0))
             painter.drawPath(path)
         painter.end()
+        parent = self.parentWidget()
+        if parent is not None and hasattr(parent, "_on_surface_painted"):
+            parent._on_surface_painted()
 
 
 class FloatingReaderWindow(QWidget):
@@ -107,6 +110,7 @@ class FloatingReaderWindow(QWidget):
         self.setMinimumSize(360, 112)
         self.resize(620, 180)
         self._preferred_size = QSize(620, 180)
+        self._awaiting_float_map = False
         self._unlock_resize_timer = QTimer(self)
         self._unlock_resize_timer.setSingleShot(True)
         self._unlock_resize_timer.timeout.connect(self._unlock_resize)
@@ -254,17 +258,20 @@ class FloatingReaderWindow(QWidget):
         """Lock min_size == max_size for the initial map so tiling WMs auto-float."""
         w = max(360, self._preferred_size.width())
         h = max(112, self._preferred_size.height())
+        self._unlock_resize_timer.stop()
+        self._awaiting_float_map = True
         self.setFixedSize(w, h)
+
+    def _on_surface_painted(self) -> None:
+        """Unlock resizing only after the compositor has configured and painted the window."""
+        if self._awaiting_float_map:
+            self._awaiting_float_map = False
+            self._unlock_resize_timer.start(250)
 
     def _unlock_resize(self) -> None:
         """Restore free resizing after the compositor has mapped the window as floating."""
         self.setMinimumSize(360, 112)
         self.setMaximumSize(16777215, 16777215)
-
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        if self.minimumSize() == self.maximumSize():
-            self._unlock_resize_timer.start(150)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
