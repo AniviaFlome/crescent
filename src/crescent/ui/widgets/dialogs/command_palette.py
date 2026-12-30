@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 class CommandPaletteDialog(QDialog):
     """Filterable action launcher preserving objectName='commandPalette'."""
 
-    def __init__(self, controller, parent=None):
+    def __init__(self, controller, parent=None, *, on_show_reader=None):
         super().__init__(parent)
         self._ctrl = controller
         self.setObjectName("commandPalette")
@@ -54,6 +54,8 @@ class CommandPaletteDialog(QDialog):
             ("Clear session context", controller.clearContext),
             ("Minimize window", controller.minimizeWindow),
         ]
+        if callable(on_show_reader):
+            self._actions.insert(0, ("Switch to floating reader", on_show_reader))
         self.refresh()
 
     def showEvent(self, event) -> None:

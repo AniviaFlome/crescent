@@ -28,6 +28,7 @@ DEFAULT_TOOLBAR_ACTIONS = [
     "input_mode",
     "hook_threads",
     "quick_translate",
+    "toggle_source",
     "toggle_overlay",
     "opacity",
     "lock_toolbar",
@@ -44,6 +45,7 @@ TOOLBAR_ACTION_LABELS = {
     "input_mode": "Input mode (OCR/Hook/Clip)",
     "hook_threads": "Hook threads",
     "quick_translate": "Quick translate",
+    "toggle_source": "Show / hide source text",
     "toggle_overlay": "Toggle GTK overlay",
     "opacity": "Background opacity",
     "lock_toolbar": "Lock toolbar",
@@ -98,6 +100,8 @@ class FloatingReaderWindow(QWidget):
         super().__init__(parent)
         self._ctrl = controller
         self.setObjectName("floatingReaderWindow")
+        self.setWindowTitle("Crescent Reader")
+        self.setWindowRole("crescent-reader")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setMouseTracking(True)
         self.setMinimumSize(360, 112)
@@ -231,7 +235,9 @@ class FloatingReaderWindow(QWidget):
     # -- window flags / Wayland drag & resize ------------------------------
     def _apply_window_flags(self, *, initial: bool = False) -> None:
         on_top = bool((self._ctrl.settings.values or {}).get("reader_always_on_top", True))
-        flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+        # Dialog window type advertises floating intent on X11 (_NET_WM_WINDOW_TYPE_DIALOG)
+        # and Wayland tiling compositors while keeping native move/resize.
+        flags = Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint
         if on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         if initial or flags != self.windowFlags():
@@ -367,6 +373,11 @@ class FloatingReaderWindow(QWidget):
         btn_qt.clicked.connect(self._ctrl.openQuickTranslate)
         self._action_widgets["quick_translate"] = btn_qt
 
+        btn_src = IconButton("captions", tooltip=self.tr("Show / hide source text"), size=24, icon_size=13, checkable=True, colors=c)
+        btn_src.setObjectName("readerToggleSourceButton")
+        btn_src.clicked.connect(self._toggle_source)
+        self._action_widgets["toggle_source"] = btn_src
+
         btn_overlay = IconButton("eye", tooltip=self.tr("Toggle GTK overlay"), size=24, icon_size=13, checkable=True, colors=c)
         btn_overlay.clicked.connect(self._ctrl.toggleOverlay)
         self._action_widgets["toggle_overlay"] = btn_overlay
@@ -427,6 +438,13 @@ class FloatingReaderWindow(QWidget):
         cur = str(self._ctrl.inputMode or "ocr")
         nxt = modes[(modes.index(cur) + 1) % len(modes)] if cur in modes else "ocr"
         self._ctrl.setInputMode(nxt)
+
+    def _toggle_source(self, checked: bool) -> None:
+        show = bool(checked)
+        self._ctrl.settings.setValue("live_show_source", show)
+        self._ctrl.settings.setValue("overlay_mode", "bilingual" if show else "translation")
+        self._ctrl.settings.save()
+        self.refresh()
 
     def _toggle_lock(self, locked: bool) -> None:
         self._ctrl.settings.setValue("reader_toolbar_locked", bool(locked))
@@ -538,6 +556,14 @@ class FloatingReaderWindow(QWidget):
             mode = str(self._ctrl.inputMode or "ocr").upper()
             btn_mode.set_tooltip_text(self.tr("Input mode: ") + mode + self.tr(" (click to cycle)"))
 
+        btn_src = self._action_widgets.get("toggle_source")
+        show_src = bool(vals.get("live_show_source", True))
+        if isinstance(btn_src, IconButton):
+            btn_src.blockSignals(True)
+            btn_src.setChecked(show_src)
+            btn_src.blockSignals(False)
+            btn_src.set_tooltip_text(self.tr("Hide source text") if show_src else self.tr("Show source text"))
+
         btn_overlay = self._action_widgets.get("toggle_overlay")
         if isinstance(btn_overlay, IconButton):
             vis = bool(self._ctrl.overlayVisible)
@@ -551,7 +577,6 @@ class FloatingReaderWindow(QWidget):
             btn_lock.setChecked(locked)
             btn_lock.blockSignals(False)
 
-        show_src = bool(vals.get("live_show_source", True))
         src_text = str(self._ctrl.lastSrc or "")
         dst_text = str(self._ctrl.lastDst or "")
         src_pt = int(vals.get("live_src_pt", 13))

@@ -52,8 +52,10 @@ class UiShell(QObject):
                 else:
                     self.active_window().showMinimized()
             elif self._compact_active:
+                self._ctrl.setOverlaySuppressed(True)
                 self.reader.show()
             else:
+                self._ctrl.setOverlaySuppressed(False)
                 self.control.show()
             if getattr(controller, "onboardingVisible", False):
                 self.show_onboarding()
@@ -67,20 +69,28 @@ class UiShell(QObject):
 
     def show_reader(self) -> None:
         self._compact_active = True
-        self.control.hide()
-        self.reader.show()
+        self._ctrl.setOverlaySuppressed(True)
+        if self.reader.width() < 360 or self.reader.height() < 112:
+            self.reader.resize(620, 180)
+        # Show the target window before hiding the previous one so Wayland
+        # compositors and Qt's window lifecycle never drop the swap.
+        self.reader.showNormal()
         self.reader.raise_()
         self.reader.activateWindow()
+        self.reader._toolbar.show()
+        self.reader.update()
+        self.control.hide()
 
     def show_control(self, page: int | None = None) -> None:
         self._compact_active = False
+        self._ctrl.setOverlaySuppressed(False)
         if page is not None:
             self._ctrl.setCurrentPage(int(page))
         self.control.ensure_page_loaded(int(self._ctrl.currentPage))
-        self.reader.hide()
-        self.control.show()
+        self.control.showNormal()
         self.control.raise_()
         self.control.activateWindow()
+        self.reader.hide()
 
     def activate_active_window(self) -> None:
         win = self.active_window()
@@ -93,6 +103,8 @@ class UiShell(QObject):
 
     def minimize_active_window(self) -> None:
         win = self.active_window()
+        if self._compact_active:
+            self._ctrl.setOverlaySuppressed(False)
         if self._ctrl.trayAvailable:
             win.hide()
         else:
@@ -101,6 +113,8 @@ class UiShell(QObject):
     def toggle_active_window(self) -> None:
         win = self.active_window()
         if win.isVisible() and not (win.windowState() & Qt.WindowState.WindowMinimized):
+            if self._compact_active:
+                self._ctrl.setOverlaySuppressed(False)
             win.hide()
         else:
             self.activate_active_window()
@@ -125,7 +139,9 @@ class UiShell(QObject):
         from .dialogs.command_palette import CommandPaletteDialog
 
         if self._palette_dlg is None:
-            self._palette_dlg = CommandPaletteDialog(self._ctrl, self.control)
+            self._palette_dlg = CommandPaletteDialog(
+                self._ctrl, self.control, on_show_reader=self.show_reader
+            )
         self._palette_dlg.refresh()
         self._palette_dlg.show()
         self._palette_dlg.raise_()

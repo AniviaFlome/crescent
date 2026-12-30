@@ -783,6 +783,8 @@ class AppController(QObject):
         self._ocr_engine = ""
         self._overlay_backend = "none"
         self._overlay_visible = False
+        self._overlay_suppressed_by_reader = False
+        self._overlay_user_forced = False
         self._shown: tuple[str, str, str] = ("", "", "")
         self._shown_blocks: list[dict] = []
         self._error_text = ""
@@ -7546,7 +7548,8 @@ class AppController(QObject):
             if focused is not None:
                 self._hide_overlay(silent=True)
                 self.stateChanged.emit()
-            elif self._running and not self._overlay_visible and self._shown[1]:
+            elif (self._running and not self._overlay_visible and self._shown[1]
+                  and not (self._overlay_suppressed_by_reader and not self._overlay_user_forced)):
                 # Paused means off: never pop the overlay back on while the
                 # user is in the game and translation is stopped.
                 try:
@@ -7655,11 +7658,23 @@ class AppController(QObject):
             except Exception:
                 pass
 
+    @Slot(bool)
+    def setOverlaySuppressed(self, suppressed: bool) -> None:
+        """Suppress automatic GTK overlay display while the Floating Reader is active."""
+        self._overlay_suppressed_by_reader = bool(suppressed)
+        if (self._overlay_suppressed_by_reader
+                and not self._overlay_user_forced
+                and self._overlay_visible):
+            self._hide_overlay()
+            self.stateChanged.emit()
+
     def _overlay_blocks(self, src: str, dst: str, blocks: list[dict], provider: str) -> None:
         if self.overlay is None:
             return
         self._shown = (src, dst, provider)
         self._shown_blocks = list(blocks or [])
+        if self._overlay_suppressed_by_reader and not self._overlay_user_forced:
+            return
         if self._running and bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
             try:
                 app = QGuiApplication.instance()
@@ -7687,6 +7702,8 @@ class AppController(QObject):
         if self.overlay is None:
             return
         self._shown = (src, dst, provider)
+        if self._overlay_suppressed_by_reader and not self._overlay_user_forced:
+            return
         if self._running and bool(getattr(self.cfg, "overlay_hide_on_blur", False)):
             try:
                 app = QGuiApplication.instance()
@@ -7738,6 +7755,8 @@ class AppController(QObject):
         if self.overlay is None:
             return
         self._shown = (src, message, "err")
+        if self._overlay_suppressed_by_reader and not self._overlay_user_forced:
+            return
         for attempt in range(2):
             try:
                 self.overlay.show_error(src, message)
@@ -7767,6 +7786,7 @@ class AppController(QObject):
     def toggleOverlay(self) -> None:
         """Hide the overlay, or re-show the last line if hidden."""
         if self._overlay_visible:
+            self._overlay_user_forced = False
             self._hide_overlay()
         elif self.overlay is not None and self._shown[1]:
             for attempt in range(2):
@@ -7778,6 +7798,7 @@ class AppController(QObject):
                     else:
                         self.overlay.show_text(*self._shown)
                     self._overlay_visible = True
+                    self._overlay_user_forced = True
                     break
                 except Exception:
                     self._overlay_visible = False

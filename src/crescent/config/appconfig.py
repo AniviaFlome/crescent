@@ -208,6 +208,7 @@ class AppConfig:
         "input_mode",
         "hook_threads",
         "quick_translate",
+        "toggle_source",
         "toggle_overlay",
         "opacity",
         "lock_toolbar",

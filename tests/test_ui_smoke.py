@@ -50,18 +50,73 @@ def test_qt_widgets_shell_loads_and_switches(qapp, tmp_path, monkeypatch):
         shell.show_reader()
         qapp.processEvents()
         reader = shell.reader
+        from PySide6.QtCore import Qt
+
         assert reader.isVisible()
+        assert reader.windowTitle() == "Crescent Reader"
+        assert reader.windowFlags() & Qt.WindowType.Dialog
+        assert reader.windowFlags() & Qt.WindowType.FramelessWindowHint
         assert reader.findChild(QWidget, "readerToolbar") is not None
         assert reader.findChild(QWidget, "readerStartButton") is not None
         assert reader.findChild(QWidget, "readerCaptureOnceButton") is not None
         assert reader.findChild(QWidget, "readerPickRegionButton") is not None
+        assert reader.findChild(QWidget, "readerToggleSourceButton") is not None
         assert reader.findChild(QWidget, "readerLockToolbarButton") is not None
         assert reader.findChild(QWidget, "readerExpandButton") is not None
         assert reader.findChild(QWidget, "readerSourceText") is not None
         assert reader.findChild(QWidget, "readerTranslationText") is not None
+
+        # Source text toggle syncs live_show_source & overlay_mode.
+        src_btn = reader.findChild(QWidget, "readerToggleSourceButton")
+        src_btn.click()
+        qapp.processEvents()
+        assert controller.settings.values["live_show_source"] is False
+        assert controller.settings.values["overlay_mode"] == "translation"
+        src_btn.click()
+        qapp.processEvents()
+        assert controller.settings.values["live_show_source"] is True
+        assert controller.settings.values["overlay_mode"] == "bilingual"
+
+        # Overlay suppression while reader is open + manual toggle override.
+        class _FakeOverlay:
+            def __init__(self):
+                self.shown = []
+                self.hidden = 0
+
+            def show_text(self, src, dst, prov):
+                self.shown.append((src, dst, prov))
+
+            def hide(self):
+                self.hidden += 1
+
+        fake_ov = _FakeOverlay()
+        controller.overlay = fake_ov
+        controller._overlay_text("src line", "dst line", "google")
+        assert fake_ov.shown == []
+        assert controller.overlayVisible is False
+        controller.toggleOverlay()
+        assert fake_ov.shown == [("src line", "dst line", "google")]
+        assert controller.overlayVisible is True
+        controller.toggleOverlay()
+        assert fake_ov.hidden >= 1
+        assert controller.overlayVisible is False
+        controller.overlay = None
+
         reader.resize(620, 180)
         qapp.processEvents()
         _save_or_check_golden(reader, "reader")
+
+        # Round-trip: reader -> Control Window (History) -> back to reader.
+        shell.show_control(2)
+        qapp.processEvents()
+        assert shell.control.isVisible()
+        assert not reader.isVisible()
+        assert controller._overlay_suppressed_by_reader is False
+        shell.show_reader()
+        qapp.processEvents()
+        assert reader.isVisible()
+        assert not shell.control.isVisible()
+        assert controller._overlay_suppressed_by_reader is True
 
         # 2. Onboarding dialog checks
         shell.show_onboarding()

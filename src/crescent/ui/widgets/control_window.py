@@ -127,6 +127,7 @@ class ControlWindow(QMainWindow):
             bind(str(sc_map.get("region") or "F7"), self._ctrl.pickRegion),
             bind(str(sc_map.get("palette") or "Ctrl+K"), self.paletteRequested.emit),
             bind(str(sc_map.get("minimize") or "Ctrl+M"), self._ctrl.minimizeWindow),
+            bind("Ctrl+Shift+M", self.compactRequested.emit),
         ]
 
     def resizeEvent(self, event) -> None:

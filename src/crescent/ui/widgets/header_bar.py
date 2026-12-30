@@ -68,14 +68,14 @@ class HeaderBar(QWidget):
         row.addWidget(self._status_btn)
 
         self._compact_btn = AppButton(
-            self.tr("Compact reader"),
+            self.tr("Floating reader"),
             icon_name="layers",
-            variant="ghost",
+            variant="secondary",
             compact=True,
             colors=controller.colors,
         )
         self._compact_btn.setObjectName("compactReaderButton")
-        self._compact_btn.setToolTip(self.tr("Switch back to the floating compact reader"))
+        self._compact_btn.setToolTip(self.tr("Switch back to the floating reader (Ctrl+Shift+M)"))
         self._compact_btn.clicked.connect(self.compactRequested.emit)
         row.addWidget(self._compact_btn)
 
