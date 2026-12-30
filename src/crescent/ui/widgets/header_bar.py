@@ -34,7 +34,7 @@ class HeaderBar(QWidget):
         brand_row.setSpacing(10)
 
         self._mark = QLabel()
-        self._mark.setFixedSize(16, 16)
+        self._mark.setFixedSize(18, 18)
         brand_row.addWidget(self._mark)
 
         wordmark = QLabel(self.tr("CRESCENT"))
@@ -89,7 +89,7 @@ class HeaderBar(QWidget):
 
     def refresh(self) -> None:
         c = self._ctrl.colors.colors
-        self._mark.setPixmap(render_svg_pixmap("moon", 16, c["accent"]))
+        self._mark.setPixmap(render_svg_pixmap("crescent-mark", 18, c["accent"]))
 
         names = list(self._ctrl.profiles.names or [])
         self._profile_combo.blockSignals(True)

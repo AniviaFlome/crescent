@@ -29,6 +29,18 @@
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
       buildId = self.dirtyShortRev or self.shortRev or "nogit";
 
+      overlay =
+        final: _prev:
+        let
+          pkgsFor = self.packages.${final.stdenv.hostPlatform.system};
+        in
+        {
+          inherit (pkgsFor) crescent;
+          crescent-lunabridge = pkgsFor.lunabridge;
+          crescent-with-cuda = pkgsFor.with-cuda;
+          crescent-full = pkgsFor.full;
+        };
+
       mkPackages =
         system:
         let
@@ -75,12 +87,9 @@
         };
     in
     {
-      overlays.default = final: _prev: {
-        crescent-lunabridge = final.callPackage ./nix/lunabridge.nix { };
-        crescent = final.callPackage ./nix/package.nix {
-          inherit buildId;
-          lunabridge = final.crescent-lunabridge;
-        };
+      overlays = {
+        default = overlay;
+        crescent = overlay;
       };
 
       packages = forAllSystems mkPackages;

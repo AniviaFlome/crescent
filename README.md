@@ -22,16 +22,18 @@ Try it without installing:
 nix run github:AniviaFlome/crescent
 ```
 
-Or install declaratively from a flake input using its overlay:
+Or install declaratively from a flake input using its overlay (`overlays.default` or `overlays.crescent`, both pinned to the flake's binary-cached `nixpkgs-stable` package set):
 
 ```nix
 # flake.nix
 inputs.crescent.url = "github:AniviaFlome/crescent";
 
 # NixOS configuration
-nixpkgs.overlays = [ inputs.crescent.overlays.default ];
+nixpkgs.overlays = [ inputs.crescent.overlays.default ]; # or overlays.crescent
 environment.systemPackages = [ pkgs.crescent ];
 ```
+
+The overlay also exposes `pkgs.crescent-with-cuda`, `pkgs.crescent-full`, and `pkgs.crescent-lunabridge`, and supports overrides such as `pkgs.crescent.override { cudaSupport = true; }`.
 
 ### From source
 

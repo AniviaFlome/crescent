@@ -637,13 +637,21 @@ def run_app(headless: bool = False, screenshot_path: str | None = None,
         except Exception:
             pass
 
+    icon_path = Path(__file__).parent / "assets" / "crescent.svg"
+    if icon_path.is_file():
+        try:
+            from PySide6.QtGui import QIcon
+
+            app.setWindowIcon(QIcon(str(icon_path)))
+        except Exception:
+            pass
+
     tray = None
     if gui_mode:
         try:
             from .tray import TrayIcon
 
-            tray = TrayIcon(controller,
-                            Path(__file__).parent / "assets" / "crescent.svg")
+            tray = TrayIcon(controller, icon_path)
             app._crescent_tray = tray
             controller.quitRequested.connect(app.quit)
             app.aboutToQuit.connect(tray.hide)
