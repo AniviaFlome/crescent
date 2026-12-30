@@ -100,6 +100,7 @@ class FloatingReaderWindow(QWidget):
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self._ctrl = controller
+        self._clear_next_focus = False
         self.setObjectName("floatingReaderWindow")
         self.setWindowTitle("Crescent Reader")
         self.setWindowRole("crescent-reader")
@@ -684,3 +685,23 @@ class FloatingReaderWindow(QWidget):
         else:
             self._stage_label.setText(str(self._ctrl.inputMode or "ocr").upper())
         self._apply_text_shadow()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._clear_next_focus = True
+        QTimer.singleShot(0, self._clear_initial_focus)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if (
+            event.type() == QEvent.Type.ActivationChange
+            and self.isActiveWindow()
+            and self._clear_next_focus
+        ):
+            self._clear_next_focus = False
+            QTimer.singleShot(0, self._clear_initial_focus)
+
+    def _clear_initial_focus(self) -> None:
+        fw = self.focusWidget()
+        if fw is not None:
+            fw.clearFocus()

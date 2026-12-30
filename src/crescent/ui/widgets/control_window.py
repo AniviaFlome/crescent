@@ -1,7 +1,7 @@
 """Expanded Control Window hosting HeaderBar, NavigationSidebar, lazy pages, and StatusBar."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -27,6 +27,7 @@ class ControlWindow(QMainWindow):
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self._ctrl = controller
+        self._clear_next_focus = False
         self.setObjectName("controlWindow")
         self.resize(1180, 780)
         self.setMinimumSize(960, 640)
@@ -129,6 +130,26 @@ class ControlWindow(QMainWindow):
             bind(str(sc_map.get("minimize") or "Ctrl+M"), self._ctrl.minimizeWindow),
             bind("Ctrl+Shift+M", self.compactRequested.emit),
         ]
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._clear_next_focus = True
+        QTimer.singleShot(0, self._clear_initial_focus)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if (
+            event.type() == QEvent.Type.ActivationChange
+            and self.isActiveWindow()
+            and self._clear_next_focus
+        ):
+            self._clear_next_focus = False
+            QTimer.singleShot(0, self._clear_initial_focus)
+
+    def _clear_initial_focus(self) -> None:
+        fw = self.focusWidget()
+        if fw is not None:
+            fw.clearFocus()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

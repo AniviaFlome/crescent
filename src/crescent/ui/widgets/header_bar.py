@@ -53,6 +53,7 @@ class HeaderBar(QWidget):
         self._profile_combo.setObjectName("liveProfileSelector")
         self._profile_combo.setMinimumWidth(150)
         self._profile_combo.setMaximumWidth(200)
+        self._profile_combo.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self._profile_combo.setAccessibleName(self.tr("Active profile"))
         self._profile_combo.activated.connect(self._on_profile_selected)
         row.addWidget(self._profile_combo)
