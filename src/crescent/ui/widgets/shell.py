@@ -17,6 +17,7 @@ class UiShell(QObject):
         self._ctrl = controller
         self._app = app
         self._gui_mode = gui_mode
+        self._last_qss = ""
         self._compact_active = bool((controller.settings.values or {}).get("ui_start_compact", True))
 
         self.apply_theme()
@@ -62,8 +63,12 @@ class UiShell(QObject):
                 self.show_onboarding()
 
     def apply_theme(self) -> None:
-        if self._app is not None:
-            self._app.setStyleSheet(build_stylesheet(self._ctrl.colors))
+        if self._app is None:
+            return
+        qss = build_stylesheet(self._ctrl.colors)
+        if qss != self._last_qss:
+            self._last_qss = qss
+            self._app.setStyleSheet(qss)
 
     def active_window(self):
         return self.reader if self._compact_active else self.control
@@ -94,6 +99,10 @@ class UiShell(QObject):
 
     def activate_active_window(self) -> None:
         win = self.active_window()
+        if self._compact_active:
+            self._ctrl.setOverlaySuppressed(True)
+            if not win.isVisible() or (win.windowState() & Qt.WindowState.WindowMinimized):
+                self.reader.prepare_for_floating_map()
         if win.windowState() & Qt.WindowState.WindowMinimized:
             win.showNormal()
         else:

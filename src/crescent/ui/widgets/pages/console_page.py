@@ -462,7 +462,9 @@ class ConsolePage(QWidget):
         f_src = QFont(self._ctrl.colors.fontFamily)
         f_src.setPixelSize(max(10, min(28, int(vals.get("live_src_pt", 15)))))
         self._src_label.setFont(f_src)
-        self._src_label.setStyleSheet(f"color: {c['textSecondary']};")
+        src_ss = f"color: {c['textSecondary']};"
+        if self._src_label.styleSheet() != src_ss:
+            self._src_label.setStyleSheet(src_ss)
 
         f_dst = QFont(self._ctrl.colors.fontFamily)
         f_dst.setPixelSize(max(12, min(38, int(vals.get("live_translation_pt", 22)))))
@@ -470,14 +472,16 @@ class ConsolePage(QWidget):
         self._dst_label.setFont(f_dst)
         if dst_text:
             self._dst_label.setText(dst_text)
-            self._dst_label.setStyleSheet(f"color: {c['textPrimary']};")
+            dst_ss = f"color: {c['textPrimary']};"
         else:
             self._dst_label.setText(
                 self.tr("Ready when you are — press Capture once or Start translating.")
                 if self._ctrl.regionValid
                 else self.tr("Pick the dialogue region on your screen, then capture a line.")
             )
-            self._dst_label.setStyleSheet(f"color: {c['textMuted']};")
+            dst_ss = f"color: {c['textMuted']};"
+        if self._dst_label.styleSheet() != dst_ss:
+            self._dst_label.setStyleSheet(dst_ss)
 
         prov = str(getattr(self._ctrl, "lastProvider", "") or "")
         self._provider_lbl.setText(prov if prov else "")

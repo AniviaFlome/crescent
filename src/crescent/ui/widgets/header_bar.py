@@ -109,15 +109,17 @@ class HeaderBar(QWidget):
         stage = str(self._ctrl.stage or "idle")
         if not running:
             self._status_lbl.setText(self.tr("Paused"))
-            self._status_lbl.setStyleSheet(f"color: {c['textSecondary']}; background: transparent;")
+            status_ss = f"color: {c['textSecondary']}; background: transparent;"
             self._status_dot.set_state("idle")
         elif not busy or stage == "idle":
             self._status_lbl.setText(self.tr("Running"))
-            self._status_lbl.setStyleSheet(f"color: {c['success']}; background: transparent;")
+            status_ss = f"color: {c['success']}; background: transparent;"
             self._status_dot.set_state("ok")
         else:
             self._status_lbl.setText(stage.capitalize())
-            self._status_lbl.setStyleSheet(f"color: {c['success']}; background: transparent;")
+            status_ss = f"color: {c['success']}; background: transparent;"
             self._status_dot.set_state("active")
+        if self._status_lbl.styleSheet() != status_ss:
+            self._status_lbl.setStyleSheet(status_ss)
         self._compact_btn.setIcon(tinted_icon("layers", c["textSecondary"], 14))
         self._compact_btn.setIconSize(QSize(14, 14))

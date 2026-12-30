@@ -115,6 +115,7 @@ class FloatingReaderWindow(QWidget):
         self._applied_toolbar_order: list[str] | None = None
         self._hovered = False
         self._menu_open = False
+        self._has_text_shadow = False
         self._unlock_resize_timer = QTimer(self)
         self._unlock_resize_timer.setSingleShot(True)
         self._unlock_resize_timer.timeout.connect(self._unlock_resize)
@@ -559,6 +560,9 @@ class FloatingReaderWindow(QWidget):
     def _apply_text_shadow(self) -> None:
         vals = self._ctrl.settings.values or {}
         needs_shadow = bool(vals.get("reader_bg_transparent", False)) or float(vals.get("reader_opacity", 0.88)) < 0.45
+        if needs_shadow == self._has_text_shadow:
+            return
+        self._has_text_shadow = needs_shadow
         for lbl in (self._src_label, self._dst_label):
             if needs_shadow:
                 eff = QGraphicsDropShadowEffect(lbl)
@@ -617,33 +621,36 @@ class FloatingReaderWindow(QWidget):
         btn_src = self._action_widgets.get("toggle_source")
         show_src = bool(vals.get("live_show_source", True))
         if isinstance(btn_src, IconButton):
-            btn_src.blockSignals(True)
-            btn_src.setChecked(show_src)
-            btn_src.blockSignals(False)
+            if btn_src.isChecked() != show_src:
+                btn_src.blockSignals(True)
+                btn_src.setChecked(show_src)
+                btn_src.blockSignals(False)
+                repolish(btn_src)
             btn_src.set_tooltip_text(self.tr("Hide source text") if show_src else self.tr("Show source text"))
-            repolish(btn_src)
 
         btn_overlay = self._action_widgets.get("toggle_overlay")
         if isinstance(btn_overlay, IconButton):
             vis = bool(self._ctrl.overlayVisible)
-            btn_overlay.blockSignals(True)
-            btn_overlay.setChecked(vis)
-            btn_overlay.blockSignals(False)
+            if btn_overlay.isChecked() != vis:
+                btn_overlay.blockSignals(True)
+                btn_overlay.setChecked(vis)
+                btn_overlay.blockSignals(False)
+                repolish(btn_overlay)
             btn_overlay.set_icon_name("eye" if vis else "eye-off")
-            repolish(btn_overlay)
 
         btn_lock = self._action_widgets.get("lock_toolbar")
         if isinstance(btn_lock, IconButton):
             locked = bool(vals.get("reader_toolbar_locked", False))
-            btn_lock.blockSignals(True)
-            btn_lock.setChecked(locked)
-            btn_lock.blockSignals(False)
+            if btn_lock.isChecked() != locked:
+                btn_lock.blockSignals(True)
+                btn_lock.setChecked(locked)
+                btn_lock.blockSignals(False)
+                repolish(btn_lock)
             btn_lock.set_tooltip_text(
                 self.tr("Toolbar locked (click to auto-hide)")
                 if locked
                 else self.tr("Auto-hide toolbar (click to lock visible)")
             )
-            repolish(btn_lock)
 
         src_text = str(self._ctrl.lastSrc or "")
         dst_text = str(self._ctrl.lastDst or "")
@@ -655,7 +662,9 @@ class FloatingReaderWindow(QWidget):
         f_src = QFont(self._ctrl.colors.fontFamily)
         f_src.setPixelSize(max(10, min(28, src_pt)))
         self._src_label.setFont(f_src)
-        self._src_label.setStyleSheet(f"color: {c['textSecondary']}; background: transparent;")
+        src_ss = f"color: {c['textSecondary']}; background: transparent;"
+        if self._src_label.styleSheet() != src_ss:
+            self._src_label.setStyleSheet(src_ss)
 
         f_dst = QFont(self._ctrl.colors.fontFamily)
         f_dst.setPixelSize(max(12, min(38, dst_pt)))
@@ -663,11 +672,13 @@ class FloatingReaderWindow(QWidget):
         self._dst_label.setFont(f_dst)
         if dst_text:
             self._dst_label.setText(dst_text)
-            self._dst_label.setStyleSheet(f"color: {c['textPrimary']}; background: transparent;")
+            dst_ss = f"color: {c['textPrimary']}; background: transparent;"
         else:
             hint = self.tr("Ready — capture a line, attach a hook, or start translating.")
             self._dst_label.setText(hint)
-            self._dst_label.setStyleSheet(f"color: {c['textMuted']}; background: transparent;")
+            dst_ss = f"color: {c['textMuted']}; background: transparent;"
+        if self._dst_label.styleSheet() != dst_ss:
+            self._dst_label.setStyleSheet(dst_ss)
 
         stage = str(self._ctrl.stage or "idle")
         if busy and stage != "idle":
