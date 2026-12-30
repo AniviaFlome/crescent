@@ -42,6 +42,7 @@ class ConsolePage(QWidget):
         # -- Session control bar -------------------------------------------
         session_bar = QWidget()
         session_bar.setProperty("role", "sessionBar")
+        session_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         session_bar.setFixedHeight(int(controller.colors.metrics.get("sessionBarHeight", 44)))
         sb = QHBoxLayout(session_bar)
         sb.setContentsMargins(16, 0, 16, 0)
@@ -100,6 +101,8 @@ class ConsolePage(QWidget):
         # Input mode segmented control
         seg_wrap = QWidget()
         seg_wrap.setProperty("role", "segmentedGroup")
+        seg_wrap.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        seg_wrap.setFixedHeight(28)
         seg_layout = QHBoxLayout(seg_wrap)
         seg_layout.setContentsMargins(2, 2, 2, 2)
         seg_layout.setSpacing(2)

@@ -20,6 +20,7 @@ class HeaderBar(QWidget):
         self._ctrl = controller
         self.setObjectName("headerBar")
         self.setProperty("role", "headerBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(int(controller.colors.metrics.get("appHeaderHeight", 42)))
 
         row = QHBoxLayout(self)

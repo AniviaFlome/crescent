@@ -72,6 +72,7 @@ class SettingsPage(QWidget):
 
         rail = QWidget()
         rail.setProperty("role", "settingsRail")
+        rail.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         rail.setFixedWidth(188)
         rail_l = QVBoxLayout(rail)
         rail_l.setContentsMargins(10, 8, 10, 10)
@@ -140,6 +141,7 @@ class SettingsPage(QWidget):
         # Save / Discard footer
         footer = QWidget()
         footer.setProperty("role", "footerBar")
+        footer.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         fl = QHBoxLayout(footer)
         fl.setContentsMargins(16, 8, 16, 8)
         fl.setSpacing(8)

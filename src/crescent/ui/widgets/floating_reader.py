@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
@@ -81,12 +81,10 @@ class _ReaderSurface(QWidget):
         border.setAlpha(60 if transparent else max(80, min(220, alpha)))
 
         rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
-        path = QPainterPath()
-        path.addRoundedRect(rect, 10.0, 10.0)
-        painter.fillPath(path, bg)
+        painter.fillRect(rect, bg)
         if not transparent or self.underMouse():
             painter.setPen(QPen(border, 1.0))
-            painter.drawPath(path)
+            painter.drawRect(rect)
         painter.end()
         parent = self.parentWidget()
         if parent is not None and hasattr(parent, "_on_surface_painted"):

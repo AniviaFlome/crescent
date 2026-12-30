@@ -14,6 +14,9 @@ class StatusBar(QWidget):
         self._ctrl = controller
         self.setObjectName("statusBar")
         self.setProperty("role", "statusBar")
+        from PySide6.QtCore import Qt
+
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(int(controller.colors.metrics.get("statusBarHeight", 26)))
 
         row = QHBoxLayout(self)

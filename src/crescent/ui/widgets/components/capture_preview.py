@@ -27,7 +27,7 @@ class CapturePreviewWidget(QWidget):
         c = self._ctrl.colors.colors
         painter.fillRect(self.rect(), QColor(c["crust"]))
         painter.setPen(QPen(QColor(c["border"]), 1.0))
-        painter.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 6, 6)
+        painter.drawRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1))
 
         pm = capture_pixmap(self._ctrl)
         if pm.isNull():

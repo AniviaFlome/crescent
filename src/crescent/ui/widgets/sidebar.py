@@ -23,6 +23,7 @@ class NavigationSidebar(QWidget):
         self._ctrl = controller
         self.setObjectName("navigationSidebar")
         self.setProperty("role", "sidebar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(168)
 
         layout = QVBoxLayout(self)

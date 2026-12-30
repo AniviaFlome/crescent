@@ -12,7 +12,6 @@ def build_stylesheet(colors) -> str:
     mono_family = colors.monoFamily
     r_sm = int(m.get("radiusSm", 4))
     r_md = int(m.get("radiusMd", 8))
-    r_lg = int(m.get("radiusLg", 10))
     f_body = int(m.get("fontBody", 12))
     f_cap = int(m.get("fontCaption", 11))
     f_small = float(m.get("fontSmall", 11.5))
@@ -404,6 +403,7 @@ QComboBox {{
     border-radius: {r_sm + 2}px;
     padding: 4px 10px;
     min-height: 22px;
+    combobox-popup: 0;
 }}
 
 QComboBox:hover {{
@@ -705,7 +705,6 @@ QWidget[role="readerRoot"] {{
 QFrame[role="readerToolbar"] {{
     background-color: {c["toolbarBg"]};
     border-bottom: 1px solid {c["readerBorder"]};
-    border-top-left-radius: {r_lg}px;
-    border-top-right-radius: {r_lg}px;
+    border-radius: 0px;
 }}
 """
