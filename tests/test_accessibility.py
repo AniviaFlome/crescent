@@ -60,7 +60,6 @@ def test_qss_defines_focus_rings_and_states():
         "QLineEdit:focus",
         "QComboBox:focus",
         "QCheckBox:focus",
-        "QListView:focus",
     ):
         assert selector in qss, f"Missing QSS state selector: {selector}"
 

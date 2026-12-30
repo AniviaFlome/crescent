@@ -32,9 +32,15 @@ class _BaseSettingsView(QWidget):
         super().__init__(parent)
         self._ctrl = controller
         self._rows: list[SettingRow] = []
+        self._syncers: list = []
         self._col = QVBoxLayout(self)
         self._col.setContentsMargins(16, 12, 16, 16)
         self._col.setSpacing(12)
+        controller.settings.valuesChanged.connect(self._sync_controls)
+
+    def _sync_controls(self) -> None:
+        for fn in self._syncers:
+            fn()
 
     def _val(self, key: str, default=None):
         return (self._ctrl.settings.values or {}).get(key, default)
@@ -52,7 +58,7 @@ class _BaseSettingsView(QWidget):
             description=desc,
             reset_key=key,
             keywords=keywords,
-            on_reset=(lambda k=key: self._reset(k)) if key else None,
+            on_reset=(lambda _checked=False, k=key: self._reset(k)) if key else None,
             colors=self._ctrl.colors,
         )
         self._rows.append(row)
@@ -62,6 +68,7 @@ class _BaseSettingsView(QWidget):
     def _switch(self, key: str) -> ToggleSwitch:
         sw = ToggleSwitch(bool(self._val(key, False)), colors=self._ctrl.colors)
         sw.toggled.connect(lambda v, k=key: self._set(k, bool(v)))
+        self._syncers.append(lambda k=key, w=sw: w.setChecked(bool(self._val(k, False)), emit=False))
         return sw
 
     def _combo(self, key: str, items: list[tuple[str, str]]) -> QComboBox:
@@ -74,6 +81,15 @@ class _BaseSettingsView(QWidget):
         if idx >= 0:
             cb.setCurrentIndex(idx)
         cb.activated.connect(lambda i, k=key, box=cb: self._set(k, box.itemData(i)))
+
+        def _sync(k=key, box=cb) -> None:
+            i = box.findData(str(self._val(k, "") or ""))
+            if i >= 0 and box.currentIndex() != i:
+                box.blockSignals(True)
+                box.setCurrentIndex(i)
+                box.blockSignals(False)
+
+        self._syncers.append(_sync)
         return cb
 
     def _spin(self, key: str, lo: int, hi: int, suffix: str = "") -> QSpinBox:
@@ -83,6 +99,15 @@ class _BaseSettingsView(QWidget):
             sp.setSuffix(suffix)
         sp.setValue(int(self._val(key, lo) or lo))
         sp.valueChanged.connect(lambda v, k=key: self._set(k, int(v)))
+
+        def _sync(k=key, w=sp, low=lo) -> None:
+            val = int(self._val(k, low) or low)
+            if w.value() != val:
+                w.blockSignals(True)
+                w.setValue(val)
+                w.blockSignals(False)
+
+        self._syncers.append(_sync)
         return sp
 
     def _dspin(self, key: str, lo: float, hi: float, step: float = 0.05) -> QDoubleSpinBox:
@@ -91,6 +116,15 @@ class _BaseSettingsView(QWidget):
         sp.setSingleStep(step)
         sp.setValue(float(self._val(key, lo) or lo))
         sp.valueChanged.connect(lambda v, k=key: self._set(k, float(v)))
+
+        def _sync(k=key, w=sp, low=lo) -> None:
+            val = float(self._val(k, low) or low)
+            if abs(w.value() - val) > 1e-6:
+                w.blockSignals(True)
+                w.setValue(val)
+                w.blockSignals(False)
+
+        self._syncers.append(_sync)
         return sp
 
     def _text(self, key: str, placeholder: str = "") -> QLineEdit:
@@ -98,12 +132,32 @@ class _BaseSettingsView(QWidget):
         ed.setMinimumWidth(220)
         ed.setPlaceholderText(placeholder)
         ed.editingFinished.connect(lambda k=key, e=ed: self._set(k, e.text()))
+
+        def _sync(k=key, e=ed) -> None:
+            if not e.hasFocus():
+                val = str(self._val(k, "") or "")
+                if e.text() != val:
+                    e.blockSignals(True)
+                    e.setText(val)
+                    e.blockSignals(False)
+
+        self._syncers.append(_sync)
         return ed
 
     def _secret(self, key: str, placeholder: str = "") -> SecretLineEdit:
         ed = SecretLineEdit(str(self._val(key, "") or ""), placeholder=placeholder, colors=self._ctrl.colors)
         ed.setMinimumWidth(240)
         ed.editingFinished.connect(lambda k=key, e=ed: self._set(k, e.text()))
+
+        def _sync(k=key, e=ed) -> None:
+            if not e.lineEdit().hasFocus():
+                val = str(self._val(k, "") or "")
+                if e.text() != val:
+                    e.blockSignals(True)
+                    e.setText(val)
+                    e.blockSignals(False)
+
+        self._syncers.append(_sync)
         return ed
 
     def matches_filter(self, query: str) -> bool:
@@ -124,6 +178,16 @@ class GeneralSettingsView(_BaseSettingsView):
         accent_cb.activated.connect(lambda i: controller.colors.setAccent(accent_cb.itemData(i)))
         self._add_row(c_theme, self.tr("Accent color"), accent_cb, key="accent")
 
+        def _sync_theme_colors() -> None:
+            fl = str(self._val("theme", "graphite") or "graphite")
+            ac = str(self._val("accent", "amber") or "amber")
+            if controller.colors.flavor != fl:
+                controller.colors.setFlavor(fl)
+            if controller.colors.accentName != ac:
+                controller.colors.setAccent(ac)
+
+        self._syncers.append(_sync_theme_colors)
+
         locales = [("system", self.tr("System")), ("en", "English"), ("tr", "Türkçe")]
         self._add_row(c_theme, self.tr("Interface language"), self._combo("locale", locales), key="locale")
         self._add_row(c_theme, self.tr("Reduce motion"), self._switch("reduce_motion"), key="reduce_motion")
@@ -140,6 +204,15 @@ class GeneralSettingsView(_BaseSettingsView):
         op_slider.setFixedWidth(180)
         op_slider.setValue(round(float(self._val("reader_opacity", 0.88)) * 100))
         op_slider.valueChanged.connect(lambda v: self._set("reader_opacity", v / 100.0))
+
+        def _sync_opacity(sl=op_slider) -> None:
+            val = round(float(self._val("reader_opacity", 0.88)) * 100)
+            if sl.value() != val:
+                sl.blockSignals(True)
+                sl.setValue(val)
+                sl.blockSignals(False)
+
+        self._syncers.append(_sync_opacity)
         self._add_row(c_reader, self.tr("Background opacity"), op_slider, key="reader_opacity")
 
         # Customizable toolbar actions
@@ -159,6 +232,17 @@ class GeneralSettingsView(_BaseSettingsView):
         grid_row.addLayout(col_a)
         grid_row.addLayout(col_b)
         c_reader.add_layout(grid_row)
+
+        def _sync_tb_checks() -> None:
+            active = set(self._val("reader_toolbar_actions", DEFAULT_TOOLBAR_ACTIONS) or DEFAULT_TOOLBAR_ACTIONS)
+            for aid, cb in self._tb_checks.items():
+                want = aid in active
+                if cb.isChecked() != want:
+                    cb.blockSignals(True)
+                    cb.setChecked(want)
+                    cb.blockSignals(False)
+
+        self._syncers.append(_sync_tb_checks)
         self._col.addWidget(c_reader)
 
         c_beh = Card(self.tr("Behavior"))
@@ -244,6 +328,16 @@ class TranslationSettingsView(_BaseSettingsView):
         gloss.setPlaceholderText("source = target")
         gloss.setFixedHeight(90)
         gloss.textChanged.connect(lambda: self._set("glossary_text", gloss.toPlainText()))
+
+        def _sync_gloss(g=gloss) -> None:
+            if not g.hasFocus():
+                val = str(self._val("glossary_text", "") or "")
+                if g.toPlainText() != val:
+                    g.blockSignals(True)
+                    g.setPlainText(val)
+                    g.blockSignals(False)
+
+        self._syncers.append(_sync_gloss)
         c2.add_widget(QLabel(self.tr("Glossary rules (one per line):")))
         c2.add_widget(gloss)
         self._col.addWidget(c2)
@@ -266,9 +360,11 @@ class OverlaySettingsView(_BaseSettingsView):
         self._add_row(c, self.tr("Show region edges"), self._switch("overlay_show_region_edges"), key="overlay_show_region_edges")
         sw_text = ColorSwatchButton(str(self._val("overlay_text_color", "") or ""))
         sw_text.colorChanged.connect(lambda col: self._set("overlay_text_color", col))
+        self._syncers.append(lambda w=sw_text: w.set_color(str(self._val("overlay_text_color", "") or "")))
         self._add_row(c, self.tr("Text color"), sw_text, key="overlay_text_color")
         sw_plate = ColorSwatchButton(str(self._val("overlay_plate_color", "") or ""))
         sw_plate.colorChanged.connect(lambda col: self._set("overlay_plate_color", col))
+        self._syncers.append(lambda w=sw_plate: w.set_color(str(self._val("overlay_plate_color", "") or "")))
         self._add_row(c, self.tr("Plate color"), sw_plate, key="overlay_plate_color")
         self._col.addWidget(c)
         self._col.addStretch(1)
@@ -290,6 +386,7 @@ class HotkeySettingsView(_BaseSettingsView):
             hk = HotkeyEdit(str(self._val(key, "") or ""), colors=controller.colors)
             hk.shortcutChanged.connect(lambda seq, k=key: self._set(k, seq))
             hk.capturingChanged.connect(lambda active: controller.setHotkeyCaptureActive(bool(active)) if hasattr(controller, "setHotkeyCaptureActive") else None)
+            self._syncers.append(lambda w=hk, k=key: w.set_shortcut(str(self._val(k, "") or ""), emit=False))
             self._add_row(c, self.tr(label), hk, key=key)
         self._col.addWidget(c)
         self._col.addStretch(1)

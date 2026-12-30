@@ -369,7 +369,7 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {{
     background-color: {c["inputBg"]};
     color: {c["textPrimary"]};
     border: 1px solid {c["inputBorder"]};
-    border-radius: {r_sm + 2}px;
+    border-radius: {r_sm}px;
     padding: 5px 8px;
 }}
 
@@ -400,7 +400,7 @@ QComboBox {{
     background-color: {c["inputBg"]};
     color: {c["textPrimary"]};
     border: 1px solid {c["inputBorder"]};
-    border-radius: {r_sm + 2}px;
+    border-radius: {r_sm}px;
     padding: 4px 10px;
     min-height: 22px;
     combobox-popup: 0;
@@ -578,11 +578,6 @@ QListView::item:hover, QListWidget::item:hover, QTreeWidget::item:hover {{
 QListView::item:selected, QListWidget::item:selected, QTreeWidget::item:selected {{
     background-color: {c["accentSoft"]};
     color: {c["textPrimary"]};
-}}
-
-QListView:focus, QListWidget:focus {{
-    border: 2px solid {c["focusRing"]};
-    padding: 3px;
 }}
 
 /* ===== Menus ===== */

@@ -200,6 +200,24 @@ def test_qt_widgets_shell_loads_and_switches(qapp, tmp_path, monkeypatch):
             qapp.processEvents()
             _save_or_check_golden(ctrl, f"page{page}")
 
+        # Per-setting reset visually updates the Settings control.
+        from PySide6.QtWidgets import QSpinBox
+
+        shell.show_control(3)
+        controller.setSettingsPage(0)
+        qapp.processEvents()
+        settings_page = ctrl._pages[3]
+        gen_view = settings_page._views[0]
+        hist_row = next(r for r in gen_view._rows if r.reset_key == "history_limit")
+        hist_spin = hist_row.findChild(QSpinBox)
+        assert hist_spin is not None
+        controller.settings.setValue("history_limit", 777)
+        qapp.processEvents()
+        assert hist_spin.value() == 777
+        hist_row.reset_btn.click()
+        qapp.processEvents()
+        assert hist_spin.value() == controller.settings.defaults["history_limit"]
+
         # 6. Command palette
         shell.show_command_palette()
         qapp.processEvents()
