@@ -24,20 +24,30 @@ class HeaderBar(QWidget):
         self.setFixedHeight(int(controller.colors.metrics.get("appHeaderHeight", 42)))
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 14, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(0, 0, 14, 0)
+        row.setSpacing(0)
+
+        brand = QWidget()
+        brand.setFixedWidth(167)
+        brand_row = QHBoxLayout(brand)
+        brand_row.setContentsMargins(14, 0, 10, 0)
+        brand_row.setSpacing(10)
 
         self._mark = QLabel()
         self._mark.setFixedSize(16, 16)
-        row.addWidget(self._mark)
+        brand_row.addWidget(self._mark)
 
         wordmark = QLabel(self.tr("CRESCENT"))
         wordmark.setProperty("role", "wordmark")
-        row.addWidget(wordmark)
+        brand_row.addWidget(wordmark)
+        brand_row.addStretch(1)
+        row.addWidget(brand)
 
         div = Divider("v")
-        div.setFixedHeight(18)
+        div.setFixedHeight(self.height())
         row.addWidget(div)
+
+        row.addSpacing(14)
 
         self._profile_combo = QComboBox()
         self._profile_combo.setObjectName("liveProfileSelector")
@@ -46,6 +56,8 @@ class HeaderBar(QWidget):
         self._profile_combo.setAccessibleName(self.tr("Active profile"))
         self._profile_combo.activated.connect(self._on_profile_selected)
         row.addWidget(self._profile_combo)
+
+        row.addSpacing(10)
 
         self._lang_chip = LanguageChipButton(controller)
         row.addWidget(self._lang_chip)
@@ -68,6 +80,8 @@ class HeaderBar(QWidget):
         pill_layout.addWidget(self._status_lbl)
         self._status_btn.setMinimumWidth(92)
         row.addWidget(self._status_btn)
+
+        row.addSpacing(10)
 
         self._compact_btn = AppButton(
             self.tr("Floating reader"),
