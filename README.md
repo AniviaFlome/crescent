@@ -14,6 +14,16 @@ flatpak install --user --noninteractive --bundle Crescent-x86_64.flatpak
 flatpak run io.github.aniviaflome.Crescent
 ```
 
+### AppImage & standalone binary
+
+Download `Crescent-x86_64.AppImage` or `crescent-linux-x86_64` from [Releases](https://github.com/AniviaFlome/crescent/releases):
+
+```bash
+chmod +x Crescent-x86_64.AppImage && ./Crescent-x86_64.AppImage
+# or
+chmod +x crescent-linux-x86_64 && ./crescent-linux-x86_64
+```
+
 ### Nix
 
 Try it without installing:

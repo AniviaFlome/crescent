@@ -205,26 +205,24 @@ def test_dev_shell_has_packaging_translation_and_runtime_tooling():
         assert marker in shell, marker
 
 
-def test_lite_appimage_removed_and_flatpak_only_packaging():
+def test_lite_appimage_removed_and_portable_builds_wired():
     assert not (ROOT / "scripts" / "build-appimage.sh").exists()
     data = _workflow()
     jobs = data["jobs"]
     assert "build-appimage" not in jobs
     raw = _read(RELEASE_WORKFLOW)
-    assert "AppImage" not in raw
     assert "Crescent Lite" not in raw
 
     readme = _read(README)
     assert "Crescent Lite" not in readme
-    assert "AppImage" not in readme
 
 
-def test_release_workflow_builds_smokes_and_checksums_flatpak():
+def test_release_workflow_builds_and_smokes_flatpak_appimage_and_binary():
     data = _workflow()
     jobs = data["jobs"]
-    assert {"release-gate", "build-flatpak", "publish-release"} <= set(jobs)
+    assert {"release-gate", "build-flatpak", "build-portable", "publish-release"} <= set(jobs)
     raw = _read(RELEASE_WORKFLOW)
-    assert "AppImage" not in raw
+    assert "SHA256SUMS" not in raw
 
     gate = jobs["release-gate"]
     gate_runs = _job_run_commands(gate)
@@ -237,24 +235,25 @@ def test_release_workflow_builds_smokes_and_checksums_flatpak():
     flatpak_runs = _job_run_commands(flatpak)
     assert "bash scripts/build-flatpak.sh" in flatpak_runs
     assert "bash scripts/build-flatpak.sh --smoke dist/Crescent-x86_64.flatpak" in flatpak_runs
-    assert "bash scripts/build-flatpak.sh --checksum dist/Crescent-x86_64.flatpak" in flatpak_runs
     assert "dist/Crescent-x86_64.flatpak" in flatpak_runs
-    assert "SHA256SUMS.flatpak.txt" in str(flatpak["steps"])
     assert _read(BUILD_FLATPAK)  # script referenced by the job exists
 
+    portable = jobs["build-portable"]
+    portable_runs = _job_run_commands(portable)
+    assert "bash scripts/build-portable.sh" in portable_runs
+    assert "bash scripts/build-portable.sh --smoke" in portable_runs
+    assert (ROOT / "scripts" / "build-portable.sh").is_file()
+
     publish = jobs["publish-release"]
-    assert set(publish.get("needs") or []) == {"release-gate", "build-flatpak"}
-    publish_runs = _job_run_commands(publish)
-    assert "cp SHA256SUMS.flatpak.txt SHA256SUMS" in publish_runs
-    assert "sha256sum -c SHA256SUMS" in publish_runs
+    assert set(publish.get("needs") or []) == {"release-gate", "build-flatpak", "build-portable"}
     publish_step = next(
         step for step in publish["steps"] if step.get("uses", "").startswith("softprops/action-gh-release")
     )
     files = str(publish_step["with"]["files"])
     for artifact in (
         "dist/Crescent-x86_64.flatpak",
-        "dist/SHA256SUMS",
-        "dist/SHA256SUMS.flatpak.txt",
+        "dist/Crescent-x86_64.AppImage",
+        "dist/crescent-linux-x86_64",
     ):
         assert artifact in files, artifact
 
@@ -309,7 +308,6 @@ def test_desktop_and_metainfo_consistency_for_nix_and_flatpak():
     )
     flat_description = re.sub(r"\s+", " ", description)
     assert "Crescent Lite" not in flat_description
-    assert "AppImage" not in flat_description
     assert "portal" in flat_description
     assert "overlay" in flat_description
 

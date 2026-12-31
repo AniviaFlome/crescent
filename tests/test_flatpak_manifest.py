@@ -528,22 +528,25 @@ def test_qml_surfaces_runtime_sandbox_capability():
     assert "Text Hook" in src
 
 
-def test_release_workflow_wires_flatpak_build_smoke_and_checksum():
+def test_release_workflow_wires_flatpak_and_portable_builds():
     text = RELEASE_WORKFLOW.read_text(encoding="utf-8")
     for marker in (
         "build-flatpak",
+        "build-portable",
         "scripts/build-flatpak.sh",
+        "scripts/build-portable.sh",
         "--smoke",
-        "--checksum",
         "flatpak-builder",
         "org.gnome.Platform//48",
         "org.gnome.Sdk//48",
         "dist/Crescent-x86_64.flatpak",
-        "SHA256SUMS.flatpak.txt",
+        "dist/Crescent-x86_64.AppImage",
+        "dist/crescent-linux-x86_64",
         "desktop-file-validate",
-        "needs: [release-gate, build-flatpak]",
+        "needs: [release-gate, build-flatpak, build-portable]",
     ):
         assert marker in text, f"release workflow missing: {marker}"
+    assert "SHA256SUMS" not in text
     assert "flatpak remote-add --if-not-exists --user flathub" in text
     # The lint/test release gate remains wired before publishing.
     assert "ruff check src tests scripts" in text
