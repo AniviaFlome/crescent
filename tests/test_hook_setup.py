@@ -233,7 +233,9 @@ def test_packaging_bundles_bridge_and_environment():
     assert "crescent-lunabridge32.exe" in package_nix
     assert "crescent-lunabridge64.exe" in package_nix
     assert "CRESCENT_LUNABRIDGE_DIR" in package_nix
-    assert "../csrc/crescent_lunabridge.c" in package_nix
+    assert "fetchFromGitHub" in package_nix
+    lunabridge_nix = (root / "nix" / "lunabridge.nix").read_text(encoding="utf-8")
+    assert "crescent_lunabridge.c" in lunabridge_nix
     flake = (root / "flake.nix").read_text(encoding="utf-8")
     assert "lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix" in flake
     assert "inherit buildId lunabridge onnxruntimeGpu;" in flake

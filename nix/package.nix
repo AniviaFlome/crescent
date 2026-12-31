@@ -2,6 +2,7 @@
   lib,
   stdenv,
   config,
+  fetchFromGitHub,
   runCommand,
   writeText,
   python312Packages,
@@ -35,32 +36,9 @@
   cudaPythonPackages ? null,
   cudaPackages ? null,
   onnxruntimeGpu ? null,
-  src ? null,
   buildId ? "nogit",
 }:
 let
-  localSrc = lib.fileset.toSource {
-    root = ../.;
-    fileset = lib.fileset.unions [
-      ../pyproject.toml
-      ../README.md
-      ../CHANGELOG.md
-      ../LICENSE
-      ../flake.nix
-      ../src
-      ../csrc/crescent_hook_preload.c
-      ../csrc/crescent_lunabridge.c
-      ../assets
-      ../nix
-      ../tests
-      ../packaging
-      ../scripts
-      ../.github
-    ];
-  };
-  resolvedSrc = if src != null then src else localSrc;
-  pyproject = fromTOML (builtins.readFile (resolvedSrc + "/pyproject.toml"));
-
   py = python312Packages;
   pyMl =
     if cudaSupport && !config.cudaSupport && cudaPythonPackages != null then
@@ -120,10 +98,15 @@ let
 in
 py.buildPythonApplication (finalAttrs: {
   pname = "crescent";
-  inherit (pyproject.project) version;
+  version = "0.3.0";
   pyproject = true;
 
-  src = resolvedSrc;
+  src = fetchFromGitHub {
+    owner = "AniviaFlome";
+    repo = "crescent";
+    tag = "v${finalAttrs.version}";
+    hash = "sha256-I2IdkqRgzWNMVJ5TB/JqO4ABEY07DTsk+ystNxRXiV4=";
+  };
 
   build-system = [ py.setuptools ];
 
@@ -262,9 +245,9 @@ py.buildPythonApplication (finalAttrs: {
   };
 
   meta = {
-    inherit (pyproject.project) description;
-    homepage = pyproject.project.urls.Homepage;
-    changelog = pyproject.project.urls.Changelog;
+    description = "Linux-native, OCR-first game translator";
+    homepage = "https://github.com/AniviaFlome/crescent";
+    changelog = "https://github.com/AniviaFlome/crescent/blob/main/CHANGELOG.md";
     license = lib.licenses.gpl3Only;
     mainProgram = "crescent";
     platforms = lib.platforms.linux;

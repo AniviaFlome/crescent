@@ -166,7 +166,7 @@ def test_nix_optional_variants_and_full_package_wiring():
         assert f"{variant} = crescent.override {{ {override} }};" in flake, variant
         assert override in flake
     assert "default = crescent;" in flake
-    assert "inherit crescent dev;" in flake
+    assert "inherit crescent;" in flake
     assert "inherit lunabridge;" in flake
     assert "crescent-lunabridge = pkgsFor.lunabridge;" in flake
     assert "inherit (pkgsFor) crescent;" in flake
@@ -331,3 +331,20 @@ def test_desktop_and_metainfo_consistency_for_nix_and_flatpak():
     assert f"{APP_ID}.desktop" in commands
     assert f"assets/{APP_ID}.metainfo.xml" in commands
     assert f"{APP_ID}.metainfo.xml" in commands
+
+
+def test_update_nix_workflow_uses_nix_update():
+    wf = ROOT / ".github" / "workflows" / "update-nix.yml"
+    data = yaml.safe_load(_read(wf))
+    assert isinstance(data, dict)
+    on_block = data.get("on", data.get(True))
+    assert "release" in on_block
+    assert on_block["push"]["tags"] == ["v*"]
+    assert "workflow_dispatch" in on_block
+    assert data.get("concurrency")
+    assert data.get("permissions") == {"contents": "write"}
+    job = data["jobs"]["update-nix"]
+    assert job.get("timeout-minutes")
+    runs = _job_run_commands(job)
+    assert "nix-update" in runs
+    assert "--flake crescent" in runs

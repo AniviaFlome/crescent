@@ -58,23 +58,15 @@
             else
               null;
           lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix { };
-          releaseSrc = pkgsStable.fetchFromGitHub {
-            owner = "AniviaFlome";
-            repo = "crescent";
-            tag = "v0.3.0";
-            hash = "sha256-I2IdkqRgzWNMVJ5TB/JqO4ABEY07DTsk+ystNxRXiV4=";
-          };
           crescent = pkgsStable.callPackage ./nix/package.nix {
             inherit buildId lunabridge onnxruntimeGpu;
-            src = releaseSrc;
             cudaPythonPackages = pkgsStableCuda.python312Packages;
             inherit (pkgsStableCuda) cudaPackages;
           };
-          dev = crescent.override { src = null; };
         in
         {
           default = crescent;
-          inherit crescent dev;
+          inherit crescent;
           with-cuda = crescent.override { cudaSupport = true; };
           with-manga = crescent.override { withManga = true; };
           with-tesseract = crescent.override { withTesseract = true; };
@@ -111,7 +103,7 @@
 
       checks = forAllSystems (system:
         let
-          pkg = self.packages.${system}.dev;
+          pkg = self.packages.${system}.default;
         in
         {
           default = pkg.passthru.tests.pytest;

@@ -1,0 +1,67 @@
+name: Update Nix package
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version without v prefix (e.g. 0.3.0); defaults to latest GitHub release"
+        required: false
+        default: ""
+
+concurrency:
+  group: update-nix
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update-nix:
+    name: Update nix/package.nix with nix-update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Run nix-update
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="${INPUT_VERSION}"
+          if [ -z "$VERSION" ] && [ -n "$RELEASE_TAG" ]; then
+            VERSION="$RELEASE_TAG"
+          elif [ -z "$VERSION" ] && [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+          fi
+          VERSION="${VERSION#v}"
+          if [ -n "$VERSION" ]; then
+            nix run nixpkgs#nix-update -- --flake crescent --version "$VERSION"
+          else
+            nix run nixpkgs#nix-update -- --flake crescent
+          fi
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet nix/package.nix; then
+            echo "nix/package.nix is already up to date."
+            exit 0
+          fi
+          VER="$(python3 -c 'import re, pathlib; m = re.search(r"version\s*=\s*\"([^\"]+)\"", pathlib.Path("nix/package.nix").read_text()); print(m.group(1) if m else "latest")')"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add nix/package.nix
+          git commit -m "nix: update crescent to v${VER}"
+          git push origin main
