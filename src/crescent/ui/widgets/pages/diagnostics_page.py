@@ -105,4 +105,16 @@ class DiagnosticsPage(QWidget):
         lines.append(f"Theme: {self._ctrl.colors.flavor} ({self._ctrl.colors.accentName})")
         lines.append(f"Overlay visible: {self._ctrl.overlayVisible}")
         lines.append(f"Region valid: {self._ctrl.regionValid} {self._ctrl.regionText}")
+        try:
+            from ....translate.llamacpp import find_llama_server, get_default_manager
+            llama_bin = find_llama_server(str(getattr(self._ctrl.cfg, "llamacpp_binary", "") or ""))
+            llama_state = get_default_manager().status()
+            lines.append("")
+            lines.append("Local AI (llama.cpp):")
+            lines.append(f"  binary: {llama_bin or 'not found'}")
+            lines.append(f"  running: {llama_state.get('running')} pid={llama_state.get('pid')} endpoint={llama_state.get('endpoint')}")
+            if llama_state.get("error"):
+                lines.append(f"  error: {llama_state.get('error')}")
+        except Exception as exc:
+            lines.append(f"llama.cpp diagnose error: {exc}")
         self._report_view.setPlainText("\n".join(lines))

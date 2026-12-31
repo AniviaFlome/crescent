@@ -69,6 +69,14 @@ class AppConfig:
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_model: str = ""
     ollama_num_predict: int = 512
+    llamacpp_managed: bool = True
+    llamacpp_binary: str = ""
+    llamacpp_host: str = "http://127.0.0.1:8080"
+    llamacpp_model_path: str = ""
+    llamacpp_model: str = ""
+    llamacpp_gpu_layers: int = -1
+    llamacpp_ctx_size: int = 4096
+    llamacpp_threads: int = 0
     deepl_api_key: str = field(default="", repr=False)
     openai_endpoint: str = "https://api.openai.com/v1"
     openai_api_key: str = field(default="", repr=False)

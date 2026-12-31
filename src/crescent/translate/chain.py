@@ -273,6 +273,7 @@ class TranslatorChain:
             if value:
                 endpoint = value
                 break
+        model_path = str(getattr(t, "model_path", "") or "").strip()
         parts: dict = {
             "provider": label,
             "system_prompt": str(getattr(t, "system_prompt", "") or "").strip(),
@@ -282,6 +283,9 @@ class TranslatorChain:
             "glossary": getattr(t, "glossary", None) or [],
             "context": [" ".join(c.split()) for c in ctx[-20:]],
         }
+        if model_path:
+            parts["model_path"] = model_path
+            parts["managed"] = bool(getattr(t, "managed", False))
         instance_id = cls._instance_id(t)
         if instance_id:
             # Task 3.1: named provider-instance identity scopes the cache,
@@ -297,7 +301,8 @@ class TranslatorChain:
         has_extra = bool(
             parts["system_prompt"] or parts["prompt_template"]
             or parts["endpoint"] or parts["game_context"]
-            or parts["glossary"] or parts["context"] or instance_id
+            or parts["glossary"] or parts["context"] or model_path
+            or instance_id
         )
         if not has_extra:
             return label
@@ -658,6 +663,14 @@ class TranslatorChain:
         ollama_host: str = "http://127.0.0.1:11434",
         ollama_model: str = "",
         ollama_num_predict: int = 512,
+        llamacpp_managed: bool = True,
+        llamacpp_binary: str = "",
+        llamacpp_host: str = "http://127.0.0.1:8080",
+        llamacpp_model_path: str = "",
+        llamacpp_model: str = "",
+        llamacpp_gpu_layers: int = -1,
+        llamacpp_ctx_size: int = 4096,
+        llamacpp_threads: int = 0,
         deepl_key: str = "",
         openai_endpoint: str = "",
         openai_key: str = "",
@@ -675,6 +688,7 @@ class TranslatorChain:
         from .google import GoogleFreeTranslator
         from .libre import LibreTranslator
         from .lingva import LingvaTranslator
+        from .llamacpp import LlamaCppTranslator
         from .mymemory import MyMemoryTranslator
         from .ollama import (
             OllamaGenericTranslator,
@@ -763,6 +777,34 @@ class TranslatorChain:
                     num_predict=num_predict, timeout=timeout,
                     system_prompt=resolve_system_prompt(),
                     game_context=inst_context, glossary=inst_glossary)
+        elif low == "llamacpp":
+            managed_opt = options.get("managed", llamacpp_managed)
+            if isinstance(managed_opt, str):
+                managed_val = managed_opt.strip().lower() not in ("0", "false", "no", "off", "")
+            else:
+                managed_val = bool(managed_opt)
+            binary = str(options.get("binary") or llamacpp_binary or "").strip()
+            model_path = str(options.get("model_path") or llamacpp_model_path or "").strip()
+            endpoint = (instance.endpoint.strip() or str(llamacpp_host or "")
+                        or "http://127.0.0.1:8080")
+            model = (instance.model.strip() or str(llamacpp_model or "").strip())
+            t = LlamaCppTranslator(
+                managed=managed_val,
+                model_path=model_path,
+                binary=binary,
+                endpoint=endpoint,
+                model=model,
+                gpu_layers=cls._opt_int(options, "gpu_layers", int(llamacpp_gpu_layers)),
+                ctx_size=max(512, cls._opt_int(options, "ctx_size", int(llamacpp_ctx_size or 4096))),
+                threads=max(0, cls._opt_int(options, "threads", int(llamacpp_threads or 0))),
+                temperature=cls._opt_float(options, "temperature", 0.0),
+                max_tokens=cls._opt_int(options, "max_tokens", 512),
+                timeout=cls._opt_float(options, "timeout", 120.0),
+                system_prompt=resolve_system_prompt(),
+                prompt_template=prompt_template,
+                game_context=inst_context,
+                glossary=inst_glossary,
+            )
         elif low == "deepl":
             key = keys[0] if keys else (str(option_key) or str(deepl_key or ""))
             free_opt = None
@@ -841,6 +883,14 @@ class TranslatorChain:
         ollama_host: str = "http://127.0.0.1:11434",
         ollama_model: str = "",
         ollama_num_predict: int = 512,
+        llamacpp_managed: bool = True,
+        llamacpp_binary: str = "",
+        llamacpp_host: str = "http://127.0.0.1:8080",
+        llamacpp_model_path: str = "",
+        llamacpp_model: str = "",
+        llamacpp_gpu_layers: int = -1,
+        llamacpp_ctx_size: int = 4096,
+        llamacpp_threads: int = 0,
         deepl_key: str = "",
         openai_endpoint: str = "",
         openai_key: str = "",
@@ -880,6 +930,14 @@ class TranslatorChain:
                 ollama_host=ollama_host,
                 ollama_model=ollama_model,
                 ollama_num_predict=ollama_num_predict,
+                llamacpp_managed=llamacpp_managed,
+                llamacpp_binary=llamacpp_binary,
+                llamacpp_host=llamacpp_host,
+                llamacpp_model_path=llamacpp_model_path,
+                llamacpp_model=llamacpp_model,
+                llamacpp_gpu_layers=llamacpp_gpu_layers,
+                llamacpp_ctx_size=llamacpp_ctx_size,
+                llamacpp_threads=llamacpp_threads,
                 deepl_key=deepl_key,
                 openai_endpoint=openai_endpoint,
                 openai_key=openai_key,
@@ -902,6 +960,11 @@ class TranslatorChain:
     @classmethod
     def from_names(cls, names: list[str], *, ollama_host: str = "http://127.0.0.1:11434",
                    ollama_model: str = "", ollama_num_predict: int = 512,
+                   llamacpp_managed: bool = True, llamacpp_binary: str = "",
+                   llamacpp_host: str = "http://127.0.0.1:8080",
+                   llamacpp_model_path: str = "", llamacpp_model: str = "",
+                   llamacpp_gpu_layers: int = -1, llamacpp_ctx_size: int = 4096,
+                   llamacpp_threads: int = 0,
                    deepl_key: str = "",
                    openai_endpoint: str = "", openai_key: str = "",
                    openai_model: str = "", libre_host: str = "", lingva_host: str = "",
@@ -921,6 +984,14 @@ class TranslatorChain:
             "ollama_host": ollama_host,
             "ollama_model": ollama_model,
             "ollama_num_predict": ollama_num_predict,
+            "llamacpp_managed": llamacpp_managed,
+            "llamacpp_binary": llamacpp_binary,
+            "llamacpp_host": llamacpp_host,
+            "llamacpp_model_path": llamacpp_model_path,
+            "llamacpp_model": llamacpp_model,
+            "llamacpp_gpu_layers": llamacpp_gpu_layers,
+            "llamacpp_ctx_size": llamacpp_ctx_size,
+            "llamacpp_threads": llamacpp_threads,
             "deepl_api_key": deepl_key,
             "openai_endpoint": openai_endpoint,
             "openai_api_key": openai_key,
@@ -945,6 +1016,14 @@ class TranslatorChain:
                 ollama_host=ollama_host,
                 ollama_model=ollama_model,
                 ollama_num_predict=ollama_num_predict,
+                llamacpp_managed=llamacpp_managed,
+                llamacpp_binary=llamacpp_binary,
+                llamacpp_host=llamacpp_host,
+                llamacpp_model_path=llamacpp_model_path,
+                llamacpp_model=llamacpp_model,
+                llamacpp_gpu_layers=llamacpp_gpu_layers,
+                llamacpp_ctx_size=llamacpp_ctx_size,
+                llamacpp_threads=llamacpp_threads,
                 deepl_key=deepl_key,
                 openai_endpoint=openai_endpoint,
                 openai_key=openai_key,
@@ -965,6 +1044,14 @@ class TranslatorChain:
                 ollama_host=ollama_host,
                 ollama_model=ollama_model,
                 ollama_num_predict=ollama_num_predict,
+                llamacpp_managed=llamacpp_managed,
+                llamacpp_binary=llamacpp_binary,
+                llamacpp_host=llamacpp_host,
+                llamacpp_model_path=llamacpp_model_path,
+                llamacpp_model=llamacpp_model,
+                llamacpp_gpu_layers=llamacpp_gpu_layers,
+                llamacpp_ctx_size=llamacpp_ctx_size,
+                llamacpp_threads=llamacpp_threads,
                 deepl_key=deepl_key,
                 openai_endpoint=openai_endpoint,
                 openai_key=openai_key,

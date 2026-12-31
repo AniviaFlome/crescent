@@ -265,7 +265,13 @@ def _engines() -> int:
     except Exception:
         tess_ok, tess_langs = False, []
     print(f"rapid available={RapidOcrEngine().available()} manga available={MangaOcrEngine().available()} tesseract available={tess_ok} {tess_langs[:8]}")
-    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, openai-compat/llm:<model>, argos offline optional; ollama background-only; translategemma models auto-use their official prompt")
+    print("translators: google, bing, mymemory, lingva, libre, deepl, ollama, llamacpp, openai-compat/llm:<model>, argos offline optional; ollama background-only; translategemma models auto-use their official prompt")
+    try:
+        from .translate.llamacpp import find_llama_server
+        llama_bin = find_llama_server()
+        print(f"llama-server: {llama_bin if llama_bin else 'not found on PATH'}")
+    except Exception as exc:
+        print(f"llama-server: error={exc}")
     try:
         from .translate.argos import diagnostics as argos_diag
         argos_info = argos_diag(import_check=False)

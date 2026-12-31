@@ -40,9 +40,9 @@ class ProviderModel(QAbstractListModel):
         ProviderTypeRole, EndpointRole, ModelNameRole, KeysRole, OptionsRole,
         KeyCountRole,
     )
-    _INT_OPTIONS = ("num_predict", "max_tokens")
+    _INT_OPTIONS = ("num_predict", "max_tokens", "gpu_layers", "ctx_size", "threads")
     _FLOAT_OPTIONS = ("temperature", "timeout")
-    _BOOL_OPTIONS = ("free", "offline")
+    _BOOL_OPTIONS = ("free", "offline", "managed")
 
     changed = Signal()
 
@@ -110,6 +110,8 @@ class ProviderModel(QAbstractListModel):
         nl = (name or "").lower()
         if nl == "ollama" or nl.startswith(("ollama:", "llm:")) or nl == "openai-compat":
             return "ollama"
+        if nl == "llamacpp":
+            return "llamacpp"
         if nl in ("deepl", "bing", "mymemory", "lingva", "libre"):
             return nl
         if nl == "google":
@@ -139,6 +141,8 @@ class ProviderModel(QAbstractListModel):
             return "Argos Translate"
         if nl == "ollama":
             return "Ollama"
+        if nl == "llamacpp":
+            return "llama.cpp"
         if nl in ("ollama-milmmt", "milmmt"):
             return "Ollama · milmmt"
         if nl == "ollama-generic":
@@ -178,6 +182,7 @@ class ProviderModel(QAbstractListModel):
             "milmmt": "Ollama · milmmt",
             "ollama-translategemma": "Ollama · TranslateGemma",
             "translategemma": "Ollama · TranslateGemma",
+            "llamacpp": "llama.cpp",
             "openai-compat": "LLM",
             "argos": "Argos Translate",
         }.get(low, ptype or "Provider")

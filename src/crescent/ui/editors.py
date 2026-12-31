@@ -14,6 +14,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from ..config import (
     _PROVIDER_FLAT_FIELDS,
+    _PROVIDER_LLAMACPP_TYPES,
     _PROVIDER_OLLAMA_TYPES,
     _PROVIDER_OPENAI_TYPES,
     AppConfig,
@@ -66,6 +67,9 @@ _SETTING_BOUNDS: dict[str, tuple[float, float]] = {
     "tts_rate": (80, 300),
     "live_src_pt": (9, 32),
     "live_translation_pt": (10, 40),
+    "llamacpp_gpu_layers": (-1, 999),
+    "llamacpp_ctx_size": (512, 131072),
+    "llamacpp_threads": (0, 256),
     "reader_opacity": (0.0, 1.0),
     "hook_flush_ms": (0, 2000),
     "onboarding_step": (0, 4),
@@ -247,6 +251,14 @@ class SettingsEditor(QObject):
         if not _select_legacy_targets(
                 providers, _PROVIDER_OLLAMA_TYPES, {"ollama"}, ("ollama:",)):
             for key in ("ollama_host", "ollama_model", "ollama_num_predict"):
+                values[key] = copy.deepcopy(defaults.get(key, values.get(key)))
+        if not _select_legacy_targets(
+                providers, _PROVIDER_LLAMACPP_TYPES, {"llamacpp"}):
+            for key in (
+                "llamacpp_managed", "llamacpp_binary", "llamacpp_host",
+                "llamacpp_model_path", "llamacpp_model", "llamacpp_gpu_layers",
+                "llamacpp_ctx_size", "llamacpp_threads",
+            ):
                 values[key] = copy.deepcopy(defaults.get(key, values.get(key)))
         if not _select_legacy_targets(providers, {"deepl"}, {"deepl"}):
             values["deepl_api_key"] = defaults.get("deepl_api_key", "")

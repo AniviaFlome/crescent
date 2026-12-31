@@ -624,6 +624,8 @@ class AppController(QObject):
     ttsChanged = Signal()
     piperChanged = Signal()
     ollamaModelsChanged = Signal()
+    openaiModelsChanged = Signal()
+    llamacppStatusChanged = Signal()
     selfTestStage = Signal(str, bool, int, str)
     navigateTo = Signal(int)
     captureImageChanged = Signal()
@@ -643,6 +645,7 @@ class AppController(QObject):
     pluginDraftEnabled = Signal(object)
     pluginsListRequested = Signal(int, object)
     ollamaModelsRequested = Signal(str)
+    openaiModelsRequested = Signal(str, str)
     cacheStatsRequested = Signal(int)
     cacheClearRequested = Signal(int)
     argosListRequested = Signal(int)
@@ -826,6 +829,8 @@ class AppController(QObject):
         self._onboarding_hotkey_error = ""
         self._ollama_status = "unknown"
         self._ollama_models: list[str] = []
+        self._openai_models: list[str] = []
+        self._llamacpp_status = "stopped"
         self._provider_test_results: dict[str, dict] = {}
         self._provider_test_snapshots: dict[str, list[dict]] = {}
         self._cache_stats_id = 0
@@ -999,6 +1004,7 @@ class AppController(QObject):
         self.pluginDraftEnabled.connect(self._worker.setPluginDraft)
         self.pluginsListRequested.connect(self._worker.listPlugins)
         self.ollamaModelsRequested.connect(self._worker.listOllamaModels)
+        self.openaiModelsRequested.connect(self._worker.listOpenaiModels)
         self.cacheStatsRequested.connect(self._worker.cacheStats)
         self.cacheClearRequested.connect(self._worker.clearCache)
         self.argosListRequested.connect(self._worker.listArgos)
@@ -1038,6 +1044,7 @@ class AppController(QObject):
         self._worker.skipped.connect(self._on_skipped)
         self._worker.providerStatus.connect(self._on_provider_status)
         self._worker.ollamaModels.connect(self._on_ollama_models)
+        self._worker.openaiModels.connect(self._on_openai_models)
         self._worker.cacheStatsReady.connect(self._on_cache_stats)
         self._worker.cacheClearReady.connect(self._on_cache_cleared)
         self._worker.argosListReady.connect(self._on_argos_list)
@@ -1962,6 +1969,14 @@ class AppController(QObject):
     def ollamaModels(self):
         return self._ollama_models
 
+    @Property("QStringList", notify=openaiModelsChanged)
+    def openaiModels(self):
+        return self._openai_models
+
+    @Property(str, notify=llamacppStatusChanged)
+    def llamacppStatus(self) -> str:
+        return self._llamacpp_status
+
     @Property("QStringList", notify=providersChanged)
     def providerNames(self):
         return self._providers.names
@@ -2405,6 +2420,11 @@ class AppController(QObject):
             self._thread.setParent(None)
             Thread(target=_await_worker_exit, args=(self._thread, self._worker),
                    name="crescent-worker-shutdown", daemon=False).start()
+        try:
+            from ..translate.llamacpp import stop_default_manager
+            stop_default_manager()
+        except Exception:
+            pass
         try:
             self.history.save()
         except Exception:
@@ -3130,6 +3150,7 @@ class AppController(QObject):
             "libre": "LibreTranslate",
             "lingva": "Lingva",
             "ollama": "Ollama",
+            "llamacpp": "llama.cpp",
             "bing": "Bing",
             "mymemory": "MyMemory",
         }.get(nl, name)
@@ -3145,6 +3166,17 @@ class AppController(QObject):
     def _on_ollama_models(self, models) -> None:
         self._ollama_models = [str(m) for m in (models or [])]
         self.ollamaModelsChanged.emit()
+
+    @Slot(list)
+    def _on_openai_models(self, models) -> None:
+        self._openai_models = [str(m) for m in (models or [])]
+        self.openaiModelsChanged.emit()
+
+    def _set_llamacpp_status(self, text: str) -> None:
+        if self._shutdown_done:
+            return
+        self._llamacpp_status = str(text or "")
+        self.llamacppStatusChanged.emit()
 
     @Slot(int, object)
     def _on_cache_stats(self, request_id: int, stats) -> None:
@@ -4550,6 +4582,10 @@ class AppController(QObject):
             host = str(vals.get("openai_endpoint", "") or "")
             model = str(vals.get("openai_model", "") or "")
             key = str(vals.get("openai_api_key", "") or "")
+        elif nl == "llamacpp":
+            host = str(vals.get("llamacpp_host", "") or "")
+            model = str(vals.get("llamacpp_model", "") or "")
+            key = ""
         elif nl == "libre":
             host = str(vals.get("libre_host", "") or "")
             model = ""
@@ -4578,6 +4614,69 @@ class AppController(QObject):
         if not host:
             host = str(self._settings.values.get("ollama_host", "") or "")
         self.ollamaModelsRequested.emit(host)
+
+    @Slot(str, str)
+    def refreshOpenaiModels(self, endpoint: str = "", api_key: str = "") -> None:
+        ep = str(endpoint or self._settings.values.get("openai_endpoint", "") or "").strip()
+        if not ep:
+            return
+        self.openaiModelsRequested.emit(ep, str(api_key or ""))
+
+    @Slot()
+    def startLlamaServer(self) -> None:
+        if self._shutdown_done:
+            return
+        vals = dict(self._settings.values or {})
+        managed = bool(vals.get("llamacpp_managed", True))
+        if not managed:
+            host = str(vals.get("llamacpp_host", "") or "http://127.0.0.1:8080").strip()
+            self._set_llamacpp_status("checking…")
+
+            def _probe() -> None:
+                from ..translate.llamacpp import _probe_health, normalize_v1_endpoint
+                try:
+                    base, v1 = normalize_v1_endpoint(host)
+                    ok = _probe_health(base)
+                    msg = f"ready ({v1})" if ok else f"unreachable ({base})"
+                except Exception as exc:
+                    msg = f"error: {exc}"
+                QTimer.singleShot(0, self, lambda m=msg: self._set_llamacpp_status(m))
+
+            Thread(target=_probe, name="crescent-llamacpp-probe", daemon=True).start()
+            return
+
+        binary = str(vals.get("llamacpp_binary", "") or "").strip()
+        model_path = str(vals.get("llamacpp_model_path", "") or "").strip()
+        ctx_size = int(vals.get("llamacpp_ctx_size", 4096) or 4096)
+        raw_ngl = vals.get("llamacpp_gpu_layers", -1)
+        gpu_layers = -1 if raw_ngl in (None, "") else int(raw_ngl)
+        threads = int(vals.get("llamacpp_threads", 0) or 0)
+        self._set_llamacpp_status("starting…")
+
+        def _start() -> None:
+            from ..translate.llamacpp import LlamaServerConfig, get_default_manager
+            try:
+                endpoint = get_default_manager().ensure_running(
+                    LlamaServerConfig(
+                        binary=binary,
+                        model_path=model_path,
+                        ctx_size=ctx_size,
+                        gpu_layers=gpu_layers,
+                        threads=threads,
+                    )
+                )
+                msg = f"running ({endpoint})"
+            except Exception as exc:
+                msg = f"error: {exc}"
+            QTimer.singleShot(0, self, lambda m=msg: self._set_llamacpp_status(m))
+
+        Thread(target=_start, name="crescent-llamacpp-start", daemon=True).start()
+
+    @Slot()
+    def stopLlamaServer(self) -> None:
+        from ..translate.llamacpp import stop_default_manager
+        stop_default_manager()
+        self._set_llamacpp_status("stopped")
 
     @Slot()
     def refreshCacheStats(self) -> None:
@@ -4883,6 +4982,11 @@ class AppController(QObject):
                 dst_lang=dl, edited=True):
             return self._set_override_error(
                 tr("Override failed: history line is no longer available", 'AppController'))
+        try:
+            from ..translate.llamacpp import stop_default_manager
+            stop_default_manager()
+        except Exception:
+            pass
         try:
             self.history.save()
         except Exception:

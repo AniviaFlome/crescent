@@ -16,11 +16,13 @@ _PROVIDER_KNOWN_TYPES = {
     "google", "bing", "mymemory", "deepl", "libre", "lingva",
     "ollama", "ollama-generic", "ollama-milmmt", "milmmt",
     "ollama-translategemma", "translategemma", "openai-compat", "argos",
+    "llamacpp",
 }
 _PROVIDER_OLLAMA_TYPES = {
     "ollama", "ollama-generic", "ollama-milmmt", "milmmt",
     "ollama-translategemma", "translategemma",
 }
+_PROVIDER_LLAMACPP_TYPES = {"llamacpp"}
 _PROVIDER_OPENAI_TYPES = {"openai-compat"}
 _PLUGIN_PROVIDER_PREFIX = "plugin:"
 _PROVIDER_SECRET_OPTION_NAMES = {
@@ -30,6 +32,9 @@ _PROVIDER_SECRET_OPTION_NAMES = {
 }
 _PROVIDER_FLAT_FIELDS = (
     "translators", "ollama_host", "ollama_model", "ollama_num_predict",
+    "llamacpp_managed", "llamacpp_binary", "llamacpp_host",
+    "llamacpp_model_path", "llamacpp_model", "llamacpp_gpu_layers",
+    "llamacpp_ctx_size", "llamacpp_threads",
     "deepl_api_key", "openai_endpoint", "openai_api_key", "openai_model",
     "libre_host", "lingva_host", "llm_system_prompt",
 )
@@ -179,6 +184,8 @@ def _parse_legacy_provider_name(name: str) -> tuple[str, str, str]:
         return "ollama-milmmt", "", "milmmt"
     if low in ("translategemma",):
         return "ollama-translategemma", "", "translategemma"
+    if low in ("llama.cpp", "llama-cpp", "llama_cpp"):
+        return "llamacpp", "", "llamacpp"
     if low in _PROVIDER_KNOWN_TYPES:
         return low, "", low
     return raw, "", raw
@@ -352,6 +359,8 @@ def normalize_provider_instances(raw, *, warnings: list[str] | None = None) -> l
             if suffix and not model:
                 model = suffix
             ptype = "openai-compat"
+        elif low in ("llama.cpp", "llama-cpp", "llama_cpp"):
+            ptype = "llamacpp"
         elif low in _PROVIDER_KNOWN_TYPES:
             ptype = low
         elif low.startswith(_PLUGIN_PROVIDER_PREFIX):
@@ -419,11 +428,33 @@ def _flat_provider_snapshot(source) -> dict:
         num_predict = int(_flat_get(source, "ollama_num_predict", 512) or 512)
     except (TypeError, ValueError):
         num_predict = 512
+    try:
+        raw_ngl = _flat_get(source, "llamacpp_gpu_layers", -1)
+        gpu_layers = -1 if raw_ngl in (None, "") else int(raw_ngl)
+    except (TypeError, ValueError):
+        gpu_layers = -1
+    try:
+        ctx_size = int(_flat_get(source, "llamacpp_ctx_size", 4096) or 4096)
+    except (TypeError, ValueError):
+        ctx_size = 4096
+    try:
+        threads = int(_flat_get(source, "llamacpp_threads", 0) or 0)
+    except (TypeError, ValueError):
+        threads = 0
+    managed_raw = _opt_bool(_flat_get(source, "llamacpp_managed", True))
     return {
         "translators": translators,
         "ollama_host": str(_flat_get(source, "ollama_host", "") or ""),
         "ollama_model": str(_flat_get(source, "ollama_model", "") or ""),
         "ollama_num_predict": num_predict,
+        "llamacpp_managed": True if managed_raw is None else bool(managed_raw),
+        "llamacpp_binary": str(_flat_get(source, "llamacpp_binary", "") or ""),
+        "llamacpp_host": str(_flat_get(source, "llamacpp_host", "") or ""),
+        "llamacpp_model_path": str(_flat_get(source, "llamacpp_model_path", "") or ""),
+        "llamacpp_model": str(_flat_get(source, "llamacpp_model", "") or ""),
+        "llamacpp_gpu_layers": gpu_layers,
+        "llamacpp_ctx_size": ctx_size,
+        "llamacpp_threads": threads,
         "deepl_api_key": str(_flat_get(source, "deepl_api_key", "") or ""),
         "openai_endpoint": str(_flat_get(source, "openai_endpoint", "") or ""),
         "openai_api_key": str(_flat_get(source, "openai_api_key", "") or ""),
@@ -465,6 +496,32 @@ def _legacy_provider_instance_for_name(
         except (TypeError, ValueError):
             num_predict = 512
         options["num_predict"] = num_predict
+        if system_prompt:
+            options["system_prompt"] = system_prompt
+    elif low_type in _PROVIDER_LLAMACPP_TYPES:
+        endpoint = str(_flat_get(flat, "llamacpp_host", "") or "")
+        model = model_override or str(_flat_get(flat, "llamacpp_model", "") or "")
+        managed_val = _opt_bool(_flat_get(flat, "llamacpp_managed", True))
+        options["managed"] = True if managed_val is None else bool(managed_val)
+        binary = str(_flat_get(flat, "llamacpp_binary", "") or "")
+        if binary:
+            options["binary"] = binary
+        model_path = str(_flat_get(flat, "llamacpp_model_path", "") or "")
+        if model_path:
+            options["model_path"] = model_path
+        try:
+            raw_ngl = _flat_get(flat, "llamacpp_gpu_layers", -1)
+            options["gpu_layers"] = -1 if raw_ngl in (None, "") else int(raw_ngl)
+        except (TypeError, ValueError):
+            options["gpu_layers"] = -1
+        try:
+            options["ctx_size"] = int(_flat_get(flat, "llamacpp_ctx_size", 4096) or 4096)
+        except (TypeError, ValueError):
+            options["ctx_size"] = 4096
+        try:
+            options["threads"] = int(_flat_get(flat, "llamacpp_threads", 0) or 0)
+        except (TypeError, ValueError):
+            options["threads"] = 0
         if system_prompt:
             options["system_prompt"] = system_prompt
     elif low_type == "deepl":
@@ -560,6 +617,37 @@ def _project_flat_from_providers(cfg, providers: list[ProviderConfig]) -> None:
             except (TypeError, ValueError):
                 pass
 
+    llamacpp = _select_legacy_targets(
+        providers, _PROVIDER_LLAMACPP_TYPES, {"llamacpp"})
+    if llamacpp:
+        p = llamacpp[0]
+        opts = p.options or {}
+        cfg.llamacpp_host = p.endpoint or "http://127.0.0.1:8080"
+        cfg.llamacpp_model = p.model
+        if "managed" in opts:
+            parsed_managed = _opt_bool(opts.get("managed"))
+            if parsed_managed is not None:
+                cfg.llamacpp_managed = bool(parsed_managed)
+        if "binary" in opts:
+            cfg.llamacpp_binary = str(opts.get("binary") or "")
+        if "model_path" in opts:
+            cfg.llamacpp_model_path = str(opts.get("model_path") or "")
+        if "gpu_layers" in opts:
+            try:
+                cfg.llamacpp_gpu_layers = int(opts.get("gpu_layers"))
+            except (TypeError, ValueError):
+                pass
+        if "ctx_size" in opts:
+            try:
+                cfg.llamacpp_ctx_size = int(opts.get("ctx_size"))
+            except (TypeError, ValueError):
+                pass
+        if "threads" in opts:
+            try:
+                cfg.llamacpp_threads = int(opts.get("threads"))
+            except (TypeError, ValueError):
+                pass
+
     deepl = _select_legacy_targets(providers, {"deepl"}, {"deepl"})
     if deepl:
         cfg.deepl_api_key = str(deepl[0].keys[0]) if deepl[0].keys else ""
@@ -581,8 +669,8 @@ def _project_flat_from_providers(cfg, providers: list[ProviderConfig]) -> None:
         cfg.lingva_host = lingva[0].endpoint or "https://lingva.ml"
 
     llm_targets = _select_legacy_targets(
-        providers, _PROVIDER_OLLAMA_TYPES | _PROVIDER_OPENAI_TYPES,
-        {"ollama", "openai-compat"}, ("ollama:", "llm:"))
+        providers, _PROVIDER_OLLAMA_TYPES | _PROVIDER_LLAMACPP_TYPES | _PROVIDER_OPENAI_TYPES,
+        {"ollama", "llamacpp", "openai-compat"}, ("ollama:", "llm:"))
     for p in llm_targets:
         if "system_prompt" in (p.options or {}):
             cfg.llm_system_prompt = str(p.options.get("system_prompt") or "")
@@ -702,6 +790,53 @@ def _reconcile_providers_with_flat(
                     except (TypeError, ValueError):
                         pass
 
+        llamacpp_flat_keys = (
+            "llamacpp_managed", "llamacpp_binary", "llamacpp_host",
+            "llamacpp_model_path", "llamacpp_model", "llamacpp_gpu_layers",
+            "llamacpp_ctx_size", "llamacpp_threads",
+        )
+        if any(k in changed_fields for k in llamacpp_flat_keys):
+            targets = _select_legacy_targets(
+                ordered, _PROVIDER_LLAMACPP_TYPES, {"llamacpp"})
+            if not targets:
+                warnings.append(
+                    "legacy llama.cpp setting changed but no unambiguous llamacpp instance exists; "
+                    "legacy value preserved until a llamacpp instance is selected")
+            for p in targets:
+                if "llamacpp_host" in changed_fields:
+                    p.endpoint = str(new_flat.get("llamacpp_host") or "")
+                if "llamacpp_model" in changed_fields:
+                    p.model = str(new_flat.get("llamacpp_model") or "")
+                if "llamacpp_managed" in changed_fields:
+                    p.options["managed"] = bool(new_flat.get("llamacpp_managed", True))
+                if "llamacpp_binary" in changed_fields:
+                    val = str(new_flat.get("llamacpp_binary") or "")
+                    if val:
+                        p.options["binary"] = val
+                    else:
+                        p.options.pop("binary", None)
+                if "llamacpp_model_path" in changed_fields:
+                    val = str(new_flat.get("llamacpp_model_path") or "")
+                    if val:
+                        p.options["model_path"] = val
+                    else:
+                        p.options.pop("model_path", None)
+                if "llamacpp_gpu_layers" in changed_fields:
+                    try:
+                        p.options["gpu_layers"] = int(new_flat.get("llamacpp_gpu_layers", -1))
+                    except (TypeError, ValueError):
+                        pass
+                if "llamacpp_ctx_size" in changed_fields:
+                    try:
+                        p.options["ctx_size"] = int(new_flat.get("llamacpp_ctx_size") or 4096)
+                    except (TypeError, ValueError):
+                        pass
+                if "llamacpp_threads" in changed_fields:
+                    try:
+                        p.options["threads"] = int(new_flat.get("llamacpp_threads") or 0)
+                    except (TypeError, ValueError):
+                        pass
+
         if "libre_host" in changed_fields:
             targets = _select_legacy_targets(ordered, {"libre"}, {"libre"})
             if not targets:
@@ -722,8 +857,8 @@ def _reconcile_providers_with_flat(
 
         if "llm_system_prompt" in changed_fields:
             targets = _select_legacy_targets(
-                ordered, _PROVIDER_OLLAMA_TYPES | _PROVIDER_OPENAI_TYPES,
-                {"ollama", "openai-compat"}, ("ollama:", "llm:"))
+                ordered, _PROVIDER_OLLAMA_TYPES | _PROVIDER_LLAMACPP_TYPES | _PROVIDER_OPENAI_TYPES,
+                {"ollama", "llamacpp", "openai-compat"}, ("ollama:", "llm:"))
             if not targets:
                 warnings.append(
                     "legacy setting 'llm_system_prompt' changed but no unambiguous LLM instance exists; "

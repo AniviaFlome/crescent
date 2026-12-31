@@ -9,6 +9,14 @@ from .deepl import DeepLTranslator
 from .google import GoogleFreeTranslator
 from .libre import LibreTranslator
 from .lingva import LingvaTranslator
+from .llamacpp import (
+    LlamaCppTranslator,
+    LlamaServerConfig,
+    LlamaServerManager,
+    find_llama_server,
+    get_default_manager,
+    stop_default_manager,
+)
 from .mymemory import MyMemoryTranslator
 from .ollama import (
     OllamaGenericTranslator,
@@ -18,7 +26,7 @@ from .ollama import (
     build_translategemma_prompt,
     is_translategemma,
 )
-from .openai_compat import PRESETS, OpenAICompatTranslator
+from .openai_compat import PRESETS, OpenAICompatTranslator, list_openai_models
 
 __all__ = [
     "PRESETS",
@@ -27,6 +35,9 @@ __all__ = [
     "GoogleFreeTranslator",
     "LibreTranslator",
     "LingvaTranslator",
+    "LlamaCppTranslator",
+    "LlamaServerConfig",
+    "LlamaServerManager",
     "MyMemoryTranslator",
     "OllamaGenericTranslator",
     "OllamaMilmmtTranslator",
@@ -38,5 +49,9 @@ __all__ = [
     "TranslatorChain",
     "build_milmmt_prompt",
     "build_translategemma_prompt",
+    "find_llama_server",
+    "get_default_manager",
     "is_translategemma",
+    "list_openai_models",
+    "stop_default_manager",
 ]

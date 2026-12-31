@@ -17,6 +17,7 @@ from .base import (
     error_from_http,
     validate_http_url,
 )
+from .llamacpp import strip_think_tags
 from .ollama import format_glossary_hint
 
 PRESETS = {
@@ -31,7 +32,40 @@ PRESETS = {
     "zhipu": "https://open.bigmodel.cn/api/paas/v4",
     "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "ollama-openai": "http://127.0.0.1:11434/v1",
+    "llamacpp": "http://127.0.0.1:8080/v1",
+    "llama-swap": "http://127.0.0.1:8080/v1",
+    "lm-studio": "http://127.0.0.1:1234/v1",
+    "koboldcpp": "http://127.0.0.1:5001/v1",
+    "vllm": "http://127.0.0.1:8000/v1",
+    "tabbyapi": "http://127.0.0.1:5000/v1",
 }
+
+
+def list_openai_models(endpoint: str, api_key: str = "",
+                       timeout: float = 4.0) -> list[str]:
+    """Query ``GET <endpoint>/models`` and return sorted model IDs."""
+    safe = validate_http_url(endpoint, label="openai endpoint").rstrip("/")
+    if safe.endswith("/models"):
+        url = safe
+    elif safe.endswith(("/v1", "/v4", "/openai")):
+        url = f"{safe}/models"
+    else:
+        url = f"{safe}/v1/models"
+    headers = {"Accept": "application/json"}
+    key = str(api_key or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    items = data.get("data", []) if isinstance(data, dict) else []
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            mid = item.get("id")
+            if mid:
+                out.append(str(mid))
+    return sorted(set(out))
 
 
 class OpenAICompatTranslator(Translator):
@@ -124,8 +158,9 @@ class OpenAICompatTranslator(Translator):
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = json.loads(r.read().decode("utf-8"))
                 choices = data.get("choices") or []
-                content = str(((choices[0].get("message") or {}) if choices else {}).get(
-                    "content") or "").strip()
+                content = strip_think_tags(str(
+                    ((choices[0].get("message") or {}) if choices else {}).get(
+                        "content") or ""))
                 if not content:
                     raise TranslateError("openai-compat: empty response")
                 return TranslateResult(content, f"{self.name}:{self.model}")

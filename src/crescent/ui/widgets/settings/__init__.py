@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -309,18 +310,132 @@ class OcrSettingsView(_BaseSettingsView):
 class TranslationSettingsView(_BaseSettingsView):
     def __init__(self, controller, parent=None):
         super().__init__(controller, parent)
+        from ....translate.openai_compat import PRESETS
+
         c = Card(self.tr("Translation Providers & Caching"))
         self._add_row(c, self.tr("Use translation cache"), self._switch("use_trans_cache"), key="use_trans_cache")
         self._add_row(c, self.tr("Context lines"), self._spin("context_lines", 0, 50), key="context_lines")
         self._add_row(c, self.tr("Ollama host"), self._text("ollama_host", "http://127.0.0.1:11434"), key="ollama_host")
         self._add_row(c, self.tr("Ollama model"), self._text("ollama_model"), key="ollama_model")
-        self._add_row(c, self.tr("OpenAI endpoint"), self._text("openai_endpoint", "https://api.openai.com/v1"), key="openai_endpoint")
+
+        preset_cb = QComboBox()
+        preset_cb.setMinimumWidth(220)
+        preset_cb.addItem(self.tr("Select preset…"), "")
+        for name, url in PRESETS.items():
+            preset_cb.addItem(f"{name} ({url})", url)
+        openai_ep_edit = self._text("openai_endpoint", "https://api.openai.com/v1")
+
+        def _apply_preset(idx: int) -> None:
+            url = preset_cb.itemData(idx)
+            if url:
+                openai_ep_edit.setText(str(url))
+                self._set("openai_endpoint", str(url))
+
+        preset_cb.activated.connect(_apply_preset)
+        self._add_row(c, self.tr("OpenAI-compat preset"), preset_cb, keywords="llama-swap lm-studio koboldcpp vllm tabbyapi local")
+        self._add_row(c, self.tr("OpenAI endpoint"), openai_ep_edit, key="openai_endpoint")
         self._add_row(c, self.tr("OpenAI model"), self._text("openai_model"), key="openai_model")
         self._add_row(c, self.tr("OpenAI API key"), self._secret("openai_api_key"), key="openai_api_key")
         self._add_row(c, self.tr("DeepL API key"), self._secret("deepl_api_key"), key="deepl_api_key")
         self._add_row(c, self.tr("LibreTranslate host"), self._text("libre_host"), key="libre_host")
         self._add_row(c, self.tr("Lingva host"), self._text("lingva_host"), key="lingva_host")
         self._col.addWidget(c)
+
+        c_llama = Card(self.tr("Local AI (llama.cpp / llama-swap)"))
+        self._add_row(
+            c_llama,
+            self.tr("Managed llama-server"),
+            self._switch("llamacpp_managed"),
+            key="llamacpp_managed",
+            desc=self.tr("Launch and manage a local llama-server subprocess for a GGUF file."),
+            keywords="llama.cpp llamacpp gguf local server",
+        )
+
+        gguf_wrap = QWidget()
+        gguf_l = QHBoxLayout(gguf_wrap)
+        gguf_l.setContentsMargins(0, 0, 0, 0)
+        gguf_l.setSpacing(6)
+        gguf_edit = self._text("llamacpp_model_path", "/path/to/model.gguf")
+        gguf_browse = AppButton(self.tr("Browse…"), icon_name="folder-open", compact=True, colors=controller.colors)
+
+        def _browse_gguf() -> None:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                self.tr("Select GGUF Model"),
+                str(self._val("llamacpp_model_path", "") or ""),
+                self.tr("GGUF Models (*.gguf);;All Files (*)"),
+            )
+            if path:
+                gguf_edit.setText(path)
+                self._set("llamacpp_model_path", path)
+
+        gguf_browse.clicked.connect(_browse_gguf)
+        gguf_l.addWidget(gguf_edit, 1)
+        gguf_l.addWidget(gguf_browse)
+        self._add_row(c_llama, self.tr("GGUF model file"), gguf_wrap, key="llamacpp_model_path", keywords="gguf model llama.cpp")
+
+        self._add_row(
+            c_llama,
+            self.tr("llama-server binary"),
+            self._text("llamacpp_binary", self.tr("Auto-detect on PATH")),
+            key="llamacpp_binary",
+            keywords="llama-server binary path",
+        )
+        self._add_row(
+            c_llama,
+            self.tr("External server URL"),
+            self._text("llamacpp_host", "http://127.0.0.1:8080"),
+            key="llamacpp_host",
+            desc=self.tr("Used when Managed mode is off (llama-server or llama-swap)."),
+            keywords="llama-swap external url host",
+        )
+
+        model_wrap = QWidget()
+        model_l = QHBoxLayout(model_wrap)
+        model_l.setContentsMargins(0, 0, 0, 0)
+        model_l.setSpacing(6)
+        llama_model_edit = self._text("llamacpp_model", self.tr("Model ID for llama-swap"))
+        fetch_btn = AppButton(self.tr("Fetch"), icon_name="refresh-cw", compact=True, colors=controller.colors)
+        fetch_btn.clicked.connect(
+            lambda: controller.refreshOpenaiModels(str(self._val("llamacpp_host", "") or "http://127.0.0.1:8080"), "")
+        )
+        model_l.addWidget(llama_model_edit, 1)
+        model_l.addWidget(fetch_btn)
+        self._add_row(
+            c_llama,
+            self.tr("External model ID"),
+            model_wrap,
+            key="llamacpp_model",
+            keywords="llama-swap model id fetch",
+        )
+
+        ngl_spin = self._spin("llamacpp_gpu_layers", -1, 999)
+        ngl_spin.setSpecialValueText(self.tr("All"))
+        self._add_row(c_llama, self.tr("GPU offload layers"), ngl_spin, key="llamacpp_gpu_layers", keywords="gpu layers ngl cuda vulkan")
+
+        self._add_row(c_llama, self.tr("Context size"), self._spin("llamacpp_ctx_size", 512, 131072), key="llamacpp_ctx_size", keywords="ctx context size")
+
+        thr_spin = self._spin("llamacpp_threads", 0, 256)
+        thr_spin.setSpecialValueText(self.tr("Auto"))
+        self._add_row(c_llama, self.tr("CPU threads"), thr_spin, key="llamacpp_threads", keywords="threads cpu")
+
+        status_row = QHBoxLayout()
+        llama_status_lbl = QLabel(str(getattr(controller, "llamacppStatus", "stopped")))
+        llama_status_lbl.setProperty("role", "muted")
+        llama_status_lbl.setWordWrap(True)
+        if hasattr(controller, "llamacppStatusChanged"):
+            controller.llamacppStatusChanged.connect(
+                lambda lbl=llama_status_lbl: lbl.setText(str(getattr(controller, "llamacppStatus", "stopped")))
+            )
+        start_llama_btn = AppButton(self.tr("Start / Test"), icon_name="play", compact=True, variant="primary", colors=controller.colors)
+        start_llama_btn.clicked.connect(controller.startLlamaServer)
+        stop_llama_btn = AppButton(self.tr("Stop"), icon_name="square", compact=True, variant="ghost", colors=controller.colors)
+        stop_llama_btn.clicked.connect(controller.stopLlamaServer)
+        status_row.addWidget(llama_status_lbl, 1)
+        status_row.addWidget(start_llama_btn)
+        status_row.addWidget(stop_llama_btn)
+        c_llama.add_layout(status_row)
+        self._col.addWidget(c_llama)
 
         c2 = Card(self.tr("Context & Glossary"))
         self._add_row(c2, self.tr("Enable game context prompt"), self._switch("game_context_enabled"), key="game_context_enabled")

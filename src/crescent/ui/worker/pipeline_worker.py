@@ -41,6 +41,7 @@ class PipelineWorker(QObject):
     skipped = Signal(int)
     providerStatus = Signal(str, bool, str)
     ollamaModels = Signal(list)
+    openaiModels = Signal(list)
     selfTestStage = Signal(str, bool, int, str)
     compareReady = Signal(int, object)
     inputReady = Signal(int, object)
@@ -534,6 +535,13 @@ class PipelineWorker(QObject):
             self.ollamaModels.emit(self._ollama_models(host))
         except Exception:
             self.ollamaModels.emit([])
+
+    @Slot(str, str)
+    def listOpenaiModels(self, endpoint: str, api_key: str = "") -> None:
+        try:
+            self.openaiModels.emit(provider_ops.openai_models(endpoint, api_key))
+        except Exception:
+            self.openaiModels.emit([])
 
     def _ollama_models(self, host: str | None = None) -> list[str]:
         get_json = resolve_root_symbol("_get_json", _get_json)

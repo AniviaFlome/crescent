@@ -57,8 +57,8 @@ def check_provider_instance(cfg, draft_enabled_plugins, name: str, instance, *,
     inst.enabled = True
     itype = str(inst.type or "").strip().lower()
     endpoint_types = ("openai-compat", "libre", "lingva",
-                      "milmmt", "translategemma")
-    model_types = ("openai-compat", "milmmt", "translategemma")
+                      "milmmt", "translategemma", "llamacpp")
+    model_types = ("openai-compat", "milmmt", "translategemma", "llamacpp")
     if host and (
             itype.startswith(("ollama", "llm:", "openai-compat:"))
             or itype in endpoint_types) and host != inst.endpoint:
@@ -75,6 +75,15 @@ def check_provider_instance(cfg, draft_enabled_plugins, name: str, instance, *,
     chain = TranslatorChain.from_providers(
         [inst],
         ollama_num_predict=int(getattr(cfg, "ollama_num_predict", 512) or 512),
+        llamacpp_managed=bool(getattr(cfg, "llamacpp_managed", True)),
+        llamacpp_binary=str(getattr(cfg, "llamacpp_binary", "") or ""),
+        llamacpp_host=str(getattr(cfg, "llamacpp_host", "") or "http://127.0.0.1:8080"),
+        llamacpp_model_path=str(getattr(cfg, "llamacpp_model_path", "") or ""),
+        llamacpp_model=str(getattr(cfg, "llamacpp_model", "") or ""),
+        llamacpp_gpu_layers=int(getattr(cfg, "llamacpp_gpu_layers", -1)
+                                if getattr(cfg, "llamacpp_gpu_layers", -1) is not None else -1),
+        llamacpp_ctx_size=int(getattr(cfg, "llamacpp_ctx_size", 4096) or 4096),
+        llamacpp_threads=int(getattr(cfg, "llamacpp_threads", 0) or 0),
         llm_system_prompt=str(getattr(cfg, "llm_system_prompt", "") or ""),
         enabled_plugins=effective_enabled_plugins(cfg, draft_enabled_plugins),
         use_cache=False)
@@ -116,9 +125,10 @@ def check_provider(cfg, draft_providers, draft_enabled_plugins, name: str,
             "hello", "English", "Japanese")
         sample = (out.text or "").strip().replace("\n", " ")[:40]
         return bool(sample), f"OK · {sample}" if sample else "Empty reply"
-    if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat") or nl.startswith(("llm:", "openai-compat:")):
+    if nl in ("bing", "mymemory", "lingva", "libre", "openai-compat", "llamacpp") or nl.startswith(("llm:", "openai-compat:")):
         from ...translate.chain import TranslatorChain
         is_openai = nl == "openai-compat" or nl.startswith(("llm:", "openai-compat:"))
+        is_llamacpp = nl == "llamacpp"
         is_libre = nl == "libre"
         is_lingva = nl == "lingva"
         resolved_endpoint = (ollama_host if is_openai and ollama_host
@@ -134,6 +144,17 @@ def check_provider(cfg, draft_providers, draft_enabled_plugins, name: str,
             [name],
             ollama_host=cfg.ollama_host,
             ollama_model=cfg.ollama_model,
+            llamacpp_managed=bool(getattr(cfg, "llamacpp_managed", True)),
+            llamacpp_binary=str(getattr(cfg, "llamacpp_binary", "") or ""),
+            llamacpp_host=(ollama_host if is_llamacpp and ollama_host
+                           else str(getattr(cfg, "llamacpp_host", "") or "http://127.0.0.1:8080")),
+            llamacpp_model_path=str(getattr(cfg, "llamacpp_model_path", "") or ""),
+            llamacpp_model=(ollama_model if is_llamacpp and ollama_model
+                            else str(getattr(cfg, "llamacpp_model", "") or "")),
+            llamacpp_gpu_layers=int(getattr(cfg, "llamacpp_gpu_layers", -1)
+                                    if getattr(cfg, "llamacpp_gpu_layers", -1) is not None else -1),
+            llamacpp_ctx_size=int(getattr(cfg, "llamacpp_ctx_size", 4096) or 4096),
+            llamacpp_threads=int(getattr(cfg, "llamacpp_threads", 0) or 0),
             deepl_key=cfg.deepl_api_key,
             openai_endpoint=resolved_endpoint,
             openai_key=(deepl_key if is_openai and deepl_key
@@ -193,3 +214,8 @@ def ollama_models(cfg, host: str | None = None, get_json=None) -> list[str]:
             if name:
                 out.append(str(name))
     return sorted(out)
+
+
+def openai_models(endpoint: str, api_key: str = "") -> list[str]:
+    from ...translate.openai_compat import list_openai_models
+    return list_openai_models(endpoint, api_key=api_key, timeout=4.0)
