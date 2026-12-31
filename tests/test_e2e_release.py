@@ -825,8 +825,12 @@ def test_e2e_offline_dictionary_yomitan_jmdict_worker_and_tokenizer_state(
         assert "to eat" in ctrl.dictResults[0]["meanings"]
 
         ctrl.refreshDictStatus()
-        wait_until(lambda: (ctrl.dictStatus.get("jmdict") or {}).get(
-            "available") is True)
+        wait_until(
+            lambda: (ctrl.dictStatus.get("jmdict") or {}).get("available") is True
+            and {c["name"]: c for c in ctrl.capabilities}
+            .get("Yomitan dictionaries", {})
+            .get("ok") is True
+        )
         assert ctrl.dictTokenizerAvailable is False
         assert ctrl.dictOfflineAvailable is True
         assert ctrl.dictStatus["tokenizer"]["hint"]
