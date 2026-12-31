@@ -51,16 +51,20 @@
               cudaSupport = true;
             };
           };
+          # onnxruntime_gpu-1.22.0 wheel is linked against CUDA 12 SONAMEs.
+          cudaPackages = pkgsStableCuda.cudaPackages_12;
           onnxruntimeGpu =
             if system == "x86_64-linux" then
-              pkgsStableCuda.callPackage ./nix/onnxruntime-gpu.nix { }
+              pkgsStableCuda.callPackage ./nix/onnxruntime-gpu.nix {
+                inherit cudaPackages;
+              }
             else
               null;
           lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix { };
           crescent = pkgsStable.callPackage ./nix/package.nix {
             inherit lunabridge onnxruntimeGpu;
             cudaPythonPackages = pkgsStableCuda.python312Packages;
-            inherit (pkgsStableCuda) cudaPackages;
+            inherit cudaPackages;
           };
         in
         {
