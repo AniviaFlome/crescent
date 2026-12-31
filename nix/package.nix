@@ -98,14 +98,14 @@ let
 in
 py.buildPythonApplication (finalAttrs: {
   pname = "crescent";
-  version = "0.3.0";
+  version = "0.3.1";
   pyproject = true;
 
   src = fetchFromGitHub {
     owner = "AniviaFlome";
     repo = "crescent";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-I2IdkqRgzWNMVJ5TB/JqO4ABEY07DTsk+ystNxRXiV4=";
+    hash = "sha256-oMoQzYYktmS1YH9PcUHrbvUV992Oz8MuAh3wvdoBSaE=";
   };
 
   build-system = [ py.setuptools ];
