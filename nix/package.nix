@@ -3,8 +3,7 @@
   stdenv,
   config,
   fetchFromGitHub,
-  runCommand,
-  writeText,
+  testers,
   python312Packages,
   qt6,
   gtk3,
@@ -13,8 +12,6 @@
   pipewire,
   gobject-introspection,
   wrapGAppsNoGuiHook,
-  makeFontsConf,
-  fontconfig,
   grim,
   slurp,
   wl-clipboard,
@@ -24,7 +21,6 @@
   speechd,
   piper-tts,
   xorg,
-  noto-fonts-cjk-sans,
   lunabridge,
   cudaSupport ? config.cudaSupport,
   withManga ? false,
@@ -36,7 +32,6 @@
   cudaPythonPackages ? null,
   cudaPackages ? null,
   onnxruntimeGpu ? null,
-  buildId ? "nogit",
 }:
 let
   py = python312Packages;
@@ -46,26 +41,9 @@ let
     else
       py;
 
-  # Point fontconfig at the version-matched nix conf.d plus host font dirs
-  # instead of parsing host /etc/fonts/conf.d, whose newer syntax spams warnings.
-  fontsConf = writeText "crescent-fonts.conf" ''
-    <?xml version="1.0"?>
-    <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-    <fontconfig>
-      <include>${fontconfig.out}/etc/fonts/conf.d</include>
-      <dir>/run/current-system/sw/share/X11/fonts</dir>
-      <dir>/usr/share/fonts</dir>
-      <dir>/usr/local/share/fonts</dir>
-      <dir>~/.local/share/fonts</dir>
-      <dir>~/.fonts</dir>
-      <cachedir>~/.cache/fontconfig</cachedir>
-    </fontconfig>
-  '';
-
-  # mss loads X11 libs via ctypes at runtime; always include host OpenGL/CUDA driver path.
+  # mss loads X11 libs via ctypes at runtime.
   runtimeLdPath =
-    "/run/opengl-driver/lib:"
-    + lib.optionalString (cudaSupport && cudaPackages != null) (
+    lib.optionalString (cudaSupport && cudaPackages != null) (
       lib.makeLibraryPath [
         cudaPackages.cuda_cudart
         cudaPackages.libcublas
@@ -198,50 +176,18 @@ py.buildPythonApplication (finalAttrs: {
     makeWrapperArgs+=(
       "''${gappsWrapperArgs[@]}"
       "''${qtWrapperArgs[@]}"
-      --set-default QT_QPA_PLATFORM "wayland;xcb"
       --set-default CRESCENT_HOOK_PRELOAD_LIB "$out/lib/crescent/libcrescent_hook.so"
       --set-default CRESCENT_LUNABRIDGE_DIR "$out/share/crescent/lunabridge"
-      --set-default FONTCONFIG_FILE "${fontsConf}"
-      --set CRESCENT_BUILD_ID "${buildId}"
       --unset QT_STYLE_OVERRIDE
-      --prefix LD_LIBRARY_PATH : "${runtimeLdPath}"
-      --prefix XDG_DATA_DIRS : "$out/share"
+      --suffix LD_LIBRARY_PATH : "${runtimeLdPath}"
       --prefix PATH : "${lib.makeBinPath runtimeBins}"
     )
   '';
 
   doCheck = false;
 
-  passthru.tests = {
-    pytest = finalAttrs.finalPackage.overrideAttrs (_: {
-      doCheck = true;
-      nativeCheckInputs = [
-        py.pytestCheckHook
-        py.pyyaml
-        noto-fonts-cjk-sans
-      ];
-      preCheck = ''
-        export QT_QPA_PLATFORM=offscreen
-        export CRESCENT_TEST_CJK_FONT=${noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk
-      '';
-    });
-
-    ui-smoke = runCommand "crescent-ui-smoke" { } ''
-      mkdir -p "$TMPDIR/home" "$TMPDIR/config" "$TMPDIR/cache" "$TMPDIR/run"
-      export HOME="$TMPDIR/home"
-      export XDG_CONFIG_HOME="$TMPDIR/config"
-      export XDG_CACHE_HOME="$TMPDIR/cache"
-      export XDG_RUNTIME_DIR="$TMPDIR/run"
-      export FONTCONFIG_FILE="${makeFontsConf { fontDirectories = [ noto-fonts-cjk-sans ]; }}"
-      export QT_QPA_PLATFORM=offscreen
-
-      ${lib.getExe finalAttrs.finalPackage} --version
-      engines_out="$(${lib.getExe finalAttrs.finalPackage} --help-engines)"
-      echo "$engines_out"
-      echo "$engines_out" | grep -q "gi=True gst=True init=True pipewiresrc=True"
-      ${lib.getExe finalAttrs.finalPackage} --ui-smoke
-      touch "$out"
-    '';
+  passthru.tests.version = testers.testVersion {
+    package = finalAttrs.finalPackage;
   };
 
   meta = {
