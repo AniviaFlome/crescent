@@ -99,7 +99,7 @@ def test_build_translations_script_propagates_real_compile_errors(tmp_path):
 
     fake_lrelease = tmp_path / "fake-lrelease"
     fake_lrelease.write_text(
-        "#!/usr/bin/env bash\n"
+        f"#!{shutil.which('bash')}\n"
         'if [ "${1:-}" = "-version" ]; then\n'
         "  echo 'lrelease 6.8'\n"
         "  exit 0\n"

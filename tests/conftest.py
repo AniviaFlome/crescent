@@ -11,6 +11,7 @@ import os
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 os.environ.setdefault("QML_DISABLE_DISK_CACHE", "1")
+os.environ.setdefault("CRESCENT_SKIP_WARMUP", "1")
 
 import pytest
 
@@ -24,3 +25,19 @@ def qapp():
     if app is None:
         app = QApplication([])
     return app
+
+
+@pytest.fixture(autouse=True)
+def _drain_qt_events_and_gc():
+    yield
+    import gc
+
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+    except Exception:
+        pass
+    gc.collect()

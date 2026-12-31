@@ -22,6 +22,7 @@ from .voices import edge_tts_available as _voices_edge_tts_available
 _PROC_LOCK = threading.Lock()
 _ACTIVE_PROCS: list[subprocess.Popen] = []
 _PLAYBACK_TLS = threading.local()
+_SPD_USED = False
 DEFAULT_EDGE_VOICE = "en-US-AriaNeural"
 
 
@@ -292,6 +293,8 @@ def _speak_spd_say(
     text: str, voice: str, rate: int, timeout: float,
     result: SpeakResult, cancel,
 ) -> bool:
+    global _SPD_USED
+    _SPD_USED = True
     cmd = ["spd-say"]
     if voice:
         cmd += ["-y", voice]
@@ -592,10 +595,14 @@ def stop() -> None:
         restore_ducked()
     except Exception:
         pass
-    if shutil.which("spd-say"):
+    if _SPD_USED and shutil.which("spd-say"):
         try:
             subprocess.run(
-                ["spd-say", "--cancel"], capture_output=True, timeout=3,
+                ["spd-say", "--cancel"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
                 check=False)
         except Exception:
             pass

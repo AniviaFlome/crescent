@@ -547,4 +547,5 @@ def test_release_workflow_wires_flatpak_build_smoke_and_checksum():
     assert "flatpak remote-add --if-not-exists --user flathub" in text
     # The lint/test release gate remains wired before publishing.
     assert "ruff check src tests scripts" in text
-    assert "python -m pytest tests/ -q" in text
+    assert "python -m pytest tests/ --ignore=tests/test_ui_smoke.py -q" in text
+    assert "python -m pytest tests/test_ui_smoke.py -q" in text

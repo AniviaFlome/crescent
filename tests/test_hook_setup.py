@@ -237,7 +237,8 @@ def test_packaging_bundles_bridge_and_environment():
     flake = (root / "flake.nix").read_text(encoding="utf-8")
     assert "lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix" in flake
     assert "inherit buildId lunabridge onnxruntimeGpu;" in flake
-    assert "lunabridge = final.crescent-lunabridge;" in flake
+    assert "crescent-lunabridge = pkgsFor.lunabridge;" in flake
+    assert "inherit (pkgsFor) crescent;" in flake
     widgets = (root / "src" / "crescent" / "ui" / "widgets" / "pages" / "profiles_page.py").read_text(
         encoding="utf-8"
     )

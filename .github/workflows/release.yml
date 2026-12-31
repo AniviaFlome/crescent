@@ -84,7 +84,8 @@ jobs:
             'opencv-python-headless>=4.8'
           python -m pip install --no-deps --upgrade --force-reinstall 'opencv-python-headless>=4.8'
           ruff check src tests scripts
-          python -m pytest tests/ -q
+          python -m pytest tests/ --ignore=tests/test_ui_smoke.py -q
+          python -m pytest tests/test_ui_smoke.py -q
 
   build-flatpak:
     name: Build & smoke-test Flatpak (x86_64)

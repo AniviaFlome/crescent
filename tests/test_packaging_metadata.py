@@ -168,7 +168,8 @@ def test_nix_optional_variants_and_full_package_wiring():
     assert "default = crescent;" in flake
     assert "inherit crescent;" in flake
     assert "inherit lunabridge;" in flake
-    assert "lunabridge = final.crescent-lunabridge;" in flake
+    assert "crescent-lunabridge = pkgsFor.lunabridge;" in flake
+    assert "inherit (pkgsFor) crescent;" in flake
     # full combines every optional stack.
     full_block = flake.split("full = crescent.override {", 1)[1].split("};", 1)[0]
     for flag in (
@@ -228,7 +229,8 @@ def test_release_workflow_builds_smokes_and_checksums_flatpak():
     gate = jobs["release-gate"]
     gate_runs = _job_run_commands(gate)
     assert "ruff check src tests scripts" in gate_runs
-    assert "python -m pytest tests/ -q" in gate_runs
+    assert "python -m pytest tests/ --ignore=tests/test_ui_smoke.py -q" in gate_runs
+    assert "python -m pytest tests/test_ui_smoke.py -q" in gate_runs
     assert "Verify version matches tag" in str(gate["steps"])
 
     flatpak = jobs["build-flatpak"]

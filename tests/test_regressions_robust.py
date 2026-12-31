@@ -50,6 +50,7 @@ def test_pipeline_reconfigure_reuses_warm_ocr_and_chain_when_unchanged(qapp, mon
         built["chain"] += 1
         return NS(translators=[])
 
+    monkeypatch.delenv("CRESCENT_SKIP_WARMUP", raising=False)
     monkeypatch.setattr(TranslationPipeline, "_build_ocr", fake_build_ocr)
     monkeypatch.setattr(TranslationPipeline, "_build_chain", fake_build_chain)
 

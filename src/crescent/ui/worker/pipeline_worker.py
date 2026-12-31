@@ -1,6 +1,7 @@
 """QObject adapter for background capture/OCR/translation/auxiliary work."""
 from __future__ import annotations
 
+import os
 import time
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -87,6 +88,7 @@ class PipelineWorker(QObject):
         self.pipeline: TranslationPipeline | None = None
         self._draft_providers = None
         self._draft_enabled_plugins: list[str] | None = None
+        self._shutting_down = False
         self._argos = ArgosManager(
             emit_list=self.argosListReady.emit,
             emit_progress=self.argosProgress.emit,
@@ -124,7 +126,11 @@ class PipelineWorker(QObject):
             self.cfg, self.profile)
         self._last_periodic_hash = None
         self._trigger_last = None
-        if need_warmup:
+        if (
+            need_warmup
+            and not self._shutting_down
+            and os.environ.get("CRESCENT_SKIP_WARMUP") != "1"
+        ):
             try:
                 self.pipeline.warmup()
             except Exception:

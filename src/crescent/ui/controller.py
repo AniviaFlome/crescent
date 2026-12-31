@@ -2397,6 +2397,7 @@ class AppController(QObject):
                 x11_backend.close()
             except Exception:
                 pass
+        self._worker._shutting_down = True
         self._thread.quit()
         if not self._thread.wait(self._WORKER_SHUTDOWN_WAIT_MS):
             # The network call cannot be forcibly interrupted. Transfer
