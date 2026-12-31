@@ -1293,7 +1293,7 @@ def test_e2e_second_launch_hands_off_and_exits_cleanly(isolated_env):
                     holder.communicate(timeout=3)
                 except subprocess.TimeoutExpired:
                     holder.wait(timeout=3)
-    assert crescent.__version__ == "0.3.0"
+    assert crescent.__version__ == "0.3.1"
 
 
 # ---------------------------------------------------------------------------

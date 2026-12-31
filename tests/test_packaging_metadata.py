@@ -261,7 +261,7 @@ def test_release_workflow_builds_and_smokes_flatpak_appimage_and_binary():
 def test_release_version_alignment_across_pyproject_init_and_metainfo():
     pyproject = tomllib.loads(_read(PYPROJECT))
     version = pyproject["project"]["version"]
-    assert version == "0.3.0"
+    assert version == "0.3.1"
 
     init_text = _read(ROOT / "src" / "crescent" / "__init__.py")
     match = re.search(r'__version__\s*=\s*"([^"]+)"', init_text)
@@ -276,7 +276,7 @@ def test_release_version_alignment_across_pyproject_init_and_metainfo():
     workflow = _workflow()
     on_block = workflow.get("on", workflow.get(True))  # PyYAML parses `on` as True
     dispatch = on_block["workflow_dispatch"]["inputs"]
-    assert "v0.3.0" in str(dispatch["tag"].get("description", ""))
+    assert "v0.3.1" in str(dispatch["tag"].get("description", ""))
 
 
 def test_desktop_and_metainfo_consistency_for_nix_and_flatpak():

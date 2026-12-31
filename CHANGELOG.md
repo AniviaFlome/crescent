@@ -5,6 +5,20 @@ All notable changes to Crescent will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-31
+
+### Added
+- Portable `dist/crescent-linux-x86_64` standalone binary (PyInstaller
+  `--onefile`) and `dist/Crescent-x86_64.AppImage` (PyInstaller `--onedir` +
+  `appimagetool` `1.9.1`) built and smoke-tested in `release.yml`.
+- Automated Nix package update workflow (`.github/workflows/update-nix.yml`)
+  running `nix-update --flake crescent` on new releases/tags.
+
+### Changed
+- `nix/package.nix` now fetches directly from GitHub Releases via
+  `fetchFromGitHub` with no `localSrc` fallback.
+- Removed `SHA256SUMS` files from GitHub Release attachments.
+
 ## [0.3.0] - 2026-12-31
 
 LunaTranslator-inspired Qt Widgets + QSS frontend redesign, frameless
@@ -334,6 +348,7 @@ Initial public release of Crescent — a Linux-native, OCR-first game translator
   - Headless & compositor-bind CLI commands (`--ocr-once`, `--trigger`, `--toggle-pause`, `--toggle-overlay`, `--help-engines`, `--ui-smoke`, `--engine-stdio`).
   - Packaging via Nix Flake (`packages.default`, `packages.with-manga`, `packages.lunabridge`).
 
+[0.3.1]: https://github.com/AniviaFlome/crescent/releases/tag/v0.3.1
 [0.3.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.3.0
 [0.2.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.2.0
 [0.1.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.1.0
