@@ -43,7 +43,24 @@ nixpkgs.overlays = [ inputs.crescent.overlays.default ]; # or overlays.crescent
 environment.systemPackages = [ pkgs.crescent ];
 ```
 
-The overlay also exposes `pkgs.crescent-with-cuda`, `pkgs.crescent-full`, and `pkgs.crescent-lunabridge`, and supports overrides such as `pkgs.crescent.override { cudaSupport = true; }`. `pkgs.crescent` / `.#default` builds from the latest pinned GitHub Release.
+The overlay also exposes `pkgs.crescent-with-cuda`, `pkgs.crescent-full`, and `pkgs.crescent-lunabridge`, and supports custom combinations via `.override` (for example `pkgs.crescent.override { cudaSupport = true; withDict = true; }`). `pkgs.crescent` / `.#default` builds from the latest pinned GitHub Release.
+
+#### Variants
+
+| Flake package | Override flag(s) | What it adds |
+| --- | --- | --- |
+| `default` / `crescent` | *(none)* | Core: Qt Widgets UI, RapidOCR + CPU `onnxruntime`, Wayland portal/PipeWire + GTK layer-shell overlay, `grim`/`slurp`/`wl-clipboard`, `espeak-ng`/`speechd`/`piper-tts`, `libcrescent_hook.so`, LunaBridge |
+| `with-cuda` | `cudaSupport = true` | GPU-accelerated `onnxruntime-gpu` + CUDA runtime libs (`x86_64-linux`) |
+| `with-manga` | `withManga = true` | `manga-ocr` + `torch` (vertical/manga OCR) |
+| `with-tesseract` | `withTesseract = true` | `tesseract` OCR backend |
+| `with-hook` | `withHook = true` | `frida-python` (Frida text-hooking backend) |
+| `with-argos` | `withArgos = true` | `argostranslate` (offline neural translation) |
+| `with-dict` | `withDict = true` | `fugashi` + `unidic-lite` (Japanese tokenizer & furigana) |
+| `with-tts` | `withTts = true` | `edge-tts` (online neural TTS) |
+| `full` | All 7 flags `= true` | Everything above combined |
+| `lunabridge` | *(standalone)* | Just the Windows `crescent-lunabridge32.exe` / `64.exe` bridge executables |
+
+Example: `nix run github:AniviaFlome/crescent#with-cuda` or `nix build .#full`.
 
 ### From source
 
