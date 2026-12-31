@@ -54,7 +54,16 @@ if [ "${1:-}" = "--smoke" ]; then
     exit 1
   fi
   run_smoke "standalone binary" "./$BIN_OUT"
-  run_smoke "AppImage" "./$APPIMAGE_OUT" --appimage-extract-and-run
+  if [ -f /.dockerenv ] || [ -f /run/.containerenv ]; then
+    smoke_appimage="$(mktemp --suffix=.AppImage)"
+    cp -f "$APPIMAGE_OUT" "$smoke_appimage"
+    chmod +x "$smoke_appimage"
+    dd if=/dev/zero of="$smoke_appimage" bs=1 count=3 seek=8 conv=notrunc status=none
+    run_smoke "AppImage" "$smoke_appimage" --appimage-extract-and-run
+    rm -f "$smoke_appimage"
+  else
+    run_smoke "AppImage" "./$APPIMAGE_OUT" --appimage-extract-and-run
+  fi
   echo "Portable smoke tests passed."
   exit 0
 fi
@@ -118,7 +127,7 @@ python3 -m PyInstaller \
   --onefile \
   --name crescent-linux-x86_64 \
   "${PYINSTALLER_ARGS[@]}" \
-  src/crescent/__main__.py
+  packaging/pyinstaller/entry.py
 chmod +x "$BIN_OUT"
 
 echo "Building onedir bundle for AppImage: $ONEDIR_OUT"
@@ -126,7 +135,7 @@ python3 -m PyInstaller \
   --onedir \
   --name crescent \
   "${PYINSTALLER_ARGS[@]}" \
-  src/crescent/__main__.py
+  packaging/pyinstaller/entry.py
 
 echo "Packaging AppImage: $APPIMAGE_OUT"
 mkdir -p \
@@ -152,10 +161,10 @@ chmod +x "$APPDIR/AppRun"
 
 if command -v appimagetool >/dev/null 2>&1; then
   rm -f "$APPIMAGE_OUT"
-  if [ -e /dev/fuse ]; then
+  if [ -e /dev/fuse ] && [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ]; then
     ARCH=x86_64 appimagetool "$APPDIR" "$APPIMAGE_OUT"
   else
-    ARCH=x86_64 appimagetool --appimage-extract-and-run "$APPDIR" "$APPIMAGE_OUT"
+    APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 appimagetool "$APPDIR" "$APPIMAGE_OUT"
   fi
   chmod +x "$APPIMAGE_OUT"
 else
