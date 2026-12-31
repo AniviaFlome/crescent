@@ -9,6 +9,8 @@ let
     root = ../.;
     fileset = ../csrc/crescent_lunabridge.c;
   };
+  mingw32 = pkgsCross.mingw-msvcrt-i686 or pkgsCross.mingw32;
+  mingw64 = pkgsCross.mingw-msvcrt-x86_64 or pkgsCross.mingwW64;
 in
 runCommand "crescent-lunabridge-${pyproject.project.version}"
   {
@@ -22,12 +24,12 @@ runCommand "crescent-lunabridge-${pyproject.project.version}"
   }
   ''
     mkdir -p "$out/share/crescent/lunabridge"
-    ${pkgsCross.mingw32.stdenv.cc}/bin/i686-w64-mingw32-gcc -O2 -Wall -Wextra \
-      -L${pkgsCross.mingw32.windows.mcfgthreads}/lib \
+    ${mingw32.stdenv.cc}/bin/i686-w64-mingw32-gcc -O2 -Wall -Wextra \
+      -L${mingw32.windows.mcfgthreads}/lib \
       "$src/csrc/crescent_lunabridge.c" \
       -o "$out/share/crescent/lunabridge/crescent-lunabridge32.exe"
-    ${pkgsCross.mingwW64.stdenv.cc}/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
-      -L${pkgsCross.mingwW64.windows.mcfgthreads}/lib \
+    ${mingw64.stdenv.cc}/bin/x86_64-w64-mingw32-gcc -O2 -Wall -Wextra \
+      -L${mingw64.windows.mcfgthreads}/lib \
       "$src/csrc/crescent_lunabridge.c" \
       -o "$out/share/crescent/lunabridge/crescent-lunabridge64.exe"
   ''

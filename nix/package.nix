@@ -20,7 +20,11 @@
   espeak-ng,
   speechd,
   piper-tts,
-  xorg,
+  libx11,
+  libxext,
+  libxrandr,
+  libxfixes,
+  libxxf86vm,
   lunabridge,
   cudaSupport ? config.cudaSupport,
   withManga ? false,
@@ -55,11 +59,11 @@ let
       + ":"
     )
     + lib.makeLibraryPath [
-      xorg.libX11
-      xorg.libXext
-      xorg.libXrandr
-      xorg.libXfixes
-      xorg.libXxf86vm
+      libx11
+      libxext
+      libxrandr
+      libxfixes
+      libxxf86vm
     ];
 
   runtimeBins =
