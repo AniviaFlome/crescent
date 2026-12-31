@@ -5,6 +5,51 @@ All notable changes to Crescent will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-31
+
+LunaTranslator-inspired Qt Widgets + QSS frontend redesign, frameless
+auto-floating reader, minimal flat Crescent logo, snappy smooth scrolling,
+binary-cached Nix overlay, and CI stability fixes.
+
+### Added
+- Hybrid PySide6 **Qt Widgets + QSS** frontend (`FloatingReaderWindow` default
+  + expandable `ControlWindow` with 5 sidebar pages, replacing QML), bundled
+  `Inter` / `JetBrains Mono` / `Space Grotesk` fonts, `graphite` + `amber`
+  default theme, and updated `DESIGN.md`.
+- Frameless `FloatingReaderWindow` auto-floating on tiling WMs (initial
+  fixed-size map unlocked 250 ms after first surface paint), duplicate GTK
+  layer-shell overlay suppression while visible, checkable `toggle_source`
+  toolbar action, and Wayland-safe hover/menu toolbar auto-hide.
+- Subtle, snappy smooth scrolling (`SmoothScrollFilter`, `110 ms` `OutCubic`,
+  `64 px`/notch, `ScrollPerPixel` for lists, native trackpad pass-through).
+- Minimal flat geometric Crescent logo (`assets/crescent.svg`,
+  `src/crescent/ui/assets/crescent.svg`, monochrome `crescent-mark.svg`, and
+  `app.setWindowIcon`).
+- Binary-cached Nix overlays (`overlays.default` and `overlays.crescent`)
+  exposing `pkgs.crescent` and variants directly.
+
+### Changed
+- Rectangular `FloatingReaderWindow`, toolbar, and `CapturePreviewWidget`;
+  tight `4 px` input/combo corners; header profile selector aligned with the
+  sidebar edge; removed header status pill; enlarged and spaced `#profilesList`
+  items.
+- `Qt.FocusPolicy.TabFocus` on buttons/nav/profile selector, initial
+  auto-focus clearing on `ActivationChange`, `-1 px` focus-border padding
+  compensation, suppressed focus rings on lists and read-only text views, and
+  deduplicated QSS application (`_last_qss`, ~15× faster clicks).
+- Upgraded GitHub Actions workflows to Node 24 majors with pip caching,
+  explicit timeouts, release concurrency guard, split `test_ui_smoke.py`
+  invocation, and Nix overlay evaluation check.
+
+### Fixed
+- Diagnostics Wayland portal status check (`gi`, `gst_init`, `pipewiresrc`,
+  `not error`).
+- Per-setting reset button argument binding (`clicked(bool)` overwriting key).
+- `spd-say --cancel` shutdown pipe hang and PySide6/Shiboken6 GC segfaults in
+  CI and the Nix sandbox (`CRESCENT_SKIP_WARMUP`, per-test event drain + GC).
+- Async capabilities race in `test_e2e_release.py` and sandbox bash shebang
+  in `test_audit_round2_packaging.py`.
+
 ## [0.2.0] - 2026-12-16
 
 The "Linux LunaTranslator alternative" release: flagship Flatpak, full Nix
@@ -289,5 +334,6 @@ Initial public release of Crescent — a Linux-native, OCR-first game translator
   - Headless & compositor-bind CLI commands (`--ocr-once`, `--trigger`, `--toggle-pause`, `--toggle-overlay`, `--help-engines`, `--ui-smoke`, `--engine-stdio`).
   - Packaging via Nix Flake (`packages.default`, `packages.with-manga`, `packages.lunabridge`).
 
+[0.3.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.3.0
 [0.2.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.2.0
 [0.1.0]: https://github.com/AniviaFlome/crescent/releases/tag/v0.1.0

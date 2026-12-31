@@ -43,6 +43,11 @@
   <url type="bugtracker">https://github.com/AniviaFlome/crescent/issues</url>
   <url type="vcs-browser">https://github.com/AniviaFlome/crescent</url>
   <releases>
+    <release version="0.3.0" date="2026-12-31">
+      <description>
+        <p>LunaTranslator-inspired Qt Widgets + QSS frontend redesign, frameless auto-floating reader with customizable toolbar and duplicate-overlay suppression, minimal flat Crescent logo, snappy smooth scrolling, binary-cached Nix overlay, and CI stability fixes.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-16">
       <description>
         <p>Flagship Flatpak, full Nix variants, offline models and dictionaries, plugin API, accessibility and localization, and benchmarked performance.</p>
