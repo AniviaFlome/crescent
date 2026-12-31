@@ -9,4 +9,4 @@ JOBS="${CRESCENT_JOBS:-2}"
 exec nix build \
   --option cores "$CORES" \
   --option max-jobs "$JOBS" \
-  ".#${1:-default}" "${@:2}"
+  ".#${1:-dev}" "${@:2}"

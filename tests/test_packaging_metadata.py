@@ -166,7 +166,7 @@ def test_nix_optional_variants_and_full_package_wiring():
         assert f"{variant} = crescent.override {{ {override} }};" in flake, variant
         assert override in flake
     assert "default = crescent;" in flake
-    assert "inherit crescent;" in flake
+    assert "inherit crescent dev;" in flake
     assert "inherit lunabridge;" in flake
     assert "crescent-lunabridge = pkgsFor.lunabridge;" in flake
     assert "inherit (pkgsFor) crescent;" in flake

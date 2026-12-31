@@ -33,7 +33,7 @@ nixpkgs.overlays = [ inputs.crescent.overlays.default ]; # or overlays.crescent
 environment.systemPackages = [ pkgs.crescent ];
 ```
 
-The overlay also exposes `pkgs.crescent-with-cuda`, `pkgs.crescent-full`, and `pkgs.crescent-lunabridge`, and supports overrides such as `pkgs.crescent.override { cudaSupport = true; }`.
+The overlay also exposes `pkgs.crescent-with-cuda`, `pkgs.crescent-full`, and `pkgs.crescent-lunabridge`, and supports overrides such as `pkgs.crescent.override { cudaSupport = true; }`. `pkgs.crescent` / `.#default` builds from the pinned GitHub Release (`v0.3.0`), while `.#dev` (used by `./scripts/build.sh`) builds the current git tree.
 
 ### From source
 

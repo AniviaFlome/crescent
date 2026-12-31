@@ -35,10 +35,31 @@
   cudaPythonPackages ? null,
   cudaPackages ? null,
   onnxruntimeGpu ? null,
+  src ? null,
   buildId ? "nogit",
 }:
 let
-  pyproject = fromTOML (builtins.readFile ../pyproject.toml);
+  localSrc = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../pyproject.toml
+      ../README.md
+      ../CHANGELOG.md
+      ../LICENSE
+      ../flake.nix
+      ../src
+      ../csrc/crescent_hook_preload.c
+      ../csrc/crescent_lunabridge.c
+      ../assets
+      ../nix
+      ../tests
+      ../packaging
+      ../scripts
+      ../.github
+    ];
+  };
+  resolvedSrc = if src != null then src else localSrc;
+  pyproject = fromTOML (builtins.readFile (resolvedSrc + "/pyproject.toml"));
 
   py = python312Packages;
   pyMl =
@@ -102,25 +123,7 @@ py.buildPythonApplication (finalAttrs: {
   inherit (pyproject.project) version;
   pyproject = true;
 
-  src = lib.fileset.toSource {
-    root = ../.;
-    fileset = lib.fileset.unions [
-      ../pyproject.toml
-      ../README.md
-      ../CHANGELOG.md
-      ../LICENSE
-      ../flake.nix
-      ../src
-      ../csrc/crescent_hook_preload.c
-      ../csrc/crescent_lunabridge.c
-      ../assets
-      ../nix
-      ../tests
-      ../packaging
-      ../scripts
-      ../.github
-    ];
-  };
+  src = resolvedSrc;
 
   build-system = [ py.setuptools ];
 
