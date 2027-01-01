@@ -168,8 +168,11 @@ def test_nix_optional_variants_and_full_package_wiring():
     assert "default = crescent;" in flake
     assert "inherit crescent;" in flake
     assert "inherit lunabridge;" in flake
-    assert "crescent-lunabridge = pkgsFor.lunabridge;" in flake
-    assert "inherit (pkgsFor) crescent;" in flake
+    # The overlay builds against the consuming nixpkgs so it can reuse the
+    # host's Python/Qt/OpenCV packages instead of duplicating its own stack.
+    assert "crescent = final.callPackage ./nix/package.nix" in flake
+    assert "crescent-lunabridge = lunabridge;" in flake
+    assert "cudaPythonPackages = final.python3Packages;" in flake
     # full combines every optional stack.
     full_block = flake.split("full = crescent.override {", 1)[1].split("};", 1)[0]
     for flag in (

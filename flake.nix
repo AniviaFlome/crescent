@@ -31,13 +31,34 @@
       overlay =
         final: _prev:
         let
-          pkgsFor = self.packages.${final.stdenv.hostPlatform.system};
+          system = final.stdenv.hostPlatform.system;
+          lunabridge = final.callPackage ./nix/lunabridge.nix { };
+          onnxruntimeGpu =
+            if system == "x86_64-linux" then
+              final.callPackage ./nix/onnxruntime-gpu.nix {
+                cudaPackages = final.cudaPackages;
+              }
+            else
+              null;
+          crescent = final.callPackage ./nix/package.nix {
+            inherit lunabridge onnxruntimeGpu;
+            cudaPythonPackages = final.python3Packages;
+            cudaPackages = final.cudaPackages;
+          };
         in
         {
-          inherit (pkgsFor) crescent;
-          crescent-lunabridge = pkgsFor.lunabridge;
-          crescent-with-cuda = pkgsFor.with-cuda;
-          crescent-full = pkgsFor.full;
+          inherit crescent;
+          crescent-lunabridge = lunabridge;
+          crescent-with-cuda = crescent.override { cudaSupport = true; };
+          crescent-full = crescent.override {
+            cudaSupport = true;
+            withManga = true;
+            withTesseract = true;
+            withHook = true;
+            withArgos = true;
+            withDict = true;
+            withTts = true;
+          };
         };
 
       mkPackages =
@@ -51,11 +72,12 @@
               cudaSupport = true;
             };
           };
-          # onnxruntime_gpu-1.22.0 wheel is linked against CUDA 12 SONAMEs.
+          # onnxruntime-gpu wheels are selected by CUDA major and Python ABI.
           cudaPackages = pkgsStableCuda.cudaPackages_12;
           onnxruntimeGpu =
             if system == "x86_64-linux" then
               pkgsStableCuda.callPackage ./nix/onnxruntime-gpu.nix {
+                python3Packages = pkgsStableCuda.python312Packages;
                 inherit cudaPackages;
               }
             else
@@ -63,6 +85,7 @@
           lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix { };
           crescent = pkgsStable.callPackage ./nix/package.nix {
             inherit lunabridge onnxruntimeGpu;
+            python3Packages = pkgsStable.python312Packages;
             cudaPythonPackages = pkgsStableCuda.python312Packages;
             inherit cudaPackages;
           };

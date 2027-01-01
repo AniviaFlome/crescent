@@ -4,7 +4,7 @@ Linux LunaTranslator alternative: screen-OCR game translator. Python + PySide6 (
 
 ## Python environment (do not guess this)
 
-- Requires Python 3.11–3.12; system python is 3.14 and **will fail** with missing `.so` errors. Always run inside the dev shell:
+- Supports Python 3.11–3.14; the dev shell pins Python 3.12 (`.venv`), while the Nix package builds with the target nixpkgs's default `python3Packages` (Python 3.14 on unstable). Always run tests inside the dev shell:
   `nix develop -c .venv/bin/python -m pytest tests/ -q`
 - Never run `.venv/bin/python` directly (outside `nix develop`) — imports fail (`libzstd.so.1`, etc.).
 - Single test file: `nix develop -c .venv/bin/python -m pytest tests/test_pipeline.py -q`

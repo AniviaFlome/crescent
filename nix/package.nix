@@ -4,7 +4,7 @@
   config,
   fetchFromGitHub,
   testers,
-  python312Packages,
+  python3Packages,
   qt6,
   gtk3,
   gtk-layer-shell,
@@ -37,7 +37,7 @@
   onnxruntimeGpu ? null,
 }:
 let
-  py = python312Packages;
+  py = python3Packages;
   pyMl =
     if cudaSupport && !config.cudaSupport && cudaPythonPackages != null then
       cudaPythonPackages
