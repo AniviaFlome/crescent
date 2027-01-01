@@ -42,7 +42,6 @@ py.buildPythonPackage {
     cudaPackages.cuda_cudart
     cudaPackages.libcublas
     cudaPackages.cudnn
-    cudaPackages.libcufft
     cudaPackages.libcurand
     cudaPackages.cuda_nvrtc
   ];
