@@ -32,7 +32,7 @@ Try it without installing:
 nix run github:AniviaFlome/crescent
 ```
 
-Or install declaratively from a flake input using its overlay (`overlays.default` or `overlays.crescent`, both pinned to the flake's binary-cached `nixpkgs-stable` package set):
+Or install declaratively from a flake input using its overlay (`overlays.default` or `overlays.crescent`, which builds against your consuming `nixpkgs` to reuse its Python/Qt/OpenCV stack; the flake's own `packages` and `checks` use the pinned binary-cached `nixpkgs-stable` set):
 
 ```nix
 # flake.nix

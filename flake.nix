@@ -132,6 +132,9 @@
           pkgsStable = import nixpkgs-stable { inherit system; };
           pkg = self.packages.${system}.default;
           pytest = pkg.overrideAttrs (_: {
+            # Checks must exercise the current checkout, not the release
+            # tarball that packages.default intentionally pins.
+            src = ./.;
             doCheck = true;
             nativeCheckInputs = [
               pkgsStable.python312Packages.pytestCheckHook

@@ -187,6 +187,31 @@ def test_nix_optional_variants_and_full_package_wiring():
         assert flag in full_block, f"full variant missing {flag}"
 
 
+def test_flake_checks_use_local_source_not_release_tarball():
+    flake = _read(FLAKE_NIX)
+    check_block = flake.split("pytest = pkg.overrideAttrs", 1)[1].split(
+        "ui-smoke =", 1)[0]
+    assert "src = ./.;" in check_block
+    assert "fetchFromGitHub" not in check_block
+
+
+def test_onnxruntime_gpu_wheels_cover_stable_and_unstable_abis():
+    src = _read(ROOT / "nix" / "onnxruntime-gpu.nix")
+    # nixpkgs-stable (25.11) ships Python 3.13 + CUDA 12; nixpkgs unstable
+    # currently ships Python 3.14 + CUDA 13. Both overlay and flake packages
+    # must have a wheel for every supported ABI.
+    for key in (
+        '"12-python3.12"',
+        '"12-python3.13"',
+        '"13-python3.13"',
+        '"13-python3.14"',
+    ):
+        assert key in src, key
+    hashes = re.findall(r'hash = "(sha256-[A-Za-z0-9+/=]+)";', src)
+    assert len(hashes) >= 4
+    assert len(set(hashes)) == len(hashes)
+
+
 def test_dev_shell_has_packaging_translation_and_runtime_tooling():
     shell = _read(SHELL_NIX)
     for marker in (
