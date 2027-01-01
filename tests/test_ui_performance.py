@@ -105,8 +105,11 @@ def test_apply_render_environment_sets_only_software_fallback():
 def test_packaging_does_not_force_software_quick_backend_globally():
     root = Path(__file__).resolve().parents[1]
     package_nix = (root / "nix" / "package.nix").read_text(encoding="utf-8")
+    flake_nix = (root / "flake.nix").read_text(encoding="utf-8")
     assert "--set-default QT_QUICK_BACKEND software" not in package_nix
-    assert "export QT_QPA_PLATFORM=offscreen" in package_nix
+    assert "QT_QUICK_BACKEND software" not in flake_nix
+    # The offscreen platform is scoped to the flake's headless checks.
+    assert "export QT_QPA_PLATFORM=offscreen" in flake_nix
 
 
 # ---------------------------------------------------------------------------

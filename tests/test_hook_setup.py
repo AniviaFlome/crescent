@@ -240,8 +240,9 @@ def test_packaging_bundles_bridge_and_environment():
     assert "lunabridge = pkgsStable.callPackage ./nix/lunabridge.nix" in flake
     assert "inherit lunabridge onnxruntimeGpu;" in flake
     assert "cudaPackages = pkgsStableCuda.cudaPackages_12;" in flake
-    assert "crescent-lunabridge = pkgsFor.lunabridge;" in flake
-    assert "inherit (pkgsFor) crescent;" in flake
+    # Overlay exposes crescent-lunabridge; flake packages expose .#lunabridge.
+    assert "crescent-lunabridge = lunabridge;" in flake
+    assert "inherit lunabridge;" in flake
     widgets = (root / "src" / "crescent" / "ui" / "widgets" / "pages" / "profiles_page.py").read_text(
         encoding="utf-8"
     )
