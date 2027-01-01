@@ -10,6 +10,59 @@ from crescent.hook.manager import HookManager
 from crescent.hook.preload_backend import PreloadSocketBackend
 
 
+def test_preload_backend_refuses_live_socket_and_preserves_it(tmp_path):
+    import socket
+
+    sock_path = tmp_path / "hook.sock"
+    live = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    live.bind(str(sock_path))
+    live.listen(1)
+    try:
+        before = os.lstat(sock_path)
+        be = PreloadSocketBackend(sock_path=sock_path)
+        with pytest.raises(OSError, match="already in use"):
+            be.attach("", on_text=lambda ev: None)
+        after = os.lstat(sock_path)
+        assert (after.st_dev, after.st_ino) == (before.st_dev, before.st_ino)
+        assert not be.status.attached
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            probe.settimeout(1.0)
+            probe.connect(str(sock_path))
+        finally:
+            probe.close()
+    finally:
+        live.close()
+
+
+def test_preload_backend_refuses_symlink_and_replaces_stale_socket(tmp_path):
+    import socket
+
+    target = tmp_path / "target.txt"
+    target.write_text("keep", encoding="utf-8")
+    sock_path = tmp_path / "hook.sock"
+    sock_path.symlink_to(target)
+    be = PreloadSocketBackend(sock_path=sock_path)
+    with pytest.raises(OSError, match="unsafe"):
+        be.attach("", on_text=lambda ev: None)
+    assert sock_path.is_symlink()
+    assert target.read_text(encoding="utf-8") == "keep"
+    sock_path.unlink()
+
+    stale_path = tmp_path / "stale.sock"
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stale.bind(str(stale_path))
+    stale.close()
+    be2 = PreloadSocketBackend(sock_path=stale_path)
+    try:
+        st = be2.attach("", on_text=lambda ev: None)
+        assert st.attached
+        assert stale_path.exists()
+    finally:
+        be2.detach()
+    assert not stale_path.exists()
+
+
 def test_ld_preload_end_to_end_pango_and_harfbuzz(tmp_path):
     cc = shutil.which("cc") or shutil.which("gcc")
     if not cc:

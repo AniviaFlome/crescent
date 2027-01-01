@@ -11,6 +11,7 @@ import os
 import selectors
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 from pathlib import Path
@@ -103,6 +104,7 @@ class PreloadSocketBackend(HookBackend):
         self.sock_path = Path(sock_path) if sock_path else hook_socket_path()
         self.min_len = min_len
         self._srv: socket.socket | None = None
+        self._bound_identity: tuple[int, int] | None = None
         self._stop_ev = threading.Event()
         self._thread: threading.Thread | None = None
         self._on_text = None
@@ -118,28 +120,79 @@ class PreloadSocketBackend(HookBackend):
         from .wine_env import list_processes
         return [p.to_dict() for p in list_processes() if p.kind == "native"]
 
+    def _prepare_socket_path(self) -> None:
+        """Remove only a stale, user-owned socket; never clobber live/foreign paths."""
+        from ..ipc import _is_owned_non_symlink, _probe_socket_status
+
+        if not os.path.lexists(self.sock_path):
+            return
+        try:
+            before = os.lstat(self.sock_path)
+        except FileNotFoundError:
+            return
+        if (not stat.S_ISSOCK(before.st_mode)
+                or not _is_owned_non_symlink(self.sock_path)):
+            raise OSError(
+                f"refusing to replace unsafe hook socket path {self.sock_path}")
+        status = _probe_socket_status(self.sock_path, timeout=0.2)
+        if status == "missing":
+            return
+        if status != "stale":
+            raise OSError(
+                f"hook socket {self.sock_path} is already in use or "
+                f"unprobeable ({status})")
+        try:
+            after = os.lstat(self.sock_path)
+        except FileNotFoundError:
+            return
+        if (not stat.S_ISSOCK(after.st_mode)
+                or (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino)
+                or not _is_owned_non_symlink(self.sock_path)):
+            raise OSError(f"hook socket {self.sock_path} changed while preparing")
+        try:
+            self.sock_path.unlink()
+        except FileNotFoundError:
+            pass
+
     def attach(self, pid_or_name: int | str = "preload", on_text=None) -> HookStatus:
+        from ..ipc import _IpcLifecycleLock
+
         self.detach()
         self._on_text = on_text
         self._stop_ev.clear()
-        try:
-            self.sock_path.parent.mkdir(parents=True, exist_ok=True)
-            self.sock_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            srv.bind(str(self.sock_path))
-            os.chmod(self.sock_path, 0o600)
-            srv.listen(16)
-            srv.setblocking(False)
-        except Exception:
+        self.sock_path.parent.mkdir(parents=True, exist_ok=True)
+        with _IpcLifecycleLock(self.sock_path):
+            self._prepare_socket_path()
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            identity: tuple[int, int] | None = None
             try:
-                srv.close()
-            except OSError:
-                pass
-            raise
-        self._srv = srv
+                srv.bind(str(self.sock_path))
+                st = os.lstat(self.sock_path)
+                if not stat.S_ISSOCK(st.st_mode):
+                    raise OSError("bound hook path is not a socket")
+                identity = (st.st_dev, st.st_ino)
+                os.chmod(self.sock_path, 0o600)
+                srv.listen(16)
+                st_after = os.lstat(self.sock_path)
+                if (not stat.S_ISSOCK(st_after.st_mode)
+                        or (st_after.st_dev, st_after.st_ino) != identity):
+                    raise OSError("bound hook path changed before listen completed")
+                srv.setblocking(False)
+            except Exception:
+                try:
+                    srv.close()
+                except OSError:
+                    pass
+                try:
+                    cur = os.lstat(self.sock_path)
+                    if (identity is not None and stat.S_ISSOCK(cur.st_mode)
+                            and (cur.st_dev, cur.st_ino) == identity):
+                        self.sock_path.unlink()
+                except Exception:
+                    pass
+                raise
+            self._bound_identity = identity
+            self._srv = srv
         self._thread = threading.Thread(
             target=self._serve_loop, name="crescent-preload-hook", daemon=True
         )
@@ -274,13 +327,18 @@ class PreloadSocketBackend(HookBackend):
             t.join(timeout=1.0)
         srv = self._srv
         self._srv = None
+        identity = self._bound_identity
+        self._bound_identity = None
         if srv is not None:
             try:
                 srv.close()
             except OSError:
                 pass
             try:
-                self.sock_path.unlink(missing_ok=True)
+                st = os.lstat(self.sock_path)
+                if (identity is not None and stat.S_ISSOCK(st.st_mode)
+                        and (st.st_dev, st.st_ino) == identity):
+                    self.sock_path.unlink()
             except OSError:
                 pass
         self._status = HookStatus(backend=self.name)
