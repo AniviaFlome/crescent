@@ -27,6 +27,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import net
 from .base import (
     TranslateError,
     TranslateResult,
@@ -88,7 +89,7 @@ def _probe_health(base_url: str, timeout: float = 2.0) -> bool:
     url = f"{base_url.rstrip('/')}/health"
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with net.urlopen(req, timeout=timeout) as resp:
             if getattr(resp, "status", 200) != 200:
                 return False
             body = resp.read().decode("utf-8", errors="ignore").strip()
@@ -464,7 +465,7 @@ class LlamaCppTranslator(Translator):
             headers={"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with net.urlopen(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = ""

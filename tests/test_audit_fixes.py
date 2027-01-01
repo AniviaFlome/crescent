@@ -109,12 +109,12 @@ def test_deepl_autodetects_free_vs_pro():
 # -- Ollama 404 & opt-in generic game context / glossary ---------------------
 
 def test_ollama_http_404_reports_model_not_found(monkeypatch):
-    import urllib.request as U
+    from crescent import net
 
     def fake_urlopen(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b'{"error":"model not found"}'))
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     with pytest.raises(TranslateError, match="model not found"):
         _post_generate("http://127.0.0.1:11434", "missing:tag", "hi", 64, 5.0)
 
@@ -541,8 +541,7 @@ def test_bing_session_reuse_and_retry(monkeypatch):
 
 
 def test_lingva_slash_encoding_and_custom_host_wiring(monkeypatch):
-    import urllib.request as U
-
+    from crescent import net
     from crescent.translate.lingva import LingvaTranslator
 
     seen_urls = []
@@ -564,7 +563,7 @@ def test_lingva_slash_encoding_and_custom_host_wiring(monkeypatch):
         seen_urls.append(req.full_url)
         return FakeResp(b'{"translation":"31/7"}')
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     lt = LingvaTranslator(host="http://127.0.0.1:3000/")
     assert lt.translate("7/31", "English", "Turkish").text == "31/7"
     assert seen_urls == ["http://127.0.0.1:3000/api/v1/en/tr/7%2F31"]
@@ -576,7 +575,7 @@ def test_lingva_slash_encoding_and_custom_host_wiring(monkeypatch):
         seen_urls.append(req.full_url)
         raise OSError("conn refused")
 
-    monkeypatch.setattr(U, "urlopen", always_fail)
+    monkeypatch.setattr(net, "urlopen", always_fail)
     with pytest.raises(TranslateError, match="conn refused"):
         lt.translate("hello", "English", "Turkish")
     assert seen_urls == ["http://127.0.0.1:3000/api/v1/en/tr/hello"]

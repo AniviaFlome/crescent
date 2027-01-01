@@ -6,6 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .. import net
 from ..languages import LIBRE_LANG as _LANG
 from .base import (
     TranslateError,
@@ -47,7 +48,7 @@ class LibreTranslator(Translator):
             req = urllib.request.Request(
                 safe_host + "/translate", data=body,
                 headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with net.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
             out = str(data.get("translatedText", "")).strip()
             if not out:

@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import json
 import urllib.error
-import urllib.request
 
 import pytest
 
+from crescent import net
 from crescent.anki import connect
 
 
@@ -28,7 +28,7 @@ def _patch_urlopen(monkeypatch, payload):
     def fake(req, timeout=None):
         return _FakeResp(json.dumps(payload).encode())
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(net, "urlopen", fake)
 
 
 def _capture_urlopen(monkeypatch, payload):
@@ -40,7 +40,7 @@ def _capture_urlopen(monkeypatch, payload):
         captured["body"] = json.loads(req.data.decode("utf-8"))
         return _FakeResp(json.dumps(payload).encode())
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(net, "urlopen", fake)
     return captured
 
 
@@ -152,7 +152,7 @@ def test_invoke_connection_refused_is_actionable(monkeypatch):
     def fake(req, timeout=None):
         raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(net, "urlopen", fake)
     with pytest.raises(RuntimeError, match="(?i)connection refused") as excinfo:
         connect.invoke("version", host="http://127.0.0.1:8765")
     message = str(excinfo.value)
@@ -165,7 +165,7 @@ def test_invoke_timeout_is_actionable(monkeypatch):
     def fake(req, timeout=None):
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(net, "urlopen", fake)
     with pytest.raises(RuntimeError, match="(?i)timed out") as excinfo:
         connect.invoke("version", host="http://127.0.0.1:8765")
     assert "host/port" in str(excinfo.value)
@@ -173,7 +173,7 @@ def test_invoke_timeout_is_actionable(monkeypatch):
 
 def test_invoke_invalid_json_is_actionable(monkeypatch):
     monkeypatch.setattr(
-        urllib.request, "urlopen",
+        net, "urlopen",
         lambda req, timeout=None: _FakeResp(b"<html>not json</html>"))
     with pytest.raises(RuntimeError, match="Invalid response"):
         connect.invoke("version")
@@ -190,7 +190,7 @@ def _patch_actions(monkeypatch, actions_seen, results):
         return _FakeResp(json.dumps({
             "result": results[action], "error": None}).encode())
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(net, "urlopen", fake)
 
 
 def test_connection_helpers_query_anki_actions(monkeypatch):

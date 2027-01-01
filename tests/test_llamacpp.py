@@ -6,11 +6,10 @@ import json
 import os
 import stat
 import urllib.error
-import urllib.request as U
 
 import pytest
 
-from crescent import config
+from crescent import config, net
 from crescent.config import AppConfig, Profile, ProviderConfig
 from crescent.pipeline import TranslationPipeline
 from crescent.translate.base import TranslateError
@@ -198,7 +197,7 @@ def test_translator_external_llama_swap_explicit_model_and_think_strip(monkeypat
             }],
         })
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     t = LlamaCppTranslator(
         managed=False,
         endpoint="http://127.0.0.1:8080",
@@ -228,7 +227,7 @@ def test_translator_external_discovers_model_when_empty(monkeypatch):
         assert body["model"] == "alpha-model"
         return _Resp({"choices": [{"message": {"content": "Hello"}}]})
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     t = LlamaCppTranslator(managed=False, endpoint="http://127.0.0.1:8080", model="")
     res = t.translate("こんにちは", "Japanese", "English")
     assert res.text == "Hello"
@@ -251,7 +250,7 @@ def test_translator_managed_and_translategemma(monkeypatch):
         captured["body"] = json.loads(req.data.decode("utf-8"))
         return _Resp({"choices": [{"message": {"content": "Objection!"}}]})
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     t = LlamaCppTranslator(
         managed=True,
         model_path="/models/translategemma-4b-it.gguf",
@@ -269,7 +268,7 @@ def test_translator_http_404_surfaces_model_detail(monkeypatch):
         raise urllib.error.HTTPError(
             req.full_url, 404, "Not Found", {}, io.BytesIO(b'{"error":"unknown model foo"}'))
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     t = LlamaCppTranslator(managed=False, endpoint="http://127.0.0.1:8080", model="foo")
     with pytest.raises(TranslateError, match="unknown model foo"):
         t.translate("hello", "English", "Japanese")
@@ -283,13 +282,13 @@ def test_local_presets_and_list_openai_models(monkeypatch):
         assert req.full_url == "http://127.0.0.1:8080/v1/models"
         return _Resp({"data": [{"id": "b"}, {"id": "a"}, {"id": "a"}]})
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     assert list_openai_models("http://127.0.0.1:8080/v1") == ["a", "b"]
 
 
 def test_openai_compat_strips_think_tags(monkeypatch):
     monkeypatch.setattr(
-        U, "urlopen",
+        net, "urlopen",
         lambda req, timeout=None: _Resp({"choices": [{"message": {"content": "<think>x</think>OK"}}]}),
     )
     t = OpenAICompatTranslator(endpoint="http://127.0.0.1:8080/v1", model="local")

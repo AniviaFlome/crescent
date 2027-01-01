@@ -7,6 +7,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterable, Mapping
 
+from .. import net
+
 DEFAULT_HOST = "http://127.0.0.1:8765"
 DEFAULT_DECK = "Default"
 DEFAULT_MODEL = "Basic"
@@ -78,7 +80,7 @@ def invoke(action: str, params: dict | None = None,
     body = json.dumps(payload).encode()
     req = urllib.request.Request(clean_host, data=body, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             raw = r.read()
     except urllib.error.HTTPError as exc:
         raise AnkiConnectError(

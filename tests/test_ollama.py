@@ -28,23 +28,23 @@ class _Resp:
 
 
 def test_post_generate_strips_dst_prefix(monkeypatch):
-    import urllib.request as U
+    from crescent import net
 
     def fake_urlopen(req, timeout=None):
         return _Resp({"response": "English: Objection!"})
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     out = _post_generate("http://x", "m", "prompt", 64, 5.0, "English")
     assert out == "Objection!"
 
 
 def test_post_generate_strips_prompt_echo(monkeypatch):
-    import urllib.request as U
+    from crescent import net
 
     def fake_urlopen(req, timeout=None):
         return _Resp({"response": "prompt-RESPONSE"})
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     assert _post_generate("http://x", "m", "prompt", 64, 5.0) == "-RESPONSE"
 
 
@@ -92,7 +92,7 @@ def test_is_translategemma():
 
 
 def test_translategemma_translate_official_template_on_the_wire(monkeypatch):
-    import urllib.request as U
+    from crescent import net
 
     captured = {}
 
@@ -100,7 +100,7 @@ def test_translategemma_translate_official_template_on_the_wire(monkeypatch):
         captured["body"] = json.loads(req.data.decode())
         return _Resp({"response": "Objection!"})
 
-    monkeypatch.setattr(U, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     t = OllamaTranslateGemmaTranslator(model="translategemma:4b")
     res = t.translate("異議あり!", "Japanese", "English",
                       context=["前の行"])   # no context slot: must be ignored
@@ -116,9 +116,9 @@ def test_translategemma_translate_official_template_on_the_wire(monkeypatch):
 
 
 def test_translategemma_empty_response_raises(monkeypatch):
-    import urllib.request as U
+    from crescent import net
 
-    monkeypatch.setattr(U, "urlopen",
+    monkeypatch.setattr(net, "urlopen",
                         lambda req, timeout=None: _Resp({"response": "  "}))
     t = OllamaTranslateGemmaTranslator()
     with pytest.raises(TranslateError, match="empty response"):

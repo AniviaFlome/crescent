@@ -9,6 +9,7 @@ import json
 import urllib.error
 import urllib.request
 
+from .. import net
 from ..languages import TRANSLATEGEMMA_LANG as _TG_LANG
 from .base import (
     TranslateError,
@@ -100,7 +101,7 @@ def _post_generate(host: str, model: str, prompt: str, num_predict: int, timeout
                        "options": {"temperature": 0, "num_predict": num_predict}}).encode()
     try:
         req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         # HTTPError subclasses OSError, so handle HTTP status codes BEFORE

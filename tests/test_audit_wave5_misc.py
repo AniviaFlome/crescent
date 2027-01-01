@@ -74,6 +74,7 @@ def test_profile_load_and_from_dict_handle_malformed_and_none(tmp_path, monkeypa
 
 
 def test_anki_invoke_strips_host_whitespace(monkeypatch):
+    from crescent import net
     from crescent.anki import connect
 
     seen_urls = []
@@ -92,7 +93,7 @@ def test_anki_invoke_strips_host_whitespace(monkeypatch):
         seen_urls.append(req.full_url)
         return _Resp()
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
     out = connect.invoke("version", host="  http://127.0.0.1:8765  ")
     assert out["result"] == 6
     assert seen_urls == ["http://127.0.0.1:8765"]

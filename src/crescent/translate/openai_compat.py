@@ -10,6 +10,7 @@ import json
 import urllib.error
 import urllib.request
 
+from .. import net
 from .base import (
     TranslateError,
     TranslateResult,
@@ -56,7 +57,7 @@ def list_openai_models(endpoint: str, api_key: str = "",
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with net.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     items = data.get("data", []) if isinstance(data, dict) else []
     out: list[str] = []
@@ -155,7 +156,7 @@ class OpenAICompatTranslator(Translator):
             try:
                 req = urllib.request.Request(
                     safe_endpoint + "/chat/completions", data=body, headers=headers)
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                with net.urlopen(req, timeout=self.timeout) as r:
                     data = json.loads(r.read().decode("utf-8"))
                 choices = data.get("choices") or []
                 content = strip_think_tags(str(

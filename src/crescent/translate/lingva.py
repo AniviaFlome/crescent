@@ -6,6 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .. import net
 from ..languages import LINGVA_LANG as _LANG
 from .base import TranslateError, TranslateResult, Translator, validate_http_url
 
@@ -53,7 +54,7 @@ class LingvaTranslator(Translator):
                     url,
                     headers={"User-Agent": _UA, "Accept": "application/json"},
                 )
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                with net.urlopen(req, timeout=self.timeout) as r:
                     data = json.loads(r.read().decode("utf-8"))
                 out = str(data.get("translation", "")).strip()
                 if out:

@@ -16,9 +16,9 @@ import socket
 import struct
 import threading
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
+from .. import net
 from .base import HookBackend, HookEvent, HookStatus
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -267,7 +267,7 @@ class CdpBackend(HookBackend):
         self.detach()
         port = self._resolve_port(pid_or_name)
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=3.0) as resp:
+            with net.urlopen(f"http://127.0.0.1:{port}/json", timeout=3.0) as resp:
                 targets = json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             raise RuntimeError(
