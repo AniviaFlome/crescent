@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from threading import Thread
 
@@ -328,6 +329,8 @@ def _ensure_user_desktop_file() -> None:
             return
         entry = _desktop_entry_text()
         target = Path.home() / ".local" / "share" / "applications" / f"{APP_ID}.desktop"
+        if target.is_symlink():
+            return
         try:
             if target.is_file() and target.read_text(encoding="utf-8") == entry:
                 return
@@ -347,7 +350,19 @@ def _ensure_user_desktop_file() -> None:
         if existing and not owned:
             return
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(entry, encoding="utf-8")
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{APP_ID}.", suffix=".tmp", dir=str(target.parent))
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(entry)
+            os.replace(tmp, target)
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
     except Exception:
         pass
 

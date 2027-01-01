@@ -120,6 +120,20 @@ def test_foreign_user_entry_is_preserved(monkeypatch, tmp_path):
     assert target.read_text(encoding="utf-8") == foreign
 
 
+def test_user_entry_does_not_follow_symlink(monkeypatch, tmp_path):
+    import crescent.ui.app as app_mod
+
+    _home, target = _prepare_home(
+        monkeypatch, tmp_path, xdg_data_dirs=str(tmp_path / "empty"))
+    target.parent.mkdir(parents=True)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("untouched", encoding="utf-8")
+    target.symlink_to(victim)
+    app_mod._ensure_user_desktop_file()
+    assert target.is_symlink()
+    assert victim.read_text(encoding="utf-8") == "untouched"
+
+
 def test_owned_user_entry_is_updated(monkeypatch, tmp_path):
     import crescent.ui.app as app_mod
 
