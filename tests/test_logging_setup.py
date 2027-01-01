@@ -62,6 +62,15 @@ def test_setup_logging_creates_writable_file(monkeypatch, tmp_path):
     assert len(handlers) == 1
 
 
+def test_log_dir_and_file_are_private(monkeypatch, tmp_path):
+    import stat
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    log_file = setup_logging(max_bytes=4096, backup_count=1)
+    assert stat.S_IMODE(log_file.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+
+
 def test_setup_logging_fallback_when_xdg_path_unusable(monkeypatch, tmp_path):
     blocker = tmp_path / "blocked"
     blocker.write_text("not a directory", encoding="utf-8")

@@ -105,9 +105,17 @@ def state_log_dir() -> Path:
     return Path.home() / ".local" / "state" / "crescent" / "logs"
 
 
+def _harden_log_dir(path: Path) -> None:
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+
+
 def _dir_writable(path: Path) -> bool:
     try:
         path.mkdir(parents=True, exist_ok=True)
+        _harden_log_dir(path)
         fd, probe = tempfile.mkstemp(prefix=".write-test-", dir=str(path))
         os.close(fd)
         os.unlink(probe)
@@ -121,6 +129,7 @@ def ensure_log_dir(log_dir: Path | str | None = None) -> Path:
     if log_dir is not None:
         p = Path(log_dir)
         p.mkdir(parents=True, exist_ok=True)
+        _harden_log_dir(p)
         return p
     primary = state_log_dir()
     if _dir_writable(primary):
@@ -161,6 +170,10 @@ def setup_logging(
         backupCount=max(0, int(backup_count)),
         encoding="utf-8",
     )
+    try:
+        os.chmod(log_file, 0o600)
+    except OSError:
+        pass
     handler.setFormatter(logging.Formatter(_LOG_FORMAT))
     logger.setLevel(logging.INFO)
     logger.addHandler(handler)
