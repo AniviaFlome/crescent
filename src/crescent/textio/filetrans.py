@@ -136,9 +136,10 @@ def _parse_plain(path: Path, text: str, markdown: bool = False) -> ParsedDocumen
 
 def _reassemble_slots_plain(lines: list[str], slots: dict[str, tuple[int, str, str]],
                             tr: Mapping[str, str], newline: str, trailing: bool) -> str:
+    slot_by_idx = {v[0]: k for k, v in slots.items()}
     out: list[str] = []
     for idx, line in enumerate(lines):
-        key = next((k for k, v in slots.items() if v[0] == idx), None)
+        key = slot_by_idx.get(idx)
         if key is None or key not in tr:
             out.append(line)
             continue

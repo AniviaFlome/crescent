@@ -30,6 +30,25 @@ def test_txt_preserves_crlf_blank_lines_indent_and_trailing_newline(tmp_path):
     )
 
 
+def test_txt_render_scales_linearly_for_large_files(tmp_path):
+    import time
+
+    p = tmp_path / "large.txt"
+    lines = [f"line {i}" for i in range(20_000)]
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    doc = parse_file(p)
+    assert len(doc.entries) == 20_000
+    translations = {e.key: f"L{e.key}" for e in doc.entries}
+    started = time.perf_counter()
+    rendered = doc.render(translations)
+    elapsed = time.perf_counter() - started
+    out_lines = rendered.splitlines()
+    assert len(out_lines) == 20_000
+    assert out_lines[0] == "L0" and out_lines[-1] == "L19999"
+    # The previous per-line scan of slots was O(n^2) (~8 s at 20k lines).
+    assert elapsed < 2.0
+
+
 def test_markdown_preserves_frontmatter_prefixes_and_code_fences(tmp_path):
     p = tmp_path / "guide.md"
     original = (
