@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import selectors
 import socket
 import struct
@@ -19,6 +20,7 @@ import threading
 import time
 import urllib.parse
 
+from ..net import is_loopback_host
 from ..textio.clipboard import read_clipboard
 from .base import HookBackend, HookEvent, HookStatus
 from .cdp_backend import _WS_GUID, _WsClient
@@ -157,6 +159,97 @@ def _parse_ws_payload(raw: str) -> tuple[str, str]:
 
 _WS_MAX_HEADER_BYTES = 16 * 1024
 _WS_MAX_FRAME_BYTES = 1024 * 1024
+_WS_ALLOWED_ORIGINS_ENV = "CRESCENT_WS_ALLOWED_ORIGINS"
+_WS_ALLOW_REMOTE_ENV = "CRESCENT_WS_ALLOW_REMOTE"
+
+
+def _allowed_ws_origins() -> set[str]:
+    raw = os.environ.get(_WS_ALLOWED_ORIGINS_ENV, "")
+    return {
+        part.strip().lower().rstrip("/")
+        for part in raw.split(",")
+        if part.strip()
+    }
+
+
+def origin_allowed(origin: str | None, allowed: set[str] | None = None) -> bool:
+    """Check a WebSocket Origin header against loopback/allowlist policy.
+
+    A missing Origin is accepted for non-browser clients. Browser origins
+    must be loopback http(s) origins or listed in
+    ``CRESCENT_WS_ALLOWED_ORIGINS`` (comma-separated).
+    """
+    raw = (origin or "").strip()
+    if not raw:
+        return True
+    normalized = raw.lower().rstrip("/")
+    if normalized in (allowed if allowed is not None else _allowed_ws_origins()):
+        return True
+    if normalized == "null":
+        return False
+    try:
+        parsed = urllib.parse.urlparse(raw)
+        host = parsed.hostname
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    return is_loopback_host(host or "")
+
+
+def _validate_ws_handshake(hdr_raw: bytes) -> tuple[dict[str, str] | None, int, str]:
+    """Validate an RFC 6455 opening handshake.
+
+    Returns ``(headers, 0, "")`` on success or ``(None, status, reason)``.
+    """
+    try:
+        text = hdr_raw.decode("latin1")
+    except Exception:
+        return None, 400, "Bad Request"
+    lines = text.split("\r\n")
+    parts = lines[0].split() if lines else []
+    if (len(parts) != 3 or parts[0] != "GET"
+            or not parts[1].startswith("/")
+            or not parts[2].startswith("HTTP/1.1")):
+        return None, 400, "Bad Request"
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        if not line:
+            continue
+        if ":" not in line:
+            return None, 400, "Bad Request"
+        name, value = line.split(":", 1)
+        key = name.strip().lower()
+        if not key:
+            return None, 400, "Bad Request"
+        val = value.strip()
+        if key in headers:
+            if key in ("sec-websocket-key", "origin"):
+                return None, 400, "Bad Request"
+            headers[key] += ", " + val
+        else:
+            headers[key] = val
+
+    def has_token(header: str, token: str) -> bool:
+        return any(part.strip().lower() == token
+                   for part in headers.get(header, "").split(","))
+
+    if not has_token("upgrade", "websocket"):
+        return None, 400, "Bad Request"
+    if not has_token("connection", "upgrade"):
+        return None, 400, "Bad Request"
+    if headers.get("sec-websocket-version", "").strip() != "13":
+        return None, 400, "Bad Request"
+    ws_key = headers.get("sec-websocket-key", "").strip()
+    try:
+        raw_key = base64.b64decode(ws_key.encode("ascii"), validate=True)
+    except Exception:
+        return None, 400, "Bad Request"
+    if len(raw_key) != 16:
+        return None, 400, "Bad Request"
+    if "origin" in headers and not origin_allowed(headers["origin"]):
+        return None, 403, "Forbidden"
+    return headers, 0, ""
 
 
 def _decode_ws_frames(
@@ -262,6 +355,12 @@ class WebSocketHookBackend(HookBackend):
         if self.mode == "server":
             parsed = urllib.parse.urlparse(url)
             host = parsed.hostname or "127.0.0.1"
+            if (not is_loopback_host(host)
+                    and os.environ.get(_WS_ALLOW_REMOTE_ENV) != "1"):
+                raise ValueError(
+                    f"refusing to bind WebSocket hook server to non-loopback "
+                    f"host {host!r}; set {_WS_ALLOW_REMOTE_ENV}=1 to allow "
+                    f"remote clients")
             port = 6677 if parsed.port is None else parsed.port
             srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
@@ -383,20 +482,22 @@ class WebSocketHookBackend(HookBackend):
                                 self._drop_client(sel, clients, conn)
                                 continue
                             buf[:] = rest
-                            ws_key = ""
-                            for ln in hdr_raw.decode("latin1").splitlines():
-                                if ln.lower().startswith("sec-websocket-key:"):
-                                    ws_key = ln.split(":", 1)[1].strip()
-                            if not ws_key:
+                            headers, status, reason = _validate_ws_handshake(hdr_raw)
+                            if headers is None:
+                                try:
+                                    conn.sendall((
+                                        f"HTTP/1.1 {status} {reason}\r\n"
+                                        "Connection: close\r\n"
+                                        "Content-Length: 0\r\n\r\n"
+                                    ).encode("ascii"))
+                                except OSError:
+                                    pass
                                 self._drop_client(sel, clients, conn)
                                 continue
-                            try:
-                                accept = base64.b64encode(
-                                    hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
-                                ).decode("ascii")
-                            except UnicodeEncodeError:
-                                self._drop_client(sel, clients, conn)
-                                continue
+                            ws_key = headers["sec-websocket-key"]
+                            accept = base64.b64encode(
+                                hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()
+                            ).decode("ascii")
                             try:
                                 conn.sendall((
                                     "HTTP/1.1 101 Switching Protocols\r\n"
