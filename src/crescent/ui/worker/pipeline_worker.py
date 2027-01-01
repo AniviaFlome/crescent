@@ -165,11 +165,27 @@ class PipelineWorker(QObject):
         )
         return allowed
 
+    def _invalidate_frame_gate(self) -> None:
+        """Re-arm frame gating so a failed frame retries on the next tick."""
+        if self._auto_mode == "period":
+            self._last_periodic_hash = None
+        elif self._auto_mode == "analysis" and self.gate is not None:
+            try:
+                self.gate._ocr = None
+            except Exception:
+                try:
+                    self.gate.reset()
+                except Exception:
+                    pass
+        elif self._auto_mode == "trigger":
+            self._trigger_last = None
+
     @Slot(int, object, object, bool)
     def process(self, request_id: int, portal_frame, context, force: bool) -> None:
         if self.pipeline is None or self.profile is None:
             self.failed.emit(request_id, "Pipeline not configured")
             return
+        gate_touched = False
         try:
             # No region selected yet: stay idle instead of erroring or
             # capturing the desktop.
@@ -212,8 +228,10 @@ class PipelineWorker(QObject):
                 if not self._allow_frame_sig(fast_sig):
                     self.skipped.emit(request_id)
                     return
+                gate_touched = True
                 caps = self.capture.grab_all(self.profile, portal_frame)
                 if not caps:
+                    self._invalidate_frame_gate()
                     self.failed.emit(
                         request_id,
                         "No capture backend. Try Pick region, portal, grim or mss.")
@@ -231,6 +249,7 @@ class PipelineWorker(QObject):
                         if not self._allow_frame_sig(caps_sig):
                             self.skipped.emit(request_id)
                             return
+                        gate_touched = True
                     else:
                         # Period: skip only a byte-identical repeat of the last
                         # OCR'd capture — a static screen costs one hash compare.
@@ -241,6 +260,7 @@ class PipelineWorker(QObject):
                             self.skipped.emit(request_id)
                             return
                         self._last_periodic_hash = combined
+                        gate_touched = True
             cap0 = caps[0]
             images = [self._cap_image(c) for c in caps]
             if len(images) == 1:
@@ -255,7 +275,8 @@ class PipelineWorker(QObject):
                     capture_ms=sum(c.ms for c in caps),
                     on_stage=lambda s: self.stageChanged.emit(request_id, s))
             partial_errors = list(getattr(res, "partial_errors", None) or [])
-            if (force and not getattr(res, "error", "")
+            has_error = bool(getattr(res, "error", ""))
+            if (force and not has_error
                     and not getattr(res, "skipped", False)
                     and not partial_errors):
                 if self._auto_mode == "analysis" and self.gate is not None:
@@ -266,20 +287,15 @@ class PipelineWorker(QObject):
                         self.gate.seed(sig)
                 elif self._auto_mode == "period":
                     self._last_periodic_hash = self._combined_hash(caps)
-            if partial_errors:
-                # A partial multi-region failure must retry on the next tick
+            if has_error or partial_errors:
+                # A failed translation (single-region error, multi-region
+                # partial failure, or exception) must retry on the next tick
                 # even when the frame itself is unchanged.
-                if self._auto_mode == "period":
-                    self._last_periodic_hash = None
-                elif self._auto_mode == "analysis" and self.gate is not None:
-                    try:
-                        self.gate._ocr = None
-                    except Exception:
-                        self.gate.reset()
-                elif self._auto_mode == "trigger":
-                    self._trigger_last = None
+                self._invalidate_frame_gate()
             self.resultReady.emit(request_id, res)
         except Exception as e:  # pragma: no cover - defensive
+            if gate_touched:
+                self._invalidate_frame_gate()
             self.failed.emit(request_id, str(e))
         finally:
             self.stageChanged.emit(request_id, "idle")

@@ -371,6 +371,124 @@ def test_worker_periodic_mode_ocrs_every_real_change(qapp):
     assert len(results) == 2 and w.pipeline.runs == 2
 
 
+def test_worker_periodic_retries_after_transient_error(qapp):
+    from crescent.config import Profile, Region
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(_gray_png(100), "stub", 20, 12, 0)]
+
+    class FlakyPipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            if self.runs == 1:
+                return PipelineResult(src="s", error="provider down")
+            return PipelineResult(src="s", dst="d", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.capture = Capture()
+    w.pipeline = FlakyPipeline()
+    w._auto_mode = "period"
+    results, skipped = [], []
+    w.resultReady.connect(lambda rid, res: results.append(res))
+    w.skipped.connect(skipped.append)
+
+    w.process(1, None, [], False)
+    assert w.pipeline.runs == 1
+    assert results[-1].error == "provider down"
+    # A static frame after a failed translation must retry.
+    w.process(2, None, [], False)
+    assert w.pipeline.runs == 2
+    assert results[-1].error == ""
+    # Success commits the frame gate again.
+    w.process(3, None, [], False)
+    assert w.pipeline.runs == 2
+    assert skipped == [3]
+
+
+def test_worker_analysis_retries_after_transient_error(qapp):
+    from crescent.config import Profile, Region
+    from crescent.frame_gate import FrameGate
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(_gray_png(100), "stub", 20, 12, 0)]
+
+    class FlakyPipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            if self.runs == 1:
+                return PipelineResult(src="s", error="All translators failed")
+            return PipelineResult(src="s", dst="d", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.capture = Capture()
+    w.pipeline = FlakyPipeline()
+    w._auto_mode = "analysis"
+    w.gate = FrameGate(stable_ticks=1, stability_threshold=0.98,
+                       consistency_threshold=0.97)
+    results, skipped = [], []
+    w.resultReady.connect(lambda rid, res: results.append(res))
+    w.skipped.connect(skipped.append)
+
+    w.process(1, None, [], False)  # first sighting settles the gate
+    assert w.pipeline.runs == 0
+    w.process(2, None, [], False)  # admitted frame fails
+    assert w.pipeline.runs == 1 and results[-1].error
+    w.process(3, None, [], False)  # same frame is retried
+    assert w.pipeline.runs == 2 and results[-1].error == ""
+    w.process(4, None, [], False)  # committed now; identical frame skips
+    assert w.pipeline.runs == 2 and skipped[-1] == 4
+
+
+def test_worker_retries_after_pipeline_exception(qapp):
+    from crescent.config import Profile, Region
+    from crescent.pipeline import CaptureResult, PipelineResult
+    from crescent.ui.worker import PipelineWorker
+
+    class Capture:
+        def grab_all(self, profile, frame=None):
+            return [CaptureResult(_gray_png(100), "stub", 20, 12, 0)]
+
+    class RaisingPipeline:
+        def __init__(self):
+            self.runs = 0
+
+        def run(self, png, context=None, **kwargs):
+            self.runs += 1
+            if self.runs == 1:
+                raise RuntimeError("boom")
+            return PipelineResult(src="s", dst="d", provider="stub")
+
+    w = PipelineWorker(wayland=True)
+    w.profile = Profile(name="t", region=Region(0, 0, 20, 12))
+    w.capture = Capture()
+    w.pipeline = RaisingPipeline()
+    w._auto_mode = "period"
+    failed, results = [], []
+    w.failed.connect(lambda rid, msg: failed.append((rid, msg)))
+    w.resultReady.connect(lambda rid, res: results.append(res))
+
+    w.process(1, None, [], False)
+    assert w.pipeline.runs == 1 and failed and "boom" in failed[-1][1]
+    w.process(2, None, [], False)
+    assert w.pipeline.runs == 2 and len(results) == 1
+    w.process(3, None, [], False)
+    assert w.pipeline.runs == 2
+
+
 def test_reset_translation_state_clears_periodic_hash(qapp):
     """Start must re-OCR even a byte-identical static frame."""
     from crescent.ui.worker import PipelineWorker
