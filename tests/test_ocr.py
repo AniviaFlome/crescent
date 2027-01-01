@@ -258,6 +258,102 @@ def test_all_preset_specs_have_guardrails():
         assert engine_name_for(name).startswith("rapid-"), name
 
 
+def test_all_presets_pin_model_and_dict_sha256_hashes():
+    import re
+
+    from crescent.ocr.recmodels import PRESETS
+    for name, spec in PRESETS.items():
+        for field in ("onnx_sha256", "dict_sha256"):
+            value = spec[field]
+            assert re.fullmatch(r"[0-9a-f]{64}", value), (name, field, value)
+    # Shared dictionaries must pin the same hash across sibling presets.
+    assert PRESETS["v5"]["dict_sha256"] == PRESETS["v5-server"]["dict_sha256"]
+    assert PRESETS["v6-small"]["dict_sha256"] == PRESETS["v6-medium"]["dict_sha256"]
+    assert len({spec["onnx_sha256"] for spec in PRESETS.values()}) == len(PRESETS)
+
+
+def test_recmodels_fetch_rejects_sha256_mismatch_and_accepts_match(tmp_path):
+    import hashlib
+
+    from crescent.ocr import recmodels
+
+    payload = b"model-bytes" * 100
+    src = tmp_path / "model.onnx"
+    src.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+
+    bad = tmp_path / "bad.onnx"
+    assert recmodels._fetch(src.as_uri(), bad, 10,
+                            expected_sha256="0" * 64) is False
+    assert not bad.exists()
+    assert not (tmp_path / "bad.onnx.part").exists()
+
+    good = tmp_path / "good.onnx"
+    assert recmodels._fetch(src.as_uri(), good, 10,
+                            expected_sha256=digest) is True
+    assert good.read_bytes() == payload
+
+
+def test_recmodels_cached_files_must_match_pinned_hash(tmp_path):
+    import hashlib
+
+    from crescent.ocr import recmodels
+
+    model = tmp_path / "m.onnx"
+    model.write_bytes(b"x" * 100)
+    digest = hashlib.sha256(b"x" * 100).hexdigest()
+    assert recmodels._valid(model, 50, digest) is True
+    assert recmodels._valid(model, 50, "f" * 64) is False
+
+    dictionary = tmp_path / "d.txt"
+    dictionary.write_text("\n".join(f"c{i}" for i in range(20)), encoding="utf-8")
+    d_digest = hashlib.sha256(dictionary.read_bytes()).hexdigest()
+    assert recmodels._valid_dict(dictionary, 20, d_digest) is True
+    assert recmodels._valid_dict(dictionary, 20, "0" * 64) is False
+
+
+def test_ensure_preset_rejects_hash_mismatch_and_redownloads(tmp_path, monkeypatch):
+    import hashlib
+
+    from crescent.ocr import recmodels
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    onnx_bytes = b"m" * 100
+    src_onnx = tmp_path / "src.onnx"
+    src_onnx.write_bytes(onnx_bytes)
+    src_dict = tmp_path / "src.txt"
+    src_dict.write_text("a\n" * 40, encoding="utf-8")
+    spec = {
+        "onnx_url": src_onnx.as_uri(),
+        "dict_url": src_dict.as_uri(),
+        "onnx_file": "pinned.onnx",
+        "dict_file": "pinned.txt",
+        "onnx_sha256": "0" * 64,
+        "dict_sha256": "0" * 64,
+        "tag": "pinned",
+        "min_onnx_bytes": 50,
+        "min_dict_lines": 5,
+    }
+    monkeypatch.setitem(recmodels.PRESETS, "pinned", spec)
+    cache = tmp_path / "crescent" / "models"
+
+    assert recmodels.ensure_preset("pinned") is None
+    assert not (cache / "pinned.onnx").exists()
+
+    spec["onnx_sha256"] = hashlib.sha256(onnx_bytes).hexdigest()
+    spec["dict_sha256"] = hashlib.sha256(src_dict.read_bytes()).hexdigest()
+    got = recmodels.ensure_preset("pinned")
+    assert got is not None
+    assert got[0].read_bytes() == onnx_bytes
+    assert got[1].read_text(encoding="utf-8") == "a\n" * 40
+
+    # A tampered cache file (same size, wrong bytes) is rejected and replaced.
+    got[0].write_bytes(b"z" * 100)
+    again = recmodels.ensure_preset("pinned")
+    assert again is not None
+    assert again[0].read_bytes() == onnx_bytes
+
+
 def test_prepare_custom_path_and_sidecar(tmp_path):
     from crescent.ocr.recmodels import prepare_rec_model
     model = tmp_path / "m.onnx"

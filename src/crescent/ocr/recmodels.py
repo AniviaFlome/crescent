@@ -29,6 +29,8 @@ PRESETS = {
                      "languages/english/dict.txt"),
         "onnx_file": "en_PP-OCRv5_mobile_rec.onnx",
         "dict_file": "en_PP-OCRv5_dict.txt",
+        "onnx_sha256": "b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f",
+        "dict_sha256": "e025a66d31f327ba0c232e03f407ae8d105e1e709e7ccb3f408aa778c24e70d6",
         "tag": "en",
         "min_onnx_bytes": 5_000_000,
         "min_dict_lines": 200,
@@ -48,6 +50,8 @@ PRESETS = {
                      "PaddleOCR/main/ppocr/utils/dict/ppocrv5_dict.txt"),
         "onnx_file": "PP-OCRv5_mobile_rec.onnx",
         "dict_file": "PP-OCRv5_rec_dict.txt",
+        "onnx_sha256": "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092",
+        "dict_sha256": "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
         "tag": "v5",
         "min_onnx_bytes": 15_000_000,
         "min_dict_lines": 18_383,
@@ -64,6 +68,8 @@ PRESETS = {
                      "PaddleOCR/main/ppocr/utils/dict/ppocrv5_dict.txt"),
         "onnx_file": "PP-OCRv5_server_rec.onnx",
         "dict_file": "PP-OCRv5_rec_dict.txt",
+        "onnx_sha256": "d9dc333c9c7b042c6dffb8e33d72b6f65c9c1d463d0a3c2f78174fea55e94752",
+        "dict_sha256": "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b",
         "tag": "v5-server",
         "min_onnx_bytes": 80_000_000,
         "min_dict_lines": 18_383,
@@ -81,6 +87,8 @@ PRESETS = {
                      "PaddleOCR/main/ppocr/utils/dict/ppocrv6_dict.txt"),
         "onnx_file": "PP-OCRv6_small_rec.onnx",
         "dict_file": "PP-OCRv6_rec_dict.txt",
+        "onnx_sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+        "dict_sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "tag": "v6-small",
         "min_onnx_bytes": 20_000_000,
         "min_dict_lines": 18_708,
@@ -95,6 +103,8 @@ PRESETS = {
                      "PaddleOCR/main/ppocr/utils/dict/ppocrv6_dict.txt"),
         "onnx_file": "PP-OCRv6_medium_rec.onnx",
         "dict_file": "PP-OCRv6_rec_dict.txt",
+        "onnx_sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+        "dict_sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
         "tag": "v6-medium",
         "min_onnx_bytes": 75_000_000,
         "min_dict_lines": 18_708,
@@ -108,6 +118,8 @@ PRESETS = {
                      "PaddleOCR/main/ppocr/utils/dict/ppocrv5_korean_dict.txt"),
         "onnx_file": "korean_PP-OCRv5_mobile_rec.onnx",
         "dict_file": "korean_PP-OCRv5_rec_dict.txt",
+        "onnx_sha256": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+        "dict_sha256": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
         "tag": "korean",
         "min_onnx_bytes": 13_000_000,
         "min_dict_lines": 11_945,
@@ -203,7 +215,10 @@ def ensure_preset(name: str) -> tuple[Path, Path] | None:
         d.mkdir(parents=True, exist_ok=True)
         onnx = d / spec["onnx_file"]
         keys = d / spec["dict_file"]
-        if _valid(onnx, spec["min_onnx_bytes"]) and _valid_dict(keys, spec["min_dict_lines"]):
+        onnx_sha = spec["onnx_sha256"]
+        dict_sha = spec["dict_sha256"]
+        if (_valid(onnx, spec["min_onnx_bytes"], onnx_sha)
+                and _valid_dict(keys, spec["min_dict_lines"], dict_sha)):
             return (onnx, keys)
         try:
             from filelock import FileLock
@@ -211,11 +226,14 @@ def ensure_preset(name: str) -> tuple[Path, Path] | None:
         except Exception:
             lock = _null_lock()
         with lock:
-            if _valid(onnx, spec["min_onnx_bytes"]) and _valid_dict(keys, spec["min_dict_lines"]):
+            if (_valid(onnx, spec["min_onnx_bytes"], onnx_sha)
+                    and _valid_dict(keys, spec["min_dict_lines"], dict_sha)):
                 return (onnx, keys)
-            if not _fetch(spec["onnx_url"], onnx, spec["min_onnx_bytes"]):
+            if not _fetch(spec["onnx_url"], onnx, spec["min_onnx_bytes"],
+                          expected_sha256=onnx_sha):
                 return None
-            if not _fetch_dict(spec["dict_url"], keys, spec["min_dict_lines"]):
+            if not _fetch_dict(spec["dict_url"], keys, spec["min_dict_lines"],
+                               expected_sha256=dict_sha):
                 try:
                     onnx.unlink(missing_ok=True)
                 except Exception:
@@ -226,21 +244,37 @@ def ensure_preset(name: str) -> tuple[Path, Path] | None:
         return None
 
 
-def _valid(path: Path, minimum: int) -> bool:
+def _sha256_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _valid(path: Path, minimum: int, expected_sha256: str = "") -> bool:
     try:
-        return path.is_file() and path.stat().st_size >= minimum
+        if not path.is_file() or path.stat().st_size < minimum:
+            return False
+        return (not expected_sha256
+                or _sha256_file(path).lower() == expected_sha256.lower())
     except Exception:
         return False
 
 
-def _valid_dict(path: Path, minimum_lines: int = 200) -> bool:
+def _valid_dict(path: Path, minimum_lines: int = 200,
+                expected_sha256: str = "") -> bool:
     try:
         if not path.is_file():
+            return False
+        raw = path.read_bytes()
+        if (expected_sha256
+                and hashlib.sha256(raw).hexdigest().lower() != expected_sha256.lower()):
             return False
         # The v5 English dict has no literal space line yet decodes spaces;
         # length is what distinguishes it from the incompatible 63/95-line
         # dicts that would silently misalign the 438-class output.
-        return len(path.read_text(encoding="utf-8").splitlines()) >= minimum_lines
+        return len(raw.decode("utf-8").splitlines()) >= minimum_lines
     except Exception:
         return False
 
@@ -286,10 +320,11 @@ def _fetch(
         return False
 
 
-def _fetch_dict(url: str, dest: Path, minimum_lines: int = 200) -> bool:
-    if not _fetch(url, dest, 32):
+def _fetch_dict(url: str, dest: Path, minimum_lines: int = 200,
+                expected_sha256: str = "") -> bool:
+    if not _fetch(url, dest, 32, expected_sha256=expected_sha256):
         return False
-    if not _valid_dict(dest, minimum_lines):
+    if not _valid_dict(dest, minimum_lines, expected_sha256):
         try:
             dest.unlink(missing_ok=True)
         except Exception:
