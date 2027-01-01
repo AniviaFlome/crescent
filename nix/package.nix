@@ -19,7 +19,6 @@
   tesseract,
   espeak-ng,
   speechd,
-  piper-tts,
   libx11,
   libxext,
   libxrandr,
@@ -74,7 +73,6 @@ let
       libnotify
       espeak-ng
       speechd
-      piper-tts
     ]
     ++ lib.optionals withTesseract [ tesseract ];
 in

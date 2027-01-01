@@ -1193,7 +1193,8 @@ def test_tts_qml_and_packaging_metadata():
     assert "withTts ? false" in package_nix
     assert "py.edge-tts" in package_nix
     assert "lib.optionals withTts" in package_nix
-    assert "espeak-ng" in package_nix and "piper-tts" in package_nix
+    assert "espeak-ng" in package_nix
+    assert "piper-tts" not in package_nix
     assert "speechd" in package_nix
 
     flake = (root / "flake.nix").read_text(encoding="utf-8")

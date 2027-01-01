@@ -49,7 +49,7 @@ The overlay also exposes `pkgs.crescent-with-cuda`, `pkgs.crescent-full`, and `p
 
 | Flake package | Override flag(s) | What it adds |
 | --- | --- | --- |
-| `default` / `crescent` | *(none)* | Core: Qt Widgets UI, RapidOCR + CPU `onnxruntime`, Wayland portal/PipeWire + GTK layer-shell overlay, `grim`/`slurp`/`wl-clipboard`, `espeak-ng`/`speechd`/`piper-tts`, `libcrescent_hook.so`, LunaBridge |
+| `default` / `crescent` | *(none)* | Core: Qt Widgets UI, RapidOCR + CPU `onnxruntime`, Wayland portal/PipeWire + GTK layer-shell overlay, `grim`/`slurp`/`wl-clipboard`, `espeak-ng`/`speechd`, `libcrescent_hook.so`, LunaBridge |
 | `with-cuda` | `cudaSupport = true` | GPU-accelerated `onnxruntime-gpu` + CUDA runtime libs (`x86_64-linux`) |
 | `with-manga` | `withManga = true` | `manga-ocr` + `torch` (vertical/manga OCR) |
 | `with-tesseract` | `withTesseract = true` | `tesseract` OCR backend |

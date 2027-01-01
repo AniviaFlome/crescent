@@ -116,9 +116,9 @@ def test_nix_default_package_has_core_ocr_portal_runtime_and_metadata():
         "libnotify",
         "espeak-ng",
         "speechd",
-        "piper-tts",
     ):
         assert runtime_bin in text, f"default runtime bin missing {runtime_bin}"
+    assert "piper-tts" not in text, "piper-tts must stay an optional external dependency"
 
     # Translations compile before packaging and ship .qm catalogs in $out/share.
     assert "bash scripts/build-translations.sh" in text
